@@ -378,6 +378,28 @@ pub fn set_hotcue(db: &Db, asset_id: &str, slot: i64, frame: f64) -> Result<CueI
     Ok(CueInfo { id, frame, role: "hotcue".into(), label: Some(format!("Hot cue {}", slot + 1)), score: None, origin: "user".into(), protected: true, hotcue_slot: Some(slot) })
 }
 
+/// Memory cue (CDJ MEMORY): a user cue point without a hot-cue slot. Storing one at an existing memory cue's
+/// position (within 1 ms) returns that cue instead of duplicating it.
+pub fn add_memory_cue(db: &Db, asset_id: &str, frame: f64) -> Result<CueInfo> {
+    if !frame.is_finite() || frame < 0.0 { return Err(HostError::invalid("memory cue")); }
+    let row: Option<(Option<i64>, Option<i64>)> = db.conn.query_row("SELECT decoded_frames, source_rate FROM assets WHERE id=?1", [asset_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    let Some((frames, rate)) = row else { return Err(HostError::invalid("unknown track")) };
+    if let Some(f) = frames { if frame > f as f64 { return Err(HostError::invalid("memory cue beyond end")); } }
+    let tol = rate.unwrap_or(48000) as f64 / 1000.0;
+    let existing: Option<String> = db.conn.query_row(
+        "SELECT id FROM cues WHERE asset_id=?1 AND origin='user' AND role='memory' AND ABS(source_frame-?2) <= ?3",
+        params![asset_id, frame, tol], |r| r.get(0)).optional()?;
+    let label = Some("Memory".to_string());
+    if let Some(id) = existing {
+        return Ok(CueInfo { id, frame, role: "memory".into(), label, score: None, origin: "user".into(), protected: true, hotcue_slot: None });
+    }
+    let grid_id: Option<String> = db.conn.query_row("SELECT current_grid_id FROM asset_heads WHERE asset_id=?1", [asset_id], |r| r.get(0)).optional()?.flatten();
+    let id = new_id();
+    db.conn.execute("INSERT INTO cues(id, asset_id, analysis_id, grid_id, source_frame, role, label, origin, protected, hotcue_slot, created_at) VALUES (?1,?2,NULL,?3,?4,'memory','Memory','user',1,NULL,?5)",
+                    params![id, asset_id, grid_id, frame, now_utc()])?;
+    Ok(CueInfo { id, frame, role: "memory".into(), label, score: None, origin: "user".into(), protected: true, hotcue_slot: None })
+}
+
 pub fn delete_user_cue(db: &Db, cue_id: &str) -> Result<()> {
     let n = db.conn.execute("DELETE FROM cues WHERE id=?1 AND origin='user'", [cue_id])?;
     if n == 0 { return Err(HostError::invalid("only user cues can be deleted")); }

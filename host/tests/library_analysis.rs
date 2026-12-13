@@ -52,6 +52,13 @@ fn import_analyse_correct() {
     assert!(detail.waveform["bins"].as_f64().unwrap() > 1000.0);
     // user hot cue is protected and survives re-analysis
     let hc = analysis::set_hotcue(&d, &id, 0, 3000.0).unwrap();
+    // MEMORY stores a slot-less user cue once per position
+    let m1 = analysis::add_memory_cue(&d, &id, 9000.0).unwrap();
+    let m2 = analysis::add_memory_cue(&d, &id, 9010.0).unwrap();
+    assert_eq!(m1.id, m2.id, "same position stores one memory cue");
+    assert_eq!(m1.role, "memory");
+    assert!(m1.hotcue_slot.is_none());
+    assert!(analysis::add_memory_cue(&d, &id, -1.0).is_err());
     drop(d);
     let g2 = analysis::correct_grid(&db, &id, &g.id, analysis::GridOp::Shift { frames: 441.0 }).unwrap();
     assert_eq!(g2.status, "user_verified");

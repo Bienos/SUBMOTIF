@@ -113,6 +113,7 @@ export const api = {
   correctGrid: (id: string, base_grid_id: string, op: GridOp) => invoke<GridInfo>("correct_grid", { id, base_grid_id, op }),
   setHotcue: (id: string, slot: number, frame: number) => invoke<CueInfo>("set_hotcue", { id, slot, frame }),
   deleteCue: (cue_id: string) => invoke<void>("delete_cue", { cue_id }),
+  addMemoryCue: (id: string, frame: number) => invoke<CueInfo>("add_memory_cue", { id, frame }),
   listCrates: () => invoke<Crate[]>("list_crates"),
   createCrate: (name: string) => invoke<string>("create_crate", { name }),
   setCrateMembers: (crate_id: string, asset_ids: string[]) => invoke<void>("set_crate_members", { crate_id, asset_ids }),

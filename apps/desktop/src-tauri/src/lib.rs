@@ -100,6 +100,9 @@ fn set_hotcue(app: State<'_, App>, id: String, slot: i64, frame: f64) -> R<analy
 #[tauri::command(rename_all = "snake_case")]
 fn delete_cue(app: State<'_, App>, cue_id: String) -> R<()> { analysis::delete_user_cue(&app.db.lock().unwrap(), &cue_id) }
 
+#[tauri::command(rename_all = "snake_case")]
+fn add_memory_cue(app: State<'_, App>, id: String, frame: f64) -> R<analysis::CueInfo> { analysis::add_memory_cue(&app.db.lock().unwrap(), &id, frame) }
+
 #[tauri::command]
 fn list_crates(app: State<'_, App>) -> R<Vec<library::Crate>> { library::list_crates(&app.db.lock().unwrap()) }
 
@@ -678,7 +681,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            app_info, import_folder, list_tracks, track_detail, reanalyze, correct_grid, set_hotcue, delete_cue, list_crates, create_crate,
+            app_info, import_folder, list_tracks, track_detail, reanalyze, correct_grid, set_hotcue, delete_cue, add_memory_cue, list_crates, create_crate,
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
