@@ -59,7 +59,7 @@ export default function MidiPanel() {
   return (
     <section className="panel" aria-label="MIDI controllers">
       <h2 style={{ marginTop: 0 }}>MIDI controllers</h2>
-      {st && !st.available && <div className="notice warn">MIDI is not available: {st.error}</div>}
+      {st && !st.available && <div className="notice warn">{st.error}. The rest of the app works without MIDI; connect a controller and press Rescan.</div>}
       <div className="row">
         <span className="text2">Inputs: {st?.ports.length ? st.ports.join(", ") : "none connected"}</span>
         <button className="btn small" onClick={() => api.midiRescan().then(setSt)}>Rescan</button>

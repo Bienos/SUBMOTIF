@@ -12,7 +12,7 @@ Production build in progress on branch `claude/serene-wright-27agbu`. Verified o
 | 05 Transitions | DONE (2-deck: bass swap, blend, percussion-first, filter, breakdown). Loop-assisted NOT offered (seam validation not implemented) | rendered preview + measured gates in `set_maker.rs` |
 | 06 Set Maker | DONE (slice): beam search, anchors, duration window, journey corridors, independent validator, CAS revisions, locks + regenerate tail, undo, full WAV render | `planner.rs` oracle tests, `set_maker.rs` |
 | 07 UX | DONE (slice): Tauri app with Library/inspector/grid edit, Discover, Transition lab (render + audition), Set (brief, proposals, timeline, locks, regenerate, undo, WAV/cue/M3U export), Booth (2 decks + mixer on control registry), Learn, Settings (device, output routing, backup). Portable project export, relink UI, restore, WCAG audit NOT DONE | `VALIDATION/RESULTS/PHASE07.md`, E2E smoke 16/16, ADR-045 |
-| 08 Professional | IN PROGRESS: set/preview gain staging DONE; deck keylock DONE (time-stretch, latency-compensated, ≤0.02 cents, onsets ≤0.5 ms vs varispeed, RT-allocation-free); MIDI input + learn DONE (logic tested; no ports in VM); 4-deck UI, portable project, preferences, soak pending | `VALIDATION/RESULTS/PHASE08.md`, ADR-045 §8, ADR-046, ADR-047 |
+| 08 Professional | IN PROGRESS: set/preview gain staging DONE; deck keylock DONE (time-stretch, latency-compensated, ≤0.02 cents, onsets ≤0.5 ms vs varispeed, RT-allocation-free); MIDI input + learn DONE (logic tested; no ports in VM); 4-deck Booth DONE; portable project export/import DONE (bit-identical re-render); backup restore, preferences, long-set soak pending | `VALIDATION/RESULTS/PHASE08.md`, ADR-045 §8, ADR-046, ADR-047, ADR-048 |
 
 Engine fix this session: denormal flush-to-zero guard in `Engine::process` (offline set render 66 s → 6 s for 8.4 min; also protects live callback from CPU spikes).
 
@@ -25,7 +25,7 @@ Real audio device routing/latency/hotplug and MIDI ports (no hardware), macOS bu
 - Keylock priming costs ≈2.3 ms of callback time per deck start/jump (VM); use ≥256-frame buffers until measured on hardware. Sets/previews stay varispeed. Loop-assisted recipe not offered.
 - App icons are the Tauri template placeholders: replace before any release.
 - Vendored Signalsmith Stretch: recorded as 1.4.0 (a670068) but header constant reads 1.3.2 — reconcile in phase 09 SBOM.
-- Portable project export, missing-file relink UI and backup restore not built.
+- Missing-file relink UI and backup restore not built.
 
 ## Next action
-Phase 08 (`BUILD_PHASES/08_PROFESSIONAL.md`): 4-deck UI, preferences; then portable project export + restore. See `SESSION_HANDOVER.md`.
+Phase 08 (`BUILD_PHASES/08_PROFESSIONAL.md`): backup restore (DB03), long-set soak/memory (F14), preferences (F15). See `SESSION_HANDOVER.md`.

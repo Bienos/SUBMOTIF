@@ -1,21 +1,26 @@
+note: document.visibilityState = visible (hidden => WebKit throttles timers under Xvfb)
 PASS app starts on Library with empty state
 PASS analyser available  [submotif-engine 0.1.0 (dsp rev 1)]
 PASS import adds fixtures  [{"scanned": 6, "added": 6, "duplicates": 0, "relinked": 0, "unsupported": 0, "errors": 0}]
-PASS background analysis completes  [5.1s]
+PASS background analysis completes  [5.2s]
 PASS library table shows BPM and key
 PASS inspector shows grid tools and marker
 PASS grid correction creates verified revision
-PASS rendered preview plays  [pos 7.41s]
+PASS rendered preview plays  [pos 7.42s]
 PASS accepted set is a new revision  [4 tracks, 504s]
 PASS lock recorded
 PASS regenerate keeps locked opening
 PASS undo moves head back
 PASS full set renders and passes gates  [504s peak -1.44 dBFS]
 PASS cue sheet exported
-PASS deck plays on engine clock  [1.51s advanced]
+PASS portable project exports and re-imports as a new project  [4 tracks, 1119183 bytes, locks re-hashed 1]
+PASS malformed project file refused  [import_project: {'retryable': False, 'code': 'invalid_input', 'message': 'not a ]
+PASS deck plays on engine clock  [1.50s advanced]
 PASS key lock engages on a playing deck  [150 ms look-ahead]
+PASS 4-deck Booth: deck 3 loads and plays  [Delta]
 PASS MIDI status is reported honestly  [MIDI unavailable: MIDI support could not be initialized]
 PASS MIDI learn arms and cancels
 PASS Booth knobs show host values after navigating away and back  [host -2.15 ui -2.15]
+PASS notifications expire on their own
 PASS no uncaught UI errors
-20 passed, 0 failed
+24 passed, 0 failed

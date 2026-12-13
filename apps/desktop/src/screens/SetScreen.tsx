@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { save } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { api, Brief, Candidate, Crate, errText, fmtTime, PlanView, Preview, ProjectInfo, ProjectView, Proposal, RECIPE_NAMES, TrackSummary } from "../api";
 import { useApp } from "../ctx";
@@ -30,6 +30,15 @@ export default function SetScreen() {
         </form>
         {projects.map((p) => <button key={p.id} className="btn" aria-pressed={p.id === pid} style={{ width: "100%", textAlign: "left", marginBottom: 4 }} onClick={() => setPid(p.id)}>{p.name}</button>)}
         {projects.length === 0 && <p className="muted">Create a project to plan a set.</p>}
+        <button className="btn small" style={{ marginTop: 8 }} onClick={async () => {
+          const path = await open({ multiple: false, directory: false, filters: [{ name: "SUBMOTIF project", extensions: ["submotif"] }] });
+          if (typeof path !== "string") return;
+          try {
+            const r = await api.importProject(path);
+            await refresh(); setPid(r.project_id);
+            notify(`Imported “${r.name}” (${r.tracks} tracks)${r.locks_rehashed ? ` · ${r.locks_rehashed} lock(s) kept and re-checked for this library` : ""}`);
+          } catch (x) { notify(errText(x), "err"); }
+        }}>Import project file…</button>
       </aside>
       {pid ? <Project key={pid} id={pid} /> : <div className="empty">No project selected.</div>}
     </div>
@@ -94,9 +103,9 @@ function Project({ id }: { id: string }) {
     } catch (e) { notify(errText(e), "err"); }
     setBusy(null);
   };
-  const exportFile = async (kind: "wav" | "cue_sheet" | "m3u") => {
+  const exportFile = async (kind: "wav" | "cue_sheet" | "m3u" | "project") => {
     if (!snap) return;
-    const ext = kind === "wav" ? "wav" : kind === "m3u" ? "m3u" : "txt";
+    const ext = kind === "wav" ? "wav" : kind === "m3u" ? "m3u" : kind === "project" ? "submotif" : "txt";
     const dest = await save({ defaultPath: `${snap.name}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
     if (!dest) return;
     try {
@@ -104,7 +113,7 @@ function Project({ id }: { id: string }) {
         setProgress(0);
         const r = await api.renderSet(id, dest);
         notify(`Rendered ${fmtTime(r.frames / snap.project_rate_hz)} · peak ${r.peak_dbfs.toFixed(2)} dBFS · ${r.status === "full_render_verified" ? "passed gates" : "FAILED gates: " + r.issues.map((i) => i.message).join("; ")}`, r.status === "full_render_verified" ? "ok" : "err");
-      } else { await api.exportText(id, kind, dest); notify("Exported"); }
+      } else { await api.exportText(id, kind, dest); notify(kind === "project" ? "Project file exported (track identities only — no audio is included)" : "Exported"); }
     } catch (e) { notify(errText(e), "err"); }
     setProgress(null);
   };
@@ -127,6 +136,7 @@ function Project({ id }: { id: string }) {
         <button className="btn" disabled={!pv.revisions.find((r) => r.id === pv.revision_id)?.parent_id} onClick={() => api.undo(id, pv.revision_id).then(load).catch((e) => notify(errText(e), "err"))}>Undo</button>
         <button className="btn" disabled={!snap.placements.length} onClick={() => exportFile("cue_sheet")}>Cue sheet…</button>
         <button className="btn" disabled={!snap.placements.length} onClick={() => exportFile("m3u")}>Playlist…</button>
+        <button className="btn" onClick={() => exportFile("project")} title="Portable project file for another SUBMOTIF library (no audio)">Project file…</button>
         <button className="btn primary" disabled={!snap.placements.length || progress != null} onClick={() => exportFile("wav")}>Render WAV…</button>
         {progress != null && <><div className="progress" style={{ width: 120 }}><span style={{ width: `${progress * 100}%` }} /></div><button className="btn small" onClick={() => api.cancelRender()}>Cancel</button></>}
       </div>

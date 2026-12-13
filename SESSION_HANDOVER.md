@@ -24,5 +24,5 @@ See STATUS.md "Known issues" and "Blocked".
 
 ## Next exact action
 Done in phase 08 so far: set gain staging (ADR-045 §8), deck keylock (ADR-046, 23/23 engine tests).
-MIDI input + learn (ADR-047, midir approved by the user). Next: 4-deck Booth layout;
-portable project export/restore; long-set soak (2 h render + memory).
+MIDI input + learn (ADR-047, midir approved by the user), 4-deck Booth, portable projects (ADR-048).
+Next: backup restore (DB03); long-set soak (2 h render + memory, F14); preferences/profiles (F15).

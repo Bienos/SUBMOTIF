@@ -148,5 +148,38 @@ fn set_maker_end_to_end() {
     for (k, w) in data.chunks(win * 2).enumerate() { let e = w.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / w.len() as f64; let db = 10.0 * (e + 1e-20).log10(); if db < -45.0 { eprintln!("quiet window at {:.1}s: {db:.1} dB (len {})", k as f64 * 0.5, w.len() / 2); } worst = worst.min(db); }
     eprintln!("quietest 0.5 s window {worst:.1} dB");
     assert!(worst > -45.0, "unexpected gap in rendered set");
+
+    // portable project: lock the opening, export, import into another library, render identically
+    let (pid_rev, mut locked) = { let d = db.lock().unwrap(); project::head(&d, &pid).unwrap() };
+    let first_two: Vec<String> = locked.placements.iter().take(2).map(|p| p.id.clone()).collect();
+    project::add_lock(&mut locked, first_two).unwrap();
+    { let d = db.lock().unwrap(); project::commit(&d, &pid, Some(&pid_rev), &locked, "user", "lock").unwrap(); }
+    let text = project::export_portable(&db.lock().unwrap(), &pid).unwrap();
+    assert!(text.contains("\"format\": \"submotif-project\"") && !text.contains("RIFF"));
+    // a library without these tracks refuses and imports nothing
+    let empty = Db::open(&dir.join("data-empty")).unwrap();
+    let e = project::import_portable(&empty, &text).unwrap_err();
+    assert_eq!(e.code, "missing_tracks", "{}", e.message);
+    assert!(project::list(&empty).unwrap().is_empty());
+    assert!(project::import_portable(&empty, "{\"format\":\"other\"}").is_err());
+    // a second library with the same audio imports, remaps ids and keeps the lock (re-hashed, reported)
+    let db2 = Db::open(&dir.join("data2")).unwrap();
+    let rep2 = library::import_path(&db2, &music).unwrap();
+    let db2 = Mutex::new(db2);
+    for id in &rep2.added { analysis::analyze_asset(&db2, id, None).unwrap(); }
+    let imp = project::import_portable(&db2.lock().unwrap(), &text).unwrap();
+    eprintln!("portable import: {imp:?}");
+    assert_eq!(imp.tracks, locked.placements.len());
+    let (_, s2) = project::head(&db2.lock().unwrap(), &imp.project_id).unwrap();
+    assert_eq!(s2.locks.len(), locked.locks.len());
+    assert!(imp.locks_rehashed >= 1 && imp.locks_rehashed == s2.locks.len(), "asset ids differ between libraries, so every lock is re-hashed and reported");
+    assert!(s2.placements.iter().all(|p| rep2.added.contains(&p.asset_id)));
+    let models2 = TrackModel::load_all_ready(&db2.lock().unwrap()).unwrap();
+    let wav2 = dir.join("set-imported.wav");
+    let rr2 = project::render_wav(&db2, &s2, &models2, &wav2, &|_| {}, &|| false).unwrap();
+    assert_eq!(rr2.status, "full_render_verified");
+    let h1 = submotif_host::util::sha256_bytes(&std::fs::read(&wav).unwrap());
+    let h2 = submotif_host::util::sha256_bytes(&std::fs::read(&wav2).unwrap());
+    assert_eq!(h1, h2, "imported project renders bit-identical audio");
     std::fs::remove_dir_all(&dir).ok();
 }

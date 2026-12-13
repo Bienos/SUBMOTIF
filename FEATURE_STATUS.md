@@ -14,9 +14,9 @@ Verification is on Linux with synthetic fixtures and the null audio device unles
 | F08 | Set generation, duration, anchors, alternatives | verified (slice) | planner oracle tests, E2E | constant master tempo (ADR-045) |
 | F09 | Lock, regenerate, undo, immutable revisions | verified | `set_maker.rs`, E2E | — |
 | F10 | Library/timeline/lab/booth shared state | implemented, smoke-verified | E2E 16/16 | no focus views; WCAG audit not run |
-| F11 | Projects, backup, exports | in progress | WAV/cue sheet/M3U/backup | portable project + restore missing |
+| F11 | Projects, backup, exports | in progress | WAV/cue sheet/M3U/backup; portable project verified (ADR-048, bit-identical re-render) | backup restore missing |
 | F12 | Contextual learning | implemented unverified | Learn screen | audible examples link to Lab, no user test |
-| F13 | Keylock, MIDI, 4 decks | in progress: keylock verified (engine + UI); MIDI input/learn implemented, logic verified, ports BLOCKED (no hardware); engine supports 4 decks, UI shows 2 | engine_tests keylock_*, midi::tests, tests/live.rs, ADR-046/047 | AE08 listening not run; no LED feedback/jog |
+| F13 | Keylock, MIDI, 4 decks | in progress: keylock verified (engine + UI); MIDI input/learn implemented, logic verified, ports BLOCKED (no hardware); 4-deck Booth verified in E2E | engine_tests keylock_*, midi::tests, tests/live.rs, ADR-046/047 | AE08 listening not run; no LED feedback/jog |
 | F14 | Long-form 2–6 h reliability | in progress | `ae05` 6 h drift test | no long set E2E |
 | F15 | Profiles/preferences | not started | — | — |
 | F16 | 3–4 deck layering, partners | not started | — | — |

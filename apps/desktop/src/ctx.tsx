@@ -19,12 +19,14 @@ export function useTelemetry(hz = 20): Telemetry | null {
   const busy = useRef(false);
   useEffect(() => {
     let alive = true;
-    const id = setInterval(async () => {
+    const tick = async () => {
       if (busy.current) return;
       busy.current = true;
       try { const v = await api.telemetry(); if (alive) setT(v); } catch { /* engine unavailable: keep last */ }
       busy.current = false;
-    }, 1000 / hz);
+    };
+    tick();  // first values immediately, not one interval later
+    const id = setInterval(tick, 1000 / hz);
     return () => { alive = false; clearInterval(id); };
   }, [hz]);
   return t;

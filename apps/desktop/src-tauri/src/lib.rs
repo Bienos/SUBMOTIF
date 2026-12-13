@@ -298,6 +298,7 @@ fn export_text(app: State<'_, App>, project_id: String, kind: String, dest: Stri
     let (text, exts): (String, &[&str]) = match kind.as_str() {
         "cue_sheet" => (project::cue_sheet(&snap), &["txt"]),
         "m3u" => (project::m3u(&d, &snap)?, &["m3u", "m3u8"]),
+        "project" => (project::export_portable(&d, &project_id)?, &["submotif"]),
         _ => return Err(HostError::invalid("export kind")),
     };
     let p = export_path(&dest, exts)?;
@@ -305,6 +306,17 @@ fn export_text(app: State<'_, App>, project_id: String, kind: String, dest: Stri
     std::fs::write(&tmp, text)?;
     std::fs::rename(&tmp, &p)?;
     Ok(())
+}
+
+/// Imports a portable project chosen with the open dialog (validated path, size cap, no audio inside).
+#[tauri::command(rename_all = "snake_case")]
+fn import_project(app: State<'_, App>, path: String) -> R<project::PortableImport> {
+    let p = PathBuf::from(&path);
+    let ext = p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
+    if !p.is_absolute() || !p.is_file() || ext != "submotif" { return Err(HostError::invalid("choose a .submotif project file with the dialog")); }
+    if std::fs::metadata(&p)?.len() > 16 * 1024 * 1024 { return Err(HostError::invalid("project file is too large")); }
+    let text = std::fs::read_to_string(&p).map_err(|_| HostError::invalid("project file is not readable text"))?;
+    project::import_portable(&app.db.lock().unwrap(), &text)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -484,7 +496,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

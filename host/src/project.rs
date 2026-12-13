@@ -242,3 +242,90 @@ pub fn render_wav(db: &Mutex<Db>, s: &Snapshot, models: &[TrackModel], dest: &st
     let status = if schedule::has_errors(&gates) { "failed_gate" } else { "full_render_verified" };
     Ok(RenderReport { path: dest.to_string_lossy().into_owned(), frames: n, peak_dbfs: 20.0 * (peak.max(1e-9) as f64).log10(), clipped_samples: clipped, nonfinite_samples: nonfinite, status, issues: gates })
 }
+
+// ------------------------------------------------------------------ portable projects
+
+/// A project file that travels between libraries: the head snapshot plus the identity (sha256) of
+/// every track it uses. It never contains audio. Importing remaps tracks by content hash.
+pub const PORTABLE_FORMAT: &str = "submotif-project";
+pub const PORTABLE_SCHEMA: u32 = 1;
+const PORTABLE_MAX_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PortableAsset { pub sha256: String, pub title: String, pub artist: Option<String> }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Portable {
+    pub format: String,
+    pub schema: u32,
+    pub exported_at: String,
+    pub engine: String,
+    pub snapshot: Snapshot,
+    pub assets: Vec<PortableAsset>,
+}
+
+pub fn export_portable(db: &Db, project_id: &str) -> Result<String> {
+    let (_, snap) = head(db, project_id)?;
+    let mut assets: Vec<PortableAsset> = Vec::new();
+    for p in &snap.placements {
+        if assets.iter().any(|a| a.sha256 == p.sha256) { continue; }
+        let artist: Option<String> = db.conn.query_row("SELECT artist FROM assets WHERE id=?1", [&p.asset_id], |r| r.get(0)).optional()?.flatten();
+        assets.push(PortableAsset { sha256: p.sha256.clone(), title: p.title.clone(), artist });
+    }
+    let doc = Portable { format: PORTABLE_FORMAT.into(), schema: PORTABLE_SCHEMA, exported_at: now_utc(), engine: crate::engine::engine_version(), snapshot: snap, assets };
+    serde_json::to_string_pretty(&doc).map_err(|e| HostError::new("internal", e.to_string()))
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PortableImport { pub project_id: String, pub revision_id: String, pub name: String, pub tracks: usize, pub locks_rehashed: usize }
+
+/// Imports a portable project as a NEW project. Refuses (importing nothing) if any track is missing
+/// from this library, listing the missing titles. Locks are kept; their protected hashes are
+/// recomputed because library-local ids change — reported in the result, never silent.
+pub fn import_portable(db: &Db, text: &str) -> Result<PortableImport> {
+    if text.len() > PORTABLE_MAX_BYTES { return Err(HostError::invalid("project file is too large")); }
+    let doc: Portable = serde_json::from_str(text).map_err(|e| HostError::invalid(format!("not a SUBMOTIF project file ({e})")))?;
+    if doc.format != PORTABLE_FORMAT { return Err(HostError::invalid("not a SUBMOTIF project file")); }
+    if doc.schema > PORTABLE_SCHEMA || doc.snapshot.schema_version > SCHEMA_VERSION {
+        return Err(HostError::new("unsupported", "project file was written by a newer version"));
+    }
+    let mut snap = doc.snapshot;
+    if snap.placements.len() > 1000 || snap.schedule.automation.len() > 2_000_000 { return Err(HostError::invalid("project file is implausibly large")); }
+    let name = snap.name.trim().to_string();
+    if name.is_empty() || name.len() > 200 { return Err(HostError::invalid("project name")); }
+    // remap content hashes -> local asset ids (ready assets only)
+    let mut map: HashMap<String, String> = HashMap::new();
+    let mut missing = Vec::new();
+    for p in &snap.placements {
+        if map.contains_key(&p.sha256) { continue; }
+        if p.sha256.len() != 64 || !p.sha256.bytes().all(|b| b.is_ascii_hexdigit()) { return Err(HostError::invalid("bad track identity in project file")); }
+        let id: Option<String> = db.conn.query_row("SELECT id FROM assets WHERE sha256=?1 AND status='ready' ORDER BY created_at LIMIT 1", [&p.sha256], |r| r.get(0)).optional()?;
+        match id { Some(id) => { map.insert(p.sha256.clone(), id); } None => missing.push(p.title.clone()) }
+    }
+    if !missing.is_empty() {
+        missing.dedup();
+        return Err(HostError::new("missing_tracks", format!("nothing imported: {} track(s) are not in this library (import the same audio files first): {}", missing.len(), missing.join(", "))));
+    }
+    let old_ids: HashMap<String, String> = snap.placements.iter().map(|p| (p.asset_id.clone(), map[&p.sha256].clone())).collect();
+    for p in &mut snap.placements {
+        p.asset_id = map[&p.sha256].clone();
+        p.grid_id = None;       // planned on the exporter's grid; source frames are exact because the audio hash matches
+        p.analysis_id = None;
+    }
+    for sg in &mut snap.schedule.segments {
+        sg.asset_id = old_ids.get(&sg.asset_id).cloned().ok_or_else(|| HostError::invalid("schedule references a track that is not placed"))?;
+    }
+    let mut rehashed = 0;
+    for i in 0..snap.locks.len() {
+        let ids = snap.locks[i].placement_ids.clone();
+        let h = lock_hash(&snap, &ids).ok_or_else(|| HostError::invalid("lock references a missing placement"))?;
+        if h != snap.locks[i].protected_hash { rehashed += 1; }
+        snap.locks[i].protected_hash = h;
+    }
+    let (project_id, base) = create(db, &name, snap.project_rate_hz)?;
+    snap.project_id = project_id.clone();
+    snap.render_status = "imported_unverified".into();
+    let tracks = snap.placements.len();
+    let revision_id = commit(db, &project_id, Some(&base), &snap, "user", "import portable project")?;
+    Ok(PortableImport { project_id, revision_id, name, tracks, locks_rehashed: rehashed })
+}

@@ -182,8 +182,10 @@ function Inspector({ id, onChanged, go }: { id: string; onChanged: () => void; g
       </tbody></table>
       <h3>Use</h3>
       <div className="row">
-        <button className="btn" onClick={() => api.loadDeck(0, id).then(() => notify("Loaded on deck 1")).catch((e) => notify(errText(e), "err"))}>Load deck 1</button>
-        <button className="btn" onClick={() => api.loadDeck(1, id).then(() => notify("Loaded on deck 2")).catch((e) => notify(errText(e), "err"))}>Load deck 2</button>
+        <span className="row" role="group" aria-label="Load to deck" style={{ gap: 4 }}><span className="text2">Load to deck</span>
+          {Array.from({ length: localStorage.getItem("booth.decks") === "4" ? 4 : 2 }, (_, k) =>
+            <button key={k} className="btn small" aria-label={`Load deck ${k + 1}`} onClick={() => api.loadDeck(k, id).then(() => notify(`Loaded on deck ${k + 1}`)).catch((e) => notify(errText(e), "err"))}>{k + 1}</button>)}
+        </span>
         <button className="btn" onClick={() => go("lab", { from: id })}>Mix out of this…</button>
         <button className="btn" onClick={() => api.similar(id, 6).then(setSim).catch((e) => notify(errText(e), "err"))}>Similar</button>
         <button className="btn" onClick={() => api.reanalyze(id).then(() => notify("Re-analysis queued")).catch((e) => notify(errText(e), "err"))}>Re-analyse</button>

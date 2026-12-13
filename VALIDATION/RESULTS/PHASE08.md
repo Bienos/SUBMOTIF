@@ -34,5 +34,13 @@ E2E smoke 20/20: MIDI status reported honestly ("MIDI unavailable: MIDI support 
 navigating away and back. Defect found and fixed: `midi_status` self-deadlocked the main thread (two
 mutex guards alive in one struct expression).
 
+## 4-deck Booth and portable projects
+E2E smoke **24/24** (`phase07_e2e_smoke.txt`): 4-deck layout, deck 3 loads and plays through the same
+registry/transport; portable project export → re-import as a new project; malformed file refused;
+toasts expire (check added after a mistaken timer-throttling hypothesis — WebView reports `visible`).
+UX fixes: toasts no longer block clicks (click-through, click to dismiss), compact "Load to deck 1–4".
+`host/tests/set_maker.rs` portable round trip: missing tracks → nothing imported; second library →
+locks kept and re-hashed (2, reported); imported project's full render sha256 equals the original.
+
 NOT RUN / BLOCKED: AE08 keylock listening comparison, real-device callback timing (PERF01–05), MIDI ports/latency (no hardware),
 2 h/6 h soak.
