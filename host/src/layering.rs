@@ -32,7 +32,14 @@ pub struct Layer {
     pub complement: f64,
     pub risk: f64,
     pub reasons: Vec<String>,
+    /// "solo" (over one playing track) or "bridge" (carried across a transition)
+    #[serde(default = "solo_kind")]
+    pub kind: String,
+    /// bridge only: the incoming main track the layer carries into
+    #[serde(default)]
+    pub bridge_to: Option<String>,
 }
+fn solo_kind() -> String { "solo".into() }
 
 #[derive(Debug, Clone, Copy)]
 pub struct LayerOptions { pub max_decks: u16, pub max_layers: usize, pub max_rate_change: f64, pub master_bpm: f64 }
@@ -87,8 +94,8 @@ fn assess(base: &TrackModel, bb: (i64, i64), lay: &TrackModel, lb: (i64, i64), r
     Some((complement, risk, col, why))
 }
 
-/// Adds layers on decks 3..max_decks over solo spans of `sched` (built by the planner). `used` are the
-/// main-sequence asset ids (never layered over themselves). Returns the layers added.
+/// Adds layers on decks 3..max_decks over solo spans of `sched` (built by the planner). `used` are ids
+/// never used as layers: the main-sequence tracks and anything the brief excludes. Returns the layers added.
 pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], o: LayerOptions) -> Vec<Layer> {
     if o.max_decks <= 2 { return vec![]; }
     let fs = sched.rate_hz as f64;
@@ -96,7 +103,13 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
     let find = |id: &str| models.iter().find(|m| m.id == id);
     let mut out: Vec<Layer> = Vec::new();
     let mut taken: Vec<String> = used.to_vec();
-    let mut deck_free_at = [0i64; 4];
+    let mut busy: [Vec<(i64, i64)>; 4] = Default::default();
+    // bridges first: continuity matters most where the foundation changes hands
+    for b in bridges(models, &main, &taken, o, fs) {
+        if out.len() >= o.max_layers { break; }
+        if taken.contains(&b.asset_id) { continue; }
+        place(models, sched, &mut out, &mut busy, &mut taken, b, o, fs);
+    }
     for (gi, g) in main.iter().enumerate() {
         if out.len() >= o.max_layers { break; }
         let Some(base) = find(&g.asset_id) else { continue };
@@ -117,11 +130,7 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
         let mut best: Option<(f64, Layer)> = None;
         for lay in models {
             if taken.contains(&lay.id) || !lay.grid_qualified() || lay.groove.is_none() { continue; }
-            // a stem never doubles its own source, and only one stem per source track per set
-            if let Some(src) = &lay.stem_of {
-                let same_source_layered = out.iter().any(|l| find(&l.asset_id).is_some_and(|m| m.stem_of.as_ref() == Some(src)));
-                if *src == base.id || same_source_layered { continue; }
-            }
+            if lay.stem_of.as_ref() == Some(&base.id) { continue; }
             let Some(bpm) = lay.bpm else { continue };
             let rate = o.master_bpm / bpm;
             if (rate - 1.0).abs() > o.max_rate_change + 1e-9 { continue; }
@@ -139,27 +148,107 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
                 best = Some((value, Layer {
                     segment_id: String::new(), deck: 0, asset_id: lay.id.clone(), sha256: lay.sha256.clone(), title: lay.title.clone(), over_asset_id: base.id.clone(),
                     source_bar: sb, bars: len, out_start, out_end, gain_db: LAYER_GAIN_DB, mid_cut_db, complement, risk, reasons,
+                    kind: solo_kind(), bridge_to: None,
                 }));
             }
         }
-        let Some((_, mut l)) = best else { continue };
-        let Some(deck) = (2..o.max_decks.min(4)).find(|&d| deck_free_at[d as usize] <= l.out_start) else { continue };
-        let lay = find(&l.asset_id).unwrap();
-        l.deck = deck;
-        l.segment_id = format!("l{}", out.len());
-        let src0 = lay.bar_frame(l.source_bar).unwrap();
-        sched.segments.push(DeckSegment {
-            id: l.segment_id.clone(), deck, asset_id: lay.id.clone(), source_start: src0,
-            source_end: lay.bar_frame(l.source_bar + l.bars).unwrap(), source_rate: lay.sample_rate,
-            out_start: l.out_start, out_end: l.out_end, rate: o.master_bpm / lay.bpm.unwrap(),
-        });
-        apply_automation(&mut sched.automation, &l, lay, fs);
-        deck_free_at[deck as usize] = l.out_end;
-        sched.total_frames = sched.total_frames.max(l.out_end);
-        taken.push(l.asset_id.clone());
-        out.push(l);
+        let Some((_, l)) = best else { continue };
+        place(models, sched, &mut out, &mut busy, &mut taken, l, o, fs);
     }
+    // a solo layer added after a bridge may have been appended out of time order
+    out.sort_by_key(|l| l.out_start);
     sched.automation.sort_by_key(|a| a.frame);
+    out
+}
+
+/// Puts a chosen layer on the first free extra deck (if any) and writes its segment and automation.
+fn place(models: &[TrackModel], sched: &mut Schedule, out: &mut Vec<Layer>, busy: &mut [Vec<(i64, i64)>; 4], taken: &mut Vec<String>, mut l: Layer, o: LayerOptions, fs: f64) {
+    let free = |d: u16| busy[d as usize].iter().all(|&(a, b)| l.out_end <= a || l.out_start >= b);
+    let Some(deck) = (2..o.max_decks.min(4)).find(|&d| free(d)) else { return };
+    let Some(lay) = models.iter().find(|m| m.id == l.asset_id) else { return };
+    // a stem never doubles its own source, and only one stem per source track per set
+    if let Some(src) = &lay.stem_of {
+        let same_source = out.iter().any(|x| models.iter().any(|m| m.id == x.asset_id && m.stem_of.as_ref() == Some(src)));
+        if *src == l.over_asset_id || l.bridge_to.as_ref() == Some(src) || same_source { return; }
+    }
+    l.deck = deck;
+    l.segment_id = format!("l{}", out.len());
+    let (Some(src0), Some(src1)) = (lay.bar_frame(l.source_bar), lay.bar_frame(l.source_bar + l.bars)) else { return };
+    sched.segments.push(DeckSegment {
+        id: l.segment_id.clone(), deck, asset_id: lay.id.clone(), source_start: src0, source_end: src1, source_rate: lay.sample_rate,
+        out_start: l.out_start, out_end: l.out_end, rate: o.master_bpm / lay.bpm.unwrap(),
+    });
+    apply_automation(&mut sched.automation, &l, lay, fs);
+    busy[deck as usize].push((l.out_start, l.out_end));
+    sched.total_frames = sched.total_frames.max(l.out_end);
+    taken.push(l.asset_id.clone());
+    out.push(l);
+}
+
+fn cosine16(a: &[f64; 16], b: &[f64; 16]) -> f64 {
+    let (mut d, mut x, mut y) = (0.0, 0.0, 0.0);
+    for i in 0..16 { d += a[i] * b[i]; x += a[i] * a[i]; y += b[i] * b[i]; }
+    if x > 1e-12 && y > 1e-12 { d / (x * y).sqrt() } else { 1.0 }
+}
+
+const BRIDGE_PAD_BARS: i64 = 8;
+
+/// Bridge candidates: for each handover whose two tracks have different upper-percussion patterns, the
+/// best layer that complements *both* sides, from 8 bars before the overlap to 8 bars after it. The model
+/// reading: a pattern that carries through while the foundation changes hands gives continuity.
+fn bridges(models: &[TrackModel], main: &[DeckSegment], taken: &[String], o: LayerOptions, fs: f64) -> Vec<Layer> {
+    let find = |id: &str| models.iter().find(|m| m.id == id);
+    let mut out = Vec::new();
+    for w in main.windows(2) {
+        let (g, h) = (&w[0], &w[1]);
+        let (Some(a), Some(b)) = (find(&g.asset_id), find(&h.asset_id)) else { continue };
+        if a.groove.is_none() || b.groove.is_none() || g.out_end <= h.out_start { continue; }
+        let a_out = |k: i64| a.bar_frame(k).map(|f| out_frame(g, f, fs));
+        let b_out = |k: i64| b.bar_frame(k).map(|f| out_frame(h, f, fs));
+        // overlap in each track's bars
+        let Some(ka0) = (0..a.bar_count()).find(|&k| a_out(k).is_some_and(|f| f >= h.out_start as f64 - 1.0)) else { continue };
+        let Some(kb0) = (0..b.bar_count()).find(|&k| b_out(k).is_some_and(|f| f >= h.out_start as f64 - 1.0)) else { continue };
+        let n = (ka0..a.bar_count()).take_while(|&k| a_out(k).is_some_and(|f| f < g.out_end as f64 - 1.0)).count() as i64;
+        let len = BRIDGE_PAD_BARS + n + BRIDGE_PAD_BARS;
+        if n < 4 || len > 64 || ka0 - BRIDGE_PAD_BARS < 0 { continue; }
+        // the bridge must start while the outgoing plays alone and end inside the incoming's segment
+        let (Some(start), Some(end_b)) = (a_out(ka0 - BRIDGE_PAD_BARS), b_out(kb0 + n + BRIDGE_PAD_BARS)) else { continue };
+        if start < g.out_start as f64 || end_b > h.out_end as f64 { continue; }
+        // only where the upper groove changes across the handover
+        let (Some(pa), Some(pb)) = (mean_rows(&a.bars.accent_high, ka0 - BRIDGE_PAD_BARS, ka0), mean_rows(&b.bars.accent_high, kb0 + n, kb0 + n + BRIDGE_PAD_BARS)) else { continue };
+        let change = cosine16(&pa, &pb);
+        if change >= 0.7 { continue; }
+        let mut best: Option<(f64, Layer)> = None;
+        for lay in models {
+            if taken.contains(&lay.id) || lay.id == a.id || lay.id == b.id || !lay.grid_qualified() || lay.groove.is_none() { continue; }
+            let Some(bpm) = lay.bpm else { continue };
+            let rate = o.master_bpm / bpm;
+            if (rate - 1.0).abs() > o.max_rate_change + 1e-9 { continue; }
+            let mut starts: Vec<i64> = lay.passages.iter().filter(|p| p.percussion.max(p.texture) >= 0.5).flat_map(|p| [p.start_bar, p.start_bar + 8]).collect();
+            starts.sort(); starts.dedup();
+            for sb in starts.into_iter().filter(|&x| x >= 0 && x + len <= lay.bar_count()).take(6) {
+                let Some((ca, ra, cola, _)) = assess(a, (ka0 - BRIDGE_PAD_BARS, ka0 + n), lay, (sb, sb + BRIDGE_PAD_BARS + n), g.rate, rate) else { continue };
+                let Some((cb, rb, colb, _)) = assess(b, (kb0, kb0 + n + BRIDGE_PAD_BARS), lay, (sb + BRIDGE_PAD_BARS, sb + len), h.rate, rate) else { continue };
+                let (complement, risk) = (ca.min(cb), ra.max(rb));
+                if complement < 0.35 || risk > 0.45 { continue; }
+                let value = complement - risk;
+                if best.as_ref().is_some_and(|x| x.0 >= value) { continue; }
+                let (Some(s0), Some(s1)) = (lay.bar_frame(sb), lay.bar_frame(sb + len)) else { continue };
+                let out_start = start.round() as i64;
+                let out_end = out_start + ((s1 - s0) * fs / lay.sample_rate / rate).round() as i64;
+                let reasons = vec![
+                    format!("carries the upper groove across the handover (patterns of the two tracks agree only {:.0}%)", change.max(0.0) * 100.0),
+                    format!("complements both: {:.0}% with '{}', {:.0}% with '{}'", ca * 100.0, a.title, cb * 100.0, b.title),
+                ];
+                best = Some((value, Layer {
+                    segment_id: String::new(), deck: 0, asset_id: lay.id.clone(), sha256: lay.sha256.clone(), title: lay.title.clone(), over_asset_id: a.id.clone(),
+                    source_bar: sb, bars: len, out_start, out_end, gain_db: LAYER_GAIN_DB, mid_cut_db: if cola.max(colb) > 0.25 { -6.0 } else { 0.0 },
+                    complement, risk, reasons, kind: "bridge".into(), bridge_to: Some(b.id.clone()),
+                }));
+            }
+        }
+        if let Some((_, l)) = best { out.push(l); }
+    }
     out
 }
 

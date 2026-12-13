@@ -207,7 +207,8 @@ pub fn cue_sheet(s: &Snapshot) -> String {
         o.push_str("\nLayers (extra decks):\n");
         for l in &s.layers {
             let fs = s.project_rate_hz.max(1) as f64;
-            o.push_str(&format!("    {}–{}  {} on deck {} ({} bars from bar {}, {:+.0} dB, low cut{})\n", ts(l.out_start as f64 / fs), ts(l.out_end as f64 / fs),
+            let bridge = if l.kind == "bridge" { ", bridge across the transition" } else { "" };
+            o.push_str(&format!("    {}–{}  {} on deck {} ({} bars from bar {}, {:+.0} dB, low cut{}{bridge})\n", ts(l.out_start as f64 / fs), ts(l.out_end as f64 / fs),
                 l.title, l.deck + 1, l.bars, l.source_bar + 1, l.gain_db, if l.mid_cut_db < 0.0 { ", mid cut" } else { "" }));
         }
     }

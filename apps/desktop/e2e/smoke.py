@@ -266,7 +266,7 @@ try:
     pv3 = invoke("generate_set", {"project_id": pid, "base_rev": invoke("get_project", {"project_id": pid})["revision_id"],
                                   "brief": dict(brief, max_decks=3), "journey": "hypnotic"})
     c3 = pv3["result"]["candidates"][0] if pv3["result"]["candidates"] else None
-    check("three-deck brief plans validly (layers where they complement)", c3 is not None and not c3["issues"],
+    check("three-deck brief plans validly (layers where they complement, never avoided tracks)", c3 is not None and not c3["issues"] and all(l["asset_id"] != ids["Zeta"] for l in c3["layers"]),
           c3 and f"{len(c3['layers'])} layer(s): " + "; ".join(f"{l['title']} deck {l['deck'] + 1}" for l in c3["layers"]))
     shot("10-taste-profile")
     click("//section[@aria-label='Taste profile']//button[normalize-space()='Reset…']")

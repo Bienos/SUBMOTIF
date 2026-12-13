@@ -444,7 +444,9 @@ fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidat
     let mut sched = build_schedule(m, &steps, fs as u32)?;
     let decks = brief.max_decks.clamp(2, 4);
     let used: Vec<String> = steps.iter().map(|s| s.asset_id.clone()).collect();
-    let layers = crate::layering::add_layers(m, &mut sched, &used, crate::layering::LayerOptions {
+    // excluded tracks (explicit avoid, user exclusions) are never layer material either
+    let blocked: Vec<String> = used.iter().chain(brief.exclude.iter()).cloned().collect();
+    let layers = crate::layering::add_layers(m, &mut sched, &blocked, crate::layering::LayerOptions {
         max_decks: decks, max_layers: brief.max_layers, max_rate_change: brief.max_rate_change, master_bpm: cx.master });
     let frames: HashMap<String, f64> = m.iter().map(|t| (t.id.clone(), t.frames)).collect();
     let issues = schedule::validate(&sched, &frames, brief.max_rate_change, decks as usize);

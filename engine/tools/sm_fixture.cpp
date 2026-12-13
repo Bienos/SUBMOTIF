@@ -3,6 +3,8 @@
 // Usage: sm_fixture <out.wav> [--bpm 128] [--rate 44100] [--offset-ms 0] [--root 9]
 //                   [--minor 1] [--layout intro:16,groove:32,breakdown:16,groove:24,outro:16] [--seed 1]
 //                   [--style full|perc]   perc = kick-less percussion/texture tool (odd-16th shaker, rim, pads)
+//                   [--hats offbeat|sixteenths]   full style: open hat on the off-beat 8th (default) or on the
+//                   2nd and 4th sixteenths (a different upper groove over the same kick)
 // Writes <out.wav> (24-bit) and <out.wav>.truth.json.
 #include <cmath>
 #include <cstdio>
@@ -21,6 +23,7 @@ int main(int argc, char** argv) {
   double bpm = 128, offsetMs = 0;
   int rate = 44100, root = 9, minor = 1, seed = 1;
   std::string style = "full";
+  std::string hats = "offbeat";
   std::string layout = "intro:16,groove:32,breakdown:16,groove:24,outro:16";
   for (int i = 2; i + 1 < argc; i += 2) {
     std::string k = argv[i];
@@ -32,6 +35,7 @@ int main(int argc, char** argv) {
     else if (k == "--layout") layout = argv[i + 1];
     else if (k == "--seed") seed = std::atoi(argv[i + 1]);
     else if (k == "--style") style = argv[i + 1];
+    else if (k == "--hats") hats = argv[i + 1];
   }
   std::vector<Section> secs;
   for (size_t p = 0; p < layout.size();) {
@@ -137,7 +141,11 @@ int main(int argc, char** argv) {
           continue;
         }
         if (kick) addKick(at, 0.8f);
-        addHat(at + spb / 2, s.kind == "breakdown" ? 0.08f : 0.18f, (beat % 2) ? 0.3f : -0.3f);
+        if (hats == "sixteenths") {
+          for (int sx = 1; sx < 4; sx += 2) addHat(at + sx * spb / 4, s.kind == "breakdown" ? 0.06f : 0.14f, sx == 1 ? -0.3f : 0.3f);
+        } else {
+          addHat(at + spb / 2, s.kind == "breakdown" ? 0.08f : 0.18f, (beat % 2) ? 0.3f : -0.3f);
+        }
         if (full && (beat == 1 || beat == 3)) addClap(at, 0.25f);
         if (full) {
           for (int sx = 0; sx < 4; ++sx) {

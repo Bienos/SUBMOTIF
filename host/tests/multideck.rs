@@ -74,7 +74,7 @@ fn three_deck_plan_layers_complementary_percussion() {
         // inside a solo span: no main segment starts or ends within the layer window
         let main: Vec<_> = c3.schedule.segments.iter().filter(|g| g.deck < 2).collect();
         let active = |f: i64| main.iter().filter(|g| g.out_start <= f && f < g.out_end).count();
-        assert!((l.out_start..l.out_end).step_by(4800).all(|f| active(f) == 1), "layer only over a single playing track");
+        if l.kind == "solo" { assert!((l.out_start..l.out_end).step_by(4800).all(|f| active(f) == 1), "solo layer only over a single playing track"); }
     }
 
     // render both through the project path and compare the layer window
@@ -129,4 +129,54 @@ fn three_deck_plan_layers_complementary_percussion() {
     // both recipes manage level (headroom), so the contrast is clarity (band collision), not loudness
     eprintln!("bass lesson rendered low-band excess: blend {la:.2} dB, bass exchange {lb:.2} dB");
     assert!(la.is_finite() && lb.is_finite());
+}
+
+/// Three-deck transition: when the upper groove changes across a handover (off-beat hats → sixteenth hats),
+/// a percussion layer that complements both tracks is carried across the transition, and the set renders.
+#[test]
+fn bridge_layer_carries_groove_across_a_changing_handover() {
+    let dir = std::env::temp_dir().join(format!("submotif-bridge-{}", submotif_host::util::new_id()));
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup { fn drop(&mut self) { std::fs::remove_dir_all(&self.0).ok(); } }
+    let _c = Cleanup(dir.clone());
+    let music = dir.join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    for (n, a) in [("Fx - Eighths", vec!["--seed", "1"]), ("Fx - Sixteenths", vec!["--seed", "2", "--hats", "sixteenths"]),
+                   ("Tool - Shaker", vec!["--seed", "11", "--style", "perc"])] {
+        let out = music.join(format!("{n}.wav"));
+        assert!(std::process::Command::new(fixture_tool()).arg(&out).args(["--bpm", "127", "--root", "9", "--minor", "1"]).args(&a).stdout(std::process::Stdio::null()).status().unwrap().success());
+        std::fs::remove_file(music.join(format!("{n}.wav.truth.json"))).ok();
+    }
+    let db = Db::open(&dir.join("data")).unwrap();
+    let rep = library::import_path(&db, &music).unwrap();
+    let db = Mutex::new(db);
+    for id in &rep.added { analysis::analyze_asset(&db, id, None).unwrap(); }
+    let models = TrackModel::load_all_ready(&db.lock().unwrap()).unwrap();
+    let by = |t: &str| models.iter().find(|m| m.title.contains(t)).unwrap().id.clone();
+    let brief: planner::Brief = serde_json::from_value(serde_json::json!({
+        "duration_s": 300.0, "tolerance_s": 120.0, "pool": [by("Eighths"), by("Sixteenths")], "start": by("Eighths"), "end": by("Sixteenths"),
+        "master_bpm": null, "recipes": null, "alternatives": 1, "seed": 3, "max_decks": 3 })).unwrap();
+    let c = planner::plan(&models, &brief).unwrap().candidates.into_iter().next().expect("a plan");
+    eprintln!("layers: {:?}", c.layers.iter().map(|l| (&l.kind, &l.title, l.bars, l.complement, l.risk, &l.reasons)).collect::<Vec<_>>());
+    assert!(c.issues.is_empty(), "{:?}", c.issues);
+    let br = c.layers.iter().find(|l| l.kind == "bridge").expect("a bridge across the changing handover");
+    assert_eq!(br.over_asset_id, by("Eighths"));
+    assert_eq!(br.bridge_to.as_deref(), Some(by("Sixteenths").as_str()));
+    let inc = c.schedule.segments.iter().find(|g| g.deck < 2 && g.asset_id == by("Sixteenths")).unwrap();
+    let out = c.schedule.segments.iter().find(|g| g.deck < 2 && g.asset_id == by("Eighths")).unwrap();
+    assert!(br.out_start < inc.out_start && br.out_end > out.out_end, "spans the whole overlap with lead-in and tail");
+    // an excluded (avoided) track is never used as layer material
+    let mut ex = brief.clone();
+    ex.exclude = vec![by("Shaker")];
+    let c_ex = planner::plan(&models, &ex).unwrap().candidates.into_iter().next().unwrap();
+    assert!(c_ex.layers.iter().all(|l| l.asset_id != by("Shaker")), "excluded track layered: {:?}", c_ex.layers);
+    let d = db.lock().unwrap();
+    let (pid, _) = project::create(&d, "Bridge", 48000).unwrap();
+    let (_, empty) = project::head(&d, &pid).unwrap();
+    let s = project::snapshot_from_candidate(&empty, &c, &models, &brief);
+    drop(d);
+    let w = dir.join("bridge.wav");
+    let r = project::render_wav(&db, &s, &models, &w, &|_| {}, &|| false).unwrap();
+    eprintln!("bridge set render: {} peak {:.2} dBFS", r.status, r.peak_dbfs);
+    assert_eq!(r.status, "full_render_verified", "{:?}", r.issues);
 }

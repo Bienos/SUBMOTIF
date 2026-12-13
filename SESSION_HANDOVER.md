@@ -10,12 +10,12 @@ Phases 00–09 done earlier (qualified local Linux beta, ADR-044…050). Phase 1
 |---|---|---|---|
 | A1 | Analysis v2: groove, Bark spectra, recurrence, microtiming (analyser 0.2.0) | analyser fixtures 5/5 | real-music accuracy |
 | A2 | Masking, groove fit, tension, anticipation, novelty/development in estimates + planner (ADR-051) | models tests, 2 h soak | weights on real music |
-| A3 | 3–4 deck layering over solo spans (ADR-052) | multideck.rs render | listening |
+| A3 | 3–4 deck layering over solo spans + bridge layers across handovers (ADR-052, ADR-061) | multideck.rs renders | listening |
 | A4 | Generic EQ profiles: 4-band, 3-band LR4, classic shelving (ADR-053) | engine 25/25 | hardware feel |
 | A5 | Learned preferences, Bradley–Terry, hold-out gated (ADR-054) | learning tests | real users |
 | A6 | Capability registry, MusicBrainz identity, discovery modes, store links (ADR-055) | unit + opt-in live test | other providers need agreements |
-| A7 | Research-only Spleeter 4-stem separation in `experimental/`, SBOM release-exclusion guard (ADR-056) | reconstruction −299.8 dB, stems sensible on fixtures | quality on real music; counsel review |
-| A8 | A/B listening lessons from the user's library (ADR-057) | multideck.rs, smoke | learner test |
+| A7 | Research-only Spleeter 4-stem separation in `experimental/`, SBOM release-exclusion guard; stems as layer-only derived assets in `research-stems` builds (ADR-056, ADR-060) | reconstruction −299.8 dB, stems sensible on fixtures | quality on real music; counsel review |
+| A8 | Five A/B listening lessons from the user's library: bass, phrase, filter, groove, tempo (ADR-057) | multideck.rs, smoke | learner test |
 | A9 | Plain-language transition notes, accepted-set insight, getting-started (ADR-058) | smoke 39/39 | usability study |
 | A10 | Windows cross-build (engine, host, tests, desktop check), manual CI matrix (ADR-059) | cross-build OK | Windows/macOS runtime; CI not yet dispatched |
 
@@ -27,14 +27,15 @@ python3 -I engine/tests/analyzer_fixtures.py engine/build  # 5/5
 cd host && cargo test -q --lib                             # 23
 cargo test -q --test multideck --test set_maker --test security --test live --test library_analysis
 python3 tools/sbom.py                                      # 357 components, 0 blocked, research guard PASS
-# app smoke (Xvfb + tauri-driver): VALIDATION/RESULTS/PHASE07.md → 39/39 (phase07_e2e_smoke.txt)
+# app smoke (Xvfb + tauri-driver): VALIDATION/RESULTS/PHASE07.md → 40/40 (phase07_e2e_smoke.txt)
+cargo test -q --features research-stems --test stems      # research build: stems contract
 # research separation: experimental/README.md → a7_separation.txt
 ```
 
 ## Next exact actions
-1. Dispatch `.github/workflows/cross-platform.yml` on GitHub (Actions → cross-platform → Run workflow)
-   and fix whatever macOS/Windows report.
+1. Dispatch `.github/workflows/cross-platform.yml` on GitHub (Actions → cross-platform → Run workflow;
+   the session's attempt needed owner approval) and fix whatever macOS/Windows report.
 2. Owner/external: hardware qualification, macOS signing, counsel review (incl. Spleeter weights),
    provider agreements listed in ADR-055, listening/user studies — see COMMERCIAL/RELEASE_READINESS.md.
-3. Feasible software next: stems as derived assets behind a research flag (ADR-056 "Next"); 3-deck
-   transitions (not only layers); more lessons (tempo/keylock, filter, breakdown).
+3. Feasible software next: grid inheritance for stems from their source (stems are sample-aligned);
+   layer "partners" (two layers sharing a phrase); a breakdown-handover lesson.
