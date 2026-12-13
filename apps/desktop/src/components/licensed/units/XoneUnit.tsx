@@ -24,7 +24,7 @@ const MC = 314.6;                                   // master column
 const EQY = [117.5, 142.9, 168.3, 193.7];           // HI, HI MID, LO MID, LO
 const EQ_CTL = ["eq_hi", "eq_himid", "eq_lomid", "eq_lo"];
 const EQ_LBL = ["HI", "HI MID", "LO MID", "LOW"];
-const RK = 7.4, RS = 5.9;                           // big / small knob body radius
+const RK = 7.0, RS = 5.3;                           // big / small knob body radius
 const BTN = { y: [239.2, 262.6, 285.8], on: 348.3 };
 
 // ---------------------------------------------------------------- static artwork helpers (SVG strings)
@@ -32,6 +32,7 @@ const f1 = (n: number) => Math.round(n * 100) / 100;
 const pt = (x: number, y: number, r: number, deg: number): [number, number] => [f1(x + r * Math.sin((deg * Math.PI) / 180)), f1(y - r * Math.cos((deg * Math.PI) / 180))];
 const T = (x: number, y: number, s: number, txt: string, o: { a?: "start" | "middle" | "end"; w?: number; f?: string; rot?: number; ls?: number } = {}) =>
   `<text x="${f1(x)}" y="${f1(y)}" font-size="${s}" font-weight="${o.w ?? 700}" fill="${o.f ?? INK}" text-anchor="${o.a ?? "middle"}"${o.ls != null ? ` letter-spacing="${o.ls}"` : ""}${o.rot ? ` transform="rotate(${o.rot} ${f1(x)} ${f1(y)})"` : ""}>${txt}</text>`;
+const Pf = (d: string, c = INK) => `<path d="${d}" fill="${c}"/>`;
 const P = (d: string, w = 0.55, c = INK) => `<path d="${d}" stroke="${c}" stroke-width="${w}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
 const C = (x: number, y: number, r: number, fill: string, extra = "") => `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}" fill="${fill}"${extra}/>`;
 const tick = (x: number, y: number, r0: number, r1: number, deg: number, w = 0.45) => { const [a, b] = pt(x, y, r0, deg), [c, d] = pt(x, y, r1, deg); return P(`M${a} ${b}L${c} ${d}`, w); };
@@ -52,13 +53,13 @@ function scale(x: number, y: number, r: number, kind: "eq" | "lvl" | "num" | "mw
   if (kind === "lvl" || kind === "pan") for (const a of kind === "pan" ? [-90, 0, 90] : [-90, 0, 90]) s += tick(x, y, r + 0.7, r + 2.2, a);
   if (kind === "mw") for (const a of [-90, -45, 0, 45, 90]) s += tick(x, y, r + 0.7, r + 2.4, a);
   if (kind === "eq" || kind === "lvl" || kind === "mw" || kind === "pan") {
-    const [ax, ay] = pt(x, y, r + 0.7, -135), [bx, by] = pt(x, y, r + 2.8, -135), [cx2, cy2] = pt(x, y, r + 0.7, 135), [dx, dy] = pt(x, y, r + 2.8, 135);
-    s += P(`M${ax} ${ay}L${bx} ${by}H${f1(bx - 1.6)}`, 0.45) + P(`M${cx2} ${cy2}L${dx} ${dy}H${f1(dx + 1.6)}`, 0.45);
-    if (lo) s += T(bx - 1.9, by + 0.95, 2.6, lo, { a: "end", w: 600 });
-    if (hi) s += T(dx + 1.9, dy + 0.95, 2.6, hi, { a: "start", w: 600 });
+    const [ax, ay] = pt(x, y, r + 0.7, -140), [bx, by] = pt(x, y, r + 3.4, -148), [cx2, cy2] = pt(x, y, r + 0.7, 140), [dx, dy] = pt(x, y, r + 3.4, 148);
+    s += P(`M${ax} ${ay}L${bx} ${by}H${f1(bx - 1.2)}`, 0.45) + P(`M${cx2} ${cy2}L${dx} ${dy}H${f1(dx + 1.2)}`, 0.45);
+    if (lo) s += T(bx - 1.5, by + 0.95, 2.6, lo, { a: "end", w: 600 });
+    if (hi) s += T(dx + 1.5, dy + 0.95, 2.6, hi, { a: "start", w: 600 });
   }
   if (kind === "num") for (let i = 0; i <= n; i++) {
-    const a = -135 + (270 * i) / n, [tx, ty] = pt(x, y, r + 2.6, a);
+    const a = -135 + (270 * i) / n, [tx, ty] = pt(x, y, r + 2.3, a);
     s += T(tx, ty + 0.75, 2.1, String(i), { w: 600 });
   }
   return s;
@@ -78,7 +79,7 @@ const DEFS = `<defs>
 <linearGradient id="x96-shade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".07"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".03"/></linearGradient>
 <radialGradient id="x96-knob" cx="50%" cy="50%" r="50%" fx="42%" fy="34%"><stop stop-color="#3d3d3d"/><stop offset=".6" stop-color="#232323"/><stop offset="1" stop-color="#0c0c0c"/></radialGradient>
 <radialGradient id="x96-cap" cx="50%" cy="50%" r="50%" fx="44%" fy="38%"><stop stop-color="#333"/><stop offset=".85" stop-color="#1c1c1c"/><stop offset="1" stop-color="#2c2c2c"/></radialGradient>
-<radialGradient id="x96-btn" cx="50%" cy="50%" r="50%" fx="46%" fy="40%"><stop stop-color="#3b3b3b"/><stop offset=".5" stop-color="#262626"/><stop offset=".7" stop-color="#1a1a1a"/><stop offset=".73" stop-color="#040404"/><stop offset="1" stop-color="#050505"/></radialGradient>
+<radialGradient id="x96-btn" cx="50%" cy="50%" r="50%" fx="46%" fy="38%"><stop stop-color="#3a3a3a"/><stop offset=".4" stop-color="#232323"/><stop offset=".63" stop-color="#171717"/><stop offset=".66" stop-color="#030303"/><stop offset="1" stop-color="#070707"/></radialGradient>
 <radialGradient id="x96-sbtn" cx="50%" cy="50%" r="50%" fx="42%" fy="36%"><stop stop-color="#4a4a4a"/><stop offset=".75" stop-color="#252525"/><stop offset="1" stop-color="#151515"/></radialGradient>
 <radialGradient id="x96-screw" cx="50%" cy="50%" r="50%" fx="40%" fy="35%"><stop stop-color="#3a3a3a"/><stop offset=".7" stop-color="#151515"/><stop offset="1" stop-color="#050505"/></radialGradient>
 <radialGradient id="x96-chrome" cx="50%" cy="50%" r="50%" fx="40%" fy="35%"><stop stop-color="#ffffff"/><stop offset=".6" stop-color="#cfcfcf"/><stop offset="1" stop-color="#7d7d7d"/></radialGradient>
@@ -98,25 +99,25 @@ function artwork(): string {
   // ---- stereo channels A / B
   AB.forEach((c, i) => {
     const L = c - 16.8, ch = "AB"[i];
-    s += box(L, 20.2, ch) + P(`M${L} 25V128` + (i === 0 ? "" : "") + `M${L} 183V255`);
+    s += box(L, 20.2, ch) + P(`M${L} 25V127M${L + 1.6} 132.6Q${L} 132.6 ${L} 134.2V180.8Q${L} 182.4 ${L + 1.6} 182.4M${L} 187V255`);
     s += T(c - 6.4, 19.9, 2.6, "SEND") + T(c - 6.4, 23.6, 2.6, "1") + P(`M${c - 6.4} 25V36.4Q${c - 6.4} 37.9 ${c - 4.9} 37.9H${c - 2.6}`, 0.45);
     s += seat(c + 3.8, 25.7, RS) + scale(c + 3.8, 25.7, RS, "lvl", "∞", "+6");
     s += T(c + 4.4, 39.1, 2.6, "PRE", { a: "start" });
     s += T(c - 6.4, 45.3, 2.6, "SEND") + T(c - 6.4, 49.0, 2.6, "2");
     s += seat(c + 3.8, 51.2, RS) + scale(c + 3.8, 51.2, RS, "lvl", "∞", "+6");
-    s += usb(c - 13.2, 72.3) + T(c - 14.1, 79.7, 2.6, i ? "11 - 12" : "9 - 10");
+    s += usb(c - 11.8, 72.3) + T(c - 10.9, 78.2, 2.6, i ? "11 - 12" : "9 - 10");
     ["USB 1", `MIC ${ch}`, `RTN ${ch}`, "USB 2"].forEach((l, k) => (s += T(c + 9.8, 69 + k * 4.1, 2.3, l, { a: "start", w: 700 })));
     s += T(c - 9.4, 88.9, 2.6, "PK!", { a: "start" }) + T(c + 8.4, 88.9, 2.9, "GAIN");
     s += seat(c, 96.3, RS) + scale(c, 96.3, RS, "lvl", "∞", "+10");
-    s += T(c - 11.2, 111.1, 2.9, "HI", { a: "start" }) + seat(c, 118.6, RK) + scale(c, 118.6, RK, "eq", "∞", "+6");
+    s += T(c - 12.4, 111.1, 2.9, "HI", { a: "start" }) + seat(c, 118.6, RK) + scale(c, 118.6, RK, "eq", "∞", "+6");
     // parametric mid
     s += tag(c - 14.1, 134.6, "FREQ", 7.6) + T(c - 1.4, 133.7, 2.3, "650Hz", { w: 600 }) + seat(c, 143.8, RS) + scale(c, 143.8, RS, "pan");
     s += T(c - 12.0, 153.0, 2.3, "190Hz", { w: 600 }) + T(c + 8.2, 153.0, 2.3, "2.75k", { w: 600 });
     s += tag(c - 14.1, 159.6, "MID", 6.6) + seat(c, 169.8, RK) + scale(c, 169.8, RK, "eq", "-24", "+10");
-    s += T(c - 11.2, 187.7, 2.9, "LO", { a: "start" }) + seat(c, 194.5, RK) + scale(c, 194.5, RK, "eq", "∞", "+6");
+    s += T(c - 12.4, 187.7, 2.9, "LO", { a: "start" }) + seat(c, 194.5, RK) + scale(c, 194.5, RK, "eq", "∞", "+6");
     // filter assign lever + CUE
     s += T(c - 3.4, 213.2, 2.3, "1", { w: 600 }) + T(c + 3.4, 213.2, 2.3, "2", { w: 600 }) + T(c, 218.4, 2.2, "OFF", { w: 600 });
-    s += T(c - 9.0, 225.0, 2.9, "CUE", { a: "start" }) + btnSeat(c + 1.5, 234.3, 7.6);
+    s += T(c - 8.6, 225.0, 2.9, "CUE") + btnSeat(c + 1.5, 234.3, 8.4);
     // fader + meter
     s += screw(c + 3.2, 250.6) + screw(c + 3.2, 331.8);
     for (let k = 0; k < 16; k++) s += P(`M${f1(c - 6.9)} ${f1(259.3 + k * 4.4)}h${k % 5 === 0 ? 3.6 : 2.6}`, 0.5, "#2a2a2a");
@@ -124,16 +125,16 @@ function artwork(): string {
     s += T(c - 11.4, 322.2, 4.6, ch, { w: 600 }) + T(c - 5.6, 329.0, 3.0, "∞", { w: 600 });
   });
   s += T(45.4, 213.4, 2.9, "FILTER");
-  s += T(4.4, 157, 2.6, "PARAMETRIC EQ", { rot: -90, ls: 0.1 }) + P("M8.6 132.6H9.8M8.6 182.4H9.8", 0.5);
+  s += T(8.7, 157.5, 2.5, "PARAMETRIC EQ", { rot: -90, ls: 0.1 });
 
   // ---- return channels C / D
   ([[0, 20.2], [1, 92.6]] as const).forEach(([i, y0]) => {
     const ch = "CD"[i], c = 97.2;
     s += box(81, y0, ch) + P(`M81 ${y0 + 4.8}V${y0 + 55}Q81 ${y0 + 57} 83 ${y0 + 57}H90.4`);
-    s += T(c, y0 - 0.3, 2.4, "ON/OFF", { w: 700 }) + btnSeat(c, y0 + 9.3, 7.2);
+    s += T(c, y0 - 0.3, 2.4, "ON/OFF", { w: 700 }) + btnSeat(c, y0 + 10.0, 7.6);
     s += led(85.3, y0 + 21.2, null) + T(88, y0 + 22.1, 2.4, "SIG", { a: "start" }) + T(102.4, y0 + 22.1, 2.9, "LEVEL");
     s += seat(c, y0 + 32.4, RS) + scale(c, y0 + 32.4, RS, "lvl", "∞", "+10");
-    s += T(84.2, y0 + 49.0, 2.9, "CUE", { a: "start" }) + btnSeat(98.6, y0 + 57, 7.6);
+    s += T(84.2, y0 + 49.0, 2.9, "CUE", { a: "start" }) + btnSeat(98.6, y0 + 57, 8.4);
   });
 
   // ---- VCF filters 1 / 2 (CRUNCH, RES, type keys, FREQ, ON)
@@ -141,17 +142,17 @@ function artwork(): string {
     const L = i ? 259.2 : 81;
     s += P(`M${L + 2.4} 169.2H${L + 0.8}Q${L} 169.2 ${L} 170.4V194` + `M${c - 1.8} 198.2H${L + 2.4}Q${L} 198.2 ${L} 200.6V312.4M${L} 322.6V359.6Q${L} 362 ${L + 2.4} 362H${L + 7.6}`);
     s += T(L + 7.0, 170.8, 3.3, "CRUNCH", { a: "start" });
-    s += seat(c - 1.6, 183.6, 5.3) + scale(c - 1.6, 183.6, 5.3, "num");
+    s += seat(c - 1.8 - i * 0.8, 183.4, 5.0) + scale(c - 1.8 - i * 0.8, 183.4, 5.0, "num");
     s += seat(c - 1.4, 209.8, RK) + scale(c - 1.4, 209.8, RK, "mw", "MILD", "WILD") + T(c + 10.3, 204.1, 2.6, "RES");
     s += T(L + 7.7, 228.6, 2.6, "HPF") + P(`M${L + 5.2} 232.4L${L + 6.6} 230.6H${L + 9.6}`, 0.4);
     s += T(L + 7.7, 252.0, 2.6, "BPF") + P(`M${L + 5.2} 256.4H${L + 6.2}Q${L + 7.6} 250.2 ${L + 9.0} 256.4H${L + 10}`, 0.4);
     s += T(L + 7.7, 275.4, 2.6, "LPF") + P(`M${L + 5.2} 277.6H${L + 8.0}L${L + 9.6} 279.6`, 0.4);
-    BTN.y.forEach((y) => (s += btnSeat(c, y, 7.6)));
+    BTN.y.forEach((y) => (s += btnSeat(c, y, 8.4)));
     s += P(`M${c} 248.5V252.5M${c} 271.9V275.9`, 0.9);
     s += T(L + 7.5, 304.5, 2.6, "FREQ");
     s += seat(c - 1.4, 317.3, RK);
-    [0.55, 0.8, 1.1, 1.5, 2.0, 2.5, 3.1].forEach((rr, k) => { const [dx, dy] = pt(c - 1.4, 317.3, 9.4 + rr, -135 + k * 45); s += C(dx, dy, rr, INK); });
-    s += btnSeat(c, BTN.on, 7.6) + T(L + 9.6, 363.2, 3.1, i ? "FILTER 2" : "FILTER 1", { a: "start" });
+    [0.55, 0.8, 1.1, 1.5, 2.0, 2.5, 3.1].forEach((rr, k) => { const [dx, dy] = pt(c - 1.4, 317.3, 9.0 + rr, -135 + k * 45); s += C(dx, dy, rr, INK); });
+    s += btnSeat(c, BTN.on, 8.4) + T(L + 9.6, 363.2, 3.1, i ? "FILTER 2" : "FILTER 1", { a: "start" });
   });
 
   // ---- main channels 1–4
@@ -164,34 +165,34 @@ function artwork(): string {
     s += T(c + 4.4, 39.1, 2.6, "PRE", { a: "start" });
     s += T(c - 6.9, 45.3, 2.6, "SEND") + T(c - 6.9, 49.0, 2.6, "2");
     s += seat(c + 3.4, 51.2, RS) + scale(c + 3.4, 51.2, RS, "lvl", "∞", "+6");
-    s += usb(c - 11.6, 73.4) + T(c - 10.6, 80.8, 2.6, `${i * 2 + 1} - ${i * 2 + 2}`);
+    s += usb(c - 11.0, 73.2) + T(c - 10.4, 79.0, 2.6, `${i * 2 + 1} - ${i * 2 + 2}`);
     ["USB 1", "PH", "LN", "USB 2"].forEach((l, k) => (s += T(c + 8.6, 69.0 + k * 4.1, 2.3, l, { a: "start", w: 700 })));
     s += T(c - 9.4, 88.9, 2.6, "PK!", { a: "start" }) + T(c + 9.0, 88.9, 2.9, "GAIN");
     s += seat(c, 96.3, RS) + scale(c, 96.3, RS, "lvl", "∞", "+10");
-    s += T(c - 15.4, 111.1, 2.9, "HI", { a: "start" });
-    s += T(c - 15.4, 134.8, 2.9, "HI", { a: "start" }) + T(c - 15.4, 138.4, 2.9, "MID", { a: "start" });
-    s += T(c - 15.4, 160.2, 2.9, "LO", { a: "start" }) + T(c - 15.4, 163.8, 2.9, "MID", { a: "start" });
-    s += T(c - 15.4, 187.0, 2.9, "LO", { a: "start" });
+    s += T(c - 14.3, 111.1, 2.9, "HI", { a: "start" });
+    s += T(c - 14.3, 134.8, 2.9, "HI", { a: "start" }) + T(c - 14.3, 138.4, 2.9, "MID", { a: "start" });
+    s += T(c - 14.3, 160.2, 2.9, "LO", { a: "start" }) + T(c - 14.3, 163.8, 2.9, "MID", { a: "start" });
+    s += T(c - 14.3, 187.0, 2.9, "LO", { a: "start" });
     EQY.forEach((y, k) => (s += seat(c, y, RK) + scale(c, y, RK, "eq", k === 1 || k === 2 ? "-27" : "∞", k === 1 || k === 2 ? "+10" : "+6")));
     s += T(c - 3.4, 213.0, 2.2, "1", { w: 600 }) + T(c + 3.6, 213.0, 2.2, "2", { w: 600 }) + T(c, 218.0, 2.1, "OFF", { w: 600 });
     s += T(c - 3.4, 223.8, 2.2, "X", { w: 600 }) + T(c + 3.6, 223.8, 2.2, "Y", { w: 600 }) + T(c, 228.8, 2.1, "OFF", { w: 600 });
-    s += T(c - 15.4, 235.4, 2.9, "CUE", { a: "start" }) + btnSeat(c + 1.7, 244.4, 7.6);
+    s += T(c - 8.3, 235.4, 2.9, "CUE") + btnSeat(c + 1.7, 244.4, 8.4);
     const fx = c + 3.4;
     s += screw(fx, 260.9) + screw(fx, 341.6);
     for (let k = 0; k < 16; k++) s += P(`M${f1(c - 6.6)} ${f1(269.2 + k * 4.33)}h${k === 0 || k === 15 ? 3.8 : 2.8}`, 0.5, "#2a2a2a");
     ["+10", "+6", "+3", "0", "-3", "-6", "-10", "-15", "-20"].forEach((l, k) => (s += T(c - 14.0, 273.6 + k * 5.5, 1.9, l, { a: "end", w: 600 })));
     s += T(c - 11.7, 332.4, 4.6, String(i + 1), { w: 600 }) + T(c - 4.6, 338.8, 3.0, "∞", { w: 600 });
   });
-  for (const x of [151.4, 222.0]) s += T(x + 2.4, 213.4, 2.7, "FILTER") + T(x + 2.4, 225.2, 2.7, "XFADER");
+  for (const x of [150.6, 221.4]) s += T(x, 213.4, 2.7, "FILTER") + T(x, 225.2, 2.7, "XFADER");
 
   // ---- USB / MIDI block, model label, master meters
   s += T(264.3, 14.5, 2.3, "USB 1", { rot: -90 }) + T(283.7, 14.5, 2.3, "USB 2", { rot: -90 });
-  s += P("M262.9 9.8L264.3 7.4L265.7 9.8ZM282.3 9.8L283.7 7.4L285.1 9.8Z", 0.3);
+  s += Pf("M262.9 9.8L264.3 7.4L265.7 9.8ZM282.3 9.8L283.7 7.4L285.1 9.8Z");
   s += T(274, 23.6, 2.7, "ACTIVE") + P("M264.1 25.8V23.2Q264.1 22.4 264.9 22.4H267.6M280.4 22.4H283 Q283.8 22.4 283.8 23.2V25.8", 0.5);
   s += led(264.1, 28.3, null) + led(283.8, 28.3, null) + usb(272.0, 28.9);
   s += T(274, 35.1, 2.7, "MIDI") + P("M258.6 37.6V35.0Q258.6 34.2 259.4 34.2H269.4M278.6 34.2H288.6Q289.4 34.2 289.4 35.0V37.6", 0.5);
-  s += btnSeat(263.8, 42.8, 7.2) + btnSeat(283.8, 42.8, 7.2);
-  s += T(275.5, 74.2, 15, ":96", { w: 800, ls: -0.4 });
+  s += btnSeat(263.8, 42.8, 7.6) + btnSeat(283.8, 42.8, 7.6);
+  s += T(275.6, 74.4, 17, ":96", { w: 800, ls: -0.3 });
   ["PK!", "+6", "+3", "0", "-3", "-6", "-10", "-15", "-20", "-25", "-35"].forEach((l, k) => {
     const y = 87.4 + k * 5.55;
     s += T(274, y + 0.75, 2.0, l, { w: 700 }) + P(`M267.5 ${f1(y)}h2.4M278.1 ${f1(y)}h2.4`, 0.4, "#555");
@@ -201,16 +202,16 @@ function artwork(): string {
 
   // ---- master column
   s += P("M296.2 19.3V199");
-  s += T(MC, 19.6, 3.0, "MASTER 1") + seat(MC + 0.9, 29.4, RS) + scale(MC + 0.9, 29.4, RS, "num");
-  s += T(MC, 45.0, 3.0, "MASTER 2") + seat(MC + 0.9, 54.9, RS) + scale(MC + 0.9, 54.9, RS, "num");
+  s += T(MC, 19.6, 3.0, "MASTER 1") + seat(314.4, 28.0, 5.0) + scale(314.4, 28.0, 5.0, "num");
+  s += T(MC, 45.0, 3.0, "MASTER 2") + seat(314.4, 53.4, 5.0) + scale(314.4, 53.4, 5.0, "num");
   s += T(310.6, 68.8, 2.4, "USB") + T(310.6, 72.4, 2.4, "11/12");
-  s += T(310.6, 83.6, 2.4, "MST/SEND2") + P("M306.6 87.2l.8-1.4l.8 1.4zM309.0 87.2l.8-1.4l.8 1.4z", 0.3);
-  s += T(310.6, 99.6, 2.4, "STEREO/MONO") + P("M306.6 103.0l.8-1.4l.8 1.4zM309.0 103.0l.8-1.4l.8 1.4z", 0.3);
+  s += T(310.6, 83.6, 2.4, "MST/SEND2") + Pf("M306.6 87.2l.8-1.4l.8 1.4zM309.0 87.2l.8-1.4l.8 1.4z");
+  s += T(310.6, 99.6, 2.4, "STEREO/MONO") + Pf("M306.6 103.0l.8-1.4l.8 1.4zM309.0 103.0l.8-1.4l.8 1.4z");
   s += P("M313.8 93.7H325.4Q326.6 93.7 326.6 94.9V136.4M326.6 151.6V191.9Q326.6 193.1 325.4 193.1H318.6");
   s += T(327.6, 144.1, 2.9, "BOOTH", { rot: 90 });
   [["HI", 112.2], ["MID", 131.0], ["LO", 148.6]].forEach(([l, y]) => (s += T(305.6, (y as number) - 6.2, 2.6, l as string) + seat(MC, y as number, 5.6) + scale(MC, y as number, 5.6, "pan", "-8", "+8")));
   s += seat(MC, 173.0, RS) + scale(MC, 173.0, RS, "num");
-  s += btnSeat(311.2, 193.2, 7.2) + T(321.2, 198.8, 2.4, "MUTE", { a: "start" });
+  s += btnSeat(311.2, 193.2, 7.8) + T(321.2, 198.8, 2.4, "MUTE", { a: "start" });
   // fader curve lever switches
   s += curve(305.0, 206.8, 0) + curve(311.4, 206.8, 1) + curve(318.0, 206.8, 2);
   s += T(311.2, 218.6, 2.4, "CHANNEL FADER");
@@ -234,13 +235,13 @@ function artwork(): string {
   s += screw(156.8, 368.0) + screw(222.4, 368.0) + T(151.0, 370.6, 4.0, "X", { w: 600 }) + T(228.4, 370.6, 4.0, "Y", { w: 600 });
 
   // ---- PHONES 2 (bottom left) and plain model label
-  s += T(41.0, 354.8, 9.5, "XONE:96", { w: 800, ls: 0.6 });
+  s += T(40.6, 355.4, 11.5, "XONE:96", { w: 800, ls: 0.5 });
   [["MST", 15.6, 379.5], ["1", 15.2, 374.2], ["2", 15.2, 369.2], ["3", 17.0, 364.4], ["4", 20.8, 362.0], ["A", 26.0, 362.0], ["B", 31.2, 364.4], ["C", 33.8, 369.2], ["D", 33.8, 374.2]]
     .forEach(([l, x, y]) => (s += T(x as number, y as number, 2.2, l as string, { w: 700 })));
   s += seat(46.9, 371.4, RS) + scale(46.9, 371.4, RS, "lvl", "", "") + T(41.0, 380.0, 2.3, "CUE") + T(52.8, 380.0, 2.3, "MST");
   s += seat(70.0, 371.4, RS) + scale(70.0, 371.4, RS, "num", "", "", 11);
   s += P("M24.4 380.8V382.2Q24.4 383.2 25.4 383.2H40.6M50.8 383.2H74Q75 383.2 75 382.2V380.8", 0.5);
-  s += phonesIcon(45.7, 383.0, 0.7) + T(45.7, 388.2, 2.6, "PHONES 2") + P("M44.8 389.6h1.8l-.9 1.4z", 0.3);
+  s += phonesIcon(45.7, 383.0, 0.7) + T(45.7, 388.2, 2.6, "PHONES 2") + Pf("M44.8 389.6h1.8l-.9 1.4z");
   s += `</g>`;
   return s;
 }
@@ -267,13 +268,13 @@ const ART = artwork();
 // ---------------------------------------------------------------- live control helpers (local light-panel finish)
 type KnobP = { x: number; y: number; b?: number; aria: string; value: number; min: number; max: number; def: number; onChange?: (v: number) => void; format?: (v: number) => string; floor?: number; title?: string; disabled?: boolean };
 /** Black knurled knob with white pointer; `b` = visible body radius. Scale and knurl are printed in the artwork. */
-const K = ({ b = RS, ...p }: KnobP) => <SKnob {...p} r={b / 0.73} skirt="transparent" ring="transparent" tick="none" face="url(#x96-knob)" capFill="url(#x96-cap)" capScale={1.12} pointer="#f4f4f4" />;
+const K = ({ b = RS, ...p }: KnobP) => <SKnob {...p} r={b / 0.73} skirt="transparent" ring="transparent" tick="none" face="url(#x96-knob)" capFill="url(#x96-cap)" capScale={1.26} pointer="#f4f4f4" />;
 const DK = ({ x, y, b, aria, why, at = 0.5 }: { x: number; y: number; b?: number; aria: string; why: string; at?: number }) =>
   <K x={x} y={y} b={b} aria={aria} value={at} min={0} max={1} def={0.5} disabled title={NA(why)} />;
 
 const RING = { red: ["#ff5a5a", "#3a0505"], amber: ["#ffd51a", "#6a1a06"], blue: ["#5ec7ff", "#0a2266"], green: ["#2fe02a", "#053a05"] } as const;
 /** Big round push button with an illuminated ring (cap stays black, the ring lights). */
-function RB({ cx, cy, R = 7.6, lit, hue = "red", aria, onClick, title, disabled, inner, children }: { cx: number; cy: number; R?: number; lit?: boolean; hue?: keyof typeof RING; aria: string; onClick?: () => void; title?: string; disabled?: boolean; inner?: string; children?: ReactNode }) {
+function RB({ cx, cy, R = 8.4, lit, hue = "red", aria, onClick, title, disabled, inner, children }: { cx: number; cy: number; R?: number; lit?: boolean; hue?: keyof typeof RING; aria: string; onClick?: () => void; title?: string; disabled?: boolean; inner?: string; children?: ReactNode }) {
   const [hi, lo] = RING[hue];
   return <>
     <SPush cx={cx} cy={cy} r={R - 0.75} label="" aria={aria} lit={lit} fill="url(#x96-btn)" color="url(#x96-btn)" ring={lit ? hi : "#060606"} ringWidth={1.5}
@@ -318,10 +319,10 @@ const Selector = ({ x, y, rot, aria, why }: { x: number; y: number; rot: number;
   <g className="s-knob dead" role="slider" aria-label={aria} aria-disabled aria-valuetext="not available" tabIndex={-1}>
     <title>{NA(why)}</title>
     <g transform={`rotate(${rot} ${x} ${y})`}>
-      <ellipse cx={x} cy={y + 0.7} rx={6.4} ry={4.6} fill="#000" opacity={0.22} />
-      <path d={`M${x - 5.4} ${y}C${x - 5.4} ${y - 3.6} ${x - 2} ${y - 4.3} ${x} ${y - 4.3}C${x + 3.6} ${y - 4.3} ${x + 6.2} ${y - 1.8} ${x + 6.2} ${y}C${x + 6.2} ${y + 1.8} ${x + 3.6} ${y + 4.3} ${x} ${y + 4.3}C${x - 2} ${y + 4.3} ${x - 5.4} ${y + 3.6} ${x - 5.4} ${y}Z`}
+      <ellipse cx={x + 0.4} cy={y + 0.7} rx={7.2} ry={5.4} fill="#000" opacity={0.22} />
+      <path d={`M${x - 6} ${y}C${x - 6} ${y - 4.2} ${x - 2.4} ${y - 5} ${x} ${y - 5}C${x + 4.2} ${y - 5} ${x + 7} ${y - 2} ${x + 7} ${y}C${x + 7} ${y + 2} ${x + 4.2} ${y + 5} ${x} ${y + 5}C${x - 2.4} ${y + 5} ${x - 6} ${y + 4.2} ${x - 6} ${y}Z`}
         fill="url(#x96-knob)" stroke="#060606" strokeWidth={0.5} />
-      <path d={`M${x + 1.4} ${y}H${x + 5.2}`} stroke="#e8262a" strokeWidth={1.1} strokeLinecap="round" />
+      <path d={`M${x + 1.8} ${y}H${x + 6.0}`} stroke="#e8262a" strokeWidth={1.2} strokeLinecap="round" />
     </g>
   </g>
 );
@@ -339,7 +340,7 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
     add(<DK key={`s1${ch}`} x={c + 3.8} y={25.7} aria={`Channel ${ch} send 1`} why="FX sends (SEND 1/2)" at={0.15} />);
     add(<SB key={`pre${ch}`} cx={c} cy={37.9} aria={`Channel ${ch} send 1 pre`} title={NA("FX sends (SEND 1 PRE)")} />);
     add(<DK key={`s2${ch}`} x={c + 3.8} y={51.2} aria={`Channel ${ch} send 2`} why="FX sends (SEND 1/2)" at={0.15} />);
-    add(<Selector key={`in${ch}`} x={c + 0.6} y={72.2} rot={28} aria={`Channel ${ch} input select`} why="input source select — SUBMOTIF channels play their decks" />);
+    add(<Selector key={`in${ch}`} x={c + 0.6} y={72.2} rot={24} aria={`Channel ${ch} input select`} why="input source select — SUBMOTIF channels play their decks" />);
     add(<DK key={`g${ch}`} x={c} y={96.3} aria={`Channel ${ch} gain`} why={why} at={0.35} />);
     add(<DK key={`hi${ch}`} x={c} y={118.6} b={RK} aria={`Channel ${ch} HI`} why={why} />);
     add(<DK key={`fq${ch}`} x={c} y={143.8} aria={`Channel ${ch} parametric frequency`} why={`parametric mid on ${why}`} />);
@@ -347,7 +348,7 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
     add(<DK key={`lo${ch}`} x={c} y={194.5} b={RK} aria={`Channel ${ch} LO`} why={why} />);
     add(<Lever key={`fa${ch}`} x={c - 1.5} y={212.6} value={0} values={[1, 0, 2]} names={["FILTER 1", "OFF", "FILTER 2"]} aria={`Channel ${ch} filter assign`} title={NA(why)} />);
     add(<RB key={`cue${ch}`} cx={c + 1.5} cy={234.3} aria={`Channel ${ch} cue`} title={NA(why)} disabled />);
-    add(<SFader key={`f${ch}`} x={c + 1.7} y={255.4} w={3.0} h={71.6} capw={11.4} caph={23} aria={`Channel ${ch} fader`} value={0} min={0} max={1} def={0} tickSide="none"
+    add(<SFader key={`f${ch}`} x={c + 1.6} y={255.4} w={3.2} h={71.6} capw={12.4} caph={24} aria={`Channel ${ch} fader`} value={0} min={0} max={1} def={0} tickSide="none"
       capFill="url(#x96-fcapv)" capLine="#f2f2f2" slotFill="#0a0a0a" />);
     add(<SMeter key={`m${ch}`} x={c - 13.85} y={259.5} w={4.1} h={9 * 5.58} n={9} peak={0} label={`Channel ${ch} level`} dots off="#111" colors={["#9cff9f", "#14b0ff", "#ff3b30"]} />);
     add(<circle key={`pk${ch}`} cx={c - 11.8} cy={87.4} r={1.75} fill="#111" />);
@@ -356,7 +357,7 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
   // ---- returns C / D
   (["C", "D"] as const).forEach((ch, i) => {
     const y0 = i ? 92.6 : 20.2, why = `return channel ${ch} (external returns)`;
-    add(<RB key={`on${ch}`} cx={97.2} cy={y0 + 9.3} R={7.2} aria={`Return ${ch} on`} title={NA(why)} disabled inner="#3a3a3a" />);
+    add(<RB key={`on${ch}`} cx={97.2} cy={y0 + 10.0} R={7.6} aria={`Return ${ch} on`} title={NA(why)} disabled inner="#3a3a3a" />);
     add(<DK key={`lv${ch}`} x={97.2} y={y0 + 32.4} aria={`Return ${ch} level`} why={why} at={0.3} />);
     add(<RB key={`rc${ch}`} cx={98.6} cy={y0 + 57} aria={`Return ${ch} cue`} title={NA(why)} disabled />);
   });
@@ -367,7 +368,7 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
     add(<DK key={`s1${ch}`} x={c + 3.4} y={25.7} aria={`Channel ${ch + 1} send 1`} why="FX sends (SEND 1/2)" at={0.15} />);
     add(<SB key={`pre${ch}`} cx={c + 0.2} cy={37.9} aria={`Channel ${ch + 1} send 1 pre`} title={NA("FX sends (SEND 1 PRE)")} />);
     add(<DK key={`s2${ch}`} x={c + 3.4} y={51.2} aria={`Channel ${ch + 1} send 2`} why="FX sends (SEND 1/2)" at={0.15} />);
-    add(<Selector key={`in${ch}`} x={c + 1.1} y={73.2} rot={28} aria={`Channel ${ch + 1} input select`} why="input select — the channel plays its deck" />);
+    add(<Selector key={`in${ch}`} x={c + 1.1} y={73.2} rot={24} aria={`Channel ${ch + 1} input select`} why="input select — the channel plays its deck" />);
     const pk = live && (t?.decks?.[ch]?.peak ?? 0) >= 0.98;
     add(<circle key={`pk${ch}`} cx={c - 11.6} cy={87.4} r={1.75} fill={pk ? "#ff2a1a" : "#111"} filter={pk ? "url(#glow)" : undefined}><title>{`Channel ${ch + 1} PK! (peak ≥ −0.2 dBFS)`}</title></circle>);
     add(live
@@ -376,10 +377,12 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
     EQY.forEach((y, k) => {
       const b = band(EQ_CTL[k]), aria = k === 3 ? "Low" : `Channel ${ch + 1} ${EQ_LBL[k]}`;
       if (!b) return add(<DK key={`eq${ch}${k}`} x={c} y={y} b={RK} aria={aria} why="EQ band not in the active EQ profile" />);
+      // Printed scale has 0 dB at 12 o'clock: drive the knob in a centred display space (−1 = floor/kill, 0 = 0 dB, +1 = max).
       const floor = b.kill ? -26 : b.min;
-      add(<K key={`eq${ch}${k}`} x={c} y={y} b={RK} aria={aria} value={Math.max(v(b.control, ch, 0), b.min)} min={b.min} max={b.max} def={0} floor={b.kill ? floor : undefined}
-        format={(x) => (b.kill && x <= floor ? "kill" : dbFmt(x))}
-        {...(live ? { onChange: (x: number) => set(b.control, ch, b.kill && x <= floor ? -80 : x) } : { disabled: true, title: off })} />);
+      const toD = (x: number) => (x >= 0 ? x / b.max : x / -floor), fromD = (d: number) => (d >= 0 ? d * b.max : -d * floor);
+      add(<K key={`eq${ch}${k}`} x={c} y={y} b={RK} aria={aria} value={toD(Math.max(v(b.control, ch, 0), floor))} min={-1} max={1} def={0}
+        format={(d) => (b.kill && d <= -0.999 ? "kill" : dbFmt(fromD(d)))}
+        {...(live ? { onChange: (d: number) => set(b.control, ch, b.kill && d <= -0.999 ? -80 : fromD(d)) } : { disabled: true, title: off })} />);
     });
     add(<Lever key={`fa${ch}`} x={c - 0.5} y={212.1} value={v("filter_assign", ch, 0)} values={[1, 0, 2]} names={["FILTER 1", "OFF", "FILTER 2"]} aria={`Channel ${ch + 1} filter assign`}
       onPick={live ? (x) => set("filter_assign", ch, x) : undefined} title={live ? "Route to FILTER 1, OFF or FILTER 2" : off} />);
@@ -398,7 +401,7 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
   F.forEach((c, f) => {
     const mask = v("filter_mode", f, 0), crunch = v("filter_crunch", f, 0);
     add(<circle key={`cl${f}`} cx={(f ? 259.2 : 81) + 4.3} cy={169.2} r={1.75} fill={crunch > 0.01 ? "#ff1a10" : "#2a1010"} filter={crunch > 0.01 ? "url(#glow)" : undefined}><title>CRUNCH active</title></circle>);
-    add(<K key={`cr${f}`} x={c - 1.6} y={183.6} b={5.3} aria={`Filter ${f + 1} crunch`} value={crunch} min={0} max={1} def={0} format={(x) => `${Math.round(x * 100)}%`} onChange={(x) => set("filter_crunch", f, x)} />);
+    add(<K key={`cr${f}`} x={c - 1.8 - f * 0.8} y={183.4} b={5.0} aria={`Filter ${f + 1} crunch`} value={crunch} min={0} max={1} def={0} format={(x) => `${Math.round(x * 100)}%`} onChange={(x) => set("filter_crunch", f, x)} />);
     add(<K key={`rs${f}`} x={c - 1.4} y={209.8} b={RK} aria={`Filter ${f + 1} resonance`} value={v("filter_res", f, 0.2)} min={0} max={1} def={0.2}
       format={(x) => (x < 0.15 ? "MILD" : x > 0.85 ? "WILD" : `${Math.round(x * 100)}%`)} onChange={(x) => set("filter_res", f, x)} />);
     ([["HPF", 4], ["BPF", 2], ["LPF", 1]] as const).forEach(([l, m], k) =>
@@ -410,20 +413,20 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
 
   // ---- USB / MIDI and master meters
   ([263.8, 283.8] as const).forEach((x, k) => add(
-    <RB key={`midi${k}`} cx={x} cy={42.8} R={7.2} aria={`MIDI ${k + 1}`} title={NA("MIDI over USB")} disabled inner="#2c2c2c">
-      <text x={x} y={44.1} fontSize={3.6} fontWeight={800} fill="#6fbf6c" textAnchor="middle">{k + 1}</text>
+    <RB key={`midi${k}`} cx={x} cy={42.8} R={7.6} aria={`MIDI ${k + 1}`} title={NA("MIDI over USB")} disabled inner="#2c2c2c">
+      <text x={x} y={44.1} fontSize={3.6} fontWeight={800} fill="#7fd07c" textAnchor="middle">{k + 1}</text>
     </RB>));
   [0, 1].forEach((side) => add(<SMeter key={`mm${side}`} x={(side ? 283.8 : 264.1) - 2.05} y={87.4 - 2.775} w={4.1} h={11 * 5.55} n={11} peak={t?.master_peak?.[side] ?? 0}
     label={side ? "Master level right" : "Master level"} dots off="#111" colors={["#b4ffbf", "#14b0ff", "#ff3b30"]} />));
 
   // ---- master column
-  add(<K key="mst1" x={MC + 0.9} y={29.4} aria="Master level" value={v("master_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt} onChange={(x) => set("master_db", 0, x)} />);
-  add(<DK key="mst2" x={MC + 0.9} y={54.9} aria="Master 2 level" why="second master output (MST 2)" at={0.8} />);
+  add(<K key="mst1" x={314.4} y={28.0} b={5.0} aria="Master level" value={v("master_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt} onChange={(x) => set("master_db", 0, x)} />);
+  add(<DK key="mst2" x={314.4} y={53.4} b={5.0} aria="Master 2 level" why="second master output (MST 2)" at={0.8} />);
   add(<SB key="usb1112" cx={310.9} cy={77.5} aria="USB 11/12 source" title={NA("USB soundcard routing (MST / SEND 2)")} />);
   add(<SB key="mono" cx={310.9} cy={93.7} aria="Booth stereo/mono" title={NA("booth output")} />);
   ([["HI", 112.2], ["MID", 131.0], ["LO", 148.6]] as const).forEach(([l, y]) => add(<DK key={`b${l}`} x={MC} y={y} b={5.6} aria={`Booth ${l}`} why="booth output and booth EQ" />));
   add(<DK key="blvl" x={MC} y={173.0} aria="Booth level" why="booth output" at={0.7} />);
-  add(<RB key="mute" cx={311.2} cy={193.2} R={7.2} aria="Booth mute" title={NA("booth output")} disabled inner="#e6e6e6" />);
+  add(<RB key="mute" cx={311.2} cy={193.2} R={7.8} aria="Booth mute" title={NA("booth output")} disabled inner="#e6e6e6" />);
   add(<Lever key="cfc" x={311.2} y={212.4} value={v("fader_curve", 0, 0)} values={[0, 1, 2]} names={["1", "2", "3"]} aria="Channel fader curve" onPick={(x) => set("fader_curve", 0, x)}
     title="CHANNEL FADER curve: constant power / dipped / fast-cut" />);
   add(<Lever key="xfc" x={311.2} y={225.7} value={v("xf_curve", 0, 0)} values={[0, 2, 1]} names={["1", "2", "3"]} aria="Crossfader curve" onPick={(x) => set("xf_curve", 0, x)}
@@ -441,7 +444,7 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
     format={(x) => (Math.abs(x) < 0.01 ? "centre" : x < 0 ? `X ${Math.round(-x * 100)}%` : `Y ${Math.round(x * 100)}%`)} onChange={(x) => set("xf_pos", 0, x)} />);
 
   // ---- PHONES 2
-  add(<Selector key="p2src" x={25.1} y={373.6} rot={-60} aria="Phones 2 source" why="second headphone output (PHONES 2)" />);
+  add(<Selector key="p2src" x={24.8} y={371.4} rot={-60} aria="Phones 2 source" why="second headphone output (PHONES 2)" />);
   add(<DK key="p2mix" x={46.9} y={371.4} aria="Phones 2 cue/master mix" why="second headphone output (PHONES 2)" />);
   add(<DK key="p2lvl" x={70.0} y={371.4} aria="Phones 2 level" why="second headphone output (PHONES 2)" at={0.35} />);
 

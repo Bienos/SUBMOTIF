@@ -68,7 +68,7 @@ const arcPath = (x: number, y: number, R: number, a0: number, a1: number) => {
 const silverArc = (x: number, y: number, R: number, a0: number, a1: number, w = 1.2) =>
   `<path d="${arcPath(x, y, R, a0, a1)}" stroke="url(#a9-arc)" stroke-width="${w}" fill="none" stroke-linecap="butt"/>`;
 const shade = (x: number, y: number, r: number) =>
-  `<circle cx="${f(X(x) + L(r) * 0.12)}" cy="${f(Y(y) + L(r) * 0.22)}" r="${f(L(r) * 1.32)}" fill="url(#a9-shadow)"/>`;
+  `<circle cx="${f(X(x) + L(r) * 0.18)}" cy="${f(Y(y) + L(r) * 0.32)}" r="${f(L(r) * 1.38)}" fill="url(#a9-shadow)"/>`;
 const laptop = (x: number, y: number) =>
   `<rect x="${f(X(x) - 1.6)}" y="${f(Y(y) - 1.3)}" width="3.2" height="2.1" fill="none" stroke="${INK}" stroke-width=".38"/><path d="M${f(X(x) - 2.1)} ${f(Y(y) + 1.15)}h4.2" stroke="${INK}" stroke-width=".45"/>`;
 const phone = (x: number, y: number) => `<rect x="${f(X(x) - 0.85)}" y="${f(Y(y) - 1.4)}" width="1.7" height="2.8" rx=".3" fill="none" stroke="${INK}" stroke-width=".35"/>`;
@@ -83,19 +83,19 @@ const ROW = (i: number) => 279.1 + i * 14.36;
 const DEFS = `<defs>
 <radialGradient id="a9-sheen" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="215" gradientTransform="matrix(1 0 0 1.05 0 0)">
 <stop stop-color="#fff" stop-opacity=".42"/><stop offset=".22" stop-color="#fff" stop-opacity=".2"/><stop offset=".5" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
-<radialGradient id="a9-shadow"><stop offset=".55" stop-color="#000" stop-opacity=".55"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+<radialGradient id="a9-shadow"><stop offset=".5" stop-color="#000" stop-opacity=".75"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
 <radialGradient id="a9-kd" cx="40%" cy="32%" r="75%"><stop stop-color="#4d4d4d"/><stop offset=".55" stop-color="#2e2e2e"/><stop offset="1" stop-color="#1c1c1c"/></radialGradient>
 <radialGradient id="a9-kg" cx="40%" cy="32%" r="75%"><stop stop-color="#7c7c7c"/><stop offset=".6" stop-color="#5f5f5f"/><stop offset="1" stop-color="#454545"/></radialGradient>
 <linearGradient id="a9-spun" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d9d9d9"/><stop offset=".22" stop-color="#565656"/><stop offset=".45" stop-color="#c4c4c4"/><stop offset=".6" stop-color="#3c3c3c"/><stop offset=".8" stop-color="#a9a9a9"/><stop offset="1" stop-color="#2b2b2b"/></linearGradient>
 <linearGradient id="a9-arc" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f2f2f2"/><stop offset="1" stop-color="#8e8e8e"/></linearGradient>
 <radialGradient id="a9-screw" cx="38%" cy="32%" r="70%"><stop stop-color="#4a4a4a"/><stop offset="1" stop-color="#151515"/></radialGradient>
-<linearGradient id="a9-fcap" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#5c5c5c"/><stop offset=".45" stop-color="#2d2d2d"/><stop offset="1" stop-color="#141414"/></linearGradient>
+<linearGradient id="a9-fcap" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#4a4a4a"/><stop offset=".3" stop-color="#1c1c1c"/><stop offset=".7" stop-color="#121212"/><stop offset="1" stop-color="#2e2e2e"/></linearGradient>
 <linearGradient id="a9-xcap" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#1e1e1e"/><stop offset=".3" stop-color="#7a7a7a"/><stop offset=".5" stop-color="#c8c8c8"/><stop offset=".7" stop-color="#6a6a6a"/><stop offset="1" stop-color="#1a1a1a"/></linearGradient>
-<linearGradient id="a9-flap" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#454545"/><stop offset=".85" stop-color="#2b2b2b"/><stop offset="1" stop-color="#111"/></linearGradient>
-<linearGradient id="a9-lever" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#262626"/><stop offset=".5" stop-color="#5a5a5a"/><stop offset="1" stop-color="#202020"/></linearGradient>
+<linearGradient id="a9-flap" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#4d4d4d"/><stop offset=".8" stop-color="#363636"/><stop offset=".86" stop-color="#151515"/><stop offset="1" stop-color="#2a2a2a"/></linearGradient>
+<linearGradient id="a9-lever" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#5a5a5a"/><stop offset=".3" stop-color="#a8a8a8"/><stop offset=".7" stop-color="#8a8a8a"/><stop offset="1" stop-color="#3a3a3a"/></linearGradient>
 <radialGradient id="a9-onoff" cx="42%" cy="38%" r="70%"><stop stop-color="#d8e8ff"/><stop offset=".55" stop-color="#86b1ff"/><stop offset="1" stop-color="#3d6fe8"/></radialGradient>
 <linearGradient id="a9-glare" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff" stop-opacity=".06"/><stop offset=".42" stop-color="#fff" stop-opacity=".03"/><stop offset=".43" stop-color="#fff" stop-opacity="0"/></linearGradient>
-<pattern id="a9-pad" width="1.2" height="1.2" patternUnits="userSpaceOnUse"><rect width="1.2" height="1.2" fill="#1d1f24"/><circle cx=".6" cy=".6" r=".28" fill="#33363d"/></pattern>
+<pattern id="a9-pad" width="1" height="1" patternUnits="userSpaceOnUse"><rect width="1" height="1" fill="#1a1a1b"/><circle cx=".5" cy=".5" r=".26" fill="#2e2f31"/></pattern>
 <linearGradient id="a9-bezel" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#8a8a8a"/><stop offset=".5" stop-color="#2a2a2a"/><stop offset="1" stop-color="#6a6a6a"/></linearGradient>
 </defs>`;
 
@@ -121,93 +121,93 @@ function buildBg(): string {
     [464, 941], [290, 1039.5], [640, 1039.5], [70, 1040], [156.7, 1040], [259, 1040], [666, 1040], [929, 1040], [772, 712], [929, 712]]) s.push(screw(x, y));
 
   // ---- USB A / B
-  s.push(tx(160, 169, "USB", 4.6, { w: 600 }), laptop(103, 181.5), tx(113, 181.5, "A", 3.2, { w: 600 }), laptop(205, 181.5), tx(215, 181.5, "B", 3.2, { w: 600 }));
+  s.push(tx(160, 169, "USB", 4.6, { w: 700 }), laptop(103, 181.5), tx(113, 181.5, "A", 3.2, { w: 700 }), laptop(205, 181.5), tx(215, 181.5, "B", 3.2, { w: 700 }));
   s.push(box(70.7, 193, 250, 248.7, "#0d0d0d", "#3c3c3c", 1.2, 0.5));
   for (const [a, b] of [[74, 146.7], [175, 248]]) {
     s.push(box(a, 196, b, 236, "url(#a9-flap)", "#060606", 0.6, 0.4), box(a + 1, 241, b - 1, 245.5, "#0f2c5e", "none", 0.4));
   }
 
   // ---- MIC
-  s.push(tx(110, 265, "MIC", 5.2, { w: 600 }));
+  s.push(tx(110, 265, "MIC", 5.2, { w: 700 }));
   for (const [y, n] of [[293, "1"], [348.7, "2"]] as [number, string][]) {
-    s.push(shade(110, y, 15.5), dots(110, y, 20), tx(80, y + 4, n, 3.4, { w: 600 }), tx(91, y + 21, "−∞", 3.0, { w: 600 }), tx(126, y + 21, "0", 3.0, { w: 600 }));
+    s.push(shade(110, y, 15.5), dots(110, y, 20), tx(80, y + 4, n, 3.4, { w: 700 }), tx(91, y + 21, "−∞", 3.0, { w: 700 }), tx(126, y + 21, "0", 3.0, { w: 700 }));
   }
-  s.push(ln(136, 296, 141, 296), ln(141, 296, 141, 316), ln(141, 334, 141, 351), ln(136, 351, 141, 351), tx(143, 325, "LEVEL", 3.4, { w: 600 }));
+  s.push(ln(136, 296, 141, 296), ln(141, 296, 141, 316), ln(141, 334, 141, 351), ln(136, 351, 141, 351), tx(143, 325, "LEVEL", 3.4, { w: 700 }));
   for (const [y, n] of [[410.7, "HI"], [464.7, "LOW"]] as [number, string][]) {
-    s.push(shade(110, y, 15), dots(110, y, 19.5, { top: "line" }), tx(n === "HI" ? 80 : 77, y + 3, n, 3.4, { w: 600 }), tx(89, y + 20, "−12", 3.0, { w: 600 }), tx(130, y + 20, "+12", 3.0, { w: 600 }));
+    s.push(shade(110, y, 15), dots(110, y, 19.5, { top: "line" }), tx(n === "HI" ? 80 : 77, y + 3, n, 3.4, { w: 700 }), tx(89, y + 20, "−12", 3.0, { w: 700 }), tx(130, y + 20, "+12", 3.0, { w: 700 }));
   }
-  s.push(ln(136, 413, 141, 413), ln(141, 413, 141, 431), ln(141, 448, 141, 466), ln(136, 466, 141, 466), tx(140, 440, "EQ", 3.4, { w: 600 }));
-  s.push(tx(110, 503, "TALKOVER", 3.4, { w: 600 }), tx(110, 554, "MIC FX", 3.4, { w: 600 }), ln(110, 587, 110, 692, "#4a4a4a", 0.9));
-  s.push(tx(110, 700, "PARAMETER", 3.4, { w: 600 }), shade(110, 726.7, 18), silverArc(110, 726.7, 22.5, -138, -6, 0.9), silverArc(110, 726.7, 22.5, 6, 138, 0.9), tx(88, 751, "LOW", 3.0, { w: 600 }), tx(130, 751, "HI", 3.0, { w: 600 }));
-  s.push(tx(110, 782, "MIC REVERB", 3.4, { w: 600 }));
-  s.push(tx(110, 830, "PARAMETER", 3.4, { w: 600 }), shade(110, 856.7, 18), silverArc(110, 856.7, 22.5, -138, 98, 0.9), tx(87, 881, "MIN", 3.0, { w: 600 }), tx(133, 881, "MAX", 3.0, { w: 600 }));
-  s.push(tx(110, 914, "BEAT FX", 3.0, { w: 600 }), tx(110, 952, "MIC", 4.2, { w: 600 }), tx(110, 963, "— PUSH TO TALK", 2.6, { w: 600 }));
+  s.push(ln(136, 413, 141, 413), ln(141, 413, 141, 431), ln(141, 448, 141, 466), ln(136, 466, 141, 466), tx(140, 440, "EQ", 3.4, { w: 700 }));
+  s.push(tx(110, 503, "TALKOVER", 3.4, { w: 700 }), tx(110, 554, "MIC FX", 3.4, { w: 700 }), ln(110, 588, 110, 609, "#4a4a4a", 0.9), ln(110, 633, 110, 655, "#4a4a4a", 0.9), ln(110, 678, 110, 692, "#4a4a4a", 0.9));
+  s.push(tx(110, 700, "PARAMETER", 3.4, { w: 700 }), shade(110, 726.7, 18), silverArc(110, 726.7, 22.5, -138, -6, 0.9), silverArc(110, 726.7, 22.5, 6, 138, 0.9), tx(88, 751, "LOW", 3.0, { w: 700 }), tx(130, 751, "HI", 3.0, { w: 700 }));
+  s.push(tx(110, 782, "MIC REVERB", 3.4, { w: 700 }));
+  s.push(tx(110, 830, "PARAMETER", 3.4, { w: 700 }), shade(110, 856.7, 18), silverArc(110, 856.7, 22.5, -138, 98, 0.9), tx(87, 881, "MIN", 3.0, { w: 700 }), tx(133, 881, "MAX", 3.0, { w: 700 }));
+  s.push(tx(110, 914, "BEAT FX", 3.0, { w: 700 }), tx(110, 952, "MIC", 4.2, { w: 700 }), tx(110, 963, "— PUSH TO TALK", 2.6, { w: 700 }));
 
   // ---- MIC 1 PHANTOM / BLUETOOTH / MIDI
-  s.push(ln(183, 266, 189, 266), tx(215, 266, "MIC 1 PHANTOM", 3.0, { w: 600 }), ln(241, 266, 247, 266), tx(215, 279, "— ON/OFF", 2.8, { w: 600 }));
-  s.push(ln(179, 324.5, 187, 324.5), tx(215, 324.5, "BLUETOOTH", 3.4, { w: 600 }), ln(243, 324.5, 251, 324.5), tx(215, 334.5, "— PAIRING", 2.8, { w: 600 }));
-  s.push(ln(177, 378, 199, 378), tx(215, 378, "MIDI", 4.2, { w: 600 }), ln(231, 378, 253, 378), tx(215, 392, "ON/OFF", 3.0, { w: 600 }), tx(215, 437, "START/STOP", 3.0, { w: 600 }));
+  s.push(ln(183, 266, 189, 266), tx(215, 266, "MIC 1 PHANTOM", 3.0, { w: 700 }), ln(241, 266, 247, 266), tx(215, 279, "— ON/OFF", 2.8, { w: 700 }));
+  s.push(ln(179, 324.5, 187, 324.5), tx(215, 324.5, "BLUETOOTH", 3.4, { w: 700 }), ln(243, 324.5, 251, 324.5), tx(215, 334.5, "— PAIRING", 2.8, { w: 700 }));
+  s.push(ln(177, 378, 199, 378), tx(215, 378, "MIDI", 4.2, { w: 700 }), ln(231, 378, 253, 378), tx(215, 392, "ON/OFF", 3.0, { w: 700 }), tx(215, 437, "START/STOP", 3.0, { w: 700 }));
 
   // ---- SOUND COLOR FX
-  s.push(tx(215.5, 487, "SOUND COLOR FX", 4.6, { w: 600 }));
-  s.push(box(176, 499, 258, 511.5, "none", "#e6e6e6", 0.5, 0.45), tx(206, 505.3, "CENTER LOCK", 3.0, { w: 600 }), box(240, 500, 257, 510.5, "#ededed", "none", 0.3),
+  s.push(tx(215.5, 487, "SOUND COLOR FX", 4.6, { w: 700 }));
+  s.push(box(176, 499, 258, 511.5, "none", "#e6e6e6", 0.5, 0.45), tx(206, 505.3, "CENTER LOCK", 3.0, { w: 700 }), box(240, 500, 257, 510.5, "#ededed", "none", 0.3),
     box(243.5, 502.3, 253.5, 508.2, "#111", "none", 0.9));
-  s.push(tx(202, 517, "OFF", 2.6, { w: 600 }), `<circle cx="${f(X(210.5))}" cy="${f(Y(519))}" r=".42" fill="${INK}"/><circle cx="${f(X(218.5))}" cy="${f(Y(517))}" r=".42" fill="${INK}"/>`, tx(228, 517, "ON", 2.6, { w: 600 }));
-  s.push(tx(215.5, 700, "PARAMETER", 3.4, { w: 600 }), shade(215, 725, 16.7), dots(215, 725, 22.5, { top: "line" }), tx(196, 751, "MIN", 3.0, { w: 600 }), tx(236, 751, "MAX", 3.0, { w: 600 }));
+  s.push(tx(202, 517, "OFF", 2.6, { w: 700 }), `<circle cx="${f(X(210.5))}" cy="${f(Y(519))}" r=".42" fill="${INK}"/><circle cx="${f(X(218.5))}" cy="${f(Y(517))}" r=".42" fill="${INK}"/>`, tx(228, 517, "ON", 2.6, { w: 700 }));
+  s.push(tx(215.5, 700, "PARAMETER", 3.4, { w: 700 }), shade(215, 725, 16.7), dots(215, 725, 22.5, { top: "line" }), tx(196, 751, "MIN", 3.0, { w: 700 }), tx(236, 751, "MAX", 3.0, { w: 700 }));
 
   // ---- HEADPHONES A
-  s.push(tx(214, 781.7, "HEADPHONES", 4.4, { w: 600, a: "middle" }).replace(">HEADPHONES<", ">HEADPHONES <tspan font-size=\"5.4\">A</tspan><"));
-  s.push(tx(215, 831, "MIX", 3.4, { w: 600 }), shade(215, 856.7, 16.7), dots(215, 856.7, 22, { top: "line" }), tx(193, 883, "CUE", 2.8, { w: 600 }), tx(240, 883, "MASTER", 2.8, { w: 600 }));
-  s.push(tx(215, 894, "LEVEL", 3.4, { w: 600 }), shade(215, 920, 16.7), dots(215, 920, 22), tx(197, 946.7, "−∞", 3.0, { w: 600 }), tx(232, 946.7, "0", 3.0, { w: 600 }));
-  s.push(tx(215, 962, "PHONES A", 3.4, { w: 600 }));
+  s.push(tx(214, 781.7, "HEADPHONES", 4.4, { w: 700, a: "middle" }).replace(">HEADPHONES<", ">HEADPHONES <tspan font-size=\"5.4\">A</tspan><"));
+  s.push(tx(215, 831, "MIX", 3.4, { w: 700 }), shade(215, 856.7, 16.7), dots(215, 856.7, 22, { top: "line" }), tx(193, 883, "CUE", 2.8, { w: 700 }), tx(240, 883, "MASTER", 2.8, { w: 700 }));
+  s.push(tx(215, 894, "LEVEL", 3.4, { w: 700 }), shade(215, 920, 16.7), dots(215, 920, 22), tx(197, 946.7, "−∞", 3.0, { w: 700 }), tx(232, 946.7, "0", 3.0, { w: 700 }));
+  s.push(tx(215, 962, "PHONES A", 3.4, { w: 700 }));
   s.push(circ(215, 990, 10.5, "#0b0b0b", "#3a3a3a", 0.5), circ(215, 990, 6.5, "#1d1d1d", "#4d4d4d", 0.4), circ(215, 990, 3.2, "#000"));
   s.push(circ(215, 1030, 12.5, "#0b0b0b", "#333", 0.4), circ(215, 1030, 9.5, "none", "#d6a85a", 1.4), circ(215, 1030, 6.6, "#020202"));
 
   // ---- channels
   CH.forEach((cx, c) => {
     // input selector
-    s.push(tx(cx - 21.2, 199.6, "DIGITAL", 2.5, { w: 600 }), tx(cx + 1.6, 199.6, "LINE", 2.5, { w: 600 }), tx(cx + 23.4, 199.6, "PHONO", 2.5, { w: 600 }));
-    s.push(laptop(cx - 30, 211.6), tx(cx - 23.5, 211.6, "B", 2.5, { w: 600 }), tx(cx + 15.5, 211.6, "RETURN", 2.5, { w: 600, a: "start" }));
-    s.push(laptop(cx - 30, 223.6), tx(cx - 23.5, 223.6, "A", 2.5, { w: 600 }), phone(cx + 19.5, 223.6), tx(cx + 23, 223.6, "USB", 2.5, { w: 600, a: "start" }), btGlyph(cx - 28.8, 234, 0.75, INK, 0.3));
+    s.push(tx(cx - 21.2, 199.6, "DIGITAL", 2.5, { w: 700 }), tx(cx + 1.6, 199.6, "LINE", 2.5, { w: 700 }), tx(cx + 23.4, 199.6, "PHONO", 2.5, { w: 700 }));
+    s.push(laptop(cx - 30, 211.6), tx(cx - 23.5, 211.6, "B", 2.5, { w: 700 }), tx(cx + 15.5, 211.6, "RETURN", 2.5, { w: 700, a: "start" }));
+    s.push(laptop(cx - 30, 223.6), tx(cx - 23.5, 223.6, "A", 2.5, { w: 700 }), phone(cx + 19.5, 223.6), tx(cx + 23, 223.6, "USB", 2.5, { w: 700, a: "start" }), btGlyph(cx - 28.8, 234, 0.75, INK, 0.3));
     for (const [a, r0] of [[-62, 14], [-28, 14], [0, 14], [28, 14], [62, 14], [-90, 14], [-118, 14], [90, 14], [118, 14]] as [number, number][]) {
       const c0 = Math.cos(rad(a)), q0 = Math.sin(rad(a));
       s.push(`<path d="M${f(X(cx) + c0 * L(r0))} ${f(Y(222) + q0 * L(r0))}l${f(c0 * 1.4)} ${f(q0 * 1.4)}" stroke="${INK}" stroke-width=".4"/>`);
     }
     s.push(shade(cx, 222, 12));
     // number + trim
-    s.push(tx(cx - 25.8, 260, String(c + 1), 12.4, { w: 700 }), tx(cx + 0.2, 262, "TRIM", 3.4, { w: 600 }));
-    s.push(shade(cx, 286, 15.4), dots(cx, 286, 19.5), tx(cx - 13, 307, "−∞", 3.0, { w: 600 }), tx(cx + 15, 307, "+9", 3.0, { w: 600 }));
+    s.push(tx(cx - 25.8, 260, String(c + 1), 12.4, { w: 700 }), tx(cx + 0.2, 262, "TRIM", 3.4, { w: 700 }));
+    s.push(shade(cx, 286, 15.4), dots(cx, 286, 19.5), tx(cx - 13, 307, "−∞", 3.0, { w: 700 }), tx(cx + 15, 307, "+9", 3.0, { w: 700 }));
     // EQ
-    s.push(tx(cx - 25, 320.5, "EQ/", 3.0, { w: 600 }), tx(cx - 25, 329, "ISO", 3.0, { w: 600 }));
+    s.push(tx(cx - 25, 320.5, "EQ/", 3.0, { w: 700 }), tx(cx - 25, 329, "ISO", 3.0, { w: 700 }));
     for (const [y, n] of [[354.8, "HI"], [426, "MID"], [498, "LOW"]] as [number, string][]) {
-      s.push(tx(cx + 0.2, y - 27.5, n, 3.4, { w: 600 }), shade(cx, y, 18.5), dots(cx, y, 23, { top: "line" }), circ(cx, y, 18.4, "url(#a9-arc)"));
-      s.push(tx(cx - 17, y + 26, "−26/−∞", 2.5, { w: 600 }), tx(cx + 19.5, y + 26, "+6", 3.0, { w: 600 }));
+      s.push(tx(cx + 0.2, y - 27.5, n, 3.4, { w: 700 }), shade(cx, y, 18.5), dots(cx, y, 23, { top: "line" }), circ(cx, y, 17.2, "none", "url(#a9-arc)", L(2.4)));
+      s.push(tx(cx - 17, y + 26, "−26/−∞", 2.5, { w: 700 }), tx(cx + 19.5, y + 26, "+6", 3.0, { w: 700 }));
     }
     // meter + scale
     s.push(meterBack(cx - 46.8, cx - 39.4));
-    ["12", "9", "6", "3", "0", "−3", "−6", "−9", "−12", "−15", "−18", "−21", "−24", "−27", "−30"].forEach((v, i) => s.push(tx(cx - 34.5, ROW(i), v, 2.6, { w: 600 })));
-    s.push(tx(cx - 34.5, 492.5, "dB", 2.6, { w: 600 }));
+    ["12", "9", "6", "3", "0", "−3", "−6", "−9", "−12", "−15", "−18", "−21", "−24", "−27", "−30"].forEach((v, i) => s.push(tx(cx - 34.5, ROW(i), v, 2.6, { w: 700 })));
+    s.push(tx(cx - 34.5, 492.5, "dB", 2.6, { w: 700 }));
     // colour
-    s.push(tx(cx + 0.7, 559, "COLOR", 3.4, { w: 600 }), box(cx - 8, 566.3, cx + 9.4, 571, "#efefef", "none", 0.35), tx(cx + 0.7, 568.7, "LOCK", 1.9, { w: 700, c: "#111" }));
+    s.push(tx(cx + 0.7, 559, "COLOR", 3.4, { w: 700 }), box(cx - 8, 566.3, cx + 9.4, 571, "#efefef", "none", 0.35), tx(cx + 0.7, 568.7, "LOCK", 1.9, { w: 700, c: "#111" }));
     s.push(shade(cx - 0.3, 596, 21.5), silverArc(cx - 0.3, 596, 26.3, -140, -5, 1.5), silverArc(cx - 0.3, 596, 26.3, 5, 140, 1.5));
-    s.push(tx(cx - 22.8, 624.5, "LOW", 3.0, { w: 600 }), tx(cx + 22.2, 624.5, "HI", 3.0, { w: 600 }));
+    s.push(tx(cx - 22.8, 624.5, "LOW", 3.0, { w: 700 }), tx(cx + 22.2, 624.5, "HI", 3.0, { w: 700 }));
     // cue + beat fx indicator legend
-    s.push(tx(cx - 30.3, 661, "A", 3.2, { w: 600 }), tx(cx + 17.2, 661, "B", 3.2, { w: 600 }), tx(cx - 5.3, 712.3, "BEAT FX", 2.8, { w: 600, a: "start" }));
+    s.push(tx(cx - 30.3, 661, "A", 3.2, { w: 700 }), tx(cx + 17.2, 661, "B", 3.2, { w: 700 }), tx(cx - 5.3, 712.3, "BEAT FX", 2.8, { w: 700, a: "start" }));
     // fader scale
     const fx = cx - 0.3;
     s.push(box(fx - 2.3, 770, fx + 2.3, 882.5, "#030303", "#2a2a2a", 0.8, 0.35));
     for (let i = 0; i <= 10; i++) {
       const y = 777.5 + i * 9.75;
-      s.push(ln(fx - 30, y, fx - 7, y, "#c9c9c9", 0.5), ln(fx + 7, y, fx + 31, y, "#c9c9c9", 0.5));
-      if (c < 3) s.push(tx(fx + 46.2, y, String(10 - i), 2.6, { w: 600 }));
+      s.push(ln(fx - 30, y, fx - 7, y, "#d2d2d2", 0.62), ln(fx + 7, y, fx + 31, y, "#d2d2d2", 0.62));
+      if (c < 3) s.push(tx(fx + 46.2, y, String(10 - i), 2.6, { w: 700 }));
     }
     // crossfader assign legend
-    s.push(tx(cx - 16, 920, "A", 2.8, { w: 600 }), tx(cx - 2.5, 920, "THRU", 2.8, { w: 600 }), tx(cx + 11.5, 920, "B", 2.8, { w: 600 }));
+    s.push(tx(cx - 16, 920, "A", 2.8, { w: 700 }), tx(cx - 2.5, 920, "THRU", 2.8, { w: 700 }), tx(cx + 11.5, 920, "B", 2.8, { w: 700 }));
     s.push(`<path d="M${f(X(cx - 16))} ${f(Y(924))}v${f(L(3))}H${f(X(cx + 12))}v${f(-L(3))}" stroke="${INK}" stroke-width=".35" fill="none"/>`);
     for (const d of [-8, -1, 6]) s.push(`<circle cx="${f(X(cx + d))}" cy="${f(Y(926.5))}" r=".42" fill="${INK}"/>`);
   });
   // crossfader
-  s.push(tx(376, 1024, "‹A", 4.2, { w: 600 }), tx(553, 1024, "B›", 4.2, { w: 600 }));
+  s.push(tx(376, 1024, "‹A", 4.2, { w: 700 }), tx(553, 1024, "B›", 4.2, { w: 700 }));
   for (let i = 0; i <= 12; i++) {
     const x = 415 + i * 8.5;
     s.push(ln(x, 997.5, x, 1015, "#c9c9c9", 0.45), ln(x, 1030, x, 1047.5, "#c9c9c9", 0.45));
@@ -215,29 +215,29 @@ function buildBg(): string {
   s.push(box(402, 1019.5, 528, 1025.5, "#030303", "#2a2a2a", 1, 0.35));
 
   // ---- MASTER
-  s.push(tx(712, 168.8, "MASTER", 4.6, { w: 600 }), tx(712, 180, "LEVEL", 3.4, { w: 600 }), shade(712, 206, 17), dots(712, 206, 21.5, { big: 81 }));
-  s.push(tx(740, 196, "0", 2.6, { w: 600, a: "start" }), tx(745.5, 197, "dB", 1.9, { w: 600, a: "start" }), tx(694, 233, "−∞", 3.0, { w: 600 }), tx(729, 233, "+5", 3.0, { w: 600 }), tx(737.5, 234, "dB", 1.9, { w: 600 }));
-  s.push(tx(688.8, 263.2, "L", 2.8, { w: 600 }), tx(712, 263.2, "dB", 2.8, { w: 600 }), tx(735.5, 263.2, "R", 2.8, { w: 600 }));
+  s.push(tx(712, 168.8, "MASTER", 4.6, { w: 700 }), tx(712, 180, "LEVEL", 3.4, { w: 700 }), shade(712, 206, 17), dots(712, 206, 21.5, { big: 81 }));
+  s.push(tx(740, 196, "0", 2.6, { w: 700, a: "start" }), tx(745.5, 197, "dB", 1.9, { w: 700, a: "start" }), tx(694, 233, "−∞", 3.0, { w: 700 }), tx(729, 233, "+5", 3.0, { w: 700 }), tx(737.5, 234, "dB", 1.9, { w: 700 }));
+  s.push(tx(688.8, 263.2, "L", 2.8, { w: 700 }), tx(712, 263.2, "dB", 2.8, { w: 700 }), tx(735.5, 263.2, "R", 2.8, { w: 700 }));
   s.push(meterBack(685, 692.4), meterBack(732, 739.4));
-  ["9", "6", "3", "0", "−3", "−6", "−9", "−12", "−15", "−18", "−21", "−24", "−27", "−30", "−33"].forEach((v, i) => s.push(tx(712, ROW(i), v, 2.6, { w: 600 })));
+  ["9", "6", "3", "0", "−3", "−6", "−9", "−12", "−15", "−18", "−21", "−24", "−27", "−30", "−33"].forEach((v, i) => s.push(tx(712, ROW(i), v, 2.6, { w: 700 })));
   // booth
-  s.push(tx(712, 502, "BOOTH EQ", 3.4, { w: 600 }));
+  s.push(tx(712, 502, "BOOTH EQ", 3.4, { w: 700 }));
   for (const [y, n] of [[526, "HI"], [569, "LOW"]] as [number, string][]) {
-    s.push(shade(712, y, 12), dots(712, y, 16, { top: "line" }), tx(n === "HI" ? 685 : 682, y, n, 3.2, { w: 600 }), tx(696, y + 16, "−12", 2.7, { w: 600 }), tx(728, y + 16, "+6", 2.7, { w: 600 }));
+    s.push(shade(712, y, 12), dots(712, y, 16, { top: "line" }), tx(n === "HI" ? 685 : 682, y, n, 3.2, { w: 700 }), tx(696, y + 16, "−12", 2.7, { w: 700 }), tx(728, y + 16, "+6", 2.7, { w: 700 }));
   }
-  s.push(tx(712, 594, "BOOTH LEVEL", 3.4, { w: 600 }), shade(712, 622, 17), dots(712, 622, 21.5), tx(690, 644, "−∞", 3.0, { w: 600 }), tx(730, 644, "0", 3.0, { w: 600 }));
-  s.push(tx(681, 661, "A", 3.2, { w: 600 }), tx(729, 661, "B", 3.2, { w: 600 }), tx(706, 712.3, "BEAT FX", 2.8, { w: 600, a: "start" }));
-  s.push(tx(712, 738, "HEADPHONES", 4.4, { w: 600 }).replace(">HEADPHONES<", ">HEADPHONES <tspan font-size=\"5.4\">B</tspan><"));
-  s.push(tx(712, 783, "MIX", 3.4, { w: 600 }), shade(712, 806, 15.6), dots(712, 806, 20.5, { top: "line" }), tx(693, 823, "CUE", 2.7, { w: 600 }), tx(733, 823, "MASTER", 2.7, { w: 600 }));
-  s.push(tx(712, 837, "LEVEL", 3.4, { w: 600 }), shade(712, 858, 15.6), dots(712, 858, 20.5), tx(694, 875, "−∞", 3.0, { w: 600 }), tx(727, 875, "0", 3.0, { w: 600 }));
-  s.push(tx(712, 894, "EQ CURVE", 3.2, { w: 600 }), tx(685, 911.5, "ISO", 3.2, { w: 600 }), tx(739, 911.5, "EQ", 3.2, { w: 600 }));
-  s.push(tx(712, 928, "CH FADER", 3.2, { w: 600 }));
+  s.push(tx(712, 594, "BOOTH LEVEL", 3.4, { w: 700 }), shade(712, 622, 17), dots(712, 622, 21.5), tx(690, 644, "−∞", 3.0, { w: 700 }), tx(730, 644, "0", 3.0, { w: 700 }));
+  s.push(tx(681, 661, "A", 3.2, { w: 700 }), tx(729, 661, "B", 3.2, { w: 700 }), tx(706, 712.3, "BEAT FX", 2.8, { w: 700, a: "start" }));
+  s.push(tx(712, 738, "HEADPHONES", 4.4, { w: 700 }).replace(">HEADPHONES<", ">HEADPHONES <tspan font-size=\"5.4\">B</tspan><"));
+  s.push(tx(712, 783, "MIX", 3.4, { w: 700 }), shade(712, 806, 15.6), dots(712, 806, 20.5, { top: "line" }), tx(693, 823, "CUE", 2.7, { w: 700 }), tx(733, 823, "MASTER", 2.7, { w: 700 }));
+  s.push(tx(712, 837, "LEVEL", 3.4, { w: 700 }), shade(712, 858, 15.6), dots(712, 858, 20.5), tx(694, 875, "−∞", 3.0, { w: 700 }), tx(727, 875, "0", 3.0, { w: 700 }));
+  s.push(tx(712, 894, "EQ CURVE", 3.2, { w: 700 }), tx(685, 911.5, "ISO", 3.2, { w: 700 }), tx(739, 911.5, "EQ", 3.2, { w: 700 }));
+  s.push(tx(712, 928, "CH FADER", 3.2, { w: 700 }));
   for (const [x, k] of [[696, 0], [711, 1], [728, 2]] as [number, number][]) {
     const x0 = X(x - 6), x1 = X(x + 6), yb = Y(941), yt = Y(934.5);
     const d = k === 0 ? `M${f(x0)} ${f(yb)}Q${f(x1 - 1)} ${f(yb)} ${f(x1)} ${f(yt)}V${f(yb)}Z` : k === 1 ? `M${f(x0)} ${f(yb)}L${f(x1)} ${f(yt)}V${f(yb)}Z` : `M${f(x0)} ${f(yb)}Q${f(x0 + 1)} ${f(yt)} ${f(x1)} ${f(yt)}V${f(yb)}Z`;
     s.push(`<path d="${d}" fill="${INK}"/>`);
   }
-  s.push(tx(712, 973, "CROSSFADER", 3.2, { w: 600 }));
+  s.push(tx(712, 973, "CROSSFADER", 3.2, { w: 700 }));
   {
     const yb = Y(987), yt = Y(979.5), a = X(685.5), b = X(696.5), c0 = X(704.5), d0 = X(715.5), e = X(723.5), g = X(734.5);
     s.push(`<path d="M${f(a)} ${f(yb)}V${f(yt)}H${f(b)}V${f(yb)}M${f(c0)} ${f(yb)}L${f(c0 + 1.6)} ${f(yt)}H${f(d0 - 1.6)}L${f(d0)} ${f(yb)}M${f(c0)} ${f(yt)}L${f(d0)} ${f(yb)}M${f(c0)} ${f(yb)}L${f(d0)} ${f(yt)}`
@@ -245,41 +245,41 @@ function buildBg(): string {
   }
 
   // ---- MULTI I/O
-  s.push(tx(852, 168.8, "MULTI I/O", 4.6, { w: 600 }), tx(792, 185, "SEND CH", 3.2, { w: 600 }));
-  s.push(shade(788, 216, 13), tx(783, 195, "MIC", 2.4, { w: 600 }), tx(798, 195, "CF.A", 2.4, { w: 600 }), tx(812, 203, "CF.B", 2.4, { w: 600, a: "start" }), tx(818, 212, "MASTER", 2.4, { w: 600, a: "start" }));
-  for (const [y, n] of [[203, "4"], [212, "3"], [221, "2"], [231, "1"]] as [number, string][]) s.push(tx(769, y, n, 2.6, { w: 600 }));
-  s.push(tx(850, 185, "INSERT SOURCE", 3.0, { w: 600 }), tx(850, 195, "RETURN", 2.8, { w: 600 }), phone(842, 239), tx(853, 239, "USB", 2.8, { w: 600 }));
-  s.push(phone(887, 185), tx(904, 185, "USB", 3.4, { w: 600 }), box(884, 194, 922, 240, "#0d0d0d", "#4a4a4a", 1, 0.5), box(889, 199, 917, 235, "#1d1d1d", "#050505", 0.6, 0.4));
-  s.push(box(884, 246.5, 892, 253.5, "none", INK, 0.4, 0.35), tx(912, 250, "5V ⎓ 2.1A", 1.9, { w: 600 }), ln(901, 256, 901, 270, "#8a8a8a", 0.35), box(896, 278, 906, 283, "#0f2c5e", "none", 0.4));
-  s.push(tx(792, 254, "SEND LEVEL", 3.2, { w: 600 }), shade(792, 280, 16), dots(792, 280, 21), tx(774, 303, "MIN", 2.7, { w: 600 }), tx(811, 303, "MAX", 2.7, { w: 600 }));
-  s.push(tx(850, 259, "INSERT", 3.2, { w: 600 }));
+  s.push(tx(852, 168.8, "MULTI I/O", 4.6, { w: 700 }), tx(792, 185, "SEND CH", 3.2, { w: 700 }));
+  s.push(shade(788, 216, 13), tx(783, 195, "MIC", 2.4, { w: 700 }), tx(798, 195, "CF.A", 2.4, { w: 700 }), tx(812, 203, "CF.B", 2.4, { w: 700, a: "start" }), tx(818, 212, "MASTER", 2.4, { w: 700, a: "start" }));
+  for (const [y, n] of [[203, "4"], [212, "3"], [221, "2"], [231, "1"]] as [number, string][]) s.push(tx(769, y, n, 2.6, { w: 700 }));
+  s.push(tx(850, 185, "INSERT SOURCE", 3.0, { w: 700 }), tx(850, 195, "RETURN", 2.8, { w: 700 }), phone(842, 239), tx(853, 239, "USB", 2.8, { w: 700 }));
+  s.push(phone(887, 185), tx(904, 185, "USB", 3.4, { w: 700 }), box(884, 194, 922, 240, "#0d0d0d", "#4a4a4a", 1, 0.5), box(889, 199, 917, 235, "#1d1d1d", "#050505", 0.6, 0.4));
+  s.push(box(884, 246.5, 892, 253.5, "none", INK, 0.4, 0.35), tx(912, 250, "5V ⎓ 2.1A", 1.9, { w: 700 }), ln(901, 256, 901, 270, "#8a8a8a", 0.35), box(896, 278, 906, 283, "#0f2c5e", "none", 0.4));
+  s.push(tx(792, 254, "SEND LEVEL", 3.2, { w: 700 }), shade(792, 280, 16), dots(792, 280, 21), tx(774, 303, "MIN", 2.7, { w: 700 }), tx(811, 303, "MAX", 2.7, { w: 700 }));
+  s.push(tx(850, 259, "INSERT", 3.2, { w: 700 }));
   s.push(`<path d="M${f(X(894))} ${f(Y(141))}v${f(L(6))}h${f(L(7))}" stroke="${INK}" stroke-width=".4" fill="none"/>`, circ(907.5, 146, 3, "none", INK, 0.4));
 
   // ---- BEAT FX
-  s.push(tx(852, 314, "BEAT FX", 4.6, { w: 600 }));
+  s.push(tx(852, 314, "BEAT FX", 4.6, { w: 700 }));
   s.push(box(773, 323, 929, 602, "#0f0f0f", "#2c2c2c", 1.2, 0.5));
-  s.push(box(774.5, 324.5, 927.5, 443, "#1e1e1e", "#3a3a3a", 1, 0.4), box(788, 338, 916, 436, "#000", "#2a2a2a", 0.5, 0.3));
+  s.push(box(774.5, 324.5, 927.5, 443, "#090909", "#333", 1, 0.4), box(788, 338, 916, 436, "#000", "#1c1c1c", 0.5, 0.3));
   s.push(`<rect x="${f(X(788))}" y="${f(Y(338))}" width="${f(L(128))}" height="${f(L(98))}" fill="url(#a9-glare)"/>`);
-  s.push(ln(776, 447, 926, 447, "#2e2e2e", 0.6), tx(852, 463, "X-PAD", 3.2, { w: 600 }));
-  s.push(box(778, 470, 925, 501, "url(#a9-pad)", "#3a3a3a", 0.8, 0.4), ln(782, 476, 921, 476, "#1e4fb8", 0.45), ln(778, 501, 925, 501, "#8a8a8a", 0.6));
+  s.push(ln(776, 447, 926, 447, "#2e2e2e", 0.6), tx(852, 463, "X-PAD", 3.2, { w: 700 }));
+  s.push(box(778, 470, 925, 501, "url(#a9-pad)", "#3a3a3a", 0.8, 0.4), `<path d="M${f(X(782))} ${f(Y(476))}H${f(X(921))}" stroke="#2f6cf0" stroke-width=".35" stroke-dasharray=".5 .4"/>`, ln(778, 501.5, 925, 501.5, "#bdbdbd", 0.8));
   for (let i = 1; i < 7; i++) s.push(ln(778 + i * 21, 480, 778 + i * 21, 484, "#6a6a6a", 0.4));
-  s.push(ln(834, 522, 866, 522, "#bdbdbd", 0.45), ln(834, 545, 866, 545, "#bdbdbd", 0.45), tx(850, 533.5, "BEAT", 3.2, { w: 600 }));
-  s.push(tx(807, 556, "AUTO", 2.8, { w: 600 }), tx(807, 563.5, "/TAP", 2.8, { w: 600 }), tx(893, 556, "QUANTIZE", 2.8, { w: 600 }), tx(893, 564, "— UTILITY", 2.6, { w: 600 }));
+  s.push(ln(834, 522, 866, 522, "#bdbdbd", 0.45), ln(834, 545, 866, 545, "#bdbdbd", 0.45), tx(850, 533.5, "BEAT", 3.2, { w: 700 }));
+  s.push(tx(807, 556, "AUTO", 2.8, { w: 700 }), tx(807, 563.5, "/TAP", 2.8, { w: 700 }), tx(893, 556, "QUANTIZE", 2.8, { w: 700 }), tx(893, 564, "— UTILITY", 2.6, { w: 700 }));
   s.push(box(880, 591, 906, 599, "#e8e8e8", "none", 0.3), tx(893, 595, "WAKE UP", 2.0, { w: 700, c: "#111" }));
   s.push(circ(850, 573, 19, "url(#a9-bezel)", "#0a0a0a", 0.4));
-  s.push(tx(850, 610, "FX FREQUENCY", 3.4, { w: 600 }));
+  s.push(tx(850, 610, "FX FREQUENCY", 3.4, { w: 700 }));
   s.push(shade(850, 684, 15.6));
-  for (const [t, x, y] of [["FLANGER", 849, 655], ["REVERB", 836, 663], ["HELIX", 834, 671.5], ["SPIRAL", 826, 680], ["PING PONG", 826, 689], ["ECHO", 829, 698], ["DELAY", 836, 707]] as [string, number, number][]) s.push(tx(x, y, t, 2.5, { w: 600, a: "end" }));
-  for (const [t, x, y] of [["PHASER", 854, 655], ["FILTER", 866, 663], ["TRIPLET FILTER", 873, 671.5], ["TRANS", 875, 680], ["ROLL", 875, 689], ["TRIPLET ROLL", 873, 698], ["MOBIUS", 866, 707]] as [string, number, number][]) s.push(tx(x, y, t, 2.5, { w: 600, a: "start" }));
+  for (const [t, x, y] of [["FLANGER", 849, 655], ["REVERB", 836, 663], ["HELIX", 834, 671.5], ["SPIRAL", 826, 680], ["PING PONG", 826, 689], ["ECHO", 829, 698], ["DELAY", 836, 707]] as [string, number, number][]) s.push(tx(x, y, t, 2.5, { w: 700, a: "end" }));
+  for (const [t, x, y] of [["PHASER", 854, 655], ["FILTER", 866, 663], ["TRIPLET FILTER", 873, 671.5], ["TRANS", 875, 680], ["ROLL", 875, 689], ["TRIPLET ROLL", 873, 698], ["MOBIUS", 866, 707]] as [string, number, number][]) s.push(tx(x, y, t, 2.5, { w: 700, a: "start" }));
   for (let i = 0; i < 14; i++) {
     const a = -150 + i * (300 / 13), c0 = Math.cos(rad(a)), q0 = Math.sin(rad(a));
     s.push(`<path d="M${f(X(850) + c0 * L(18))} ${f(Y(684) + q0 * L(18))}l${f(c0 * 1.1)} ${f(q0 * 1.1)}" stroke="${INK}" stroke-width=".4"/>`);
   }
-  s.push(tx(850, 769, "CH SELECT", 3.4, { w: 600 }));
-  s.push(tx(850, 827, "TIME", 3.4, { w: 600 }), shade(850, 852, 17.5));
-  s.push(tx(850, 900, "LEVEL/DEPTH", 3.4, { w: 600 }), shade(850, 929, 17), dots(850, 929, 21.5, { top: "line" }), tx(832, 954, "MIN", 2.8, { w: 600 }), tx(870, 954, "MAX", 2.8, { w: 600 }));
-  s.push(tx(850, 975, "ON/OFF", 3.4, { w: 600 }), circ(850, 1006, 26, "url(#a9-bezel)", "#050505", 0.5), circ(850, 1006, 23, "#0b0b0b"));
-  s.push(tx(822, 1050.5, "PROFESSIONAL MIXER", 2.6, { w: 600 }), tx(886, 1049.5, "DJM-A9", 6.2, { w: 700 }));
+  s.push(tx(850, 769, "CH SELECT", 3.4, { w: 700 }));
+  s.push(tx(850, 827, "TIME", 3.4, { w: 700 }), shade(850, 852, 17.5));
+  s.push(tx(850, 900, "LEVEL/DEPTH", 3.4, { w: 700 }), shade(850, 929, 17), dots(850, 929, 21.5, { top: "line" }), tx(832, 954, "MIN", 2.8, { w: 700 }), tx(870, 954, "MAX", 2.8, { w: 700 }));
+  s.push(tx(850, 975, "ON/OFF", 3.4, { w: 700 }), circ(850, 1006, 26, "url(#a9-bezel)", "#050505", 0.5), circ(850, 1006, 23, "#0b0b0b"));
+  s.push(tx(822, 1050.5, "PROFESSIONAL MIXER", 2.6, { w: 700 }), tx(886, 1049.5, "DJM-A9", 6.2, { w: 700 }));
   return s.join("");
 }
 const BG = buildBg();
@@ -351,7 +351,7 @@ function Slide({ x0, y0, x1, y1, labels, values, value, onPick, aria, title, ver
       <rect x={x + 0.7} y={y + 0.7} width={w - 1.4} height={h - 1.4} rx={0.6} fill="#151515" />
       <g style={{ pointerEvents: "none" }}>
         <rect x={lx - lw / 2} y={ly - lh / 2} width={lw} height={lh} rx={0.6} fill="url(#a9-lever)" stroke="#000" strokeWidth={0.3} />
-        {vertical ? <path d={`M${lx - lw * 0.32} ${ly}h${lw * 0.64}`} stroke="#f2f2f2" strokeWidth={0.7} /> : <path d={`M${lx} ${ly - lh * 0.32}v${lh * 0.64}`} stroke="#f2f2f2" strokeWidth={0.7} />}
+        {vertical ? <path d={`M${lx - lw * 0.32} ${ly}h${lw * 0.64}`} stroke="#111" strokeWidth={0.8} /> : <path d={`M${lx} ${ly - lh * 0.32}v${lh * 0.64}`} stroke="#111" strokeWidth={0.8} />}
       </g>
       {values.map((v, k) => (
         <rect key={k} role="radio" aria-checked={k === idx} aria-label={`${aria}: ${labels[k]}`} aria-disabled={!live} tabIndex={live ? 0 : -1}
@@ -452,7 +452,7 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
               {...(live ? { onClick: () => set("cue", c, v("cue", c, 0) > 0.5 ? 0 : 1) } : off)} />
             <SPush {...key(cx + 12.2, 669, cx + 37.2, 688.5)} {...ORANGE} label="CUE" size={3.2} aria={`Channel ${c + 1} cue B`} {...hpB} />
             <Led x0={cx - 22.8} y0={709.5} x1={cx - 11.8} y1={715} title={`Beat FX indicator — ${NA("beat FX")}`} />
-            <SMeter x={X(cx - 46.8)} y={Y(272)} w={L(7.4)} h={L(214)} n={15} peak={live ? t?.decks?.[c]?.peak ?? 0 : 0} label={`Channel ${c + 1} level`} off="#2a2c2c" colors={MET} />
+            <SMeter x={X(cx - 46.1)} y={Y(272)} w={L(6)} h={L(214)} n={15} peak={live ? t?.decks?.[c]?.peak ?? 0 : 0} label={`Channel ${c + 1} level`} off="#2a2c2c" colors={MET} />
             <MeterGaps x0={cx - 46.8} x1={cx - 39.4} />
             <SFader x={X(fx0 - 2)} y={Y(777.5)} w={L(4)} h={L(97.5)} aria={`Fader ${c + 1}`} value={v("fader", c, 1)} min={0} max={1} def={1} capw={L(46)} caph={L(18)}
               tickSide="none" capFill="url(#a9-fcap)" capLine="#ffffff" slotFill="#030303"
@@ -472,8 +472,8 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
         <rect x={X(700)} y={Y(243)} width={L(25)} height={L(8)} rx={0.5} fill={clip ? "#ff2a1a" : "#2a0606"} stroke="#000" strokeWidth={0.3} />
         <Label x={X(712.5)} y={Y(247) + 0.85} size={2.4} weight={800} fill={clip ? "#ffffff" : "#ff3a30"}>CLIP</Label>
       </g>
-      <SMeter x={X(685)} y={Y(272)} w={L(7.4)} h={L(214)} n={15} peak={t?.master_peak?.[0] ?? 0} label="Master level" off="#2a2c2c" colors={MET} />
-      <SMeter x={X(732)} y={Y(272)} w={L(7.4)} h={L(214)} n={15} peak={t?.master_peak?.[1] ?? 0} label="Master level right" off="#2a2c2c" colors={MET} />
+      <SMeter x={X(685.7)} y={Y(272)} w={L(6)} h={L(214)} n={15} peak={t?.master_peak?.[0] ?? 0} label="Master level" off="#2a2c2c" colors={MET} />
+      <SMeter x={X(732.7)} y={Y(272)} w={L(6)} h={L(214)} n={15} peak={t?.master_peak?.[1] ?? 0} label="Master level right" off="#2a2c2c" colors={MET} />
       <MeterGaps x0={685} x1={692.4} /><MeterGaps x0={732} x1={739.4} />
       <Kn x={712} y={526} r={12} aria="Booth EQ hi" value={0.5} min={0} max={1} def={0.5} {...booth} />
       <Kn x={712} y={569} r={12} aria="Booth EQ low" value={0.5} min={0} max={1} def={0.5} {...booth} />
