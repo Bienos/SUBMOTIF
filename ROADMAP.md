@@ -9,6 +9,6 @@ Phase 00 qualification and repo scaffold (no UI polish). 01 native audio/transpo
 | 03–04 | done (slice) |
 | 05–06 | done (slice) |
 | 07 | done (slice) — see `VALIDATION/RESULTS/PHASE07.md` |
-| 08 | next: keylock in decks, auto gain staging, MIDI learn, 4-deck UI, preferences, portable project export/restore |
-| 09 | not started: SBOM, licences, signing/notarisation (needs Mac), security review |
+| 08 | done (slices): keylock, gain staging + overlap headroom, MIDI, 4 decks, portable projects, restore, 2 h soak, taste profile; hardware items blocked |
+| 09 | qualified local beta on Linux (`VALIDATION/RESULTS/PHASE09.md`); RC blocked on Mac signing, hardware, legal, WCAG |
 | 10 | optional, not started |

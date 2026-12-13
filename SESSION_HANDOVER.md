@@ -28,4 +28,7 @@ MIDI input + learn (ADR-047, midir approved by the user), 4-deck Booth, portable
 Verified backup + guarded restore (DB03 slice).
 2 h soak (tests/soak.rs, ignored by default) and overlap headroom fix.
 Explicit taste profile (ADR-049; play length addresses the short-play tendency seen in the soak).
-Next: phase 09 — SBOM/licence inventory, security review of IPC and file handling, packaging.
+Phase 09: SBOM/licence review (tools/sbom.py), audits, security tests (host/tests/security.rs), path guard,
+sidecar packaging, .deb install/smoke/uninstall (ADR-050, PHASE09). Release level: qualified local beta.
+Next: owner/hardware-dependent blockers in COMMERCIAL/RELEASE_READINESS.md; package with
+`cd apps/desktop && npx tauri build --bundles deb` (stages the analyser sidecar automatically).

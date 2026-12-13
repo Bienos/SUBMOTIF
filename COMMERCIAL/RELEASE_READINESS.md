@@ -15,7 +15,7 @@ Evidence: `VALIDATION/RESULTS/PHASE09.md`, `SBOM/`, ADR-050.
 | G1 two-deck master/cue, shared rendering, callback tests | PASS (offline/null device) / BLOCKED (hardware) | engine_tests 23/23; real device routing and latency not measurable here |
 | G2 library import, grid correction, cache recovery | PASS (synthetic) | library_analysis, security tests; no real-music accuracy study |
 | G3 Set Maker, locks, repair, alternatives | PASS (slice) | set_maker E2E, planner oracle tests, 2 h soak |
-| G4 integrated UI, backup/export, rehearsal | PASS (slice) | E2E smoke of the real app (see PHASE09) |
+| G4 integrated UI, backup/export, rehearsal | PASS (slice) | E2E smoke 31/31 against the installed package (PHASE09) |
 | G5 four-deck, long soak, device recovery | PARTIAL | 4-deck UI smoke; 2 h soak passed; 6 h soak and device recovery NOT RUN |
 | G6 rights, security, signed clean install, accessibility, supported hardware | PARTIAL / BLOCKED | SEC01/02/05 tests pass, Linux .deb install/uninstall verified; macOS signing/notarisation BLOCKED (no Mac, no Developer ID); WCAG audit NOT RUN; rights/trademark counsel NOT RUN |
 
@@ -27,6 +27,12 @@ Evidence: `VALIDATION/RESULTS/PHASE09.md`, `SBOM/`, ADR-050.
 | SEC03 provider default deny | N/A | no provider integration exists; nothing can be enabled |
 | SEC04 credentials, logs, telemetry | PASS (by construction, reviewed) | no accounts, tokens, network calls, telemetry or log files; host prints nothing outside tests; taste data export/reset tested |
 | SEC05 dependency and installer/update | PARTIAL | SBOM + audits; .deb build, install, run, uninstall on Linux; newer-library downgrade refused, pre-migration copy on upgrade; signature verification and clean-machine install BLOCKED (no signing identity, no clean VM) |
+
+## Privacy and data deletion
+Everything stays on the device; no account, network calls or telemetry. Taste data: Settings → Taste
+profile → Export / Reset. Uninstalling the package keeps the library; to delete all data remove the app
+data folder shown in Settings → Data (Linux: `~/.local/share/app.submotif.desktop`). Backups the user
+saved elsewhere are theirs to delete. GDPR/legal review still required before any commercial launch.
 
 ## Supported hardware (honest statement)
 - **Verified:** Linux x86_64 (Ubuntu 24.04-class, WebKitGTK 4.1) running on the silent null audio backend.
