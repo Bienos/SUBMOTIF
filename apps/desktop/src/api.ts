@@ -46,13 +46,14 @@ export interface Automation { frame: number; target: number; control: string; va
 export interface Schedule { rate_hz: number; total_frames: number; segments: DeckSegment[]; automation: Automation[] }
 export interface Preview { path: string; schedule: Schedule; overlap: [number, number]; metrics: Metrics; cache_key: string; cached: boolean }
 
+export interface Layer { segment_id: string; deck: number; asset_id: string; sha256: string; title: string; over_asset_id: string; source_bar: number; bars: number; out_start: number; out_end: number; gain_db: number; mid_cut_db: number; complement: number; risk: number; reasons: string[] }
 export interface Brief {
   duration_s: number; tolerance_s: number; pool?: string[] | null; start?: string | null; end?: string | null; exclude: string[];
   master_bpm?: number | null; max_rate_change: number; recipes?: Recipe[] | null; energy_corridor: [number, number, number][]; seed: number;
-  beam_width: number; alternatives: number; min_play_bars: number; time_budget_ms: number; project_rate: number;
+  beam_width: number; alternatives: number; min_play_bars: number; time_budget_ms: number; project_rate: number; max_decks?: number;
 }
 export interface Step { asset_id: string; title: string; entry_bar: number; junction: Junction | null; estimate: Estimate | null; rate: number; start_s: number }
-export interface Candidate { id: string; status: string; steps: Step[]; duration_s: number; master_bpm: number; transition_mean: number; worst_transition: number; journey_penalty: number; score: number; schedule: Schedule; issues: Issue[]; development: Development }
+export interface Candidate { id: string; status: string; steps: Step[]; duration_s: number; master_bpm: number; transition_mean: number; worst_transition: number; journey_penalty: number; score: number; schedule: Schedule; issues: Issue[]; development: Development; layers: Layer[] }
 export interface PlanResult { status: string; candidates: Candidate[]; expanded_states: number; elapsed_ms: number; planner: string; diagnostics: string[] }
 export type Leaning = "prefer" | "neutral" | "avoid";
 export interface Profile { version: number; updated_at: string; neutral: boolean; favourites: string[]; avoid: string[]; recipes: [Recipe, Leaning][]; play_length: "short" | "medium" | "long" }
@@ -62,7 +63,7 @@ export interface PlanView { token: string; result: PlanResult; profile: ProfileA
 export interface ProjectInfo { id: string; name: string; head_revision_id: string | null; created_at: string }
 export interface Placement { id: string; asset_id: string; sha256: string; entry_bar: number; junction: Junction | null; rate: number; title: string; start_s: number }
 export interface Lock { id: string; placement_ids: string[]; protected_hash: string }
-export interface Snapshot { schema_version: number; project_id: string; name: string; project_rate_hz: number; master_bpm: number | null; brief: Brief | null; placements: Placement[]; locks: Lock[]; schedule: Schedule; duration_frames: number; generator: any; render_status: string }
+export interface Snapshot { schema_version: number; project_id: string; name: string; project_rate_hz: number; master_bpm: number | null; brief: Brief | null; placements: Placement[]; locks: Lock[]; schedule: Schedule; duration_frames: number; generator: any; render_status: string; layers?: Layer[] }
 export interface Revision { id: string; parent_id: string | null; hash: string; author: string; reason: string; created_at: string }
 export interface ProjectView { revision_id: string; snapshot: Snapshot; revisions: Revision[] }
 export interface RenderReport { path: string; frames: number; peak_dbfs: number; clipped_samples: number; nonfinite_samples: number; status: string; issues: Issue[] }

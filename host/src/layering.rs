@@ -16,6 +16,9 @@ pub struct Layer {
     pub segment_id: String,
     pub deck: u16,
     pub asset_id: String,
+    /// content identity of the layer's audio (portable projects, render checks)
+    #[serde(default)]
+    pub sha256: String,
     pub title: String,
     /// main-sequence track the layer sits over
     pub over_asset_id: String,
@@ -68,11 +71,8 @@ fn assess(base: &TrackModel, bb: (i64, i64), lay: &TrackModel, lb: (i64, i64), r
     // time complement: layer accent mass on steps where the base is quiet
     let lm: f64 = lh.iter().sum();
     let interlock = if lm > 1e-9 { (0..16).filter(|&s| bh[s] < 0.3).map(|s| lh[s]).sum::<f64>() / lm } else { 0.0 };
-    // spectral complement: layer energy share in bands the base leaves ≥ 12 dB below its peak
-    let bpk = bs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    let (mut fill, mut tot) = (0.0, 0.0);
-    for z in 2..BANDS { let e = 10f64.powf(ls[z] / 10.0); tot += e; if bs[z] < bpk - 12.0 { fill += e; } }
-    let spectral = if tot > 0.0 { fill / tot } else { 0.0 };
+    // spectral complement: share of the processed layer that stays audible above the base (not masked)
+    let spectral = 1.0 - crate::models::masked_fraction(&ls, &bs);
     let complement = 0.6 * interlock + 0.4 * spectral;
     // risks: collision after processing, density overload, key clash (tonal layers)
     let col = collision(&bs, &ls);
@@ -82,7 +82,7 @@ fn assess(base: &TrackModel, bb: (i64, i64), lay: &TrackModel, lb: (i64, i64), r
     let tonal = rel.risk().unwrap_or(0.3);
     let risk = (0.5 * col + 0.3 * overload + 0.2 * tonal).clamp(0.0, 1.0);
     let mut why = vec![format!("{:.0}% of its accents fall on steps the main track leaves empty", interlock * 100.0)];
-    if spectral > 0.2 { why.push(format!("{:.0}% of its energy fills under-used frequency bands", spectral * 100.0)); }
+    why.push(format!("{:.0}% of it stays audible above the main track (not masked)", spectral * 100.0));
     if col > 0.2 { why.push(format!("some frequency overlap ({:.0}%)", col * 100.0)); }
     Some((complement, risk, col, why))
 }
@@ -132,7 +132,7 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
                 let out_end = out_start + ((src1 - src0) * fs / lay.sample_rate / rate).round() as i64;
                 let mid_cut_db = if col > 0.25 { -6.0 } else { 0.0 };
                 best = Some((value, Layer {
-                    segment_id: String::new(), deck: 0, asset_id: lay.id.clone(), title: lay.title.clone(), over_asset_id: base.id.clone(),
+                    segment_id: String::new(), deck: 0, asset_id: lay.id.clone(), sha256: lay.sha256.clone(), title: lay.title.clone(), over_asset_id: base.id.clone(),
                     source_bar: sb, bars: len, out_start, out_end, gain_db: LAYER_GAIN_DB, mid_cut_db, complement, risk, reasons,
                 }));
             }

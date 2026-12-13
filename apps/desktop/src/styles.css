@@ -97,6 +97,8 @@ table.data tbody tr { cursor: pointer; }
 .clip { position: absolute; top: 4px; bottom: 4px; border-radius: 4px; padding: 2px 6px; font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border: 1px solid; cursor: pointer; }
 .clip.d0 { background: #1f2a3d; border-color: var(--deck-a); }
 .clip.d1 { background: #3a2f1c; border-color: var(--deck-b); }
+.clip.d2 { background: #1f3326; border-color: var(--deck-c); }
+.clip.d3 { background: #3a2030; border-color: var(--deck-d); }
 .clip.locked { box-shadow: inset 0 0 0 2px var(--accent); }
 .clip.sel { outline: 2px solid var(--text); }
 .xover { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, #ffffff10 0 6px, transparent 6px 12px); border-left: 1px dashed var(--muted); border-right: 1px dashed var(--muted); pointer-events: none; }

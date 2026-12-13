@@ -44,6 +44,9 @@ pub struct Snapshot {
     pub schedule: Schedule,
     pub duration_frames: i64,
     pub generator: Value,
+    /// third/fourth-deck layers (their audio lives in `schedule`); empty for two-deck sets
+    #[serde(default)]
+    pub layers: Vec<crate::layering::Layer>,
     /// Render verification state of this exact snapshot (diagnostic, not protected).
     pub render_status: String,
 }
@@ -71,7 +74,7 @@ pub fn create(db: &Db, name: &str, rate: u32) -> Result<(String, String)> {
     let snap = Snapshot {
         schema_version: SCHEMA_VERSION, project_id: id.clone(), name: name.into(), project_rate_hz: rate, master_bpm: None, brief: None,
         placements: vec![], locks: vec![], schedule: Schedule { rate_hz: rate, ..Default::default() }, duration_frames: 0,
-        generator: json!(null), render_status: "empty".into(),
+        generator: json!(null), render_status: "empty".into(), layers: vec![],
     };
     let tx = db.conn.unchecked_transaction()?;
     tx.execute("INSERT INTO projects(id, name, head_revision_id, created_at) VALUES (?1,?2,NULL,?3)", params![id, name, now_utc()])?;
@@ -162,6 +165,7 @@ pub fn snapshot_from_candidate(base: &Snapshot, c: &Candidate, models: &[TrackMo
         master_bpm: Some(c.master_bpm), brief: Some(brief.clone()), placements, locks: base.locks.clone(), schedule: c.schedule.clone(),
         duration_frames: c.schedule.total_frames,
         generator: json!({ "planner": crate::planner::PLANNER_VERSION, "seed": brief.seed, "score": c.score, "transition_mean": c.transition_mean, "worst_transition": c.worst_transition, "journey_penalty": c.journey_penalty }),
+        layers: c.layers.clone(),
         render_status: "estimated".into(),
     }
 }
@@ -199,6 +203,14 @@ pub fn cue_sheet(s: &Snapshot) -> String {
         let how = p.junction.map(|j| format!("{:?} over {} bars (exit bar {}, entry bar {})", j.recipe, j.overlap_bars, j.exit_bar + 1, j.entry_bar + 1)).unwrap_or_else(|| "start".into());
         o.push_str(&format!("{:>2}. {}  {}  [{:+.1}%]  {}\n", i + 1, ts(p.start_s), p.title, (p.rate - 1.0) * 100.0, how));
     }
+    if !s.layers.is_empty() {
+        o.push_str("\nLayers (extra decks):\n");
+        for l in &s.layers {
+            let fs = s.project_rate_hz.max(1) as f64;
+            o.push_str(&format!("    {}–{}  {} on deck {} ({} bars from bar {}, {:+.0} dB, low cut{})\n", ts(l.out_start as f64 / fs), ts(l.out_end as f64 / fs),
+                l.title, l.deck + 1, l.bars, l.source_bar + 1, l.gain_db, if l.mid_cut_db < 0.0 { ", mid cut" } else { "" }));
+        }
+    }
     o.push_str("\nTimestamps mark where each track enters; mix automation is stored in the project, not in this sheet.\n");
     o
 }
@@ -218,12 +230,14 @@ pub struct RenderReport { pub path: String, pub frames: u64, pub peak_dbfs: f64,
 /// Full offline render of a snapshot to 24-bit WAV through the shared engine core.
 pub fn render_wav(db: &Mutex<Db>, s: &Snapshot, models: &[TrackModel], dest: &std::path::Path, progress: &dyn Fn(f64), cancel: &dyn Fn() -> bool) -> Result<RenderReport> {
     let frames: HashMap<String, f64> = models.iter().map(|t| (t.id.clone(), t.frames)).collect();
-    for p in &s.placements {
-        let m = models.iter().find(|t| t.id == p.asset_id).ok_or_else(|| HostError::unavailable(format!("'{}' is not available", p.title)))?;
-        if m.sha256 != p.sha256 { return Err(HostError::conflict(format!("'{}' changed since planning", p.title))); }
+    let idents = s.placements.iter().map(|p| (&p.asset_id, &p.sha256, &p.title)).chain(s.layers.iter().map(|l| (&l.asset_id, &l.sha256, &l.title)));
+    for (id, sha, title) in idents {
+        let m = models.iter().find(|t| &t.id == id).ok_or_else(|| HostError::unavailable(format!("'{title}' is not available")))?;
+        if !sha.is_empty() && &m.sha256 != sha { return Err(HostError::conflict(format!("'{title}' changed since planning"))); }
     }
     let max_rate = s.brief.as_ref().map(|b| b.max_rate_change).unwrap_or(0.08);
-    let issues = schedule::validate(&s.schedule, &frames, max_rate, 2);
+    let decks = s.schedule.segments.iter().map(|g| g.deck as usize + 1).max().unwrap_or(2).clamp(2, 4);
+    let issues = schedule::validate(&s.schedule, &frames, max_rate, decks);
     if schedule::has_errors(&issues) { return Err(HostError::invalid(format!("schedule invalid: {}", issues[0].message))); }
     let mut loader = crate::transitions::DbLoader { db, models: models.iter().map(|t| (t.id.clone(), t.clone())).collect() };
     // RIFF/WAV caps data at 4 GiB (≈ 6 h 12 min at 48 kHz 24-bit stereo): refuse before rendering, not after.
@@ -283,10 +297,12 @@ pub struct Portable {
 pub fn export_portable(db: &Db, project_id: &str) -> Result<String> {
     let (_, snap) = head(db, project_id)?;
     let mut assets: Vec<PortableAsset> = Vec::new();
-    for p in &snap.placements {
-        if assets.iter().any(|a| a.sha256 == p.sha256) { continue; }
-        let artist: Option<String> = db.conn.query_row("SELECT artist FROM assets WHERE id=?1", [&p.asset_id], |r| r.get(0)).optional()?.flatten();
-        assets.push(PortableAsset { sha256: p.sha256.clone(), title: p.title.clone(), artist });
+    let idents: Vec<(String, String, String)> = snap.placements.iter().map(|p| (p.asset_id.clone(), p.sha256.clone(), p.title.clone()))
+        .chain(snap.layers.iter().map(|l| (l.asset_id.clone(), l.sha256.clone(), l.title.clone()))).collect();
+    for (id, sha, title) in idents {
+        if assets.iter().any(|a| a.sha256 == sha) { continue; }
+        let artist: Option<String> = db.conn.query_row("SELECT artist FROM assets WHERE id=?1", [&id], |r| r.get(0)).optional()?.flatten();
+        assets.push(PortableAsset { sha256: sha, title, artist });
     }
     let doc = Portable { format: PORTABLE_FORMAT.into(), schema: PORTABLE_SCHEMA, exported_at: now_utc(), engine: crate::engine::engine_version(), snapshot: snap, assets };
     serde_json::to_string_pretty(&doc).map_err(|e| HostError::new("internal", e.to_string()))
@@ -312,17 +328,24 @@ pub fn import_portable(db: &Db, text: &str) -> Result<PortableImport> {
     // remap content hashes -> local asset ids (ready assets only)
     let mut map: HashMap<String, String> = HashMap::new();
     let mut missing = Vec::new();
-    for p in &snap.placements {
-        if map.contains_key(&p.sha256) { continue; }
-        if p.sha256.len() != 64 || !p.sha256.bytes().all(|b| b.is_ascii_hexdigit()) { return Err(HostError::invalid("bad track identity in project file")); }
-        let id: Option<String> = db.conn.query_row("SELECT id FROM assets WHERE sha256=?1 AND status='ready' ORDER BY created_at LIMIT 1", [&p.sha256], |r| r.get(0)).optional()?;
-        match id { Some(id) => { map.insert(p.sha256.clone(), id); } None => missing.push(p.title.clone()) }
+    let wanted: Vec<(String, String)> = snap.placements.iter().map(|p| (p.sha256.clone(), p.title.clone()))
+        .chain(snap.layers.iter().map(|l| (l.sha256.clone(), l.title.clone()))).collect();
+    for (sha, title) in &wanted {
+        if map.contains_key(sha) { continue; }
+        if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) { return Err(HostError::invalid("bad track identity in project file")); }
+        let id: Option<String> = db.conn.query_row("SELECT id FROM assets WHERE sha256=?1 AND status='ready' ORDER BY created_at LIMIT 1", [sha], |r| r.get(0)).optional()?;
+        match id { Some(id) => { map.insert(sha.clone(), id); } None => missing.push(title.clone()) }
     }
     if !missing.is_empty() {
         missing.dedup();
         return Err(HostError::new("missing_tracks", format!("nothing imported: {} track(s) are not in this library (import the same audio files first): {}", missing.len(), missing.join(", "))));
     }
-    let old_ids: HashMap<String, String> = snap.placements.iter().map(|p| (p.asset_id.clone(), map[&p.sha256].clone())).collect();
+    let old_ids: HashMap<String, String> = snap.placements.iter().map(|p| (p.asset_id.clone(), map[&p.sha256].clone()))
+        .chain(snap.layers.iter().map(|l| (l.asset_id.clone(), map[&l.sha256].clone()))).collect();
+    for l in &mut snap.layers {
+        l.over_asset_id = old_ids.get(&l.over_asset_id).cloned().unwrap_or_default();
+        l.asset_id = map[&l.sha256].clone();
+    }
     for p in &mut snap.placements {
         p.asset_id = map[&p.sha256].clone();
         p.grid_id = None;       // planned on the exporter's grid; source frames are exact because the audio hash matches

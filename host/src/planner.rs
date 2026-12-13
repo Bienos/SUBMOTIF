@@ -47,6 +47,11 @@ pub struct Brief {
     pub favourites: Vec<String>,
     #[serde(default)]
     pub preferred_recipes: Vec<Recipe>,
+    /// 2 = classic two-deck set; 3–4 = add percussion/texture layers on extra decks where they complement (layering.rs).
+    #[serde(default = "d_decks")]
+    pub max_decks: u16,
+    #[serde(default = "d_layers")]
+    pub max_layers: usize,
     /// Desired novelty between consecutive tracks (0 = same material … 1 = unrelated), from the journey.
     /// None = no pacing preference (monotony and abrupt jumps are still discouraged).
     #[serde(default)]
@@ -62,6 +67,8 @@ fn d_beam() -> usize { 24 }
 fn d_alts() -> usize { 3 }
 fn d_minplay() -> i64 { 32 }
 fn d_budget() -> u64 { 8000 }
+fn d_decks() -> u16 { 2 }
+fn d_layers() -> usize { 8 }
 fn d_fs() -> u32 { 48000 }
 
 /// Named journey corridors (engineering presets, not emotion science).
@@ -120,6 +127,8 @@ pub struct Candidate {
     pub issues: Vec<Issue>,
     /// long-form development of this sequence (novelty, familiarity, tension arc, notes)
     pub development: crate::models::Development,
+    /// third/fourth-deck layers added over solo spans (empty for two-deck briefs)
+    pub layers: Vec<crate::layering::Layer>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -431,9 +440,13 @@ fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidat
         }
         out
     };
-    let sched = build_schedule(m, &steps, fs as u32)?;
+    let mut sched = build_schedule(m, &steps, fs as u32)?;
+    let decks = brief.max_decks.clamp(2, 4);
+    let used: Vec<String> = steps.iter().map(|s| s.asset_id.clone()).collect();
+    let layers = crate::layering::add_layers(m, &mut sched, &used, crate::layering::LayerOptions {
+        max_decks: decks, max_layers: brief.max_layers, max_rate_change: brief.max_rate_change, master_bpm: cx.master });
     let frames: HashMap<String, f64> = m.iter().map(|t| (t.id.clone(), t.frames)).collect();
-    let issues = schedule::validate(&sched, &frames, brief.max_rate_change, 2);
+    let issues = schedule::validate(&sched, &frames, brief.max_rate_change, decks as usize);
     let n = (steps.len() - 1).max(1) as f64;
     let jp = if s.jn > 0.0 { s.jpen / s.jn } else { 0.0 };
     let tracks: Vec<&TrackModel> = s.steps.iter().map(|x| &m[x.0]).collect();
@@ -445,7 +458,7 @@ fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidat
     Ok(Candidate {
         id: format!("cand-{k}"), status: if schedule::has_errors(&issues) { "failed" } else { "estimated" },
         duration_s: sched.total_frames as f64 / fs, master_bpm: cx.master,
-        transition_mean: s.tsum / n, worst_transition: s.worst, journey_penalty: jp, score: q(s), schedule: sched, issues, steps, development,
+        transition_mean: s.tsum / n, worst_transition: s.worst, journey_penalty: jp, score: q(s), schedule: sched, issues, steps, development, layers,
     })
 }
 
@@ -521,7 +534,7 @@ pub(crate) mod tests {
         let brief = Brief {
             duration_s: 300.0, tolerance_s: 10.0, pool: None, start: Some("A".into()), end: Some("Z".into()), exclude: vec![], master_bpm: None,
             max_rate_change: 0.06, recipes: Some(vec![Recipe::BassSwap, Recipe::Blend]), energy_corridor: vec![], seed: 7, beam_width: 1,
-            alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None,
+            alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8,
         };
         (vec![a, b, z], brief)
     }

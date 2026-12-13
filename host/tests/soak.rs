@@ -68,7 +68,7 @@ fn two_hour_set_soak() {
     let brief = planner::Brief {
         duration_s: minutes * 60.0, tolerance_s: 300.0, pool: None, start: None, end: None, exclude: vec![], master_bpm: None,
         max_rate_change: 0.06, recipes: None, energy_corridor: planner::journey_preset("wave"), seed: 7, beam_width: 24,
-        alternatives: 2, min_play_bars: 32, time_budget_ms: 30000, project_rate: 48000, favourites: vec![], preferred_recipes: vec![], novelty_target: None,
+        alternatives: 2, min_play_bars: 32, time_budget_ms: 30000, project_rate: 48000, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8,
     };
     if std::env::var("SUBMOTIF_SOAK_PROBE").is_ok() {
         for m in std::env::var("SUBMOTIF_SOAK_PROBE_MIN").ok().map(|v| v.split(',').filter_map(|x| x.parse().ok()).collect::<Vec<f64>>()).unwrap_or(vec![10.0, 20.0, 30.0, 45.0, 60.0, 90.0, 120.0]) {

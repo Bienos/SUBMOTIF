@@ -8,7 +8,8 @@ use std::collections::HashMap;
 use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 
-pub const DECKS: u16 = 2;
+/// Decks in offline/preview render engines (sets may use 3–4 with layering).
+pub const DECKS: u16 = 4;
 pub const NUM_FILTERS: u16 = 2;
 /// Automation ramps are sampled at this interval (engine parameters smooth between steps).
 pub const RAMP_STEP: i64 = 512;

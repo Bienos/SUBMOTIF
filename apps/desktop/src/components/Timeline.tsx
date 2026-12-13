@@ -21,7 +21,7 @@ export function Timeline(p: { schedule: Schedule; titles: Record<string, string>
         <span className="text2">Zoom</span>
         <button className="btn small" onClick={() => setPps((v) => Math.max(0.25, v / 1.5))} aria-label="Zoom out">−</button>
         <button className="btn small" onClick={() => setPps((v) => Math.min(40, v * 1.5))} aria-label="Zoom in">+</button>
-        <span className="muted">{fmtTime(total)} total · deck 1 blue, deck 2 amber · hatched = transition</span>
+        <span className="muted">{fmtTime(total)} total · deck 1 blue, deck 2 amber{segs.some((g) => g.deck > 1) ? ", decks 3–4 layers" : ""} · hatched = transition</span>
       </div>
       <div className="timeline" role="group" aria-label={p.label}
         onKeyDown={(e) => { if (e.key === "+" || e.key === "=") setPps((v) => Math.min(40, v * 1.5)); if (e.key === "-") setPps((v) => Math.max(0.25, v / 1.5)); }} tabIndex={0}>
@@ -29,7 +29,7 @@ export function Timeline(p: { schedule: Schedule; titles: Record<string, string>
           <div style={{ height: 18, position: "relative", borderBottom: "1px solid #343834" }}>
             {ticks.map((s) => <span key={s} className="muted num" style={{ position: "absolute", left: s * pps + 2, fontSize: 10 }}>{fmtTime(s)}</span>)}
           </div>
-          {[0, 1].map((d) => (
+          {Array.from({ length: Math.max(2, ...segs.map((g) => g.deck + 1)) }, (_, d) => d).map((d) => (
             <div className="lane" key={d}>
               {segs.filter((g) => g.deck === d).map((g) => (
                 <button key={g.id} className={`clip d${d} ${p.locked?.has(g.id) ? "locked" : ""} ${p.selected === g.id ? "sel" : ""}`}

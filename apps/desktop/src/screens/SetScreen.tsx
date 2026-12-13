@@ -121,9 +121,9 @@ function Project({ id }: { id: string }) {
 
   if (!pv || !snap) return <div className="empty">Loading project…</div>;
   const segTitle: Record<string, string> = {};
-  snap.schedule.segments.forEach((s, i) => (segTitle[s.id] = snap.placements[i]?.title ?? title(s.asset_id)));
+  snap.schedule.segments.forEach((s) => (segTitle[s.id] = snap.placements.find((p) => p.id === s.id)?.title ?? (snap.layers ?? []).find((l) => l.segment_id === s.id)?.title ?? title(s.asset_id)));
   const candTitle: Record<string, string> = {};
-  candidate?.schedule.segments.forEach((s, i) => (candTitle[s.id] = candidate.steps[i]?.title ?? title(s.asset_id)));
+  candidate?.schedule.segments.forEach((s) => (candTitle[s.id] = (s.id.startsWith("p") ? candidate.steps[Number(s.id.slice(1))]?.title : candidate.layers.find((l) => l.segment_id === s.id)?.title) ?? title(s.asset_id)));
   const selIdx = sel ? snap.schedule.segments.findIndex((s) => s.id === sel) : -1;
   const selP = selIdx >= 0 ? snap.placements[selIdx] : null;
 
@@ -151,6 +151,9 @@ function Project({ id }: { id: string }) {
           <label className="field">Opening track<select value={brief.start ?? ""} onChange={(e) => setBrief({ ...brief, start: e.target.value || null })}><option value="">Any</option>{tracks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select></label>
           <label className="field">Closing track<select value={brief.end ?? ""} onChange={(e) => setBrief({ ...brief, end: e.target.value || null })}><option value="">Any</option>{tracks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select></label>
           <label className="field">Journey<select value={journey} onChange={(e) => setJourney(e.target.value)}>{JOURNEYS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+          <label className="field">Decks<select value={brief.max_decks ?? 2} onChange={(e) => setBrief({ ...brief, max_decks: Number(e.target.value) })}
+            title="3–4 decks: adds percussion/texture layers from unused tracks where they complement the playing track">
+            <option value={2}>2 (classic)</option><option value={3}>3 (+ layers)</option><option value={4}>4 (+ layers)</option></select></label>
           <label className="field">Tempo range<select value={brief.max_rate_change} onChange={(e) => setBrief({ ...brief, max_rate_change: Number(e.target.value) })}>{[0.03, 0.06, 0.08, 0.1].map((x) => <option key={x} value={x}>±{x * 100}%</option>)}</select></label>
           <label className="field">Seed<input type="number" value={brief.seed} onChange={(e) => setBrief({ ...brief, seed: Number(e.target.value) })} /></label>
           <button className="btn primary" disabled={!!busy || tracks.length < 2} onClick={() => generate(false)}>Generate</button>
@@ -178,6 +181,8 @@ function Project({ id }: { id: string }) {
           <ol style={{ margin: "8px 0", paddingLeft: 20 }}>
             {candidate.steps.map((s, i) => <li key={i}>{fmtTime(s.start_s)} <b>{s.title}</b> {s.junction ? <span className="text2">— {RECIPE_NAMES[s.junction.recipe]} {s.junction.overlap_bars} bars, est. {s.estimate?.score.toFixed(2)}</span> : <span className="text2">— opens</span>} <span className="muted num">({((s.rate - 1) * 100).toFixed(1)}%)</span></li>)}
           </ol>
+          {candidate.layers.length > 0 && <div className="text2" style={{ margin: "4px 0 8px" }}><b>Layers</b> (extra decks, low end removed):
+            <ul style={{ margin: "4px 0", paddingLeft: 20 }}>{candidate.layers.map((l) => <li key={l.segment_id}>{fmtTime(l.out_start / candidate.schedule.rate_hz)} <b>{l.title}</b> on deck {l.deck + 1}, {l.bars} bars at {l.gain_db.toFixed(0)} dB — {l.reasons.join("; ")}</li>)}</ul></div>}
           {candidate.issues.length > 0 && <div className="notice err">Validator: {candidate.issues.map((x) => x.message).join("; ")}</div>}
           <div className="row"><button className="btn primary" disabled={candidate.issues.length > 0} onClick={accept}>Accept this option</button><button className="btn" onClick={() => setPlan(null)}>Discard proposals</button></div>
         </>}

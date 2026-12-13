@@ -1,0 +1,99 @@
+//! Multideck composition (layering.rs): a three-deck plan adds a complementary percussion/texture layer
+//! over a solo span; the two-deck plan of the same brief has none; the render passes the gates and the
+//! layer is audible (level rises modestly in its window). Requires engine/build/sm_fixture.
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use submotif_host::{analysis, db::Db, engine::Pcm, features::TrackModel, library, planner, project};
+
+fn fixture_tool() -> PathBuf {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/build/sm_fixture");
+    assert!(p.exists(), "build engine tools first: cmake --build engine/build");
+    p
+}
+
+fn window_db(p: &Pcm, a: i64, b: i64) -> f64 {
+    let d = p.data();
+    let (a, b) = (a.max(0) as usize, (b.max(0) as usize).min(p.frames() as usize));
+    let e: f64 = d[a * 2..b * 2].iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / ((b - a) * 2).max(1) as f64;
+    10.0 * (e + 1e-20).log10()
+}
+
+#[test]
+fn three_deck_plan_layers_complementary_percussion() {
+    let dir = std::env::temp_dir().join(format!("submotif-multi-{}", submotif_host::util::new_id()));
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup { fn drop(&mut self) { std::fs::remove_dir_all(&self.0).ok(); } }
+    let _c = Cleanup(dir.clone());
+    let music = dir.join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    let specs: &[(&str, &[&str])] = &[
+        ("Fx - Alpha", &["--bpm", "127", "--root", "9", "--minor", "1", "--seed", "1"]),
+        ("Fx - Beta", &["--bpm", "127", "--root", "4", "--minor", "1", "--seed", "2"]),
+        ("Fx - Gamma", &["--bpm", "128", "--root", "9", "--minor", "1", "--seed", "3", "--layout", "intro:16,groove:64,outro:16"]),
+        ("Fx - Delta", &["--bpm", "127", "--root", "2", "--minor", "1", "--seed", "4"]),
+        ("Tool - Shaker", &["--bpm", "127", "--root", "9", "--minor", "1", "--seed", "11", "--style", "perc"]),
+        ("Tool - Rims", &["--bpm", "128", "--root", "4", "--minor", "1", "--seed", "12", "--style", "perc"]),
+    ];
+    for (n, a) in specs {
+        let out = music.join(format!("{n}.wav"));
+        assert!(std::process::Command::new(fixture_tool()).arg(&out).args(*a).stdout(std::process::Stdio::null()).status().unwrap().success());
+        std::fs::remove_file(music.join(format!("{n}.wav.truth.json"))).ok();
+    }
+    let db = Db::open(&dir.join("data")).unwrap();
+    let rep = library::import_path(&db, &music).unwrap();
+    let db = Mutex::new(db);
+    for id in &rep.added { analysis::analyze_asset(&db, id, None).unwrap(); }
+    let models = TrackModel::load_all_ready(&db.lock().unwrap()).unwrap();
+    let by = |t: &str| models.iter().find(|m| m.title.contains(t)).unwrap().id.clone();
+    let tools = [by("Shaker"), by("Rims")];
+    // main sequence from the full tracks only; tools are available to the layering stage
+    let pool: Vec<String> = ["Alpha", "Beta", "Gamma", "Delta"].iter().map(|t| by(t)).collect();
+    let mut brief: planner::Brief = serde_json::from_value(serde_json::json!({
+        "duration_s": 480.0, "tolerance_s": 90.0, "pool": pool, "start": by("Alpha"), "end": null, "master_bpm": null, "recipes": null,
+        "alternatives": 1, "seed": 3 })).unwrap();
+    let two = planner::plan(&models, &brief).unwrap();
+    assert_eq!(two.status, "estimated");
+    let c2 = &two.candidates[0];
+    assert!(c2.layers.is_empty(), "two-deck brief has no layers");
+    brief.max_decks = 3;
+    let three = planner::plan(&models, &brief).unwrap();
+    let c3 = &three.candidates[0];
+    eprintln!("main: {:?}", c3.steps.iter().map(|s| (&s.title, s.entry_bar, s.junction.map(|j| (j.recipe, j.exit_bar)))).collect::<Vec<_>>());
+    for l in &c3.layers {
+        eprintln!("layer {} on deck {} over {} at {:.1}-{:.1}s ({} bars from bar {}): complement {:.2} risk {:.2} mid {} — {}",
+            l.title, l.deck + 1, l.over_asset_id, l.out_start as f64 / 48000.0, l.out_end as f64 / 48000.0, l.bars, l.source_bar, l.complement, l.risk, l.mid_cut_db, l.reasons.join("; "));
+    }
+    assert!(!c3.layers.is_empty(), "a complementary percussion tool should be layered");
+    assert!(c3.issues.is_empty(), "validator: {:?}", c3.issues);
+    assert_eq!(c3.steps.iter().map(|s| &s.asset_id).collect::<Vec<_>>(), c2.steps.iter().map(|s| &s.asset_id).collect::<Vec<_>>(), "layering does not change the main sequence");
+    for l in &c3.layers {
+        assert!(l.deck >= 2 && tools.contains(&l.asset_id), "layers come from unused tools on extra decks");
+        // inside a solo span: no main segment starts or ends within the layer window
+        let main: Vec<_> = c3.schedule.segments.iter().filter(|g| g.deck < 2).collect();
+        let active = |f: i64| main.iter().filter(|g| g.out_start <= f && f < g.out_end).count();
+        assert!((l.out_start..l.out_end).step_by(4800).all(|f| active(f) == 1), "layer only over a single playing track");
+    }
+
+    // render both through the project path and compare the layer window
+    let d = db.lock().unwrap();
+    let (pid, base) = project::create(&d, "Multi", 48000).unwrap();
+    let (_, empty) = project::head(&d, &pid).unwrap();
+    let s2 = project::snapshot_from_candidate(&empty, c2, &models, &brief);
+    let s3 = project::snapshot_from_candidate(&empty, c3, &models, &brief);
+    project::commit(&d, &pid, Some(&base), &s3, "planner", "three-deck").unwrap();
+    assert!(project::cue_sheet(&s3).contains("Layers (extra decks)"));
+    drop(d);
+    let (w2, w3) = (dir.join("two.wav"), dir.join("three.wav"));
+    let r2 = project::render_wav(&db, &s2, &models, &w2, &|_| {}, &|| false).unwrap();
+    let r3 = project::render_wav(&db, &s3, &models, &w3, &|_| {}, &|| false).unwrap();
+    eprintln!("render two-deck peak {:.2} dBFS, three-deck peak {:.2} dBFS ({})", r2.peak_dbfs, r3.peak_dbfs, r3.status);
+    assert_eq!(r3.status, "full_render_verified", "{:?}", r3.issues);
+    let (p2, p3) = (Pcm::decode(w2.to_str().unwrap(), 0.0).unwrap(), Pcm::decode(w3.to_str().unwrap(), 0.0).unwrap());
+    let l = &c3.layers[0];
+    let mid = (l.out_start + 4 * (l.out_end - l.out_start) / l.bars, l.out_end - 4 * (l.out_end - l.out_start) / l.bars);
+    let (e2, e3) = (window_db(&p2, mid.0, mid.1), window_db(&p3, mid.0, mid.1));
+    eprintln!("layer window level: two-deck {e2:.2} dB, three-deck {e3:.2} dB (+{:.2})", e3 - e2);
+    assert!(e3 - e2 > 0.2 && e3 - e2 < 3.0, "layer audible but subordinate");
+    let (o2, o3) = (window_db(&p2, 0, l.out_start - 48000), window_db(&p3, 0, l.out_start - 48000));
+    assert!((o2 - o3).abs() < 0.01, "outside the layer the mix is unchanged");
+}

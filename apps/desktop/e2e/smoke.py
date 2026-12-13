@@ -70,7 +70,7 @@ try:
         check("packaged analyser sidecar is the one in use", info["analyzer_path"] == os.environ["EXPECT_ANALYZER"], info["analyzer_path"])
 
     rep = invoke("import_folder", {"path": FIX})
-    check("import adds fixtures", len(rep["added"]) >= 6, json.dumps({k: (len(v) if isinstance(v, list) else v) for k, v in rep.items()}))
+    check("import adds fixtures", len(rep["added"]) >= 7, json.dumps({k: (len(v) if isinstance(v, list) else v) for k, v in rep.items()}))
     t0 = time.time()
     ready = wait(lambda: (lambda ts: ts if ts and all(x["status"] == "ready" for x in ts) else None)(invoke("list_tracks", {"search": ""})), 300, 1)
     check("background analysis completes", ready, f"{time.time() - t0:.1f}s")
@@ -215,6 +215,11 @@ try:
     check("musical models active (analysis v2 in the packaged analyser)",
           all(x is not None for x in dev["tension"]) and all(e["masking"] and e["groove"] for e in est),
           f"tension {[round(x, 2) for x in dev['tension']]}, novelty {[round(x, 2) if x is not None else None for x in dev['novelty']]}")
+    pv3 = invoke("generate_set", {"project_id": pid, "base_rev": invoke("get_project", {"project_id": pid})["revision_id"],
+                                  "brief": dict(brief, max_decks=3), "journey": "hypnotic"})
+    c3 = pv3["result"]["candidates"][0] if pv3["result"]["candidates"] else None
+    check("three-deck brief plans validly (layers where they complement)", c3 is not None and not c3["issues"],
+          c3 and f"{len(c3['layers'])} layer(s): " + "; ".join(f"{l['title']} deck {l['deck'] + 1}" for l in c3["layers"]))
     shot("10-taste-profile")
     click("//section[@aria-label='Taste profile']//button[normalize-space()='Reset…']")
     click("//section[@aria-label='Taste profile']//button[normalize-space()='Delete']")

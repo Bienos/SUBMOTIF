@@ -6,6 +6,7 @@ pub mod engine;
 pub mod error;
 pub mod features;
 mod ffi;
+pub mod layering;
 pub mod library;
 pub mod live;
 pub mod midi;

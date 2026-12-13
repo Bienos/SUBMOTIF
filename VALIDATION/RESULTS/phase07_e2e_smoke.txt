@@ -1,19 +1,19 @@
 note: document.visibilityState = visible (hidden => WebKit throttles timers under Xvfb)
 PASS app starts on Library with empty state
 PASS analyser available  [submotif-engine 0.1.0 (dsp rev 1)]
-PASS import adds fixtures  [{"scanned": 6, "added": 6, "duplicates": 0, "relinked": 0, "unsupported": 0, "errors": 0}]
-PASS background analysis completes  [5.1s]
+PASS import adds fixtures  [{"scanned": 7, "added": 7, "duplicates": 0, "relinked": 0, "unsupported": 0, "errors": 0}]
+PASS background analysis completes  [6.1s]
 PASS library table shows BPM and key
 PASS inspector shows grid tools and marker
 PASS grid correction creates verified revision
 PASS rendered preview plays  [pos 7.42s]
-PASS accepted set is a new revision  [4 tracks, 504s]
+PASS accepted set is a new revision  [5 tracks, 534s]
 PASS lock recorded
 PASS regenerate keeps locked opening
 PASS undo moves head back
-PASS full set renders and passes gates  [504s peak -1.44 dBFS]
+PASS full set renders and passes gates  [534s peak -0.70 dBFS]
 PASS cue sheet exported
-PASS portable project exports and re-imports as a new project  [4 tracks, 1828687 bytes, locks re-hashed 1]
+PASS portable project exports and re-imports as a new project  [5 tracks, 3509578 bytes, locks re-hashed 1]
 PASS malformed project file refused  [import_project: {'retryable': False, 'code': 'invalid_input', 'message': 'not a ]
 PASS deck plays on engine clock  [1.51s advanced]
 PASS key lock engages on a playing deck  [150 ms look-ahead]
@@ -22,9 +22,13 @@ PASS MIDI status is reported honestly  [MIDI unavailable: MIDI support could not
 PASS MIDI learn arms and cancels
 PASS Booth knobs show host values after navigating away and back  [host -2.15 ui -2.15]
 PASS taste profile: avoided track and technique are not used, and this is reported  [profile v2, 3 options]
+PASS musical models active (analysis v2 in the packaged analyser)  [tension [0.77, 0.82, 0.8, 0.81, 0.81], novelty [0, 0.52, 0.03, 0.0, 0.0]]
+PASS three-deck brief plans validly (layers where they complement)  [2 layer(s): Tool deck 3; Zeta deck 3]
 PASS taste profile reset deletes profile and recorded choices
+PASS exports can never overwrite the live library
+PASS invalid export destinations are refused
 PASS restore refused while a deck is playing
-PASS backup restores the library (safety copy kept)  [6 tracks, 2 projects, safety pre-restore-20261213T110649Z-95d9f8fa.sqlite]
+PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261213T124028Z-7bfc8719.sqlite]
 PASS notifications expire on their own
 PASS no uncaught UI errors
-28 passed, 0 failed
+32 passed, 0 failed
