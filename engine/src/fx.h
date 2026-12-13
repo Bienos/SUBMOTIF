@@ -1,0 +1,369 @@
+// Real-time effects: beat FX, sound-colour SPACE / DUB ECHO and the send/return bus.
+// All buffers are sized once in init() (called from the Engine constructor, never from the audio callback);
+// process()/setters do arithmetic only. Effects are computational models of the named club-mixer effects
+// (delay networks, Schroeder/Freeverb reverb, modulated delays, all-pass phaser, gates, loop capture,
+// Doppler pitch shifting); they are not measurements of any manufacturer's algorithm.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+#include "dsp.h"
+
+namespace sm::fx {
+
+// Stereo circular delay line with fractional (linear) read.
+struct Ring {
+  std::vector<float> b[2];
+  size_t n = 1, w = 0;
+  void init(size_t frames) { n = std::max<size_t>(frames, 4); b[0].assign(n, 0.f); b[1].assign(n, 0.f); w = 0; }
+  void clear() { std::fill(b[0].begin(), b[0].end(), 0.f); std::fill(b[1].begin(), b[1].end(), 0.f); }
+  inline void push(double l, double r) { b[0][w] = float(l); b[1][w] = float(r); if (++w == n) w = 0; }
+  // delay in frames behind the most recent write (1 = last sample written)
+  inline double read(int ch, double d) const {
+    d = std::clamp(d, 1.0, double(n - 2));
+    double p = double(w) - d;
+    while (p < 0) p += double(n);
+    const size_t i0 = size_t(p);
+    const double fr = p - double(i0);
+    const size_t i1 = i0 + 1 == n ? 0 : i0 + 1;
+    return b[ch][i0] * (1.0 - fr) + b[ch][i1] * fr;
+  }
+};
+
+struct OnePoleLp {
+  double a = 0, z[2] = {0, 0};
+  void set(double fs, double hz) { a = 1.0 - std::exp(-2.0 * dsp::kPi * std::min(hz, fs * 0.45) / fs); }
+  inline double process(int ch, double x) { z[ch] += a * (x - z[ch]); return z[ch]; }
+  void reset() { z[0] = z[1] = 0; }
+};
+
+// Freeverb-style reverb (8 damped combs + 4 all-passes per side, stereo spread), tunings scaled to fs.
+struct Reverb {
+  struct Comb { std::vector<float> b; size_t i = 0; double store = 0; };
+  struct Ap { std::vector<float> b; size_t i = 0; };
+  Comb comb[2][8];
+  Ap ap[2][4];
+  double fb = 0.84, damp = 0.2;
+  void init(double fs) {
+    static const int kc[8] = {1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617}, ka[4] = {556, 441, 341, 225};
+    const double s = fs / 44100.0;
+    for (int ch = 0; ch < 2; ++ch) {
+      for (int i = 0; i < 8; ++i) comb[ch][i].b.assign(size_t((kc[i] + 23 * ch) * s) + 1, 0.f);
+      for (int i = 0; i < 4; ++i) ap[ch][i].b.assign(size_t((ka[i] + 23 * ch) * s) + 1, 0.f);
+    }
+  }
+  void clear() {
+    for (auto& side : comb) for (auto& c : side) { std::fill(c.b.begin(), c.b.end(), 0.f); c.store = 0; }
+    for (auto& side : ap) for (auto& a : side) std::fill(a.b.begin(), a.b.end(), 0.f);
+  }
+  // size 0..1 (room / decay), tone 0..1 (1 = bright)
+  void set(double size, double tone) { fb = 0.70 + 0.28 * std::clamp(size, 0.0, 1.0); damp = 0.05 + 0.6 * (1.0 - std::clamp(tone, 0.0, 1.0)); }
+  inline void process(double inL, double inR, double& outL, double& outR) {
+    const double in = (inL + inR) * 0.015;
+    for (int ch = 0; ch < 2; ++ch) {
+      double acc = 0;
+      for (auto& c : comb[ch]) {
+        const double y = c.b[c.i];
+        c.store = y * (1.0 - damp) + c.store * damp;
+        c.b[c.i] = float(in + c.store * fb);
+        if (++c.i == c.b.size()) c.i = 0;
+        acc += y;
+      }
+      for (auto& a : ap[ch]) {
+        const double bo = a.b[a.i];
+        const double y = -acc + bo;
+        a.b[a.i] = float(acc + bo * 0.5);
+        if (++a.i == a.b.size()) a.i = 0;
+        acc = y;
+      }
+      (ch == 0 ? outL : outR) = acc;
+    }
+  }
+};
+
+// Doppler pitch shifter: two crossfaded read taps sweeping through a short window of a Ring.
+struct Doppler {
+  double phase = 0, win = 2400;
+  void init(double fs) { win = 0.05 * fs; phase = 0; }
+  inline void process(const Ring& r, double ratio, double& l, double& rr) {
+    phase += (1.0 - ratio) / win;
+    phase -= std::floor(phase);
+    const double p2 = phase + 0.5 - std::floor(phase + 0.5);
+    const double g1 = std::sin(dsp::kPi * phase), g2 = std::sin(dsp::kPi * p2);
+    const double d1 = 2.0 + phase * win, d2 = 2.0 + p2 * win;
+    l = r.read(0, d1) * g1 * g1 + r.read(0, d2) * g2 * g2;
+    rr = r.read(1, d1) * g1 * g1 + r.read(1, d2) * g2 * g2;
+  }
+};
+
+// Three-way complementary band split (one-pole, sums back exactly): low < ~300 Hz, high > ~3 kHz.
+struct BandSplit {
+  OnePoleLp lo, mid;
+  void init(double fs) { lo.set(fs, 300.0); mid.set(fs, 3000.0); }
+  // returns the part of x in the selected bands (mask 1 low, 2 mid, 4 high)
+  inline double select(int ch, double x, int mask) {
+    if (mask == 7) return x;
+    const double l = lo.process(ch, x), rest = x - l, m = mid.process(ch, rest), h = rest - m;
+    return ((mask & 1) ? l : 0.0) + ((mask & 2) ? m : 0.0) + ((mask & 4) ? h : 0.0);
+  }
+};
+
+enum BeatType : int {
+  Delay = 0, Echo, PingPong, Spiral, Reverb_, Shimmer, Flanger, Phaser, Filter, TripletFilter, Trans, Roll,
+  TripletRoll, Pitch, VinylBrake, Helix, Mobius, kBeatTypes
+};
+
+// One beat-synchronised effect unit (Pioneer-style BEAT FX section). `time` is in beats for timed effects,
+// 0..1 size for REVERB/SHIMMER and −1..+1 (−50 %…+100 %) for PITCH; `depth` is LEVEL/DEPTH 0..1.
+struct BeatFx {
+  double fs = 48000;
+  Ring ring;              // input history (delays, flanger, pitch, brake)
+  Ring fbRing;            // feedback network for echoes
+  std::vector<float> roll[2];
+  Reverb rv;
+  Doppler dop;
+  BandSplit split;
+  dsp::Svf svf, svf2;
+  dsp::Biquad ap[6];
+  OnePoleLp fbTone;
+  double apState[2] = {0, 0};
+  // params (control rate)
+  bool on = false;
+  int type = Echo, bands = 7;
+  double time = 0.5, depth = 0.5, bpm = 120.0, beatPhase = 0.0, beatInc = 0.0;
+  // runtime
+  dsp::Smoother inGain, wetGain;
+  double lfo = 0, brakeSpeed = 1.0, brakeRead = 0;
+  size_t rollLen = 1, rollPos = 0;
+  bool rolling = false, wasOn = false;
+  double tailEnergy = 0;
+
+  void init(double sampleRate) {
+    fs = sampleRate;
+    ring.init(size_t(fs * 8.0));
+    fbRing.init(size_t(fs * 8.0));
+    roll[0].assign(size_t(fs * 8.0), 0.f);
+    roll[1].assign(size_t(fs * 8.0), 0.f);
+    rv.init(fs);
+    dop.init(fs);
+    split.init(fs);
+    fbTone.set(fs, 6000);
+    inGain.setTimeConstant(0.004, fs);
+    wetGain.setTimeConstant(0.004, fs);
+  }
+  bool hasTail() const { return type == Echo || type == Spiral || type == Helix || type == Reverb_ || type == Shimmer || type == PingPong; }
+  double beatFrames() const { return 60.0 * fs / std::clamp(bpm, 40.0, 300.0); }
+  double timedFrames() const {
+    const double t = (type == TripletFilter || type == TripletRoll) ? time * 2.0 / 3.0 : time;
+    return std::clamp(t * beatFrames(), 16.0, double(ring.n - 4));
+  }
+  // Is the unit producing anything (on, or an echo/reverb tail still ringing)?
+  bool active() const { return on || wetGain.value > 1e-6 || tailEnergy > 1e-9; }
+  // while bypassed keep the input history current, so delays never replay stale audio when engaged
+  inline void feed(double l, double r) { ring.push(l, r); }
+
+  // x: the signal the effect is inserted on (already band-limited by the caller-independent split below)
+  inline void process(double& l, double& r) {
+    if (on && !wasOn) {  // engage: capture points for ROLL / VINYL BRAKE
+      rolling = false; rollPos = 0; rollLen = size_t(timedFrames()); brakeSpeed = 1.0; brakeRead = 0;
+    }
+    wasOn = on;
+    const bool tail = hasTail();
+    inGain.target = on ? 1.0 : 0.0;
+    wetGain.target = on ? 1.0 : (tail ? 1.0 : 0.0);
+    const double ig = inGain.tick(), wg = wetGain.tick();
+    if (!on && !tail && wg <= 1e-6) { ring.push(l, r); return; }
+
+    const double sl = split.select(0, l, bands), sr = split.select(1, r, bands);
+    const double dl = l - sl, dr = r - sr;  // parts of the signal outside the selected bands pass dry
+    double xl = sl * ig, xr = sr * ig;
+    ring.push(sl, sr);
+    double el = 0, er = 0;          // effect output (replaces the selected bands, mixed by depth)
+    double mix = depth;             // wet amount
+    const double D = timedFrames();
+    lfo += 1.0 / std::max(16.0, (type == TripletFilter ? 2.0 / 3.0 : 1.0) * time * beatFrames());
+    if (lfo >= 1.0) lfo -= 1.0;
+    switch (type) {
+      case Delay: el = ring.read(0, D); er = ring.read(1, D); break;
+      case Echo: case Spiral: case Helix: {
+        const double fb = type == Echo ? 0.55 : type == Spiral ? 0.82 : (depth > 0.95 ? 1.0 : 0.6 + 0.35 * depth);
+        double rd = D;
+        if (type == Spiral) rd *= 1.0 - 0.004 * std::sin(2 * dsp::kPi * lfo);
+        el = fbRing.read(0, rd); er = fbRing.read(1, rd);
+        double inL = xl, inR = xr;
+        if (type == Helix) { inL *= 1.0 - depth; inR *= 1.0 - depth; mix = 1.0; }
+        double fl = el * fb, fr = er * fb;
+        if (type == Spiral) { fl = fbTone.process(0, fl); fr = fbTone.process(1, fr); }
+        fbRing.push(inL + fl, inR + fr);
+        break;
+      }
+      case PingPong: {
+        el = fbRing.read(0, D); er = fbRing.read(1, D);
+        fbRing.push(0.5 * (xl + xr) + er * 0.6, el * 0.6);  // alternating sides
+        break;
+      }
+      case Reverb_: case Shimmer: {
+        rv.set(std::clamp(time, 0.0, 1.0), 0.7);
+        double il = xl, ir = xr;
+        if (type == Shimmer) { double pl, pr; dop.process(fbRing, 2.0, pl, pr); il += 0.6 * pl; ir += 0.6 * pr; }
+        rv.process(il, ir, el, er);
+        if (type == Shimmer) fbRing.push(el, er);
+        break;
+      }
+      case Flanger: {
+        const double tri = 1.0 - std::fabs(2.0 * lfo - 1.0);
+        const double d = (0.0008 + 0.0072 * tri) * fs;
+        el = fbRing.read(0, d); er = fbRing.read(1, d);
+        fbRing.push(xl + 0.6 * el, xr + 0.6 * er);
+        el = 0.5 * (xl + el); er = 0.5 * (xr + er);
+        break;
+      }
+      case Phaser: {
+        const double tri = 1.0 - std::fabs(2.0 * lfo - 1.0);
+        const double hz = 200.0 * std::pow(20.0, tri);
+        const double t = std::tan(dsp::kPi * std::min(hz, fs * 0.45) / fs), a = (t - 1.0) / (t + 1.0);
+        double yl = xl + 0.5 * apState[0], yr = xr + 0.5 * apState[1];
+        for (int s = 0; s < 6; ++s) {  // first-order all-pass chain (state in z1 of each biquad slot)
+          for (int ch = 0; ch < 2; ++ch) {
+            double& v = ch ? yr : yl;
+            const double y = a * v + ap[s].z1[ch];
+            ap[s].z1[ch] = v - a * y;
+            v = y;
+          }
+        }
+        apState[0] = yl; apState[1] = yr;
+        el = 0.5 * (xl + yl); er = 0.5 * (xr + yr);
+        break;
+      }
+      case Filter: case TripletFilter: case Mobius: {
+        double pos = 1.0 - std::fabs(2.0 * lfo - 1.0);
+        if (type == Mobius) pos = lfo;  // endless rising sweep (saw)
+        const double hz = 120.0 * std::pow(100.0, pos);
+        svf.set(fs, hz, 1.2 + 4.0 * depth);
+        el = svf.process(0, xl, 2); er = svf.process(1, xr, 2);
+        if (type == Mobius) {  // second band an octave-cycle later, crossfaded (Shepard-like)
+          const double p2 = lfo + 0.5 - std::floor(lfo + 0.5);
+          svf2.set(fs, 120.0 * std::pow(100.0, p2), 1.2 + 4.0 * depth);
+          const double g1 = std::sin(dsp::kPi * lfo), g2 = std::sin(dsp::kPi * p2);
+          el = el * g1 + svf2.process(0, xl, 2) * g2; er = er * g1 + svf2.process(1, xr, 2) * g2;
+        }
+        mix = 1.0;
+        el = xl * (1.0 - depth) + el * depth; er = xr * (1.0 - depth) + er * depth;
+        break;
+      }
+      case Trans: {
+        // gate aligned to the master beat: open for the first half of each `time`-beat cell
+        const double cell = std::max(1.0 / 16.0, time);
+        const double ph = beatPhase / cell - std::floor(beatPhase / cell);
+        const double g = ph < 0.5 ? 1.0 : 0.0;
+        el = xl * g; er = xr * g; mix = depth;
+        el = xl * (1.0 - depth) + el * depth; er = xr * (1.0 - depth) + er * depth; mix = 1.0;
+        break;
+      }
+      case Roll: case TripletRoll: {
+        if (!rolling && on) rolling = true;
+        if (rollPos < rollLen) { roll[0][rollPos] = float(sl); roll[1][rollPos] = float(sr); }
+        const size_t i = rollPos % std::max<size_t>(rollLen, 1);
+        el = roll[0][i]; er = roll[1][i];
+        if (on) ++rollPos;
+        mix = depth;
+        el = xl * (1.0 - mix) + el * mix; er = xr * (1.0 - mix) + er * mix; mix = 1.0;
+        break;
+      }
+      case Pitch: {
+        const double ratio = time >= 0 ? 1.0 + time : 1.0 + 0.5 * time;  // −50 % … +100 %
+        dop.process(ring, std::clamp(ratio, 0.5, 2.0), el, er);
+        el = xl * (1.0 - depth) + el * depth; er = xr * (1.0 - depth) + er * depth; mix = 1.0;
+        break;
+      }
+      case VinylBrake: {
+        // turntable stop over `time` beats: read speed falls from 1 to 0 while the input keeps arriving
+        const double T = std::max(64.0, time * beatFrames());
+        if (on) brakeSpeed = std::max(0.0, brakeSpeed - 1.0 / T);
+        brakeRead += 1.0 - brakeSpeed;  // delay grows as the read head slows
+        el = ring.read(0, 1.0 + brakeRead) * brakeSpeed; er = ring.read(1, 1.0 + brakeRead) * brakeSpeed;
+        el = xl * (1.0 - depth) + el * depth; er = xr * (1.0 - depth) + er * depth; mix = 1.0;
+        break;
+      }
+      default: el = xl; er = xr; mix = 1.0; break;
+    }
+    beatPhase += beatInc;
+    // timed delays/echoes add the wet signal on top of the dry; transform effects replace it
+    double ol, orr;
+    if (type == Delay || type == Echo || type == Spiral || type == PingPong || type == Reverb_ || type == Shimmer) {
+      ol = sl + mix * el * wg; orr = sr + mix * er * wg;  // wet on top of the dry; when off the tail rings out
+    } else if (type == Helix) {
+      ol = sl * (1.0 - depth * wg) + el * wg; orr = sr * (1.0 - depth * wg) + er * wg;
+      if (!on) { ol = sl + el * wg; orr = sr + er * wg; }
+    } else {
+      ol = sl + (el - sl) * wg; orr = sr + (er - sr) * wg;
+    }
+    tailEnergy = 0.9995 * tailEnergy + 0.0005 * (el * el + er * er);
+    if (!on && tailEnergy < 1e-10 && tail) { wetGain.reset(0.0); tailEnergy = 0; }
+    l = dl + ol;
+    r = dr + orr;
+  }
+};
+
+// Per-channel sound-colour SPACE (reverb) and DUB ECHO (filtered echo). `amount` = |COLOR| 0..1,
+// `side` = sign of COLOR (−1 low-pass flavoured, +1 high-pass flavoured), `param` = PARAMETER 0..1.
+struct ColorTail {
+  Reverb rv;
+  Ring echo;
+  dsp::Svf tone;
+  double fs = 48000, energy = 0;
+  void init(double sampleRate) { fs = sampleRate; rv.init(fs); echo.init(size_t(fs * 2.0)); }
+  bool ringing() const { return energy > 1e-10; }
+  // returns the wet signal to add (the dry passes unchanged); input is sent with `amount`
+  inline void process(int kind, double l, double r, double amount, int side, double param, double beatFrames,
+                      double& wl, double& wr) {
+    if (kind == 4) {  // SPACE
+      rv.set(0.35 + 0.6 * param, side < 0 ? 0.2 : 0.95);
+      rv.process(l * amount, r * amount, wl, wr);
+      wl *= 1.5; wr *= 1.5;
+    } else {          // DUB ECHO: 3/4-beat echo, feedback from PARAMETER, filtered in the loop
+      const double D = std::clamp(0.75 * beatFrames, 64.0, double(echo.n - 4));
+      wl = echo.read(0, D); wr = echo.read(1, D);
+      const double fb = 0.35 + 0.55 * param;
+      tone.set(fs, side < 0 ? 900.0 + 5000.0 * (1.0 - amount) : 300.0 + 2500.0 * amount, 0.8);
+      const int mode = side < 0 ? 1 : 4;
+      echo.push(l * amount + tone.process(0, wl, mode) * fb, r * amount + tone.process(1, wr, mode) * fb);
+    }
+    energy = 0.999 * energy + 0.001 * (wl * wl + wr * wr);
+  }
+};
+
+// Send/return bus (DJM-V10-style SEND): SHORT DELAY, LONG DELAY, DUB ECHO, REVERB.
+struct SendFx {
+  Ring ring;
+  Reverb rv;
+  dsp::Svf tone, loopTone;
+  double fs = 48000;
+  void init(double sampleRate) { fs = sampleRate; ring.init(size_t(fs * 3.0)); rv.init(fs); }
+  // size: feedback / room 0..1, time 0..1, toneCtl −1 (low-pass) … +1 (high-pass)
+  inline void process(int type, double l, double r, double size, double time, double toneCtl, double& ol, double& orr) {
+    if (type == 3) {
+      rv.set(size, 0.5 + 0.5 * std::max(0.0, toneCtl));
+      rv.process(l, r, ol, orr);
+      ol *= 2.0; orr *= 2.0;
+    } else {
+      const double base = type == 0 ? 0.03 + 0.17 * time : type == 1 ? 0.2 + 0.8 * time : 0.25 + 0.75 * time;  // seconds
+      const double D = std::clamp(base * fs, 16.0, double(ring.n - 4));
+      ol = ring.read(0, D); orr = ring.read(1, D);
+      const double fb = type == 2 ? 0.45 + 0.5 * size : 0.15 + 0.6 * size;
+      double fl = ol * fb, fr = orr * fb;
+      if (type == 2) { loopTone.set(fs, 2500.0, 0.7); fl = loopTone.process(0, fl, 1); fr = loopTone.process(1, fr, 1); }
+      ring.push(l + fl, r + fr);
+    }
+    if (std::fabs(toneCtl) > 0.02 && type != 3) {
+      const double hz = toneCtl < 0 ? 18000.0 * std::pow(0.02, -toneCtl) : 30.0 * std::pow(60.0, toneCtl);
+      tone.set(fs, hz, 0.7);
+      ol = tone.process(0, ol, toneCtl < 0 ? 1 : 4);
+      orr = tone.process(1, orr, toneCtl < 0 ? 1 : 4);
+    }
+  }
+};
+
+}  // namespace sm::fx

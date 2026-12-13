@@ -7,6 +7,7 @@
 #include <mutex>
 
 #include "dsp.h"
+#include "fx.h"
 #include "pcm.h"
 #include "spsc.h"
 
@@ -54,6 +55,35 @@ enum class Param : uint16_t {
   ChDrive,        // channel input drive 0..1 (pre-EQ saturation; 0 = clean)
   FilterLpHz,     // per shared filter: extra low-pass stage after the filter (>= 19.5 kHz = off)
   FilterLfoDepth, FilterLfoHz,  // per shared filter: LFO on the cut-off (depth 0..1 = ±0..3 octaves)
+  BeatFxOn,  // global beat FX on 0/1
+  BeatFxType,  // global beat FX type (fx::BeatType)
+  BeatFxTime,  // beats (timed types), size 0..1 (reverb), -1..1 (pitch)
+  BeatFxDepth,  // LEVEL/DEPTH 0..1
+  BeatFxTarget,  // bits 0-3 channels, 4 CF.A, 5 CF.B, 6 master
+  BeatFxBands,  // FX FREQUENCY bits 1 low, 2 mid, 4 high
+  ChSend,  // per channel send level 0..1 (post-fader)
+  SendType,  // 0 short delay, 1 long delay, 2 dub echo, 3 reverb
+  SendSize,  // send SIZE/FEEDBACK 0..1
+  SendTime,  // send TIME 0..1
+  SendTone,  // send TONE -1 LPF .. +1 HPF
+  SendReturn,  // send return level to master 0..1
+  ChComp,  // per channel one-knob compressor 0..1
+  CuePreEq,  // global cue tap before EQ 0/1
+  MasterIsoOn,  // master isolator on 0/1
+  MasterIsoHiDb,  // master isolator HI dB (-80..6)
+  MasterIsoMidDb,  // master isolator MID dB
+  MasterIsoLoDb,  // master isolator LOW dB
+  MasterEqOn,  // master EQ on 0/1
+  MasterEqHfDb,  // master EQ HF dB (-20..6)
+  MasterEqMfDb,  // master EQ MF dB
+  MasterEqLfDb,  // master EQ LF dB
+  MasterColor,  // master one-knob filter -1 LPF .. +1 HPF
+  BoothDb,  // booth level dB (outputs 5/6)
+  BoothEqHiDb,  // booth EQ HI dB (-12..6)
+  BoothEqLoDb,  // booth EQ LOW dB
+  DeckKeyShift,  // per deck key shift in semitones (-12..12)
+  DeckStartS,  // per deck vinyl start time s (0 = instant)
+  DeckBrakeS,  // per deck vinyl brake time s (0 = instant)
   Count
 };
 
@@ -171,6 +201,10 @@ class Engine {
     bool fadingOut = false;  // main head fading to silence then pausing
     float buf[kControlTick * 2];
     dsp::PeakMeter mL, mR;
+    double keyShift = 0.0, keyShiftApplied = 0.0;  // semitones (keylock path transposition)
+    double startS = 0.0, brakeS = 0.0;             // vinyl start / brake ramp times
+    double spin = 1.0;                             // platter speed factor during start/brake ramps
+    bool braking = false;
   };
   struct ChannelRt {
     // LO/HI: Linkwitz-Riley 4th-order isolator splits (flat-magnitude when neutral,
@@ -194,6 +228,8 @@ class Engine {
     int crushHold = 1, crushPhase = 0;
     double crushHeld[2] = {0, 0};
     uint32_t noiseState = 0x9E3779B9u;
+    dsp::Smoother send;                 // send level (post-fader) into the send/return bus
+    double comp = 0.0, compEnv = 0.0;   // one-knob compressor amount and detector envelope
   };
   dsp::Smoother colorRes_;
   int colorFx_ = 0, faderCurve_ = 0;
@@ -253,6 +289,28 @@ class Engine {
   int eqProfile_ = 0, eqProfileApplied_ = 0;
   dsp::Smoother xfPos_, masterGain_, cueGain_, cueMix_, previewGain_;
   OutputMode outputMode_ = OutputMode::Auto;
+  // effects and master/booth processing (buffers sized in the constructor)
+  fx::BeatFx beatFx_;
+  fx::ColorTail colorTail_[kMaxDecks];
+  fx::SendFx sendFx_;
+  int beatTarget_ = 1 << 6;   // bits 0-3 channels, 4 CF.A, 5 CF.B, 6 master
+  int sendType_ = 0, sendTail_ = 0;
+  double sendSize_ = 0.5, sendTime_ = 0.5, sendTone_ = 0.0;
+  dsp::Smoother sendReturn_;
+  bool cuePreEq_ = false;
+  bool masterIsoOn_ = false, masterEqOn_ = false;
+  dsp::Smoother misoLo_, misoMid_, misoHi_;
+  dsp::Biquad misoLoLP_[2], misoLoHP_[2], misoHiLP_[2], misoHiHP_[2];
+  double meqDb_[3] = {0, 0, 0}, meqApplied_[3] = {1e9, 1e9, 1e9};
+  dsp::Biquad meqLf_, meqMf_, meqHf_;
+  dsp::Smoother masterColor_;
+  dsp::Svf masterSvf_;
+  int masterColorMode_ = 0;
+  double masterColorApplied_ = 1e9;
+  dsp::Smoother boothGain_;
+  double boothEqDb_[2] = {0, 0}, boothApplied_[2] = {1e9, 1e9};
+  dsp::Biquad boothLo_, boothHi_;
+  double fxBpm_ = 120.0;
   int previewRoute_ = 0;
 
   PcmBuffer* preview_ = nullptr;

@@ -71,6 +71,35 @@ pub mod param {
     pub const FILTER_LP_HZ: u16 = 31;
     pub const FILTER_LFO_DEPTH: u16 = 32;
     pub const FILTER_LFO_HZ: u16 = 33;
+    pub const BEAT_FX_ON: u16 = 34;
+    pub const BEAT_FX_TYPE: u16 = 35;
+    pub const BEAT_FX_TIME: u16 = 36;
+    pub const BEAT_FX_DEPTH: u16 = 37;
+    pub const BEAT_FX_TARGET: u16 = 38;
+    pub const BEAT_FX_BANDS: u16 = 39;
+    pub const CH_SEND: u16 = 40;
+    pub const SEND_TYPE: u16 = 41;
+    pub const SEND_SIZE: u16 = 42;
+    pub const SEND_TIME: u16 = 43;
+    pub const SEND_TONE: u16 = 44;
+    pub const SEND_RETURN: u16 = 45;
+    pub const CH_COMP: u16 = 46;
+    pub const CUE_PRE_EQ: u16 = 47;
+    pub const MASTER_ISO_ON: u16 = 48;
+    pub const MASTER_ISO_HI_DB: u16 = 49;
+    pub const MASTER_ISO_MID_DB: u16 = 50;
+    pub const MASTER_ISO_LO_DB: u16 = 51;
+    pub const MASTER_EQ_ON: u16 = 52;
+    pub const MASTER_EQ_HF_DB: u16 = 53;
+    pub const MASTER_EQ_MF_DB: u16 = 54;
+    pub const MASTER_EQ_LF_DB: u16 = 55;
+    pub const MASTER_COLOR: u16 = 56;
+    pub const BOOTH_DB: u16 = 57;
+    pub const BOOTH_EQ_HI_DB: u16 = 58;
+    pub const BOOTH_EQ_LO_DB: u16 = 59;
+    pub const DECK_KEY_SHIFT: u16 = 60;
+    pub const DECK_START_S: u16 = 61;
+    pub const DECK_BRAKE_S: u16 = 62;
 }
 
 fn err_string(buf: &[c_char]) -> String {

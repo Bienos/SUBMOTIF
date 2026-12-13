@@ -155,6 +155,19 @@ Engine::Engine(const EngineConfig& cfg)
   cueGain_.setTimeConstant(0.005, fs_); cueGain_.reset(1.0);
   cueMix_.setTimeConstant(0.005, fs_); cueMix_.reset(0.0);
   previewGain_.setTimeConstant(0.005, fs_); previewGain_.reset(1.0);
+  // effects and master/booth processing: every buffer is sized here, never in the callback
+  beatFx_.init(fs_);
+  for (auto& ct : colorTail_) ct.init(fs_);
+  sendFx_.init(fs_);
+  sendReturn_.setTimeConstant(0.01, fs_); sendReturn_.reset(0.0);
+  for (auto& ch : ch_) { ch.send.setTimeConstant(0.01, fs_); ch.send.reset(0.0); }
+  for (auto* g : {&misoLo_, &misoMid_, &misoHi_}) { g->setTimeConstant(0.005, fs_); g->reset(1.0); }
+  for (int st = 0; st < 2; ++st) {
+    misoLoLP_[st].setLowpass(fs_, kIso3LoHz, kButterQ); misoLoHP_[st].setHighpass(fs_, kIso3LoHz, kButterQ);
+    misoHiLP_[st].setLowpass(fs_, kIso3HiHz, kButterQ); misoHiHP_[st].setHighpass(fs_, kIso3HiHz, kButterQ);
+  }
+  masterColor_.setTimeConstant(0.015, tickRate); masterColor_.reset(0.0);
+  boothGain_.setTimeConstant(0.005, fs_); boothGain_.reset(1.0);
   meterDecay_ = std::pow(10.0, -1.0 / (1.5 * fs_));  // 20 dB per 1.5 s
   const int declick = std::clamp(int(cfg_.declickSeconds * fs_), 1, 4096);
   for (int i = 0; i < cfg_.activeDecks; ++i) decks_[i].kl = new Keylock(fs_, declick);
@@ -208,7 +221,7 @@ void Engine::ack(uint64_t id, AckStatus st, int32_t reason) {
 
 double Engine::deckStep(const DeckRt& d) const {
   if (!d.pcm) return 0.0;
-  return d.rate * (1.0 + d.nudge + d.syncCorr) * double(d.pcm->sampleRate) / fs_;
+  return d.rate * d.spin * (1.0 + d.nudge + d.syncCorr) * double(d.pcm->sampleRate) / fs_;
 }
 
 int Engine::resolveMaster() const {
@@ -334,8 +347,12 @@ void Engine::apply(const Command& c, bool lateIn) {
     if (p >= int(Param::Count)) { ack(c.id, AckStatus::Rejected, 4); return; }
     const double v = c.value;
     if (!std::isfinite(v)) { ack(c.id, AckStatus::Rejected, 4); return; }
-    const bool perChannel = p <= int(Param::ChXfAssign);
-    const bool perFilter = p >= int(Param::FilterMask) && p <= int(Param::FilterResonance);
+    const Param pp = Param(p);
+    const bool perChannel = p <= int(Param::ChXfAssign) || pp == Param::ChColor || pp == Param::ChDrive || pp == Param::ChSend ||
+                            pp == Param::ChComp || (p >= int(Param::ChContourHpHz) && p <= int(Param::ChSculptDb)) ||
+                            pp == Param::DeckKeyShift || pp == Param::DeckStartS || pp == Param::DeckBrakeS;
+    const bool perFilter = (p >= int(Param::FilterMask) && p <= int(Param::FilterResonance)) || pp == Param::FilterCrunch ||
+                           pp == Param::FilterLpHz || pp == Param::FilterLfoDepth || pp == Param::FilterLfoHz;
     if ((perChannel && t >= kMaxDecks) || (perFilter && t >= kNumFilters)) { ack(c.id, AckStatus::Rejected, 4); return; }
     params_[p][perChannel || perFilter ? t : 0] = v;
     switch (Param(p)) {
@@ -367,7 +384,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::FilterResonance: filters_[t].res.target = std::clamp(v, 0.0, 1.0); break;
       case Param::ChColor: ch_[t].color.target = std::clamp(v, -1.0, 1.0); break;
       case Param::ColorRes: colorRes_.target = std::clamp(v, 0.0, 1.0); break;
-      case Param::ColorFx: colorFx_ = std::clamp(int(v), 0, 3); break;
+      case Param::ColorFx: colorFx_ = std::clamp(int(v), 0, 5); break;
       case Param::ChFaderCurve: faderCurve_ = std::clamp(int(v), 0, 2); break;
       case Param::FilterCrunch: filters_[t].crunch = std::clamp(v, 0.0, 1.0); break;
       case Param::MasterDb: masterGain_.target = dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
@@ -377,6 +394,35 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::PreviewDb: previewGain_.target = dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
       case Param::PreviewRoute: previewRoute_ = v > 0.5 ? 1 : 0; break;
       case Param::EqProfile: eqProfile_ = std::clamp(int(v), 0, 5); break;
+      case Param::BeatFxOn: beatFx_.on = v > 0.5; break;
+      case Param::BeatFxType: beatFx_.type = std::clamp(int(v), 0, int(fx::kBeatTypes) - 1); break;
+      case Param::BeatFxTime: beatFx_.time = std::clamp(v, -1.0, 16.0); break;
+      case Param::BeatFxDepth: beatFx_.depth = std::clamp(v, 0.0, 1.0); break;
+      case Param::BeatFxTarget: beatTarget_ = int(v) & 0x7F; break;
+      case Param::BeatFxBands: beatFx_.bands = std::clamp(int(v), 1, 7); break;
+      case Param::ChSend: ch_[t].send.target = std::clamp(v, 0.0, 1.0); break;
+      case Param::SendType: sendType_ = std::clamp(int(v), 0, 3); break;
+      case Param::SendSize: sendSize_ = std::clamp(v, 0.0, 1.0); break;
+      case Param::SendTime: sendTime_ = std::clamp(v, 0.0, 1.0); break;
+      case Param::SendTone: sendTone_ = std::clamp(v, -1.0, 1.0); break;
+      case Param::SendReturn: sendReturn_.target = std::clamp(v, 0.0, 1.0); break;
+      case Param::ChComp: ch_[t].comp = std::clamp(v, 0.0, 1.0); break;
+      case Param::CuePreEq: cuePreEq_ = v > 0.5; break;
+      case Param::MasterIsoOn: masterIsoOn_ = v > 0.5; break;
+      case Param::MasterIsoHiDb: misoHi_.target = killGain(v); break;
+      case Param::MasterIsoMidDb: misoMid_.target = killGain(v); break;
+      case Param::MasterIsoLoDb: misoLo_.target = killGain(v); break;
+      case Param::MasterEqOn: masterEqOn_ = v > 0.5; break;
+      case Param::MasterEqHfDb: meqDb_[2] = std::clamp(v, -20.0, 6.0); break;
+      case Param::MasterEqMfDb: meqDb_[1] = std::clamp(v, -20.0, 6.0); break;
+      case Param::MasterEqLfDb: meqDb_[0] = std::clamp(v, -20.0, 6.0); break;
+      case Param::MasterColor: masterColor_.target = std::clamp(v, -1.0, 1.0); break;
+      case Param::BoothDb: boothGain_.target = dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
+      case Param::BoothEqHiDb: boothEqDb_[1] = std::clamp(v, -12.0, 6.0); break;
+      case Param::BoothEqLoDb: boothEqDb_[0] = std::clamp(v, -12.0, 6.0); break;
+      case Param::DeckKeyShift: decks_[t].keyShift = std::clamp(std::round(v), -12.0, 12.0); break;
+      case Param::DeckStartS: decks_[t].startS = std::clamp(v, 0.0, 6.0); break;
+      case Param::DeckBrakeS: decks_[t].brakeS = std::clamp(v, 0.0, 6.0); break;
       default: break;
     }
     ack(c.id, okStatus, 0);
@@ -466,8 +512,16 @@ void Engine::apply(const Command& c, bool lateIn) {
   switch (c.type) {
     case Cmd::Play:
     case Cmd::TogglePlay: {
+      if (d.state == DeckState::Playing && d.braking) {  // pressed again while braking: the platter spins back up
+        d.braking = false;
+        if (d.startS <= 0.0) d.spin = 1.0;
+        break;
+      }
       if (d.state == DeckState::Playing) {
-        if (c.type == Cmd::TogglePlay) { startTail(d); d.state = DeckState::Paused; }
+        if (c.type == Cmd::TogglePlay) {
+          if (d.brakeS > 0.0) { d.braking = true; if (d.kl) d.kl->wasPlaying = false; d.klJump = true; }  // vinyl brake
+          else { startTail(d); d.state = DeckState::Paused; }
+        }
         d.cuePreview = false;  // pressing play during cue preview continues playback
         break;
       }
@@ -486,10 +540,16 @@ void Engine::apply(const Command& c, bool lateIn) {
       }
       d.state = DeckState::Playing;
       d.fadeInTotal = d.fadeIn = std::max(1, int(cfg_.startRampSeconds * fs_));
+      d.braking = false;
+      d.spin = d.startS > 0.0 ? 0.0 : 1.0;  // vinyl start: platter spins up from rest
+      if (d.spin < 1.0) d.klJump = true;
       break;
     }
     case Cmd::Pause:
-      if (d.state == DeckState::Playing) { startTail(d); d.state = DeckState::Paused; }
+      if (d.state == DeckState::Playing && d.brakeS > 0.0 && !d.braking) {
+        d.braking = true; d.klJump = true;
+        if (d.kl) d.kl->wasPlaying = false;
+      } else if (d.state == DeckState::Playing) { startTail(d); d.state = DeckState::Paused; d.braking = false; d.spin = 1.0; }
       d.cuePreview = false;
       d.slipActive = false;
       break;
@@ -820,9 +880,57 @@ void Engine::controlTick() {
       fr.appliedRes = res;
     }
   }
+  // vinyl start / brake: platter speed ramps (the varispeed path renders them, so pitch follows speed)
   for (int i = 0; i < cfg_.activeDecks; ++i) {
     DeckRt& d = decks_[i];
-    if (d.keylock && d.kl && d.pcm && d.state == DeckState::Playing && d.kl->wasPlaying && !d.klJump)
+    if (d.state != DeckState::Playing) { d.braking = false; d.spin = 1.0; continue; }
+    if (d.braking) {
+      d.spin -= double(kControlTick) / (std::max(0.05, d.brakeS) * fs_);
+      if (d.spin <= 0.0) { d.spin = 1.0; d.braking = false; d.state = DeckState::Paused; d.klJump = true; }
+    } else if (d.spin < 1.0) {
+      d.spin = std::min(1.0, d.spin + double(kControlTick) / (std::max(0.05, d.startS) * fs_));
+      if (d.spin >= 1.0) d.klJump = true;  // hand over to the keylock path from the current position
+    }
+  }
+  // beat FX tempo and phase follow the master deck (free-running at the last tempo otherwise)
+  {
+    const int mm = resolveMaster();
+    if (mm >= 0 && decks_[mm].grid && decks_[mm].pcm && decks_[mm].state == DeckState::Playing) {
+      const DeckRt& M = decks_[mm];
+      const double bl = M.grid->beatLengthAt(M.pos), sp = deckStep(M);
+      if (bl > 0 && sp > 0) {
+        fxBpm_ = 60.0 * fs_ * sp / bl;
+        beatFx_.beatPhase = M.grid->beatAt(M.pos);
+        beatFx_.beatInc = sp / bl;
+      }
+    } else {
+      beatFx_.beatInc = fxBpm_ / (60.0 * fs_);
+    }
+    beatFx_.bpm = fxBpm_;
+  }
+  {  // master one-knob filter, master EQ and booth EQ coefficients (only when a control moved)
+    const double mc = masterColor_.tick();
+    if (mc != masterColorApplied_) {
+      const double a = std::fabs(mc);
+      const int mode = a < 0.03 ? 0 : mc < 0 ? 1 : 4;
+      if (mode) masterSvf_.set(fs_, mode == 1 ? 20000.0 * std::pow(80.0 / 20000.0, a) : 20.0 * std::pow(10000.0 / 20.0, a), 0.9);
+      if (mode != masterColorMode_) masterSvf_.reset();
+      masterColorMode_ = mode;
+      masterColorApplied_ = mc;
+    }
+    if (meqDb_[0] != meqApplied_[0]) { meqLf_.setLowShelf(fs_, 100.0, 1.0, meqDb_[0]); meqApplied_[0] = meqDb_[0]; }
+    if (meqDb_[1] != meqApplied_[1]) { meqMf_.setPeaking(fs_, 1000.0, 0.7, meqDb_[1]); meqApplied_[1] = meqDb_[1]; }
+    if (meqDb_[2] != meqApplied_[2]) { meqHf_.setHighShelf(fs_, 8000.0, 1.0, meqDb_[2]); meqApplied_[2] = meqDb_[2]; }
+    if (boothEqDb_[0] != boothApplied_[0]) { boothLo_.setLowShelf(fs_, 100.0, 1.0, boothEqDb_[0]); boothApplied_[0] = boothEqDb_[0]; }
+    if (boothEqDb_[1] != boothApplied_[1]) { boothHi_.setHighShelf(fs_, 8000.0, 1.0, boothEqDb_[1]); boothApplied_[1] = boothEqDb_[1]; }
+  }
+  for (int i = 0; i < cfg_.activeDecks; ++i) {
+    DeckRt& d = decks_[i];
+    if (d.kl && d.keyShift != d.keyShiftApplied) { d.kl->st.setTransposeSemitones(float(d.keyShift)); d.keyShiftApplied = d.keyShift; }
+  }
+  for (int i = 0; i < cfg_.activeDecks; ++i) {
+    DeckRt& d = decks_[i];
+    if ((d.keylock || d.keyShift != 0.0) && d.kl && d.pcm && d.state == DeckState::Playing && d.kl->wasPlaying && !d.klJump && d.spin >= 1.0)
       keylockTrack(*d.kl, d, deckStep(d), fs_);
   }
 }
@@ -835,7 +943,7 @@ void Engine::renderDeck(DeckRt& d, uint32_t n) {
     d.slipPos = std::min(d.slipPos + deckStep(d) * double(n), double(d.pcm->frames));
   // like a real player: keylock is bypassed while scratching or playing in reverse
   if (d.scratch || (d.reverse && d.state == DeckState::Playing)) { renderDeckScratch(d, n); return; }
-  if (d.keylock && d.kl) { renderDeckKeylock(d, n); return; }
+  if ((d.keylock || d.keyShift != 0.0) && d.kl && d.spin >= 1.0) { renderDeckKeylock(d, n); return; }
   const double step = deckStep(d);
   const double len = double(d.pcm->frames);
   for (uint32_t i = 0; i < n; ++i) {
@@ -1015,9 +1123,13 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
   const uint32_t oc = cfg_.outputChannels;
   float cmax[kMaxDecks][2] = {};
   float mmax[2] = {0, 0}, qmax[2] = {0, 0};
+  // beat FX insert point: 4 master, 2 CF.A bus, 3 CF.B bus, 1 assigned channels (post-fader), 0 none
+  const int fxBus = (beatTarget_ & 0x40) ? 4 : (beatTarget_ & 0x10) ? 2 : (beatTarget_ & 0x20) ? 3 : (beatTarget_ & 0x0F) ? 1 : 0;
+  const double compAtk = 1.0 - std::exp(-1.0 / (0.005 * fs_)), compRel = 1.0 - std::exp(-1.0 / (0.12 * fs_));
+  const double beatFrames = 60.0 * fs_ / std::max(40.0, fxBpm_);
 
   for (uint32_t f = 0; f < n; ++f) {
-    double mL = 0, mR = 0, cL = 0, cR = 0;
+    double mL = 0, mR = 0, cL = 0, cR = 0, fL = 0, fR = 0, sndL = 0, sndR = 0;
     const double xp = xfPos_.tick();
     const double tt = (xp + 1.0) * 0.5;
     double gA, gB;
@@ -1032,11 +1144,23 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       const double trim = ch.trim.tick(), fader = ch.fader.tick();
       const double lo = ch.loGain.tick(), hi = ch.hiGain.tick(), md = ch.midGain.tick();
       const double drv = ch.drive.value;
+      const double snd = ch.send.tick();
       if (!d.pcm) continue;
-      double s[2] = {d.buf[f * 2], d.buf[f * 2 + 1]};
+      double s[2] = {d.buf[f * 2], d.buf[f * 2 + 1]}, pre[2] = {0, 0};
+      // one-knob compressor (stereo-linked feed-forward): threshold falls and ratio rises with the knob
+      double cg = 1.0;
+      if (ch.comp > 0.001) {
+        const double lvl = std::max(std::fabs(s[0]), std::fabs(s[1])) * trim;
+        ch.compEnv += (lvl - ch.compEnv) * (lvl > ch.compEnv ? compAtk : compRel);
+        const double thr = dsp::dbToGain(-6.0 - 24.0 * ch.comp), ratio = 1.0 + 7.0 * ch.comp;
+        if (ch.compEnv > thr) cg = std::pow(ch.compEnv / thr, 1.0 / ratio - 1.0);
+        cg *= dsp::dbToGain(6.0 * ch.comp);  // make-up gain
+      }
       for (int k = 0; k < 2; ++k) {
         double x = s[k] * trim;
         if (drv > 0.001) { const double dg = 1.0 + 15.0 * drv; x = std::tanh(dg * x) / std::tanh(dg); }  // input DRIVE
+        x *= cg;
+        pre[k] = x;  // PRE EQ cue tap
         if (eqProfileApplied_ == 5) {
           x = ch.mid[0].process(k, ch.hiLP[0].process(k, ch.loHP[0].process(k, x)));
         } else if (isFourBand(eqProfileApplied_)) {
@@ -1085,21 +1209,35 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
               break;
             }
             case 3: { const double y = ch.colorSvf.process(k, x, ch.colorMode); x += ch.colorWet * (y - x); break; }
+            case 4: case 5: break;  // SPACE / DUB ECHO: stereo send effect, after this loop
             default: x = ch.colorSvf.process(k, x, ch.colorMode); break;
           }
         }
         s[k] = x;
       }
       if (ch.colorOn && colorFx_ == 1 && ++ch.crushPhase >= ch.crushHold) ch.crushPhase = 0;
+      if (colorFx_ >= 4 && (ch.colorOn || colorTail_[c].ringing())) {  // SPACE / DUB ECHO keep ringing after release
+        const double cv = ch.color.value;
+        double wl = 0, wr = 0;
+        colorTail_[c].process(colorFx_, s[0], s[1], ch.colorOn ? std::fabs(cv) : 0.0, cv < 0 ? -1 : 1, colorRes_.value, beatFrames, wl, wr);
+        s[0] += wl; s[1] += wr;
+      }
       cmax[c][0] = std::max(cmax[c][0], float(std::fabs(s[0])));
       cmax[c][1] = std::max(cmax[c][1], float(std::fabs(s[1])));
-      if (ch.cue) { cL += s[0]; cR += s[1]; }  // pre-fader cue tap (post EQ/filter)
+      if (ch.cue) { cL += cuePreEq_ ? pre[0] : s[0]; cR += cuePreEq_ ? pre[1] : s[1]; }  // pre-fader cue (post or pre EQ)
       // channel-fader curve: linear, slow start (steep near the top) or fast cut (full level after ~1/6 travel)
       double g = faderCurve_ == 1 ? fader * fader : faderCurve_ == 2 ? std::min(1.0, fader * 6.0) : fader;
-      if (ch.xfAssign == 1) g *= gA;
-      else if (ch.xfAssign == 2) g *= gB;
-      mL += s[0] * g;
-      mR += s[1] * g;
+      const double pL = s[0] * g, pR = s[1] * g;  // post-fader
+      if (snd > 1e-4) { sndL += pL * snd; sndR += pR * snd; }
+      const double xg = ch.xfAssign == 1 ? gA : ch.xfAssign == 2 ? gB : 1.0;
+      if ((fxBus == 1 && ((beatTarget_ >> c) & 1)) ) { fL += pL * xg; fR += pR * xg; }
+      else if ((fxBus == 2 && ch.xfAssign == 1) || (fxBus == 3 && ch.xfAssign == 2)) { fL += pL; fR += pR; }
+      else { mL += pL * xg; mR += pR * xg; }
+    }
+    if (fxBus >= 1 && fxBus <= 3) {  // beat FX on assigned channels / a crossfader side (before that side's gain)
+      if (beatFx_.active()) beatFx_.process(fL, fR); else beatFx_.feed(fL, fR);
+      const double gb = fxBus == 2 ? gA : fxBus == 3 ? gB : 1.0;
+      mL += fL * gb; mR += fR * gb;
     }
     const double pg = previewGain_.tick();
     if (previewPlaying_ && preview_) {
@@ -1114,12 +1252,46 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       }
       if (previewRoute_ == 1) { mL += pl; mR += pr; } else { cL += pl; cR += pr; }
     }
+    if (fxBus == 4) { if (beatFx_.active()) beatFx_.process(mL, mR); else beatFx_.feed(mL, mR); }
+    {  // send / return bus (keeps ringing after the sends close)
+      const double ret = sendReturn_.tick();
+      if (sendTail_ > 0 || sndL != 0.0 || sndR != 0.0) {
+        double rl = 0, rr = 0;
+        sendFx_.process(sendType_, sndL, sndR, sendSize_, sendTime_, sendTone_, rl, rr);
+        mL += rl * ret; mR += rr * ret;
+        if (sndL != 0.0 || sndR != 0.0) sendTail_ = int(fs_ * 8.0); else --sendTail_;
+      }
+    }
+    {  // master isolator, master EQ, master one-knob filter
+      const double ilo = misoLo_.tick(), imd = misoMid_.tick(), ihi = misoHi_.tick();
+      double mm[2] = {mL, mR};
+      for (int k = 0; k < 2; ++k) {
+        double x = mm[k];
+        if (masterIsoOn_) {
+          const double l1 = misoLoLP_[1].process(k, misoLoLP_[0].process(k, x));
+          const double h1 = misoLoHP_[1].process(k, misoLoHP_[0].process(k, x));
+          const double md = misoHiLP_[1].process(k, misoHiLP_[0].process(k, h1));
+          const double h2 = misoHiHP_[1].process(k, misoHiHP_[0].process(k, h1));
+          x = ilo * l1 + imd * md + ihi * h2;
+        }
+        if (masterEqOn_) x = meqHf_.process(k, meqMf_.process(k, meqLf_.process(k, x)));
+        if (masterColorMode_) x = masterSvf_.process(k, x, masterColorMode_);
+        mm[k] = x;
+      }
+      mL = mm[0]; mR = mm[1];
+    }
     if (recordTap_) {
       recordTap_[(offset + f) * 2] = float(mL);
       recordTap_[(offset + f) * 2 + 1] = float(mR);
     }
     const double mg = masterGain_.tick();
     const double oL = mL * mg, oR = mR * mg;
+    const double bg = boothGain_.tick();  // booth: own level and EQ, fed before the master level
+    double bL = mL * bg, bR = mR * bg;
+    if (oc >= 6 && (boothEqDb_[0] != 0.0 || boothEqDb_[1] != 0.0)) {
+      bL = boothHi_.process(0, boothLo_.process(0, bL));
+      bR = boothHi_.process(1, boothLo_.process(1, bR));
+    }
     const double mix = cueMix_.tick(), cg = cueGain_.tick();
     const double hL = (cL * (1.0 - mix) + oL * mix) * cg;
     const double hR = (cR * (1.0 - mix) + oR * mix) * cg;
@@ -1138,6 +1310,10 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       o[2] = v[2];
       o[3] = v[3];
       for (uint32_t k = 4; k < oc; ++k) o[k] = 0.f;
+      if (oc >= 6) {
+        o[4] = std::isfinite(bL) ? float(bL) : 0.f;
+        o[5] = std::isfinite(bR) ? float(bR) : 0.f;
+      }
     } else if (oc >= 2) {
       switch (outputMode_) {
         case OutputMode::StereoCue: o[0] = v[2]; o[1] = v[3]; break;

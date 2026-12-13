@@ -45,6 +45,35 @@ enum sm_param {
   SM_P_CH_DRIVE,       /* channel input drive 0..1 */
   SM_P_FILTER_LP_HZ,   /* per shared filter: extra low-pass stage (>= 19.5 kHz off) */
   SM_P_FILTER_LFO_DEPTH, SM_P_FILTER_LFO_HZ, /* per shared filter LFO on the cut-off */
+  SM_P_BEAT_FX_ON, /* global beat FX on 0/1 */
+  SM_P_BEAT_FX_TYPE, /* global beat FX type (fx::BeatType) */
+  SM_P_BEAT_FX_TIME, /* beats (timed types), size 0..1 (reverb), -1..1 (pitch) */
+  SM_P_BEAT_FX_DEPTH, /* LEVEL/DEPTH 0..1 */
+  SM_P_BEAT_FX_TARGET, /* bits 0-3 channels, 4 CF.A, 5 CF.B, 6 master */
+  SM_P_BEAT_FX_BANDS, /* FX FREQUENCY bits 1 low, 2 mid, 4 high */
+  SM_P_CH_SEND, /* per channel send level 0..1 (post-fader) */
+  SM_P_SEND_TYPE, /* 0 short delay, 1 long delay, 2 dub echo, 3 reverb */
+  SM_P_SEND_SIZE, /* send SIZE/FEEDBACK 0..1 */
+  SM_P_SEND_TIME, /* send TIME 0..1 */
+  SM_P_SEND_TONE, /* send TONE -1 LPF .. +1 HPF */
+  SM_P_SEND_RETURN, /* send return level to master 0..1 */
+  SM_P_CH_COMP, /* per channel one-knob compressor 0..1 */
+  SM_P_CUE_PRE_EQ, /* global cue tap before EQ 0/1 */
+  SM_P_MASTER_ISO_ON, /* master isolator on 0/1 */
+  SM_P_MASTER_ISO_HI_DB, /* master isolator HI dB (-80..6) */
+  SM_P_MASTER_ISO_MID_DB, /* master isolator MID dB */
+  SM_P_MASTER_ISO_LO_DB, /* master isolator LOW dB */
+  SM_P_MASTER_EQ_ON, /* master EQ on 0/1 */
+  SM_P_MASTER_EQ_HF_DB, /* master EQ HF dB (-20..6) */
+  SM_P_MASTER_EQ_MF_DB, /* master EQ MF dB */
+  SM_P_MASTER_EQ_LF_DB, /* master EQ LF dB */
+  SM_P_MASTER_COLOR, /* master one-knob filter -1 LPF .. +1 HPF */
+  SM_P_BOOTH_DB, /* booth level dB (outputs 5/6) */
+  SM_P_BOOTH_EQ_HI_DB, /* booth EQ HI dB (-12..6) */
+  SM_P_BOOTH_EQ_LO_DB, /* booth EQ LOW dB */
+  SM_P_DECK_KEY_SHIFT, /* per deck key shift in semitones (-12..12) */
+  SM_P_DECK_START_S, /* per deck vinyl start time s (0 = instant) */
+  SM_P_DECK_BRAKE_S, /* per deck vinyl brake time s (0 = instant) */
   SM_P_COUNT
 };
 #define SM_FLAG_QUANTIZE 1u

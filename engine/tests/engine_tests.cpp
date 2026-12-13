@@ -425,7 +425,13 @@ TEST(rt_no_allocation_in_process) {
       case 5: e->send(param(Param::ChEqLoMidDb, 1, (i % 20) - 10)); e->send(cmd(Cmd::SetRate, 1, 0.9 + 0.01 * (i % 20))); break;
       case 6: e->send(cmd(Cmd::CueDown, 0)); break;
       case 7: e->send(cmd(Cmd::CueUp, 0)); break;
-      default: e->send(param(Param::XfPos, 0, std::sin(i))); break;
+      default:
+        e->send(param(Param::XfPos, 0, std::sin(i)));
+        e->send(param(Param::BeatFxOn, 0, (i / 9) % 2)); e->send(param(Param::BeatFxType, 0, (i / 18) % 17));
+        e->send(param(Param::BeatFxTarget, 0, i % 3 ? 64 : 1)); e->send(param(Param::ChSend, 0, (i / 9) % 2));
+        e->send(param(Param::ColorFx, 0, 4 + (i / 27) % 2)); e->send(param(Param::ChColor, 1, (i / 9) % 2 ? 0.7 : 0.0));
+        e->send(param(Param::MasterIsoOn, 0, (i / 9) % 2)); e->send(param(Param::ChComp, 1, 0.5));
+        break;
     }
     g_track = true;
     e->process(out.data(), 256);
@@ -638,6 +644,163 @@ TEST(rate_change_resamples_correctly) {
   }
   const double snr = 10 * std::log10(sig / res);
   CHECK(snr > 70, "resampler SNR %.1f dB", snr);
+}
+
+
+// ---- effects, master/booth processing, deck features ----
+static double tonePower(const float* x, size_t stride, size_t from, size_t to, double hz, double fs = 48000) {
+  double re = 0, im = 0;
+  for (size_t i = from; i < to; ++i) { re += x[i * stride] * std::cos(2 * dsp::kPi * hz * i / fs); im += x[i * stride] * std::sin(2 * dsp::kPi * hz * i / fs); }
+  return 2.0 * std::sqrt(re * re + im * im) / double(to - from);
+}
+
+TEST(beat_fx_echo_timing_tail_and_bands) {
+  // ECHO on the master at 1/2 beat (120 BPM free-running = 12000 frames): repeats land on time, keep ringing
+  // after the effect is switched off, and FX FREQUENCY limits the effect to the selected bands.
+  std::unique_ptr<Engine> e(stereoEngine());
+  e->send(load(0, impulses(96000, {1000})));
+  for (auto c : {param(Param::BeatFxType, 0, 1), param(Param::BeatFxTime, 0, 0.5), param(Param::BeatFxDepth, 0, 1.0),
+                 param(Param::BeatFxTarget, 0, 64), param(Param::BeatFxOn, 0, 1)}) e->send(c);
+  e->send(cmd(Cmd::Play, 0));
+  auto out = run(*e, 20000);
+  e->send(param(Param::BeatFxOn, 0, 0));  // off: the tail keeps ringing
+  auto out2 = run(*e, 20000);
+  auto peakAt = [](const std::vector<float>& v, size_t a, size_t b) { float m = 0; size_t at = 0; for (size_t i = a; i < b; ++i) if (std::fabs(v[i * 2]) > m) { m = std::fabs(v[i * 2]); at = i; } return std::make_pair(at, m); };
+  const auto p1 = peakAt(out, 2000, 20000);
+  CHECK(p1.first >= 12990 && p1.first <= 13010 && p1.second > 0.3, "first repeat at %zu amp %.3f", p1.first, p1.second);
+  const auto p2 = peakAt(out2, 4000, 6000);  // second repeat (25000) falls after switch-off
+  CHECK(p2.second > 0.1, "echo tail after off %.3f", p2.second);
+  // FX FREQUENCY LOW only: a 5 kHz tone passes (almost) untouched by a full-depth echo
+  auto tone = [&](int bands) {
+    std::unique_ptr<Engine> x(stereoEngine());
+    x->send(load(0, sine(5000, 1.5)));
+    for (auto c : {param(Param::BeatFxType, 0, 1), param(Param::BeatFxTime, 0, 0.25), param(Param::BeatFxDepth, 0, 1.0),
+                   param(Param::BeatFxTarget, 0, 64), param(Param::BeatFxBands, 0, bands), param(Param::BeatFxOn, 0, 1)}) x->send(c);
+    x->send(cmd(Cmd::Play, 0));
+    return run(*x, 48000);
+  };
+  const auto dry = renderTone(5000, {});
+  (void)dry;
+  const auto clean = [&] { std::unique_ptr<Engine> x(stereoEngine()); x->send(load(0, sine(5000, 1.5))); x->send(cmd(Cmd::Play, 0)); return run(*x, 48000); }();
+  const double lowOnly = residualDb(tone(1), clean), all = residualDb(tone(7), clean);
+  std::printf("    echo repeat @%zu (%.2f), tail %.2f; 5 kHz residual LOW-only %.1f dB, all bands %.1f dB\n", p1.first, p1.second, p2.second, lowOnly, all);
+  CHECK(lowOnly < -15.0 && all > -3.0, "band select low %.1f all %.1f", lowOnly, all);
+}
+
+TEST(beat_fx_types_finite_and_trans_gates) {
+  // every type stays finite on programme material; TRANS at depth 1 halves the energy (gate open half the time)
+  for (int type = 0; type < int(fx::kBeatTypes); ++type) {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, clickTrack(124, 3, 48000)));
+    for (auto c : {param(Param::BeatFxType, 0, type), param(Param::BeatFxTime, 0, type == 13 ? 0.5 : type == 4 || type == 5 ? 0.8 : 0.5),
+                   param(Param::BeatFxDepth, 0, 0.9), param(Param::BeatFxTarget, 0, 64), param(Param::BeatFxOn, 0, 1)}) e->send(c);
+    e->send(cmd(Cmd::Play, 0));
+    auto out = run(*e, 96000);
+    Telemetry t; e->readTelemetry(t);
+    bool finite = true; for (float v : out) if (!std::isfinite(v) || std::fabs(v) > 8.f) { finite = false; break; }
+    CHECK(finite && t.nonFiniteSamples == 0, "type %d not finite/bounded", type);
+  }
+  const double clean = measureTone(1000, {});
+  const double trans = measureTone(1000, {param(Param::BeatFxType, 0, 10), param(Param::BeatFxTime, 0, 0.25), param(Param::BeatFxDepth, 0, 1.0),
+                                          param(Param::BeatFxTarget, 0, 64), param(Param::BeatFxOn, 0, 1)});
+  std::printf("    TRANS 1/4: %.1f dB vs %.1f dB clean\n", trans, clean);
+  CHECK(trans < clean - 2.0 && trans > clean - 4.5, "trans %.1f clean %.1f", trans, clean);
+}
+
+TEST(send_bus_space_dub_echo_and_channel_fx) {
+  // SEND: nothing returns until a channel sends; DUB ECHO/SPACE colour FX ring on after the knob returns to centre
+  const auto clean = renderTone(1000, {});
+  const double sendOff = residualDb(renderTone(1000, {param(Param::SendReturn, 0, 1.0), param(Param::SendType, 0, 1)}), clean);
+  const double sendOn = residualDb(renderTone(1000, {param(Param::SendReturn, 0, 1.0), param(Param::SendType, 0, 1), param(Param::ChSend, 0, 1.0)}), clean);
+  CHECK(sendOff < -200 && sendOn > -20, "send off %.1f on %.1f", sendOff, sendOn);
+  for (int kind : {4, 5}) {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, clickTrack(120, 6, 48000)));
+    e->send(param(Param::ColorFx, 0, kind));
+    e->send(param(Param::ColorRes, 0, 0.6));
+    e->send(param(Param::ChColor, 0, 0.8));
+    e->send(cmd(Cmd::Play, 0));
+    run(*e, 48000);
+    e->send(param(Param::ChColor, 0, 0.0));
+    e->send(cmd(Cmd::Pause, 0));
+    auto tail = run(*e, 24000);
+    const double r = rms(tail, 0, 2, 6000);
+    std::printf("    %s tail after release %.4f rms\n", kind == 4 ? "SPACE" : "DUB ECHO", r);
+    CHECK(r > 1e-4, "colour fx %d has no tail", kind);
+  }
+  // beat FX on one channel leaves the other channel untouched
+  std::unique_ptr<Engine> e(stereoEngine());
+  e->send(load(0, sine(300, 1.5)));
+  e->send(load(1, sine(2000, 1.5)));
+  for (auto c : {param(Param::BeatFxType, 0, 10), param(Param::BeatFxTime, 0, 0.25), param(Param::BeatFxDepth, 0, 1.0),
+                 param(Param::BeatFxTarget, 0, 1), param(Param::BeatFxOn, 0, 1)}) e->send(c);
+  e->send(cmd(Cmd::Play, 0)); e->send(cmd(Cmd::Play, 1));
+  auto out = run(*e, 48000);
+  const double p2k = tonePower(out.data(), 2, 24000, 48000, 2000), p300 = tonePower(out.data(), 2, 24000, 48000, 300);
+  CHECK(std::fabs(p2k - 0.5) < 0.02 && p300 < 0.42, "ch2 %.3f (untouched 0.5), ch1 %.3f (gated)", p2k, p300);
+}
+
+TEST(master_isolator_eq_booth_comp_pre_eq_cue) {
+  // master isolator LOW kill, booth on outputs 5/6 with its own level, COMP lowers a hot signal, PRE EQ cue keeps
+  // what the channel EQ removed.
+  EngineConfig c; c.outputChannels = 6; c.activeDecks = 2;
+  std::unique_ptr<Engine> e(new Engine(c));
+  e->send(load(0, sine(60, 6)));
+  e->send(param(Param::MasterIsoOn, 0, 1));
+  e->send(param(Param::MasterIsoLoDb, 0, -80));
+  e->send(param(Param::BoothDb, 0, -6.0));
+  e->send(param(Param::ChEqLoDb, 0, -80));
+  e->send(param(Param::ChCue, 0, 1));
+  e->send(param(Param::CuePreEq, 0, 1));
+  e->send(param(Param::ChEqLoDb, 0, 0));
+  e->send(cmd(Cmd::Play, 0));
+  std::vector<float> out(48000 * 6);
+  e->process(out.data(), 48000);
+  const double master = tonePower(out.data(), 6, 24000, 48000, 60), booth = tonePower(out.data() + 4, 6, 24000, 48000, 60);
+  std::printf("    isolator LOW kill: master 60 Hz %.4f, booth %.4f\n", master, booth);
+  CHECK(master < 0.01 && booth < 0.01, "isolator kill master %.4f booth %.4f", master, booth);
+  e->send(param(Param::MasterIsoOn, 0, 0));
+  e->send(param(Param::ChEqLoDb, 0, -80));  // channel LOW killed: master silent, PRE EQ cue still hears it
+  e->process(out.data(), 48000);
+  const double m2 = tonePower(out.data(), 6, 24000, 48000, 60), b2 = tonePower(out.data() + 4, 6, 24000, 48000, 60), q2 = tonePower(out.data() + 2, 6, 24000, 48000, 60);
+  std::printf("    EQ kill + PRE EQ cue: master %.4f, cue %.4f, booth %.4f\n", m2, q2, b2);
+  CHECK(m2 < 0.01 && q2 > 0.4 && b2 < 0.01, "pre-eq cue m %.4f q %.4f b %.4f", m2, q2, b2);
+  e->send(param(Param::ChEqLoDb, 0, 0));
+  e->process(out.data(), 48000);
+  const double m3 = tonePower(out.data(), 6, 24000, 48000, 60), b3 = tonePower(out.data() + 4, 6, 24000, 48000, 60);
+  CHECK(std::fabs(b3 / m3 - 0.501) < 0.02, "booth -6 dB ratio %.3f", b3 / m3);
+  const double loud = measureTone(1000, {param(Param::ChTrimDb, 0, 6.0)});
+  const double comp = measureTone(1000, {param(Param::ChTrimDb, 0, 6.0), param(Param::ChComp, 0, 1.0)});
+  std::printf("    COMP max on a hot 1 kHz tone: %.1f dB -> %.1f dB\n", loud, comp);
+  CHECK(comp < loud - 3.0, "comp %.1f loud %.1f", comp, loud);
+}
+
+TEST(key_shift_and_vinyl_brake) {
+  // KEY SHIFT +12 doubles the pitch at unchanged tempo; vinyl BRAKE slows the platter to a stop over its time.
+  std::unique_ptr<Engine> e(stereoEngine());
+  e->send(load(0, sine(220, 6)));
+  e->send(param(Param::DeckKeyShift, 0, 12));
+  e->send(cmd(Cmd::Play, 0));
+  auto out = run(*e, 96000);
+  const double p440 = tonePower(out.data(), 2, 48000, 96000, 440), p220 = tonePower(out.data(), 2, 48000, 96000, 220);
+  Telemetry t; e->readTelemetry(t);
+  std::printf("    key shift +12: 440 Hz %.3f, 220 Hz %.3f, position %.2f s\n", p440, p220, t.decks[0].position / 48000.0);
+  CHECK(p440 > 0.2 && p220 < 0.05 && std::fabs(t.decks[0].position / 48000.0 - 2.0) < 0.05, "key shift 440 %.3f 220 %.3f", p440, p220);
+  std::unique_ptr<Engine> b(stereoEngine());
+  b->send(load(0, sine(440, 10)));
+  b->send(param(Param::DeckBrakeS, 0, 1.0));
+  b->send(cmd(Cmd::Play, 0));
+  run(*b, 48000);
+  b->send(cmd(Cmd::Pause, 0));
+  run(*b, 24000);
+  Telemetry m; b->readTelemetry(m);
+  const double mid = m.decks[0].position / 48000.0;
+  run(*b, 36000);
+  Telemetry z; b->readTelemetry(z);
+  const double end = z.decks[0].position / 48000.0;
+  std::printf("    brake 1 s: 0.5 s after STOP at %.3f s (still turning, state %d), stopped at %.3f s (state %d)\n", mid, m.decks[0].state, end, z.decks[0].state);
+  CHECK(m.decks[0].state == int(DeckState::Playing) && mid > 1.3 && mid < 1.45, "mid-brake %.3f", mid);
+  CHECK(z.decks[0].state == int(DeckState::Paused) && std::fabs(end - 1.5) < 0.03, "stop %.3f", end);
 }
 
 int main(int argc, char** argv) {
