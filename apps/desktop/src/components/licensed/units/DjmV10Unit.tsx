@@ -20,7 +20,7 @@ const FY = 330, FH = 48;                       // channel fader slot top / lengt
 // ---------- static panel artwork (mm) ----------
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 const tx = (x: number, y: number, s: number, t: string, a: "start" | "middle" | "end" = "middle", w = 700, f = INK) =>
-  `<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" font-size="${s}" fill="${f}" text-anchor="${a}" font-weight="${w}">${esc(t)}</text>`;
+  `<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" font-size="${Math.max(s, 2.3)}" fill="${f}" text-anchor="${a}" font-weight="${w}">${esc(t)}</text>`;
 const ln = (x1: number, y1: number, x2: number, y2: number, w = 0.35, c = LINE) =>
   `<path d="M${x1.toFixed(2)} ${y1.toFixed(2)}L${x2.toFixed(2)} ${y2.toFixed(2)}" stroke="${c}" stroke-width="${w}" fill="none"/>`;
 const boxed = (x: number, y: number, s: number, t: string, wd: number) =>
@@ -84,7 +84,7 @@ function stripArt(c: number) {
   s += tx(x + 17.6, 286.4, 2.4, "A") + tx(x + 33.0, 286.4, 2.4, "B");
   // fader scale + number + crossfader assign legend
   s += tx(x + 9.2, 323.2, 6.4, String(c + 1), "middle", 800);
-  for (let i = 0; i <= 10; i++) { const y = FY + (i / 10) * FH; s += ln(x + 9.4, y, x + 16.4, y, 0.3) + tx(x + 7.6, y + 0.7, 1.9, String(10 - i), "end", 600); }
+  for (let i = 0; i <= 10; i++) { const y = FY + (i / 10) * FH; s += ln(x + 9.4, y, x + 16.4, y, 0.3) + ln(x + 24.0, y, x + 27.6, y, 0.3) + tx(x + 7.6, y + 0.7, 1.9, String(10 - i), "end", 600); }
   s += tx(x + 9.7, 387.6, 2.2, "A", "start") + tx(x + 15.1, 387.6, 2.2, "THRU") + tx(x + 20.5, 387.6, 2.2, "B", "end");
   // separators
   if (c > 0) s += ln(x, 12.5, x, 194.2) + ln(x, 199.0, x, 225.4) + ln(x, 230.4, x, 248.4) + ln(x, 253.2, x, 278.2) + ln(x, 283.6, x, 298.6) + ln(x, 305.6, x, 395.6);
@@ -238,7 +238,7 @@ const RB = (p: { cx: number; cy: number; r: number; label: ReactNode; why: strin
   <SPush {...BTN} cx={p.cx} cy={p.cy} r={p.r} label={p.label} size={p.size ?? 2.4} aria={p.aria} lit={p.lit} color={p.color ?? "#f4f4f4"} disabled title={NA(p.why)} />;
 /** BEAT FX ASSIGN key: dark face, red ring. */
 const BfxAssign = (p: { cx: number; cy: number; r: number; aria: string; why: string }) =>
-  <SPush cx={p.cx} cy={p.cy} r={p.r} label="" aria={p.aria} fill="#0c0c0d" ring="#9c2a3a" ringWidth={1.0} disabled title={NA(p.why)} />;
+  <SPush cx={p.cx} cy={p.cy} r={p.r} label="" aria={p.aria} fill="#0c0c0d" ring="#b02d40" ringWidth={1.0} disabled title={NA(p.why)} />;
 const CUE_A = { fill: "#2a1b06", ring: "#b5730f", ringWidth: 0.9, textColor: "#f3a41c", color: "#ffab1a", litText: "#1c1100" };
 const CUE_B = { fill: "#141414", ring: "#8d8d90", ringWidth: 0.45, textColor: "#5e4c1a", color: "#ffbf1f", litText: "#fff3c4" };
 const LED = "●";
@@ -380,7 +380,7 @@ export function DjmV10Unit({ n, v, set, t, profile }: MixerProps) {
       {/* ---- BEAT FX: touch display shows the fader-curve page (where the real unit sets the curves) ---- */}
       <rect x={351.6} y={198.8} width={70.8} height={55.8} rx={0.8} fill="#000" stroke="#2a2a2c" strokeWidth={0.4} />
       <Label x={354.0} y={204.6} size={2.9} weight={800} fill="#e9eaec" anchor="start">FADER CURVE</Label>
-      <g><title>{NA("beat FX (not built yet)")}</title><Label x={420.0} y={204.4} size={2.2} fill="#6b6e73" anchor="end">BEAT FX —</Label></g>
+      <g><title>{NA("beat FX (not built yet)")}</title><Label x={420.0} y={204.4} size={2.3} fill="#6b6e73" anchor="end">BEAT FX —</Label></g>
       <path d="M352.6 206.6H421.4" stroke="#2c2d30" strokeWidth={0.3} />
       <Label x={354.0} y={212.0} size={2.6} fill="#b7b9bd" anchor="start">CH FADER</Label>
       <g role="radiogroup" aria-label="Channel fader curve">
@@ -390,7 +390,7 @@ export function DjmV10Unit({ n, v, set, t, profile }: MixerProps) {
       <g role="radiogroup" aria-label="Crossfader curve">
         {XF_CURVES.map(([l, val, d], k) => <CurveKey key={l} x={360 + k * 19} y={233.0} d={d} lit={v("xf_curve", 0, 0) === val} aria={`Crossfader curve: ${l}`} onClick={() => set("xf_curve", 0, val)} />)}
       </g>
-      {XF_CURVES.map(([l], k) => <Label key={l} x={368 + k * 19} y={246.0} size={2.1} fill="#8d9095">{l}</Label>)}
+      {XF_CURVES.map(([l], k) => <Label key={l} x={368 + k * 19} y={246.0} size={2.3} fill="#8d9095">{l}</Label>)}
       <RB cx={367.6} cy={275.5} r={4.8} label="◀" size={3} aria="Beat left" why="beat FX (not built yet)" />
       <RB cx={387.1} cy={275.5} r={6.2} label="TAP" size={2.6} aria="Tap" why="beat FX (not built yet)" />
       <circle cx={387.1} cy={275.5} r={7.4} fill="none" stroke="#a2a2a5" strokeWidth={0.35} pointerEvents="none" />
