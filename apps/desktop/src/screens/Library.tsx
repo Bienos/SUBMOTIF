@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { api, Crate, errText, fmtTime, GridOp, Similar, TrackDetail, TrackSummary } from "../api";
 import { useApp } from "../ctx";
 import { useProfile } from "../components/useProfile";
+import IdentityPanel from "../components/IdentityPanel";
 import { Waveform } from "../components/Waveform";
 
 type SortKey = "title" | "artist" | "bpm" | "camelot" | "energy_db" | "duration_s" | "status";
@@ -191,6 +192,7 @@ function Inspector({ id, onChanged, go }: { id: string; onChanged: () => void; g
           <td>{c.origin === "user" ? <button className="btn small danger" onClick={async (e) => { e.stopPropagation(); await api.deleteCue(c.id).catch((x) => notify(errText(x), "err")); load(); }}>Delete</button> : <span className="muted">suggested</span>}</td>
         </tr>)}
       </tbody></table>
+      <IdentityPanel id={id} />
       <h3>Use</h3>
       <div className="row" style={{ marginBottom: 6 }}>
         <button className="btn small" aria-pressed={fav} onClick={() => mark("fav")} title="Set Maker prefers favourites when options are otherwise equal">★ Favourite</button>

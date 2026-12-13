@@ -276,6 +276,62 @@ fn accept_candidate(app: State<'_, App>, token: String, candidate_id: String) ->
     Ok(rev)
 }
 
+// ------------------------------------------------------------------ discovery and catalogue (ADR-055)
+
+const ONLINE_KEY: &str = "online_metadata";
+fn online(d: &Db) -> bool { d.setting(ONLINE_KEY).and_then(|v| v.as_bool()).unwrap_or(false) }
+
+#[derive(Serialize)]
+struct ProvidersView { online: bool, providers: Vec<submotif_host::providers::Provider> }
+
+#[tauri::command]
+fn providers(app: State<'_, App>) -> ProvidersView { ProvidersView { online: online(&app.db.lock().unwrap()), providers: submotif_host::providers::registry() } }
+
+#[tauri::command(rename_all = "snake_case")]
+fn set_online(app: State<'_, App>, enabled: bool) -> R<ProvidersView> {
+    let d = app.db.lock().unwrap();
+    d.set_setting(ONLINE_KEY, &serde_json::json!(enabled))?;
+    Ok(ProvidersView { online: enabled, providers: submotif_host::providers::registry() })
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn identify_track(app: State<'_, App>, id: String) -> R<Vec<submotif_host::musicbrainz::Stored>> {
+    let db = app.db.clone();
+    let (artist, title, dur) = {
+        let d = db.lock().unwrap();
+        if !submotif_host::providers::allowed("musicbrainz", "metadata_lookup", online(&d)) {
+            return Err(HostError::invalid("online metadata lookups are off (Settings → Online services)"));
+        }
+        let t = library::track_summary(&d, &id)?;
+        (t.artist, t.title, t.duration_s)
+    };
+    blocking(move || {
+        let m = submotif_host::musicbrainz::search(artist.as_deref(), &title, dur)?;
+        let d = db.lock().unwrap();
+        submotif_host::musicbrainz::store(&d, &id, &m)?;
+        submotif_host::musicbrainz::list(&d, &id)
+    }).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn external_metadata(app: State<'_, App>, id: String) -> R<Vec<submotif_host::musicbrainz::Stored>> { submotif_host::musicbrainz::list(&app.db.lock().unwrap(), &id) }
+
+#[tauri::command(rename_all = "snake_case")]
+fn decide_match(app: State<'_, App>, match_id: String, confirm: bool) -> R<()> { submotif_host::musicbrainz::decide(&app.db.lock().unwrap(), &match_id, confirm) }
+
+#[tauri::command(rename_all = "snake_case")]
+fn store_links(app: State<'_, App>, id: String) -> R<Vec<(String, String)>> {
+    let t = library::track_summary(&app.db.lock().unwrap(), &id)?;
+    Ok(submotif_host::providers::store_links(t.artist.as_deref(), &t.title).into_iter().map(|(n, u)| (n.to_string(), u)).collect())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn discover_mode(app: State<'_, App>, seed_id: String, mode: retrieval::Mode, max_rate_change: f64) -> R<Vec<retrieval::Discovery>> {
+    if !(0.0..=0.16).contains(&max_rate_change) { return Err(HostError::invalid("tempo range")); }
+    let db = app.db.clone();
+    blocking(move || Ok(retrieval::discover_mode(&models(&db)?, &seed_id, mode, max_rate_change, 12))).await
+}
+
 // ------------------------------------------------------------------ taste profile (explicit only)
 
 #[derive(Serialize)]
@@ -558,6 +614,7 @@ fn spawn_midi_dispatcher(rx: std::sync::mpsc::Receiver<(String, MidiEvent)>, liv
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|tapp| {
             let data_dir = tapp.path().app_data_dir().map_err(|e| e.to_string())?;
             let db = Db::open(&data_dir).map_err(|e| e.to_string())?;
@@ -592,7 +649,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

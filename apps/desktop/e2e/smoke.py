@@ -87,6 +87,18 @@ try:
     click("//button[normalize-space()='+1 ms']")
     check("grid correction creates verified revision", wait(lambda: invoke("track_detail", {"id": ids["Alpha"]})["grid"]["status"] == "user_verified", 60))
 
+    nav("Discover")
+    find(f"//section[@aria-label='Ideas for a track']//select/option[@value='{ids['Alpha']}']")
+    set_value("//section[@aria-label='Ideas for a track']//select", ids["Alpha"])
+    click("//button[normalize-space()='Complements its groove']")
+    row = find("//section[@aria-label='Ideas for a track']//table//tr[1]/td[1]", 20)
+    top = js("return document.evaluate(\"//section[@aria-label='Ideas for a track']//table//tr[1]/td[1]\", document, null, 9, null).singleNodeValue.textContent")
+    check("discovery modes rank mixable ideas (complement)", bool(top), f"top: {top}")
+    try:
+        invoke("identify_track", {"id": ids["Alpha"]}); off = False
+    except RuntimeError as e:
+        off = "online metadata lookups are off" in str(e)
+    check("online lookups are off by default (default deny)", off and not invoke("providers")["online"])
     nav("Transition lab")
     find(f"//label[contains(.,'Incoming')]//select/option[@value='{ids['Beta']}']")
     set_value("//label[contains(.,'Outgoing')]//select", ids["Alpha"])

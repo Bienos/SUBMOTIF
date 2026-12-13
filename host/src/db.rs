@@ -125,6 +125,20 @@ CREATE TABLE preference_observations(
   choice_json TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+"#), (2, r#"
+CREATE TABLE external_metadata(
+  id TEXT PRIMARY KEY,
+  asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL,
+  external_id TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('hypothesis','confirmed','rejected')),
+  confidence REAL NOT NULL,
+  data_json TEXT NOT NULL,
+  licence TEXT NOT NULL,
+  fetched_at TEXT NOT NULL,
+  UNIQUE(asset_id, provider, external_id)
+);
+CREATE INDEX external_metadata_asset ON external_metadata(asset_id);
 "#)];
 
 pub struct Db {

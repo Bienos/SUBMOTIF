@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { api, errText, Filter, Match } from "../api";
+import { useEffect, useState } from "react";
+import { api, Discovery, errText, Filter, Match, TrackSummary } from "../api";
 import { useApp } from "../ctx";
 
 const LABELS = ["", "intro", "stable_groove", "core", "breakdown", "build", "outro", "texture"];
@@ -10,6 +10,12 @@ export default function Discover() {
   const [f, setF] = useState<Filter & { _key?: string }>({ max_rate_change: 0.06, grid_qualified_only: true });
   const [res, setRes] = useState<Match[] | null>(null);
   const num = (v: string) => (v === "" ? undefined : Number(v));
+  const [tracks, setTracks] = useState<TrackSummary[]>([]);
+  const [seed, setSeed] = useState("");
+  const [ideas, setIdeas] = useState<Discovery[] | null>(null);
+  const [mode, setMode] = useState<"familiar" | "complement" | "fresh">("complement");
+  useEffect(() => { api.listTracks("").then((t) => setTracks(t.filter((x) => x.status === "ready"))).catch(() => {}); }, []);
+  const ideasFor = (m: typeof mode) => { setMode(m); api.discoverMode(seed, m, f.max_rate_change ?? 0.06).then(setIdeas).catch((e) => notify(errText(e), "err")); };
   const run = async () => {
     try {
       const filter: Filter = { ...f, harmonic_with: f.harmonic_with?.trim() || undefined, label: f.label || undefined };
@@ -19,6 +25,18 @@ export default function Discover() {
   return (
     <div>
       <h1>Discover in your library</h1>
+      <section className="panel" aria-label="Ideas for a track" style={{ marginBottom: 12 }}>
+        <div className="row end">
+          <label className="field">Ideas for<select value={seed} onChange={(e) => { setSeed(e.target.value); setIdeas(null); }}><option value="">Choose a track…</option>
+            {tracks.map((t) => <option key={t.id} value={t.id}>{t.title}{t.bpm ? ` · ${t.bpm.toFixed(1)}` : ""}</option>)}</select></label>
+          {(["familiar", "complement", "fresh"] as const).map((m) => <button key={m} className="btn" disabled={!seed} aria-pressed={ideas != null && mode === m} onClick={() => ideasFor(m)}>
+            {m === "familiar" ? "Similar material" : m === "complement" ? "Complements its groove" : "Something fresh that mixes"}</button>)}
+        </div>
+        {ideas && (ideas.length === 0 ? <p className="muted">No mixable tracks with analysis data (re-analyse older tracks).</p> :
+          <table className="data" style={{ marginTop: 8 }}><tbody>{ideas.map((d) => <tr key={d.id}><td>{d.title}</td><td className="text2">{d.reasons.join(" · ")}</td>
+            <td><button className="btn small" onClick={() => go("lab", { from: seed, to: d.id })}>Mix into…</button></td></tr>)}</tbody></table>)}
+        <p className="muted" style={{ margin: "6px 0 0" }}>Ranked by computational models of groove, spectrum and material similarity; only tracks within your tempo range and without a key clash.</p>
+      </section>
       <p className="text2">Find tracks by tempo reach, harmonic relation, relative energy and structure. Results come only from analysed local files you can play.</p>
       <div className="panel row end" style={{ marginBottom: 12 }}>
         <label className="field">Mix from tempo (BPM)<input type="number" step="0.1" onChange={(e) => setF({ ...f, target_bpm: num(e.target.value) })} /></label>

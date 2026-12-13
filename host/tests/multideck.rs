@@ -46,6 +46,12 @@ fn three_deck_plan_layers_complementary_percussion() {
     let models = TrackModel::load_all_ready(&db.lock().unwrap()).unwrap();
     let by = |t: &str| models.iter().find(|m| m.title.contains(t)).unwrap().id.clone();
     let tools = [by("Shaker"), by("Rims")];
+    // discovery modes: a groove-complement search favours an interlocking tool, a familiar search a full track
+    let comp = submotif_host::retrieval::discover_mode(&models, &by("Alpha"), submotif_host::retrieval::Mode::Complement, 0.06, 3);
+    let fam = submotif_host::retrieval::discover_mode(&models, &by("Alpha"), submotif_host::retrieval::Mode::Familiar, 0.06, 3);
+    eprintln!("complement: {:?}\nfamiliar: {:?}", comp.iter().map(|d| (&d.title, d.score)).collect::<Vec<_>>(), fam.iter().map(|d| (&d.title, d.score)).collect::<Vec<_>>());
+    assert!(tools.contains(&comp[0].id), "complement mode surfaces an interlocking tool first");
+    assert!(!tools.contains(&fam[0].id), "familiar mode surfaces similar full material first");
     // main sequence from the full tracks only; tools are available to the layering stage
     let pool: Vec<String> = ["Alpha", "Beta", "Gamma", "Delta"].iter().map(|t| by(t)).collect();
     let mut brief: planner::Brief = serde_json::from_value(serde_json::json!({

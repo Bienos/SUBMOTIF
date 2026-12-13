@@ -91,6 +91,12 @@ export interface MidiBinding { source: { kind: "cc" | "note"; channel: number; n
 export interface MidiStatus { available: boolean; error: string | null; ports: string[]; bindings: MidiBinding[]; learning: MidiTarget | null }
 export interface MidiActivity { port: string; event: { kind: "cc" | "note"; channel: number; number: number; value: number }; applied: number; error: string | null }
 
+export interface ProviderCap { id: string; status: "available" | "opt_in" | "needs_user_credential" | "needs_agreement" | "not_permitted" | "not_built"; note: string }
+export interface Provider { id: string; name: string; capabilities: ProviderCap[]; outstanding: string }
+export interface ExternalMatch { id: string; provider: string; external_id: string; status: "hypothesis" | "confirmed" | "rejected"; confidence: number; licence: string; fetched_at: string;
+  data: { title: string; artist: string; length_s: number | null; isrcs: string[]; releases: [string, string][]; disambiguation: string | null } }
+export interface Discovery { id: string; title: string; artist: string | null; score: number; similarity: number; rate: number; key_relation: string; reasons: string[] }
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   importFolder: (path: string) => invoke<ImportReport>("import_folder", { path }),
@@ -133,6 +139,13 @@ export const api = {
   selectDevice: (index: number, channels: number) => invoke<string | null>("select_device", { index, channels }),
   panicStop: () => invoke<void>("panic_stop"),
   getProfile: () => invoke<ProfileView>("get_profile"),
+  providers: () => invoke<{ online: boolean; providers: Provider[] }>("providers"),
+  setOnline: (enabled: boolean) => invoke<{ online: boolean; providers: Provider[] }>("set_online", { enabled }),
+  identifyTrack: (id: string) => invoke<ExternalMatch[]>("identify_track", { id }),
+  externalMetadata: (id: string) => invoke<ExternalMatch[]>("external_metadata", { id }),
+  decideMatch: (match_id: string, confirm: boolean) => invoke<void>("decide_match", { match_id, confirm }),
+  storeLinks: (id: string) => invoke<[string, string][]>("store_links", { id }),
+  discoverMode: (seed_id: string, mode: "familiar" | "complement" | "fresh", max_rate_change: number) => invoke<Discovery[]>("discover_mode", { seed_id, mode, max_rate_change }),
   saveProfile: (base_version: number, profile: Profile) => invoke<ProfileView>("save_profile", { base_version, profile }),
   tasteExport: (dest: string) => invoke<void>("taste_export", { dest }),
   compareTransitions: (a: CompareSide, b: CompareSide, choice: "a" | "b" | "equal" | "neither") => invoke<ProfileView>("compare_transitions", { a, b, choice }),

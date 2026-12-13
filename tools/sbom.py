@@ -22,8 +22,9 @@ APP = os.path.join(ROOT, "apps", "desktop")
 TARGETS = {"linux-x86_64": "x86_64-unknown-linux-gnu", "macos-arm64": "aarch64-apple-darwin"}
 
 ALLOW = {"MIT", "MIT-0", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib",
-         "Unicode-3.0", "Unicode-DFS-2016", "0BSD", "CC0-1.0", "Unlicense", "BSL-1.0", "Public-Domain", "BlueOak-1.0.0"}
-REVIEW = {"MPL-2.0", "LGPL-2.1", "LGPL-2.1-or-later", "LGPL-3.0", "CDLA-Permissive-2.0", "OpenSSL", "Python-2.0", "CC-BY-4.0"}
+         "Unicode-3.0", "Unicode-DFS-2016", "0BSD", "CC0-1.0", "Unlicense", "BSL-1.0", "Public-Domain", "BlueOak-1.0.0",
+         "CDLA-Permissive-2.0"}  # permissive data licence (CA root list); notice is shipped
+REVIEW = {"MPL-2.0", "LGPL-2.1", "LGPL-2.1-or-later", "LGPL-3.0", "OpenSSL", "Python-2.0", "CC-BY-4.0"}
 BLOCK_PREFIX = ("GPL", "AGPL", "SSPL", "CC-BY-NC", "BUSL")
 
 

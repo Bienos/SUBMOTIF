@@ -4,6 +4,7 @@ import { api, DeviceInfo, errText } from "../api";
 import { useApp, useTelemetry } from "../ctx";
 import MidiPanel from "../components/MidiPanel";
 import TastePanel from "../components/TastePanel";
+import OnlinePanel from "../components/OnlinePanel";
 
 export default function Settings() {
   const { info, notify } = useApp();
@@ -35,6 +36,7 @@ export default function Settings() {
         <p className="muted">With a 2-channel device, independent headphone cueing needs “Split mono”. Previews default to the cue bus and only reach the master when you choose so. Device latency and hot-plug behaviour have not been qualified on real hardware yet.</p>
       </section>
       <TastePanel />
+      <OnlinePanel />
       <MidiPanel />
       <section className="panel">
         <h2 style={{ marginTop: 0 }}>Data</h2>
