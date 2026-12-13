@@ -15,7 +15,7 @@ const LicMixer = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed"
 const PLAYERS: { id: PlayerModel; name: string }[] = [{ id: "sm-p3k", name: "SM-P3K Media Player" }, { id: "sm-tt", name: "SM-TT Turntable" },
   ...(__LICENSED_SKINS__ ? [{ id: "lic-cdj3000x", name: "CDJ-3000X (licensed skin)" }, { id: "lic-cdj2000nxs2", name: "CDJ-2000NXS2 (licensed skin)" },
     { id: "lic-sc6000", name: "SC6000 PRIME (licensed skin)" }, { id: "lic-sl1200mk7", name: "SL-1200MK7 turntable (licensed skin)" },
-    { id: "lic-cdj3000", name: "CDJ-3000 (licensed skin)" }, { id: "lic-sc6000m", name: "SC6000M PRIME (licensed skin)" }, { id: "lic-sl1210mk7", name: "SL-1210MK7 turntable (licensed skin)" }, { id: "lic-rp8000mk2", name: "RP-8000 MK2 turntable (licensed skin)" }] : [])];
+    { id: "lic-cdj3000", name: "CDJ-3000 (licensed skin)" }, { id: "lic-sc6000m", name: "SC6000M PRIME (licensed skin)" }, { id: "lic-sl1210mk7", name: "SL-1210MK7 turntable, EU model of the black MK7 (licensed skin)" }, { id: "lic-rp8000mk2", name: "RP-8000 MK2 turntable (licensed skin)" }] : [])];
 const MIXER_LIST: { id: string; name: string; summary?: string }[] = [...MIXERS,
   ...(__LICENSED_SKINS__ ? [{ id: "lic-djma9", name: "DJM-A9 (licensed skin)" }, { id: "lic-djmv10", name: "DJM-V10 (licensed skin)" },
     { id: "lic-djm900nxs2", name: "DJM-900NXS2 (licensed skin)" }, { id: "lic-djms11", name: "DJM-S11, 2 ch (licensed skin)" },
