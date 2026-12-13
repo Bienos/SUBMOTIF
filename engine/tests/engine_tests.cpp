@@ -430,6 +430,57 @@ TEST(cue_button_behaviour) {
   CHECK(t.decks[0].state == 1 && t.decks[0].position == 48000, "cue while playing");
 }
 
+TEST(scratch_follows_jog_and_resumes) {
+  std::unique_ptr<Engine> e(stereoEngine());
+  e->send(load(0, sine(200, 10)));
+  e->send(cmd(Cmd::Seek, 0, 96000));
+  run(*e, 64);
+  // paused deck, hand on the platter moving backwards at normal speed for 0.5 s
+  e->send(cmd(Cmd::Scratch, 0, -1.0, 1.0));
+  auto back = run(*e, 24000);
+  Telemetry t; e->readTelemetry(t);
+  CHECK(t.decks[0].position < 96000 - 23000 && t.decks[0].position > 96000 - 24100, "reverse %.1f", t.decks[0].position);
+  CHECK(t.decks[0].state == 1, "transport stays paused while scratching");
+  double e2 = 0; for (size_t i = 4800; i < 24000; ++i) e2 += back[i * 2] * back[i * 2];
+  CHECK(e2 / 19200 > 0.05, "reverse scratch is audible (rms^2 %.3f)", e2 / 19200);
+  // platter held still: position holds and output falls silent (no frozen-sample DC)
+  e->send(cmd(Cmd::Scratch, 0, 0.0, 1.0));
+  run(*e, 4800);
+  e->readTelemetry(t);
+  const double held = t.decks[0].position;
+  auto still = run(*e, 4800);
+  e->readTelemetry(t);
+  double mx = 0; for (size_t i = 0; i < still.size(); ++i) mx = std::max(mx, double(std::fabs(still[i])));
+  CHECK(std::fabs(t.decks[0].position - held) < 1.0 && mx < 1e-3, "held: drift %.3f peak %.5f", t.decks[0].position - held, mx);
+  // release a paused deck: stays paused at the new position (cue search)
+  e->send(cmd(Cmd::Scratch, 0, 0.0, 0.0));
+  run(*e, 4800);
+  e->readTelemetry(t);
+  CHECK(t.decks[0].state == 1 && std::fabs(t.decks[0].position - held) < 1.0, "paused after release");
+  // playing deck: touch starts at platter speed (no jump), release resumes normal playback
+  e->send(cmd(Cmd::Play, 0));
+  run(*e, 4800);
+  e->send(cmd(Cmd::Scratch, 0, 2.0, 1.0));
+  run(*e, 4800);
+  e->readTelemetry(t);
+  const double p0 = t.decks[0].position;
+  run(*e, 4800);
+  e->readTelemetry(t);
+  CHECK(std::fabs((t.decks[0].position - p0) - 9600) < 50, "2x forward scratch %.1f", t.decks[0].position - p0);
+  e->send(cmd(Cmd::Scratch, 0, 0.0, 0.0));
+  run(*e, 4800);
+  e->readTelemetry(t);
+  const double p1 = t.decks[0].position;
+  run(*e, 4800);
+  e->readTelemetry(t);
+  CHECK(t.decks[0].state == 2 && std::fabs((t.decks[0].position - p1) - 4800) < 1.0, "resumed at normal speed %.1f", t.decks[0].position - p1);
+  // non-finite jog speed is rejected
+  e->send(cmd(Cmd::Scratch, 0, std::nan(""), 1.0));
+  run(*e, 64);
+  e->readTelemetry(t);
+  CHECK(t.decks[0].state == 2, "still playing after rejected scratch");
+}
+
 TEST(rate_change_resamples_correctly) {
   // 44.1k source on 48k engine at +6% rate: 1 kHz tone must come out at 1060 Hz.
   std::unique_ptr<Engine> e(stereoEngine());

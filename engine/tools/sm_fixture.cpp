@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "fsutil.h"
 #include "submotif_engine.h"
 
 struct Section { std::string kind; int bars; };
@@ -169,7 +170,7 @@ int main(int argc, char** argv) {
   const int rc = sm_pcm_write_wav(p, argv[1], 24);
   sm_pcm_release(p);
   if (rc != 0) { std::fprintf(stderr, "write failed\n"); return 1; }
-  FILE* f = std::fopen((std::string(argv[1]) + ".truth.json").c_str(), "wb");
+  FILE* f = sm::openUtf8(std::string(argv[1]) + ".truth.json", "wb");
   if (f) { std::fputs(truth.c_str(), f); std::fclose(f); }
   return 0;
 }

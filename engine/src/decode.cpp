@@ -1,4 +1,5 @@
 // File decoding via miniaudio (dr_wav/dr_flac/dr_mp3). Off the audio thread only.
+#include "fsutil.h"  // first: NOMINMAX before any <windows.h>
 #include <miniaudio.h>
 
 #include "pcm.h"
@@ -8,7 +9,12 @@ namespace sm {
 PcmBuffer* decodeFile(const std::string& path, std::string& err, double maxSeconds) {
   ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 0, 0);
   ma_decoder dec;
+#ifdef _WIN32
+  const std::wstring wpath = widen(path);
+  ma_result r = wpath.empty() ? MA_INVALID_ARGS : ma_decoder_init_file_w(wpath.c_str(), &cfg, &dec);
+#else
   ma_result r = ma_decoder_init_file(path.c_str(), &cfg, &dec);
+#endif
   if (r != MA_SUCCESS) {
     err = std::string("unsupported or unreadable audio file (") + ma_result_description(r) + ")";
     return nullptr;

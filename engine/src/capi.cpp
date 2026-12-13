@@ -1,4 +1,5 @@
 // C ABI adapter. No exceptions cross this boundary.
+#include "fsutil.h"  // first: NOMINMAX before any <windows.h>
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -16,6 +17,7 @@ static_assert(sizeof(sm_deck_telemetry) == sizeof(DeckTelemetry), "deck telemetr
 static_assert(int(SM_P_COUNT) == int(Param::Count), "param enum mismatch");
 static_assert(int(SM_CMD_PANIC) == int(Cmd::Panic), "command enum mismatch");
 static_assert(int(SM_CMD_SET_KEYLOCK) == int(Cmd::SetKeylock), "command enum mismatch");
+static_assert(int(SM_CMD_SCRATCH) == int(Cmd::Scratch), "command enum mismatch");
 
 namespace {
 void setErr(char* err, size_t len, const std::string& m) {
@@ -89,11 +91,11 @@ int sm_pcm_write_wav(const sm_pcm* p, const char* path, int bits) {
   if (!b || !path || (bits != 16 && bits != 24 && bits != 32)) return -1;
   // Write to a temp file then rename: never leave a partial export behind.
   const std::string tmp = std::string(path) + ".part";
-  FILE* f = std::fopen(tmp.c_str(), "wb");
+  FILE* f = openUtf8(tmp, "wb");
   if (!f) return -2;
   const uint32_t ch = 2, bps = uint32_t(bits) / 8;
   const uint64_t dataBytes = b->frames * ch * bps;
-  if (dataBytes > 0xFFFFFFF0ull - 64) { std::fclose(f); std::remove(tmp.c_str()); return -3; }
+  if (dataBytes > 0xFFFFFFF0ull - 64) { std::fclose(f); removeFile(tmp); return -3; }
   auto w32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
   auto w16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
   std::fwrite("RIFF", 1, 4, f); w32(uint32_t(36 + dataBytes)); std::fwrite("WAVEfmt ", 1, 8, f);
@@ -124,7 +126,7 @@ int sm_pcm_write_wav(const sm_pcm* p, const char* path, int bits) {
   std::fwrite(chunk.data(), 1, chunk.size(), f);
   const bool ok = std::fflush(f) == 0;
   std::fclose(f);
-  if (!ok || std::rename(tmp.c_str(), path) != 0) { std::remove(tmp.c_str()); return -4; }
+  if (!ok || !replaceFile(tmp, path)) { removeFile(tmp); return -4; }
   return 0;
 }
 

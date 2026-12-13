@@ -24,7 +24,8 @@ enum sm_cmd_type {
   SM_CMD_SEEK, SM_CMD_SET_RATE, SM_CMD_NUDGE, SM_CMD_CUE_DOWN, SM_CMD_CUE_UP, SM_CMD_SET_CUE_POINT,
   SM_CMD_LOOP_BEATS, SM_CMD_LOOP_SET, SM_CMD_LOOP_EXIT, SM_CMD_RELOOP, SM_CMD_BEAT_JUMP, SM_CMD_SET_SYNC,
   SM_CMD_SET_MASTER, SM_CMD_PARAM, SM_CMD_PREVIEW_LOAD, SM_CMD_PREVIEW_PLAY, SM_CMD_PREVIEW_STOP, SM_CMD_PANIC,
-  SM_CMD_SET_KEYLOCK /* value > 0.5: pitch-preserving tempo on this deck */
+  SM_CMD_SET_KEYLOCK, /* value > 0.5: pitch-preserving tempo on this deck */
+  SM_CMD_SCRATCH /* value2 > 0.5: hand on platter, value = speed vs normal playback (negative = reverse); else release */
 };
 enum sm_param {
   SM_P_CH_TRIM_DB = 0, SM_P_CH_EQ_LO_DB, SM_P_CH_EQ_LOMID_DB, SM_P_CH_EQ_HIMID_DB, SM_P_CH_EQ_HI_DB, SM_P_CH_FADER,

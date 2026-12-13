@@ -293,7 +293,10 @@ void Engine::apply(const Command& c, bool lateIn) {
   const int t = c.target;
 
   if (c.type == Cmd::Panic) {
-    for (auto& d : decks_) { if (d.state == DeckState::Playing) { startTail(d); d.state = DeckState::Paused; } }
+    for (auto& d : decks_) {
+      if (d.state == DeckState::Playing || d.scratch) { startTail(d); d.state = d.pcm ? DeckState::Paused : DeckState::Empty; }
+      d.scratch = false; d.scratchTarget = d.scratchVel = 0;
+    }
     previewPlaying_ = false;
     ack(c.id, okStatus, 0);
     return;
@@ -380,6 +383,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       d.loopActive = d.loopValid = false;
       d.nudge = d.syncCorr = 0;
       d.cuePreview = d.endReached = false;
+      d.scratch = false; d.scratchTarget = d.scratchVel = 0;
       d.klJump = true;
       if (d.kl) d.kl->wasPlaying = false;
       ack(c.id, okStatus, 0);
@@ -392,6 +396,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       d.pcm = nullptr; d.grid = nullptr;
       d.state = DeckState::Empty;
       d.loopActive = d.loopValid = false;
+      d.scratch = false; d.scratchTarget = d.scratchVel = 0;
       ack(c.id, okStatus, 0);
       return;
     case Cmd::SetGrid:
@@ -453,6 +458,23 @@ void Engine::apply(const Command& c, bool lateIn) {
       break;
     case Cmd::Nudge:
       d.nudge = std::clamp(c.value, -0.1, 0.1);
+      break;
+    case Cmd::Scratch:
+      if (c.value2 > 0.5) {
+        if (!std::isfinite(c.value)) { ack(c.id, AckStatus::Rejected, 4); return; }
+        if (!d.scratch) {  // touch: start from the platter's current speed (no jump)
+          d.scratch = true;
+          d.scratchVel = d.state == DeckState::Playing ? d.rate * (1.0 + d.nudge) : 0.0;
+          d.cuePreview = false;
+        }
+        d.scratchTarget = std::clamp(c.value, -8.0, 8.0);
+      } else if (d.scratch) {  // release: transport state continues from the new position
+        d.scratch = false;
+        d.scratchTarget = d.scratchVel = 0.0;
+        d.klJump = true;
+        d.endReached = false;
+        d.fadeInTotal = d.fadeIn = std::max(1, int(cfg_.declickSeconds * fs_));
+      }
       break;
     case Cmd::CueDown:
       if (d.state == DeckState::Playing && !d.cuePreview) {
@@ -667,6 +689,7 @@ void Engine::renderDeck(DeckRt& d, uint32_t n) {
   float* buf = d.buf;
   std::memset(buf, 0, sizeof(float) * 2 * n);
   if (!d.pcm) return;
+  if (d.scratch) { renderDeckScratch(d, n); return; }  // like a real player: keylock is bypassed while scratching
   if (d.keylock && d.kl) { renderDeckKeylock(d, n); return; }
   const double step = deckStep(d);
   const double len = double(d.pcm->frames);
@@ -702,6 +725,31 @@ void Engine::renderDeck(DeckRt& d, uint32_t n) {
       d.tail.pos += step;
       if (--d.tail.remaining <= 0) d.tail.active = false;
     }
+    buf[i * 2] = l;
+    buf[i * 2 + 1] = r;
+  }
+}
+
+// Platter under the hand: the read head follows the jog speed (one-pole smoothed, ~4 ms, so hand motion
+// never steps the pitch), forwards or backwards, clamped to the track. Gain eases to zero as the platter
+// stops so a held platter is silent rather than a frozen sample (DC). No allocation, no locks.
+void Engine::renderDeckScratch(DeckRt& d, uint32_t n) {
+  float* buf = d.buf;
+  const double base = double(d.pcm->sampleRate) / fs_;
+  const double len = double(d.pcm->frames);
+  const double a = 1.0 / (0.004 * fs_ + 1.0);
+  for (uint32_t i = 0; i < n; ++i) {
+    d.scratchVel += a * (d.scratchTarget - d.scratchVel);
+    const float g = float(std::min(1.0, std::fabs(d.scratchVel) / 0.05));
+    float l = 0.f, r = 0.f;
+    if (d.pos >= 0.0 && d.pos < len) { l = readSinc(d.pcm, d.pos, 0) * g; r = readSinc(d.pcm, d.pos, 1) * g; }
+    if (d.tail.active) {
+      const float tg = float(d.tail.remaining) / float(d.tail.total);
+      if (d.tail.pos >= 0.0 && d.tail.pos < len) { l += readSinc(d.pcm, d.tail.pos, 0) * tg; r += readSinc(d.pcm, d.tail.pos, 1) * tg; }
+      d.tail.pos += base;
+      if (--d.tail.remaining <= 0) d.tail.active = false;
+    }
+    d.pos = std::clamp(d.pos + d.scratchVel * base, 0.0, len);
     buf[i * 2] = l;
     buf[i * 2 + 1] = r;
   }

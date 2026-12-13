@@ -30,6 +30,9 @@ enum class Cmd : uint16_t {
   Panic,
   // deck keylock (value > 0.5 = on); appended to keep earlier numbering
   SetKeylock,
+  // jog/platter scratch: value2 > 0.5 = hand on the platter, value = platter speed relative to normal
+  // forward playback (negative = backwards, 0 = held); value2 <= 0.5 = released
+  Scratch,
 };
 
 enum class Param : uint16_t {
@@ -140,6 +143,8 @@ class Engine {
     double nudge = 0.0;      // temporary relative offset (user)
     double syncCorr = 0.0;   // phase correction
     bool sync = false, cuePreview = false, endReached = false;
+    bool scratch = false;          // hand on the platter: read head follows scratchVel (smoothed)
+    double scratchTarget = 0.0, scratchVel = 0.0;
     double cuePoint = 0;
     bool loopActive = false, loopValid = false;
     double loopStart = 0, loopEnd = 0;
@@ -173,6 +178,7 @@ class Engine {
   void renderSub(float* out, uint32_t offset, uint32_t n);
   void renderDeck(DeckRt& d, uint32_t n);
   void renderDeckKeylock(DeckRt& d, uint32_t n);
+  void renderDeckScratch(DeckRt& d, uint32_t n);
   void primeKeylock(DeckRt& d, double step);
   void jump(DeckRt& d, double newPos);
   void startTail(DeckRt& d);

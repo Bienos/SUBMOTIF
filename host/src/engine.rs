@@ -31,6 +31,7 @@ pub mod cmd {
     pub const PREVIEW_STOP: u16 = 23;
     pub const PANIC: u16 = 24;
     pub const SET_KEYLOCK: u16 = 25;
+    pub const SCRATCH: u16 = 26;
 }
 
 pub mod param {
