@@ -1,0 +1,11 @@
+//! SUBMOTIF host: validated application commands over the native engine, the
+//! SQLite library, the analysis worker, the planner and project revisions.
+pub mod analysis;
+pub mod db;
+pub mod engine;
+pub mod error;
+mod ffi;
+pub mod library;
+pub mod util;
+
+pub use error::{HostError, Result};

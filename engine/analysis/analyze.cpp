@@ -470,7 +470,18 @@ int main(int argc, char** argv) {
   if (argc >= 2 && !std::strcmp(argv[1], "--version")) { std::printf("%s (%s)\n", kVersion, kConfig); return 0; }
   if (argc < 2) { std::fprintf(stderr, "usage: submotif-analyze <file> [--max-seconds N]\n"); return 64; }
   double maxSec = 1800;
+  bool userGrid = false;
+  double ugFirst = 0, ugPeriod = 0, ugDown = 0;
   for (int i = 2; i + 1 < argc; ++i) if (!std::strcmp(argv[i], "--max-seconds")) maxSec = std::atof(argv[i + 1]);
+  for (int i = 2; i + 3 < argc; ++i)
+    if (!std::strcmp(argv[i], "--grid")) {
+      userGrid = true;
+      ugFirst = std::atof(argv[i + 1]); ugPeriod = std::atof(argv[i + 2]); ugDown = std::atof(argv[i + 3]);
+      if (!(ugPeriod > 1000 && ugPeriod < 200000) || !std::isfinite(ugFirst) || !std::isfinite(ugDown)) {
+        std::fprintf(stderr, "invalid --grid\n");
+        return 64;
+      }
+    }
 
   std::string err;
   PcmBuffer* pcm = decodeFile(argv[1], err, maxSec);
@@ -584,7 +595,18 @@ int main(int argc, char** argv) {
   }
 
   // ---- grid
-  const GridFit G = fitGrid(p, F);
+  GridFit G;
+  if (userGrid) {
+    G.period = ugPeriod;
+    G.phase = std::fmod(ugFirst, ugPeriod);
+    if (G.phase < 0) G.phase += ugPeriod;
+    G.bpm = 60.0 * fs / ugPeriod;
+    G.confidence = 1.0;
+    G.inlierFrac = 1.0;
+    G.valid = true;
+  } else {
+    G = fitGrid(p, F);
+  }
   std::vector<double> beats;
   if (G.valid) for (double x = G.phase; x < double(p.frames); x += G.period) beats.push_back(x);
   const bool gridOk = G.valid && beats.size() >= 8;
@@ -645,6 +667,11 @@ int main(int argc, char** argv) {
     for (int o = 0; o < 4; ++o) if (o != best) second = std::max(second, sc[o]);
     barPhase = best;
     downConf = sc[best] > 0 ? std::clamp((sc[best] - second) / sc[best] * 3.0, 0.0, 1.0) : 0;
+    if (userGrid) {  // user-specified downbeat overrides the estimate
+      const long k = std::lround((ugDown - beats.front()) / G.period);
+      barPhase = int(((k % 4) + 4) % 4);
+      downConf = 1.0;
+    }
   }
   // bars
   std::vector<double> barStart;  // source frames
@@ -774,8 +801,8 @@ int main(int argc, char** argv) {
   // ---- emit grid
   J.key("grid"); J.open('{');
   if (gridOk) {
-    J.kv("status", "estimated");
-    J.kv("method", "onset-autocorrelation + kick-attack robust linear fit (constant tempo)");
+    J.kv("status", userGrid ? "user_verified" : "estimated");
+    J.kv("method", userGrid ? "user correction" : "onset-autocorrelation + kick-attack robust linear fit (constant tempo)");
     J.kv("bpm", G.bpm, "%.4f");
     J.kv("frames_per_beat", G.period, "%.6f");
     J.kv("first_beat_frame", beats.front(), "%.3f");
