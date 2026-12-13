@@ -278,7 +278,7 @@ impl Live {
             Transport::CueUp => Command::new(cmd::CUE_UP, deck, 0.0),
             Transport::SetCue { frame } => Command::new(cmd::SET_CUE_POINT, deck, fin(frame)?),
             Transport::Seek { frame } => Command::new(cmd::SEEK, deck, fin(frame)?),
-            Transport::Rate { rate } => Command::new(cmd::SET_RATE, deck, fin(rate)?.clamp(0.5, 1.5)),
+            Transport::Rate { rate } => Command::new(cmd::SET_RATE, deck, fin(rate)?.clamp(0.25, 3.0)),  // 78 rpm, ±100 % ranges
             Transport::Nudge { amount } => Command::new(cmd::NUDGE, deck, fin(amount)?.clamp(-0.1, 0.1)),
             Transport::Sync { on } => Command::new(cmd::SET_SYNC, deck, on as i32 as f64),
             Transport::Master => Command::new(cmd::SET_MASTER, deck, 1.0),
