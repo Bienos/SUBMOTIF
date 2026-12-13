@@ -91,6 +91,9 @@ pub struct MaskingReport {
     pub mutual_masking: f64,
     /// band collision during the overlap (0..1, low bands weighted double)
     pub collision: f64,
+    /// share of the outgoing track's loudness (Zwicker-style proxy) still present in the second half of
+    /// the overlap after the recipe's gains and EQ (0..1): how much room the incoming gets
+    pub outgoing_presence: f64,
     pub risk: f64,
 }
 
@@ -112,17 +115,18 @@ pub fn overlap_masking(a: &TrackModel, b: &TrackModel, j: &Junction) -> Option<M
         Recipe::FilterOut => [((0.0, 0.0, 0.0), (-3.0, KILL, 0.0)), ((-3.0, KILL, KILL), (-3.0, 0.0, 0.0))],
         Recipe::Breakdown => [((-3.0, KILL, 0.0), (0.0, KILL, 0.0)), ((-9.0, KILL, 0.0), (0.0, 0.0, 0.0))],
     };
-    let (mut mm, mut col) = (0.0, 0.0);
+    let (mut mm, mut col, mut presence) = (0.0, 0.0, 1.0);
     for (k, (ga, gb)) in phases.iter().enumerate() {
         let (sa, sb) = if k == 0 { (&a1, &b1) } else { (&a2, &b2) };
         let xa = with_gain(sa, ga.0, ga.1, ga.2);
         let xb = with_gain(sb, gb.0, gb.1, gb.2);
         mm += 0.5 * (masked_fraction(&xa, &xb) + masked_fraction(&xb, &xa));
         col += collision(&xa, &xb);
+        if k == 1 { presence = (loudness_proxy(&xa) / loudness_proxy(sa).max(1e-12)).clamp(0.0, 1.0); }
     }
     let (mutual_masking, collision) = (mm / 2.0, col / 2.0);
     let risk = (1.2 * collision + 0.6 * mutual_masking).min(1.0);
-    Some(MaskingReport { mutual_masking, collision, risk })
+    Some(MaskingReport { mutual_masking, collision, outgoing_presence: presence, risk })
 }
 
 // ------------------------------------------------------------------ groove

@@ -165,8 +165,87 @@ fn groove_lesson(ps: &[(&TrackModel, &TrackModel)]) -> Lesson {
         ] }
 }
 
+fn filter_lesson(ps: &[(&TrackModel, &TrackModel)]) -> Lesson {
+    let (id, title) = ("filter", "Make space with a filter");
+    let idea = "In the second half of a handover the outgoing track can be high-passed away instead of only \
+                losing its bass: its mids and lows leave together, so the incoming track sounds alone sooner.";
+    let pres = |p: &Proposal| p.estimate.masking.as_ref().map(|m| m.outgoing_presence);
+    for (a, b) in ps {
+        let (Some(&x), Some(&e)) = (exit_bars(a, 16, 16).first(), entry_bars(b, 16).first()) else { continue };
+        let (Some(pa), Some(pb)) = (proposal(a, b, Recipe::BassSwap, 16, x, e), proposal(a, b, Recipe::FilterOut, 16, x, e)) else { continue };
+        if !(pres(&pb).unwrap_or(1.0) < pres(&pa).unwrap_or(0.0) - 0.02) { continue; }
+        return Lesson { id, title, idea, unavailable: None,
+            measures: vec![
+                Measure { name: "Outgoing presence", a: pres(&pa), b: pres(&pb), better: "lower",
+                          explain: "share of the outgoing track's loudness (critical-band loudness model) left in the second half of the overlap" },
+            ],
+            examples: vec![
+                example("A", a, b, pa, "Bass exchange: the outgoing keeps its mids and highs until it fades in the last quarter."),
+                example("B", a, b, pb, "Filter-assisted: after the swap the outgoing is high-passed upward; listen for it thinning out and the incoming opening up."),
+            ] };
+    }
+    unavailable(id, title, idea, if ps.is_empty() { NEED } else { "No pair in this library gives a measurable difference between the two techniques." })
+}
+
+fn tempo_lesson(ps: &[(&TrackModel, &TrackModel)]) -> Lesson {
+    let (id, title) = ("tempo", "Tempo changes move the pitch");
+    let idea = "Matching tempo by speeding a track up or down also shifts its pitch unless key lock is on. \
+                A small change is inaudible; a few percent moves basslines and pads against the other track. \
+                Previews here play without key lock, like a turntable.";
+    let rate = |p: &Proposal| (p.rate_in - 1.0).abs();
+    let mut lo: Option<(&TrackModel, &TrackModel, Proposal)> = None;
+    let mut hi: Option<(&TrackModel, &TrackModel, Proposal)> = None;
+    for (a, b) in ps {
+        let (Some(&x), Some(&e)) = (exit_bars(a, 16, 16).first(), entry_bars(b, 16).first()) else { continue };
+        let Some(p) = proposal(a, b, Recipe::BassSwap, 16, x, e) else { continue };
+        if lo.as_ref().is_none_or(|v| rate(&p) < rate(&v.2)) { lo = Some((a, b, p.clone())); }
+        if hi.as_ref().is_none_or(|v| rate(&p) > rate(&v.2)) { hi = Some((a, b, p)); }
+    }
+    let (Some(lo), Some(hi)) = (lo, hi) else { return unavailable(id, title, idea, NEED) };
+    if !(rate(&lo.2) <= 0.01 && rate(&hi.2) >= 0.02) {
+        return unavailable(id, title, idea, "This library has no contrast between a near-equal and a clearly different tempo (needs one pair within 1% and one 2–8% apart).");
+    }
+    let pct = |p: &Proposal| Some((p.rate_in - 1.0).abs() * 100.0);
+    let semi = |p: &Proposal| Some(p.estimate.pitch_shift_semitones.abs());
+    let dir = |p: &Proposal| if p.rate_in > 1.0 { "faster and higher" } else { "slower and lower" };
+    Lesson { id, title, idea, unavailable: None,
+        measures: vec![
+            Measure { name: "Tempo change (%)", a: pct(&lo.2), b: pct(&hi.2), better: "lower", explain: "how much the incoming track is sped up or slowed down" },
+            Measure { name: "Pitch shift (semitones)", a: semi(&lo.2), b: semi(&hi.2), better: "lower", explain: "pitch change without key lock: 12 × log2(rate)" },
+        ],
+        examples: vec![
+            example("A", lo.0, lo.1, lo.2.clone(), &format!("Nearly the same tempo: the incoming plays {:.1}% {}; nothing to hear.", rate(&lo.2) * 100.0, dir(&lo.2))),
+            example("B", hi.0, hi.1, hi.2.clone(), &format!("The incoming plays {:.1}% {} ({:.2} semitones); listen to its bassline and pads against the outgoing.", rate(&hi.2) * 100.0, dir(&hi.2), hi.2.estimate.pitch_shift_semitones.abs())),
+        ] }
+}
+
 /// All lessons for the current library. Pure function of the analysed models.
 pub fn lessons(models: &[TrackModel]) -> Vec<Lesson> {
     let ps = pairs(models);
-    vec![bass_lesson(&ps), phrase_lesson(&ps), groove_lesson(&ps)]
+    vec![bass_lesson(&ps), phrase_lesson(&ps), filter_lesson(&ps), groove_lesson(&ps), tempo_lesson(&ps)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::planner::tests::{synth, with_groove};
+
+    #[test]
+    fn tempo_and_filter_lessons_contrast_one_technique() {
+        let segs: &[(i64, i64, &str)] = &[(0, 16, "intro"), (16, 48, "core"), (48, 64, "outro")];
+        let cues: &[(i64, &str, f64)] = &[(0, "entry", 0.9), (32, "exit", 0.9)];
+        let mk = |id: &str, bpm: f64| { let mut t = with_groove(synth(id, 64, segs, cues), &[2, 6, 10, 14]); t.bpm = Some(bpm); t };
+        let m = vec![mk("A", 120.0), mk("B", 120.5), mk("C", 125.0)];
+        let ls = lessons(&m);
+        let t = ls.iter().find(|l| l.id == "tempo").unwrap();
+        assert!(t.unavailable.is_none(), "{:?}", t.unavailable);
+        assert!(t.measures[0].a.unwrap() <= 1.0 && t.measures[0].b.unwrap() >= 2.0);
+        assert!(t.measures[1].b.unwrap() > 0.5, "4% is about 0.7 semitones");
+        let f = ls.iter().find(|l| l.id == "filter").unwrap();
+        assert!(f.unavailable.is_none(), "{:?}", f.unavailable);
+        assert_eq!(f.examples[0].proposal.junction.exit_bar, f.examples[1].proposal.junction.exit_bar, "same placement, different technique");
+        // one pair only, equal tempo: the tempo lesson explains why it is unavailable instead of inventing a contrast
+        let flat = lessons(&m[..2]);
+        assert!(flat.iter().find(|l| l.id == "tempo").unwrap().unavailable.is_some());
+    }
 }

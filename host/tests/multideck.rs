@@ -109,6 +109,7 @@ fn three_deck_plan_layers_complementary_percussion() {
     let lessons = submotif_host::education::lessons(&models);
     for l in &lessons {
         eprintln!("lesson {}: {:?} {}", l.id, l.unavailable, l.measures.iter().map(|m| format!("{} A {:?} B {:?}", m.name, m.a, m.b)).collect::<Vec<_>>().join("; "));
+        if l.id == "tempo" { assert!(l.unavailable.is_some(), "fixtures are 127/128 BPM: no tempo contrast, said so"); continue; }
         assert!(l.unavailable.is_none() && l.examples.len() == 2, "lesson {} available", l.id);
     }
     let m = |id: &str, i: usize| { let l = lessons.iter().find(|l| l.id == id).unwrap(); (l.measures[i].a.unwrap(), l.measures[i].b.unwrap()) };
