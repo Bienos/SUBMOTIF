@@ -89,6 +89,8 @@ pub enum Transport {
     /// Jog/platter: `touch` = hand on the platter; `speed` = platter speed relative to normal playback
     /// (negative = backwards, 0 = held). Releasing (`touch: false`) continues the transport state.
     Scratch { touch: bool, speed: f64 },
+    /// Manual loop in source frames (loop in / out, halve / double).
+    LoopSet { start: f64, end: f64 },
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -223,6 +225,13 @@ impl Live {
             Transport::Reloop => Command::new(cmd::RELOOP, deck, 0.0),
             Transport::BeatJump { beats } => Command::new(cmd::BEAT_JUMP, deck, fin(beats)?.clamp(-64.0, 64.0)).quantized(true),
             Transport::Keylock { on } => Command::new(cmd::SET_KEYLOCK, deck, on as i32 as f64),
+            Transport::LoopSet { start, end } => {
+                let (a, b) = (fin(start)?, fin(end)?);
+                if a < 0.0 || b <= a + 16.0 { return Err(HostError::invalid("loop end must follow loop start")); }
+                let mut c = Command::new(cmd::LOOP_SET, deck, a);
+                c.value2 = b;
+                c
+            }
             Transport::Scratch { touch, speed } => {
                 let mut c = Command::new(cmd::SCRATCH, deck, fin(speed)?.clamp(-8.0, 8.0));
                 c.value2 = touch as i32 as f64;

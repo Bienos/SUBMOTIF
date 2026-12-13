@@ -2,14 +2,14 @@ note: document.visibilityState = visible (hidden => WebKit throttles timers unde
 PASS app starts on Library with empty state and getting-started steps
 PASS analyser available  [submotif-engine 0.1.0 (dsp rev 1)]
 PASS import adds fixtures  [{"scanned": 7, "added": 7, "duplicates": 0, "relinked": 0, "unsupported": 0, "errors": 0}]
-PASS background analysis completes  [7.2s]
+PASS background analysis completes  [6.2s]
 PASS library table shows BPM and key
 PASS inspector shows grid tools and marker
 PASS grid correction creates verified revision
 PASS discovery modes rank mixable ideas (complement)  [top: Tool]
 PASS online lookups are off by default (default deny)
 PASS release build: research stems off and refused
-PASS rendered preview plays  [pos 7.40s]
+PASS rendered preview plays  [pos 7.42s]
 PASS A/B comparison recorded and the preference model reports its status  [needs at least 12 comparisons (have 1)]
 PASS Learn: A/B lessons built from the library and an example plays  [bass: Band collision A 0.50 B 0.00; phrase: Phrase fit A 1.00 B 0.67; filter: Outgoing presence A 0.53 B 0.41; groove: High-band collision A 0.13 B 0.99, Combined density A 5.12 B 4.34; tempo: Tempo change (%) A 0.00 B 2.38, Pitch shift (semitones) A 0.00 B 0.41]
 PASS accepting a set feeds the set-preference model  [2 pairs, needs at least 12 comparisons (have 2)]
@@ -22,8 +22,11 @@ PASS full set renders and passes gates  [534s peak -0.70 dBFS]
 PASS cue sheet exported
 PASS portable project exports and re-imports as a new project  [5 tracks, 3509578 bytes, locks re-hashed 1]
 PASS malformed project file refused  [import_project: {'retryable': False, 'code': 'invalid_input', 'message': 'not a ]
-PASS deck plays on engine clock  [1.51s advanced]
+PASS deck plays on engine clock  [1.55s advanced]
 PASS key lock engages on a playing deck  [150 ms look-ahead]
+PASS deck loop IN/OUT sets a manual loop  [1.67 s loop]
+PASS hot cue pad A stores a cue and jumps back to it  [cue 2.52s, now 2.99s]
+PASS jog scratch moves a paused deck forward and leaves it paused  [moved +2.12s, playing False]
 PASS 4-deck Booth: deck 3 loads and plays  [Delta]
 PASS EQ profile switch changes the channel strip (classic 3-band)
 PASS MIDI status is reported honestly  [MIDI unavailable: MIDI support could not be initialized]
@@ -36,7 +39,7 @@ PASS taste profile reset deletes profile and recorded choices
 PASS exports can never overwrite the live library
 PASS invalid export destinations are refused
 PASS restore refused while a deck is playing
-PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261213T144005Z-a2e45af3.sqlite]
+PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261213T151248Z-430fa1d0.sqlite]
 PASS notifications expire on their own
 PASS no uncaught UI errors
-40 passed, 0 failed
+43 passed, 0 failed

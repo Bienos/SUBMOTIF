@@ -202,6 +202,41 @@ try:
     click("//section[@aria-label='Deck 1']//button[normalize-space()='Key lock']")
     kl = wait(lambda: (lambda d: d if d["keylock"] and d["playing"] else None)(invoke("telemetry")["decks"][0]), 5, 0.2)
     check("key lock engages on a playing deck", kl, kl and f"{kl['keylock_latency_ms']:.0f} ms look-ahead")
+    # hardware deck behaviour: loop IN/OUT, hot cue pad set + jump, jog scratch on a paused deck (real pointer input)
+    deck1 = "//section[@aria-label='Deck 1']"
+    click(deck1 + "//button[normalize-space()='IN']")
+    time.sleep(1.5)
+    click(deck1 + "//button[normalize-space()='OUT']")
+    lp = wait(lambda: (lambda d: d if d["loop_active"] else None)(invoke("telemetry")["decks"][0]), 5, 0.2)
+    check("deck loop IN/OUT sets a manual loop", lp and 1.0 < lp["loop_end_s"] - lp["loop_start_s"] < 2.5, lp and f"{lp['loop_end_s'] - lp['loop_start_s']:.2f} s loop")
+    click(deck1 + "//button[normalize-space()='EXIT']")
+    click(deck1 + "//button[@aria-label='Set hot cue A']")
+    hc = wait(lambda: [c for c in invoke("track_detail", {"id": ids["Gamma"]})["cues"] if c["hotcue_slot"] == 0], 5, 0.2)
+    invoke("transport", {"deck": 0, "command": {"action": "seek", "frame": 0}})
+    time.sleep(0.5)
+    click(deck1 + "//button[starts-with(@aria-label, 'Hot cue A')]")
+    time.sleep(0.4)
+    dd = invoke("telemetry")["decks"][0]
+    check("hot cue pad A stores a cue and jumps back to it", hc and dd["position_frames"] >= hc[0]["frame"] - 1 and dd["position_frames"] - hc[0]["frame"] < 48000,
+          hc and f"cue {hc[0]['frame'] / 44100:.2f}s, now {dd['position_s']:.2f}s")
+    invoke("transport", {"deck": 0, "command": {"action": "pause"}})
+    time.sleep(0.4)
+    p_before = invoke("telemetry")["decks"][0]["position_s"]
+    r = js("const r = document.querySelector('[aria-label=\"Deck 1 jog wheel\"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width / 2];")
+    import math
+    cx, cy, rad = r
+    steps = [{"type": "pointerMove", "duration": 0, "x": int(cx), "y": int(cy - rad * 0.55), "origin": "viewport"}, {"type": "pointerDown", "button": 0}]
+    for k in range(1, 13):
+        a = math.radians(-90 + k * 25)
+        steps.append({"type": "pointerMove", "duration": 30, "x": int(cx + math.cos(a) * rad * 0.55), "y": int(cy + math.sin(a) * rad * 0.55), "origin": "viewport"})
+    steps.append({"type": "pointerUp", "button": 0})
+    req("POST", S + "/actions", {"actions": [{"type": "pointer", "id": "jog", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
+    req("DELETE", S + "/actions")
+    time.sleep(0.5)
+    dj = invoke("telemetry")["decks"][0]
+    check("jog scratch moves a paused deck forward and leaves it paused", dj["position_s"] - p_before > 0.2 and not dj["playing"],
+          f"moved {dj['position_s'] - p_before:+.2f}s, playing {dj['playing']}")
+    invoke("transport", {"deck": 0, "command": {"action": "play", "quantize": False}})
     click("//button[@aria-label='Jump forward 16 beats']")
     lo = find("//*[@aria-label='Low' and @role='slider']")
     req("POST", S + f"/element/{eid(lo)}/click", {})

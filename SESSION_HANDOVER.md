@@ -11,7 +11,7 @@ Phases 00–09 done earlier (qualified local Linux beta, ADR-044…050). Phase 1
 | A1 | Analysis v2: groove, Bark spectra, recurrence, microtiming (analyser 0.2.0) | analyser fixtures 5/5 | real-music accuracy |
 | A2 | Masking, groove fit, tension, anticipation, novelty/development in estimates + planner (ADR-051) | models tests, 2 h soak | weights on real music |
 | A3 | 3–4 deck layering over solo spans + bridge layers across handovers (ADR-052, ADR-061) | multideck.rs renders | listening |
-| A4 | Generic EQ profiles: 4-band, 3-band LR4, classic shelving (ADR-053) | engine 25/25 | hardware feel |
+| A4 | Generic EQ profiles (ADR-053); hardware-style players + mixer, engine scratch, hot cue pads, manual loops (ADR-062) | engine 26/26, smoke 43/43 | hardware feel, MIDI jog |
 | A5 | Learned preferences, Bradley–Terry, hold-out gated (ADR-054) | learning tests | real users |
 | A6 | Capability registry, MusicBrainz identity, discovery modes, store links (ADR-055) | unit + opt-in live test | other providers need agreements |
 | A7 | Research-only Spleeter 4-stem separation in `experimental/`, SBOM release-exclusion guard; stems as layer-only derived assets in `research-stems` builds (ADR-056, ADR-060) | reconstruction −299.8 dB, stems sensible on fixtures | quality on real music; counsel review |
@@ -22,20 +22,20 @@ Phases 00–09 done earlier (qualified local Linux beta, ADR-044…050). Phase 1
 ## How to verify (commands used this session)
 ```bash
 cmake -S engine -B engine/build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build engine/build
-engine/build/engine_tests                                  # 25/25
+engine/build/engine_tests                                  # 26/26
 python3 -I engine/tests/analyzer_fixtures.py engine/build  # 5/5
 cd host && cargo test -q --lib                             # 24
 cargo test -q --test multideck --test set_maker --test security --test live --test library_analysis
 python3 tools/sbom.py                                      # 357 components, 0 blocked, research guard PASS
-# app smoke (Xvfb + tauri-driver): VALIDATION/RESULTS/PHASE07.md → 40/40 (phase07_e2e_smoke.txt)
+# app smoke (Xvfb + tauri-driver): VALIDATION/RESULTS/PHASE07.md → 43/43 (phase07_e2e_smoke.txt)
 cargo test -q --features research-stems --test stems      # research build: stems contract
 # research separation: experimental/README.md → a7_separation.txt
 ```
 
 ## Next exact actions
-1. Dispatch `.github/workflows/cross-platform.yml` on GitHub (Actions → cross-platform → Run workflow;
-   the session's attempt needed owner approval) and fix whatever macOS/Windows report.
+1. Re-run `.github/workflows/cross-platform.yml` (Actions → cross-platform → Run workflow): Linux and macOS
+   passed; Windows failed on file replacement, fixed in a5e96b1 — confirm on the next run (ADR-059).
 2. Owner/external: hardware qualification, macOS signing, counsel review (incl. Spleeter weights),
    provider agreements listed in ADR-055, listening/user studies — see COMMERCIAL/RELEASE_READINESS.md.
-3. Feasible software next: grid inheritance for stems from their source (stems are sample-aligned);
+3. Feasible software next: MIDI jog → scratch binding; grid inheritance for stems from their source (stems are sample-aligned);
    layer "partners" (two layers sharing a phrase); a breakdown-handover lesson.

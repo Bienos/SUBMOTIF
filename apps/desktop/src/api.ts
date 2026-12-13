@@ -87,7 +87,8 @@ export interface Telemetry {
 export type TransportCmd =
   | { action: "play"; quantize: boolean } | { action: "pause" } | { action: "cue_down" } | { action: "cue_up" } | { action: "set_cue"; frame: number }
   | { action: "seek"; frame: number } | { action: "rate"; rate: number } | { action: "nudge"; amount: number } | { action: "sync"; on: boolean } | { action: "master" }
-  | { action: "loop"; beats: number } | { action: "loop_exit" } | { action: "reloop" } | { action: "beat_jump"; beats: number } | { action: "keylock"; on: boolean };
+  | { action: "loop"; beats: number } | { action: "loop_exit" } | { action: "reloop" } | { action: "beat_jump"; beats: number } | { action: "keylock"; on: boolean }
+  | { action: "scratch"; touch: boolean; speed: number } | { action: "loop_set"; start: number; end: number };
 
 export type DeckAction = { action: "play_pause" } | { action: "cue" } | { action: "sync" } | { action: "keylock" } | { action: "master" }
   | { action: "loop"; beats: number } | { action: "loop_exit" } | { action: "beat_jump"; beats: number };
