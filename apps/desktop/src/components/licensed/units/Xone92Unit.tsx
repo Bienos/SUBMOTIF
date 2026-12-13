@@ -64,7 +64,7 @@ ${MX.map((x) => `${ticks(x + 0.5, 21.5, 6.5, 7.6)}${ticks(x + 0.5, 48, 6.5, 7.6)
 ${FX.map((x) => `${ticks(x + 3, 87, 7.9, 9.3)}${ticks(x + 3.5, 173.5, 7.9, 9.3)}${freqDots(x + 4.3, 309.7, 9.8)}`).join("")}
 ${ticks(252, 23.5, 6.9, 8.2)}${ticks(93, 335, 6.6, 7.8, 3, -135, 135)}
 ${[103.4, 127, 164, 252, 277.7].map((y) => ticks(289.3, y, 7.4, 8.6)).join("")}
-${frame("M304.5 97.5H306.2q1.5 0 1.5 1.5V131.5q0 1.5-1.5 1.5H304.5") + frame("M304.5 143.5H306.2q1.5 0 1.5 1.5V181q0 1.5-1.5 1.5H304.5") + frame("M294 193.5H306.2q1.5 0 1.5 1.5V298q0 1.5-1.5 1.5H304.5")}
+${frame("M304.5 97.5H306.2q1.5 0 1.5 1.5V131.5q0 1.5-1.5 1.5H304.5") + frame("M304.5 143.5H306.2q1.5 0 1.5 1.5V181q0 1.5-1.5 1.5H304.5") + frame("M299.6 193.5H306.2q1.5 0 1.5 1.5V298q0 1.5-1.5 1.5H304.5")}
 ${frame("M296 310.5H306.2q1.5 0 1.5 1.5V325q0 1.5-1.5 1.5H288")}
 <g transform="translate(288 306.5)"><path d="M5.3 0L2.65 4.6H-2.65L-5.3 0L-2.65-4.6H2.65Z" fill="url(#x92-nut)" stroke="#6c7073" stroke-width=".4"/><circle r="2.7" fill="#050505" stroke="#2c2d2f" stroke-width=".5"/></g>
 <circle cx="283" cy="326.6" r="2.3" fill="#060606" stroke="#e3e5e6" stroke-width=".9"/>
@@ -227,7 +227,7 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
             <XKey cx={x - 0.5} cy={73.6} r={2.7} aria={`MIC/RTN ${i + 1} input select`} disabled title={NA("microphone / return channel")} />
             <Led x={x - 6.6} y={73.6} on={false} />
             <Label x={x + 3.6} y={72.6} size={2.3} fill={DIM} anchor="start" weight={700}>MIC</Label><Label x={x + 3.6} y={75.7} size={2.3} fill={DIM} anchor="start" weight={700}>RTN</Label>
-            <Label x={x - 6.5} y={81} size={2.3} fill={DIM} weight={700}>LEVEL</Label>
+            <Label x={x - 7.6} y={79.4} size={2.3} fill={DIM} weight={700}>LEVEL</Label>
             <Dead x={x + 0.5} y={86.5} r={5.8} aria={`MIC/RTN ${i + 1} level`} why="microphone / return channel" />
             {["HI", "HM", "LM", "LO"].map((l, k) => {
               const y = [104.7, 124, 142.7, 162.4][k];
@@ -271,7 +271,7 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
               <XKey cx={x + 1} cy={73.5} r={2.7} aria={`Channel ${c + 1} phono / line`} disabled title={NA("phono / line input select (input routing is set per deck)")} />
               <Led x={x - 5.8} y={73.5} on={false} />
               <Label x={x + 5.5} y={72.5} size={2.3} fill={DIM} anchor="start" weight={700}>PH</Label><Label x={x + 5.5} y={75.6} size={2.3} fill={DIM} anchor="start" weight={700}>LN</Label>
-              <Label x={x - 6.4} y={81} size={2.3} fill={DIM} weight={700}>LEVEL</Label>
+              <Label x={x - 7.4} y={79.6} size={2.3} fill={DIM} weight={700}>LEVEL</Label>
               <XKnob x={x + 3} y={86.5} r={6.3} aria={`Channel ${c + 1} gain`} value={toPos(v("trim", c, 0), -24, 10)} min={0} max={1} def={0.5} format={(p) => dbFmt(toDb(p, -24, 10))}
                 {...(live ? { onChange: (p: number) => set("trim", c, toDb(p, -24, 10)) } : na)} />
               {profile.bands.slice(0, 4).map((b, i) => {
