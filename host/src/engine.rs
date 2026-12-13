@@ -54,6 +54,7 @@ pub mod param {
     pub const OUTPUT_MODE: u16 = 17;
     pub const PREVIEW_DB: u16 = 18;
     pub const PREVIEW_ROUTE: u16 = 19;
+    pub const EQ_PROFILE: u16 = 20;
 }
 
 fn err_string(buf: &[c_char]) -> String {

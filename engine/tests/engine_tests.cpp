@@ -592,3 +592,36 @@ TEST(keylock_offline_reproducible) {
   }
   sm_pcm_release(r1); sm_pcm_release(r2);
 }
+
+// ---- generic EQ profiles (functional approximations) ----
+TEST(eq_profile_three_band_isolator) {
+  auto P = [](double v) { return param(Param::EqProfile, 0, v); };
+  for (double hz : {60.0, 1000.0, 9000.0}) {
+    const double flat = measureTone(hz, {P(1)});
+    CHECK(std::fabs(flat) < 0.5, "neutral 3-band isolator not flat at %.0f Hz: %.2f dB", hz, flat);
+  }
+  const double midKill = measureTone(1095, {P(1), param(Param::ChEqLoMidDb, 0, -80)});
+  const double lowUnaffected = measureTone(60, {P(1), param(Param::ChEqLoMidDb, 0, -80)});
+  const double lowKill = measureTone(60, {P(1), param(Param::ChEqLoDb, 0, -80)});
+  const double hiKill = measureTone(16000, {P(1), param(Param::ChEqHiDb, 0, -80)});
+  std::printf("    3-band isolator: mid kill @1k %.1f dB, low @60 Hz with mid killed %.2f dB, low kill %.1f dB, high kill %.1f dB\n", midKill, lowUnaffected, lowKill, hiKill);
+  // LR4 (24 dB/oct) isolators: "kill" depth depends on distance from the crossovers; mid measured at the
+  // band's geometric centre (~1.1 kHz), high two octaves above 4 kHz
+  CHECK(midKill < -35 && lowKill < -40 && hiKill < -40, "kills");
+  CHECK(std::fabs(lowUnaffected) < 1.0, "other bands untouched");
+}
+
+TEST(eq_profile_classic_shelving) {
+  auto P = [](double v) { return param(Param::EqProfile, 0, v); };
+  for (double hz : {40.0, 1000.0, 15000.0}) {
+    const double flat = measureTone(hz, {P(2)});
+    CHECK(std::fabs(flat) < 0.5, "neutral classic EQ not flat at %.0f Hz: %.2f dB", hz, flat);
+  }
+  const double lo = measureTone(40, {P(2), param(Param::ChEqLoDb, 0, -80)});      // kill request clamps to −26 dB shelf
+  const double md = measureTone(1000, {P(2), param(Param::ChEqLoMidDb, 0, -26)});
+  const double hi = measureTone(15000, {P(2), param(Param::ChEqHiDb, 0, 6)});
+  std::printf("    classic EQ: low shelf %.1f dB, mid %.1f dB, high shelf %.1f dB\n", lo, md, hi);
+  CHECK(lo < -20 && lo > -27, "low shelf depth %.1f", lo);
+  CHECK(md < -22 && md > -27, "mid peak depth %.1f", md);
+  CHECK(hi > 4.5 && hi < 6.5, "high shelf boost %.1f", hi);
+}

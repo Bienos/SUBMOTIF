@@ -11,7 +11,8 @@ export function errText(e: unknown): string {
 export interface ControlDef { id: string; label: string; scope: "channel" | "filter" | "global"; min: number; max: number; default: number; unit: string }
 export interface RecipeInfo { id: Recipe; name: string; summary: string; overlaps: number[] }
 export type Recipe = "blend" | "bass_swap" | "percussion_first" | "filter_out" | "breakdown";
-export interface AppInfo { engine: string; sqlite: string; data_dir: string; analyzer_found: boolean; planner: string; audio_warning: string | null; controls: ControlDef[]; recipes: RecipeInfo[] }
+export interface AppInfo { engine: string; sqlite: string; data_dir: string; analyzer_found: boolean; planner: string; audio_warning: string | null; controls: ControlDef[]; recipes: RecipeInfo[]; eq_profiles: EqProfile[] }
+export interface EqProfile { id: number; name: string; summary: string; bands: { control: string; label: string; min: number; max: number; kill: boolean; hz: number }[] }
 
 export interface TrackSummary {
   id: string; title: string; artist: string | null; format: string | null; status: string; error: string | null;

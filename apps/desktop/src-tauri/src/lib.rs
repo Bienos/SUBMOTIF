@@ -51,14 +51,14 @@ fn export_path(app: &App, dest: &str, exts: &[&str]) -> Result<PathBuf> {
 // ------------------------------------------------------------------ app / library
 
 #[derive(Serialize)]
-struct AppInfo { engine: String, sqlite: String, data_dir: String, analyzer_found: bool, analyzer_path: String, planner: &'static str, audio_warning: Option<String>, controls: Vec<live::ControlDef>, recipes: Vec<transitions::RecipeInfo> }
+struct AppInfo { engine: String, sqlite: String, data_dir: String, analyzer_found: bool, analyzer_path: String, planner: &'static str, audio_warning: Option<String>, controls: Vec<live::ControlDef>, recipes: Vec<transitions::RecipeInfo>, eq_profiles: Vec<live::EqProfile> }
 
 #[tauri::command]
 fn app_info(app: State<'_, App>) -> AppInfo {
     AppInfo {
         engine: engine::engine_version(), sqlite: app.db.lock().unwrap().sqlite_version(), data_dir: app.data_dir.to_string_lossy().into(),
         analyzer_found: analysis::analyzer_path().exists(), analyzer_path: analysis::analyzer_path().to_string_lossy().into(), planner: planner::PLANNER_VERSION, audio_warning: app.live_warning.lock().unwrap().clone(),
-        controls: live::registry(), recipes: transitions::ALL.iter().map(|r| transitions::info(*r)).collect(),
+        controls: live::registry(), recipes: transitions::ALL.iter().map(|r| transitions::info(*r)).collect(), eq_profiles: live::eq_profiles(),
     }
 }
 

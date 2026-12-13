@@ -71,6 +71,9 @@ struct DenormalGuard {
 
 constexpr double kLoHz = 180.0, kLoMidHz = 350.0, kHiMidHz = 1100.0, kHiHz = 3000.0;
 constexpr double kMidQ = 0.9;
+// generic three-band profiles (functional approximations, no hardware claimed)
+constexpr double kIso3LoHz = 300.0, kIso3HiHz = 4000.0;
+constexpr double kClassicLoHz = 100.0, kClassicMidHz = 1000.0, kClassicHiHz = 10000.0;
 constexpr double kButterQ = 0.70710678118654752;
 constexpr int kKindPcm = 0, kKindGrid = 1;
 
@@ -114,6 +117,8 @@ Engine::Engine(const EngineConfig& cfg)
     ch.fader.setTimeConstant(0.004, fs_); ch.fader.reset(1.0);
     ch.loGain.setTimeConstant(0.008, fs_); ch.loGain.reset(1.0);
     ch.hiGain.setTimeConstant(0.008, fs_); ch.hiGain.reset(1.0);
+    ch.midGain.setTimeConstant(0.008, fs_); ch.midGain.reset(1.0);
+    ch.shelfLo.setIdentity(); ch.shelfHi.setIdentity();
     for (auto& m : ch.midDb) { m.setTimeConstant(0.02, tickRate); m.reset(0.0); }
     for (int s = 0; s < 2; ++s) {
       ch.loLP[s].setLowpass(fs_, kLoHz, kButterQ); ch.loHP[s].setHighpass(fs_, kLoHz, kButterQ);
@@ -306,7 +311,10 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::ChTrimDb: ch_[t].trim.target = dsp::dbToGain(std::clamp(v, -120.0, 12.0)); break;
       case Param::ChEqLoDb: ch_[t].loGain.target = killGain(v); break;
       case Param::ChEqHiDb: ch_[t].hiGain.target = killGain(v); break;
-      case Param::ChEqLoMidDb: ch_[t].midDb[0].target = std::clamp(v, -27.0, 10.0); break;
+      case Param::ChEqLoMidDb:  // four-band: LO-MID peak; three-band profiles: MID
+        ch_[t].midDb[0].target = std::clamp(v, eqProfile_ == 2 ? -26.0 : -27.0, eqProfile_ == 0 ? 10.0 : 6.0);
+        ch_[t].midGain.target = killGain(v);
+        break;
       case Param::ChEqHiMidDb: ch_[t].midDb[1].target = std::clamp(v, -27.0, 10.0); break;
       case Param::ChFader: ch_[t].fader.target = std::clamp(v, 0.0, 1.0); break;
       case Param::ChCue: ch_[t].cue = v > 0.5; break;
@@ -323,6 +331,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::OutputMode: outputMode_ = OutputMode(std::clamp(int(v), 0, 3)); break;
       case Param::PreviewDb: previewGain_.target = dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
       case Param::PreviewRoute: previewRoute_ = v > 0.5 ? 1 : 0; break;
+      case Param::EqProfile: eqProfile_ = std::clamp(int(v), 0, 2); break;
       default: break;
     }
     ack(c.id, okStatus, 0);
@@ -571,6 +580,25 @@ static void keylockTrack(Keylock& k, const Deck& d, double step, double fs) {
   k.ratio = speed * (1.0 + corr);
 }
 
+// Reconfigures channel EQ structure for a generic profile (control rate, no allocation). Filter states
+// are cleared so the new topology starts clean (a profile switch is a deliberate, non-live action).
+void Engine::configureProfile(int p) {
+  for (int c = 0; c < kMaxDecks; ++c) {
+    auto& ch = ch_[c];
+    const double fl = p == 1 ? kIso3LoHz : kLoHz, fh = p == 1 ? kIso3HiHz : kHiHz;
+    for (int s2 = 0; s2 < 2; ++s2) {
+      ch.loLP[s2].setLowpass(fs_, fl, kButterQ); ch.loHP[s2].setHighpass(fs_, fl, kButterQ);
+      ch.hiLP[s2].setLowpass(fs_, fh, kButterQ); ch.hiHP[s2].setHighpass(fs_, fh, kButterQ);
+      ch.loLP[s2].reset(); ch.loHP[s2].reset(); ch.hiLP[s2].reset(); ch.hiHP[s2].reset();
+    }
+    ch.mid[0].reset(); ch.mid[1].reset(); ch.shelfLo.reset(); ch.shelfHi.reset();
+    ch.midApplied[0] = ch.midApplied[1] = 1e9;
+    ch.shelfApplied[0] = ch.shelfApplied[1] = 1e9;
+    if (p != 0) ch.mid[1].setIdentity();
+  }
+  eqProfileApplied_ = p;
+}
+
 void Engine::controlTick() {
   // Sync: tempo match then bounded phase correction toward master.
   const int m = resolveMaster();
@@ -596,14 +624,25 @@ void Engine::controlTick() {
     }
   }
   // Per-tick coefficient updates (only when a target moved).
+  if (eqProfile_ != eqProfileApplied_) configureProfile(eqProfile_);
   for (int c = 0; c < cfg_.activeDecks; ++c) {
     auto& ch = ch_[c];
-    for (int b = 0; b < 2; ++b) {
-      const double db = ch.midDb[b].tick();
-      if (db != ch.midApplied[b]) {
-        ch.mid[b].setPeaking(fs_, b == 0 ? kLoMidHz : kHiMidHz, kMidQ, db);
-        ch.midApplied[b] = db;
+    if (eqProfileApplied_ == 0) {
+      for (int b = 0; b < 2; ++b) {
+        const double db = ch.midDb[b].tick();
+        if (db != ch.midApplied[b]) {
+          ch.mid[b].setPeaking(fs_, b == 0 ? kLoMidHz : kHiMidHz, kMidQ, db);
+          ch.midApplied[b] = db;
+        }
       }
+    } else if (eqProfileApplied_ == 2) {
+      // classic shelving EQ: LO/HI controls drive shelves (−26..+6 dB), LO-MID drives the 1 kHz peak
+      const double lo = std::clamp(20.0 * std::log10(std::max(ch.loGain.target, 1e-6)), -26.0, 6.0);
+      const double hi = std::clamp(20.0 * std::log10(std::max(ch.hiGain.target, 1e-6)), -26.0, 6.0);
+      const double md = ch.midDb[0].tick();
+      if (lo != ch.shelfApplied[0]) { ch.shelfLo.setLowShelf(fs_, kClassicLoHz, 1.0, lo); ch.shelfApplied[0] = lo; }
+      if (hi != ch.shelfApplied[1]) { ch.shelfHi.setHighShelf(fs_, kClassicHiHz, 1.0, hi); ch.shelfApplied[1] = hi; }
+      if (md != ch.midApplied[0]) { ch.mid[0].setPeaking(fs_, kClassicMidHz, 0.7, md); ch.midApplied[0] = md; }
     }
   }
   for (int f = 0; f < kNumFilters; ++f) {
@@ -795,21 +834,32 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       auto& ch = ch_[c];
       const DeckRt& d = decks_[c];
       const double trim = ch.trim.tick(), fader = ch.fader.tick();
-      const double lo = ch.loGain.tick(), hi = ch.hiGain.tick();
+      const double lo = ch.loGain.tick(), hi = ch.hiGain.tick(), md = ch.midGain.tick();
       if (!d.pcm) continue;
       double s[2] = {d.buf[f * 2], d.buf[f * 2 + 1]};
       for (int k = 0; k < 2; ++k) {
         double x = s[k] * trim;
-        // LO isolator (LR4 split at 180 Hz)
-        const double l1 = ch.loLP[1].process(k, ch.loLP[0].process(k, x));
-        const double h1 = ch.loHP[1].process(k, ch.loHP[0].process(k, x));
-        x = lo * l1 + h1;
-        x = ch.mid[0].process(k, x);
-        x = ch.mid[1].process(k, x);
-        // HI isolator (LR4 split at 3 kHz)
-        const double l2 = ch.hiLP[1].process(k, ch.hiLP[0].process(k, x));
-        const double h2 = ch.hiHP[1].process(k, ch.hiHP[0].process(k, x));
-        x = l2 + hi * h2;
+        if (eqProfileApplied_ == 0) {
+          // four-band: LO isolator (LR4 180 Hz), LO-MID/HI-MID peaks, HI isolator (LR4 3 kHz)
+          const double l1 = ch.loLP[1].process(k, ch.loLP[0].process(k, x));
+          const double h1 = ch.loHP[1].process(k, ch.loHP[0].process(k, x));
+          x = lo * l1 + h1;
+          x = ch.mid[0].process(k, x);
+          x = ch.mid[1].process(k, x);
+          const double l2 = ch.hiLP[1].process(k, ch.hiLP[0].process(k, x));
+          const double h2 = ch.hiHP[1].process(k, ch.hiHP[0].process(k, x));
+          x = l2 + hi * h2;
+        } else if (eqProfileApplied_ == 1) {
+          // three-band isolator: LR4 splits at 300 Hz and 4 kHz, each band full kill to +6 dB
+          const double l1 = ch.loLP[1].process(k, ch.loLP[0].process(k, x));
+          const double h1 = ch.loHP[1].process(k, ch.loHP[0].process(k, x));
+          const double m = ch.hiLP[1].process(k, ch.hiLP[0].process(k, h1));
+          const double h2 = ch.hiHP[1].process(k, ch.hiHP[0].process(k, h1));
+          x = lo * l1 + md * m + hi * h2;
+        } else {
+          // classic three-band shelving EQ (no full kill)
+          x = ch.shelfHi.process(k, ch.mid[0].process(k, ch.shelfLo.process(k, x)));
+        }
         if (ch.filterAssign > 0) {
           const int fi = ch.filterAssign - 1;
           if (filters_[fi].mask) x = ch.svf[fi].process(k, x, filters_[fi].mask);

@@ -18,6 +18,7 @@ PASS malformed project file refused  [import_project: {'retryable': False, 'code
 PASS deck plays on engine clock  [1.51s advanced]
 PASS key lock engages on a playing deck  [150 ms look-ahead]
 PASS 4-deck Booth: deck 3 loads and plays  [Delta]
+PASS EQ profile switch changes the channel strip (classic 3-band)
 PASS MIDI status is reported honestly  [MIDI unavailable: MIDI support could not be initialized]
 PASS MIDI learn arms and cancels
 PASS Booth knobs show host values after navigating away and back  [host -2.15 ui -2.15]
@@ -28,7 +29,7 @@ PASS taste profile reset deletes profile and recorded choices
 PASS exports can never overwrite the live library
 PASS invalid export destinations are refused
 PASS restore refused while a deck is playing
-PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261213T124028Z-7bfc8719.sqlite]
+PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261213T124636Z-6ba2671c.sqlite]
 PASS notifications expire on their own
 PASS no uncaught UI errors
-32 passed, 0 failed
+33 passed, 0 failed

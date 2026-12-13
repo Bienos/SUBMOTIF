@@ -15,7 +15,7 @@ PASS ae11_queue_overflow_visible
 PASS sync_tempo_and_phase_lock
 PASS sync_rejected_for_low_confidence_grid
 PASS quantized_play_lands_on_master_beat
-PASS cdj_cue_behaviour
+PASS cue_button_behaviour
 PASS rate_change_resamples_correctly
 PASS keylock_bass_pitch_exact
     keylock 440 Hz @ +10%: 439.999 Hz, compensated latency 7200 frames
@@ -25,4 +25,8 @@ PASS keylock_latency_compensated
     block 64 residual -300.0 dBFS RMS
     block 441 residual -129.7 dBFS RMS
 PASS keylock_offline_reproducible
-23 passed, 0 failed
+    3-band isolator: mid kill @1k -40.1 dB, low @60 Hz with mid killed -0.01 dB, low kill -55.9 dB, high kill -64.8 dB
+PASS eq_profile_three_band_isolator
+    classic EQ: low shelf -24.2 dB, mid -26.0 dB, high shelf 5.6 dB
+PASS eq_profile_classic_shelving
+25 passed, 0 failed

@@ -6,7 +6,7 @@ import { Waveform } from "../components/Waveform";
 
 /** Two or four decks and a four-band mixer. Every control maps to the host control registry. */
 export default function Booth() {
-  const { notify } = useApp();
+  const { notify, info } = useApp();
   const t = useTelemetry(30);
   // Host values (shared with MIDI) are the truth; a local value only bridges the ~0.5 s while dragging.
   const [vals, setVals] = useState<Record<string, { v: number; at: number }>>({});
@@ -34,6 +34,8 @@ export default function Booth() {
   const decks = t?.decks ?? [];
   const [nDecks, setNDecks] = useState<number>(() => (localStorage.getItem("booth.decks") === "4" ? 4 : 2));
   const chans = Array.from({ length: nDecks }, (_, i) => i);
+  const profileId = t?.controls?.["eq_profile:0"] ?? 0;
+  const profile = info?.eq_profiles.find((p) => p.id === profileId) ?? info?.eq_profiles[0] ?? { id: 0, name: "", summary: "", bands: [] };
   const mixer = (
         <section className="panel" aria-label="Mixer" style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
           <div className="row" style={{ alignItems: "flex-start", gap: 16 }}>
@@ -41,10 +43,11 @@ export default function Booth() {
               <div key={ch} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }} role="group" aria-label={`Channel ${ch + 1}`}>
                 <div className="muted">CH {ch + 1}</div>
                 <Knob label="Trim" value={v("trim", ch, 0)} min={-24} max={12} def={0} unit="dB" onChange={(x) => set("trim", ch, x)} />
-                <Knob label="Hi" value={v("eq_hi", ch, 0)} min={-80} max={6} floor={-26} def={0} format={(x) => (x <= -26 ? "kill" : `${x.toFixed(1)} dB`)} onChange={(x) => set("eq_hi", ch, x <= -26 ? -80 : x)} />
-                <Knob label="Hi-mid" value={v("eq_himid", ch, 0)} min={-27} max={10} def={0} unit="dB" onChange={(x) => set("eq_himid", ch, x)} />
-                <Knob label="Lo-mid" value={v("eq_lomid", ch, 0)} min={-27} max={10} def={0} unit="dB" onChange={(x) => set("eq_lomid", ch, x)} />
-                <Knob label="Low" value={v("eq_lo", ch, 0)} min={-80} max={6} floor={-26} def={0} format={(x) => (x <= -26 ? "kill" : `${x.toFixed(1)} dB`)} onChange={(x) => set("eq_lo", ch, x <= -26 ? -80 : x)} />
+                {profile.bands.map((b) => {
+                  const floor = b.kill ? -26 : b.min;
+                  return <Knob key={b.control} label={b.label} value={Math.max(v(b.control, ch, 0), b.min)} min={b.min} max={b.max} floor={b.kill ? floor : undefined} def={0}
+                    format={(x) => (b.kill && x <= floor ? "kill" : `${x.toFixed(1)} dB`)} onChange={(x) => set(b.control, ch, b.kill && x <= floor ? -80 : x)} />;
+                })}
                 <button className="btn small" aria-pressed={v("cue", ch, 0) > 0.5} onClick={() => set("cue", ch, v("cue", ch, 0) > 0.5 ? 0 : 1)}>Cue</button>
                 <div className="row" style={{ alignItems: "flex-end" }}>
                   <Fader label={`Fader ${ch + 1}`} value={v("fader", ch, 1)} onChange={(x) => set("fader", ch, x)} />
@@ -85,6 +88,9 @@ export default function Booth() {
         <h1 style={{ margin: 0 }}>Booth</h1>
         {t?.device_is_null && <span className="badge warn">No audio hardware: engine runs on a silent clock. Meters and positions are real; nothing is audible.</span>}
         <span className="grow" />
+        <label className="text2 row" title={profile.summary}>EQ
+          <select aria-label="Channel EQ profile" value={profileId} onChange={(e) => set("eq_profile", 0, Number(e.target.value))}>
+            {(info?.eq_profiles ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
         <div className="row" role="group" aria-label="Number of decks">
           {[2, 4].map((n) => <button key={n} className="btn small" aria-pressed={nDecks === n} onClick={() => {
             if (n === 2 && (decks[2]?.playing || decks[3]?.playing)) { notify("Pause decks 3 and 4 before hiding them", "warn"); return; }

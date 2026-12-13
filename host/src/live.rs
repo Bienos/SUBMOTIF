@@ -30,7 +30,7 @@ pub fn registry() -> Vec<ControlDef> {
         c("trim", "Trim", Channel, -24.0, 12.0, 0.0, "dB", param::CH_TRIM_DB),
         c("eq_hi", "Hi", Channel, -80.0, 6.0, 0.0, "dB", param::CH_EQ_HI_DB),
         c("eq_himid", "Hi-mid", Channel, -27.0, 10.0, 0.0, "dB", param::CH_EQ_HIMID_DB),
-        c("eq_lomid", "Lo-mid", Channel, -27.0, 10.0, 0.0, "dB", param::CH_EQ_LOMID_DB),
+        c("eq_lomid", "Lo-mid / Mid", Channel, -80.0, 10.0, 0.0, "dB", param::CH_EQ_LOMID_DB),
         c("eq_lo", "Low", Channel, -80.0, 6.0, 0.0, "dB", param::CH_EQ_LO_DB),
         c("fader", "Channel fader", Channel, 0.0, 1.0, 1.0, "", param::CH_FADER),
         c("cue", "Cue", Channel, 0.0, 1.0, 0.0, "on/off", param::CH_CUE),
@@ -46,6 +46,25 @@ pub fn registry() -> Vec<ControlDef> {
         c("cue_mix", "Cue/master mix", Global, 0.0, 1.0, 0.0, "", param::CUE_MIX),
         c("output_mode", "Output mode", Global, 0.0, 3.0, 0.0, "auto/master/cue/split", param::OUTPUT_MODE),
         c("preview_db", "Preview level", Global, -60.0, 6.0, 0.0, "dB", param::PREVIEW_DB),
+        c("eq_profile", "Channel EQ profile", Global, 0.0, 2.0, 0.0, "4-band iso / 3-band iso / classic 3-band", param::EQ_PROFILE),
+    ]
+}
+
+/// Generic channel-EQ profiles (functional approximations; no manufacturer behaviour claimed).
+#[derive(Debug, Clone, Serialize)]
+pub struct EqBand { pub control: &'static str, pub label: &'static str, pub min: f64, pub max: f64, pub kill: bool, pub hz: f64 }
+#[derive(Debug, Clone, Serialize)]
+pub struct EqProfile { pub id: u8, pub name: &'static str, pub summary: &'static str, pub bands: Vec<EqBand> }
+
+pub fn eq_profiles() -> Vec<EqProfile> {
+    let b = |control, label, min, max, kill, hz| EqBand { control, label, min, max, kill, hz };
+    vec![
+        EqProfile { id: 0, name: "Four-band isolator", summary: "LO/HI full-kill isolators (180 Hz, 3 kHz), LO-MID/HI-MID peaks −27…+10 dB",
+            bands: vec![b("eq_hi", "Hi", -80.0, 6.0, true, 3000.0), b("eq_himid", "Hi-mid", -27.0, 10.0, false, 1100.0), b("eq_lomid", "Lo-mid", -27.0, 10.0, false, 350.0), b("eq_lo", "Low", -80.0, 6.0, true, 180.0)] },
+        EqProfile { id: 1, name: "Three-band isolator", summary: "LOW/MID/HIGH full-kill isolator split at 300 Hz and 4 kHz",
+            bands: vec![b("eq_hi", "High", -80.0, 6.0, true, 4000.0), b("eq_lomid", "Mid", -80.0, 6.0, true, 1100.0), b("eq_lo", "Low", -80.0, 6.0, true, 300.0)] },
+        EqProfile { id: 2, name: "Classic three-band EQ", summary: "low shelf 100 Hz, mid peak 1 kHz, high shelf 10 kHz, −26…+6 dB (no full kill)",
+            bands: vec![b("eq_hi", "High", -26.0, 6.0, false, 10000.0), b("eq_lomid", "Mid", -26.0, 6.0, false, 1000.0), b("eq_lo", "Low", -26.0, 6.0, false, 100.0)] },
     ]
 }
 
@@ -154,6 +173,9 @@ impl Live {
         if !value.is_finite() { return Err(HostError::invalid("non-finite control value")); }
         let lim = match def.scope { Scope::Channel => 4, Scope::Filter => 2, Scope::Global => 1 };
         if target >= lim { return Err(HostError::invalid("control target out of range")); }
+        if id == "eq_profile" && self.engine.telemetry().is_some_and(|t| t.decks.iter().any(|d| d.state == 2)) {
+            return Err(HostError::conflict("pause all decks before changing the EQ profile"));
+        }
         let v = value.clamp(def.min, def.max);
         self.engine.send(Command::param(def.param, target, v)).map_err(HostError::unavailable)?;
         self.values.insert((id.to_string(), target), v);

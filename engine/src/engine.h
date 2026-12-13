@@ -35,7 +35,9 @@ enum class Cmd : uint16_t {
 enum class Param : uint16_t {
   ChTrimDb = 0, ChEqLoDb, ChEqLoMidDb, ChEqHiMidDb, ChEqHiDb, ChFader, ChCue, ChFilterAssign, ChXfAssign,
   XfPos, XfCurve, FilterMask, FilterCutoffHz, FilterResonance,
-  MasterDb, CueDb, CueMix, OutputMode, PreviewDb, PreviewRoute, Count
+  MasterDb, CueDb, CueMix, OutputMode, PreviewDb, PreviewRoute,
+  EqProfile,  // global: 0 four-band isolator, 1 three-band isolator, 2 classic three-band shelving EQ
+  Count
 };
 
 enum CmdFlags : uint32_t {
@@ -150,9 +152,9 @@ class Engine {
   struct ChannelRt {
     // LO/HI: Linkwitz-Riley 4th-order isolator splits (flat-magnitude when neutral,
     // full kill at -inf); LO-MID/HI-MID: peaking biquads. Functional approximation.
-    dsp::Smoother trim, fader, loGain, hiGain, midDb[2];
-    dsp::Biquad loLP[2], loHP[2], hiLP[2], hiHP[2], mid[2];
-    double midApplied[2] = {1e9, 1e9};
+    dsp::Smoother trim, fader, loGain, hiGain, midDb[2], midGain;
+    dsp::Biquad loLP[2], loHP[2], hiLP[2], hiHP[2], mid[2], shelfLo, shelfHi;
+    double midApplied[2] = {1e9, 1e9}, shelfApplied[2] = {1e9, 1e9};
     bool cue = false;
     int filterAssign = 0, xfAssign = 0;
     dsp::Svf svf[kNumFilters];
@@ -179,6 +181,7 @@ class Engine {
   double deckStep(const DeckRt& d) const;
   double framesToNextBeat(const DeckRt& d) const;
   void publishTelemetry();
+  void configureProfile(int p);
 
   EngineConfig cfg_;
   double fs_;
@@ -201,6 +204,7 @@ class Engine {
   double params_[int(Param::Count)][kMaxDecks] = {};
   int masterDeck_ = -1;
   int xfCurve_ = 0;
+  int eqProfile_ = 0, eqProfileApplied_ = 0;
   dsp::Smoother xfPos_, masterGain_, cueGain_, cueMix_, previewGain_;
   OutputMode outputMode_ = OutputMode::Auto;
   int previewRoute_ = 0;
