@@ -112,7 +112,7 @@ export function PreviewPanel({ p, pv, from, to, master, setMaster }: { p: Propos
         <dt>Beat alignment</dt><dd className="num">{m.alignment_p95_ms != null ? `${m.alignment_p95_ms.toFixed(2)} ms p95 (from grids)` : "unknown"}</dd>
         <dt>Stereo corr.</dt><dd className="num">{m.stereo_correlation.toFixed(2)}</dd>
         <dt>Overlap</dt><dd className="num">{ov0.toFixed(1)}–{ov1.toFixed(1)} s</dd>
-        <dt>Pitch change</dt><dd className="num">{p.estimate.pitch_shift_semitones.toFixed(2)} st (no keylock)</dd>
+        <dt>Pitch change</dt><dd className="num">{p.estimate.pitch_shift_semitones.toFixed(2)} st (varispeed)</dd>
       </dl>
       <h3>Estimated risk families</h3>
       <dl className="kv">{p.estimate.families.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd className="num">{v.toFixed(2)}</dd></Fragment>)}

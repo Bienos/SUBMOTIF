@@ -60,7 +60,7 @@ export interface ProjectView { revision_id: string; snapshot: Snapshot; revision
 export interface RenderReport { path: string; frames: number; peak_dbfs: number; clipped_samples: number; nonfinite_samples: number; status: string; issues: Issue[] }
 
 export interface DeviceInfo { index: number; name: string; is_default: boolean; max_channels: number; native_rate: number; backend: string }
-export interface DeckView { asset_id: string | null; title: string | null; playing: boolean; has_track: boolean; sync: boolean; is_master: boolean; loop_active: boolean; end_reached: boolean; grid_valid: boolean; position_s: number; duration_s: number; position_frames: number; rate: number; bpm: number; beat: number; cue_s: number; loop_start_s: number; loop_end_s: number; peak: number }
+export interface DeckView { asset_id: string | null; title: string | null; playing: boolean; keylock: boolean; keylock_latency_ms: number; has_track: boolean; sync: boolean; is_master: boolean; loop_active: boolean; end_reached: boolean; grid_valid: boolean; position_s: number; duration_s: number; position_frames: number; rate: number; bpm: number; beat: number; cue_s: number; loop_start_s: number; loop_end_s: number; peak: number }
 export interface Telemetry {
   frame?: number; sample_rate?: number; output_channels?: number; output_mode?: number; master_peak?: [number, number]; cue_peak?: [number, number];
   preview_playing?: boolean; preview_position_s?: number; preview_duration_s?: number; command_overflows?: number; late_commands?: number; nonfinite_samples?: number;
@@ -69,7 +69,7 @@ export interface Telemetry {
 export type TransportCmd =
   | { action: "play"; quantize: boolean } | { action: "pause" } | { action: "cue_down" } | { action: "cue_up" } | { action: "set_cue"; frame: number }
   | { action: "seek"; frame: number } | { action: "rate"; rate: number } | { action: "nudge"; amount: number } | { action: "sync"; on: boolean } | { action: "master" }
-  | { action: "loop"; beats: number } | { action: "loop_exit" } | { action: "reloop" } | { action: "beat_jump"; beats: number };
+  | { action: "loop"; beats: number } | { action: "loop_exit" } | { action: "reloop" } | { action: "beat_jump"; beats: number } | { action: "keylock"; on: boolean };
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),

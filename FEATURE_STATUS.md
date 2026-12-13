@@ -16,7 +16,7 @@ Verification is on Linux with synthetic fixtures and the null audio device unles
 | F10 | Library/timeline/lab/booth shared state | implemented, smoke-verified | E2E 16/16 | no focus views; WCAG audit not run |
 | F11 | Projects, backup, exports | in progress | WAV/cue sheet/M3U/backup | portable project + restore missing |
 | F12 | Contextual learning | implemented unverified | Learn screen | audible examples link to Lab, no user test |
-| F13 | Keylock, MIDI, 4 decks | not started (engine supports 4 decks; keylock qualified only) | ADR-044 | phase 08 |
+| F13 | Keylock, MIDI, 4 decks | in progress: keylock verified (engine + UI); MIDI not started; engine supports 4 decks, UI shows 2 | engine_tests keylock_*, ADR-046 | AE08 listening not run |
 | F14 | Long-form 2–6 h reliability | in progress | `ae05` 6 h drift test | no long set E2E |
 | F15 | Profiles/preferences | not started | — | — |
 | F16 | 3–4 deck layering, partners | not started | — | — |

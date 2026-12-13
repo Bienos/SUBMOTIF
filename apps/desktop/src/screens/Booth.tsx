@@ -116,6 +116,8 @@ function Deck({ n, d, tr }: { n: number; d?: DeckView; tr: (deck: number, c: Tra
         <button className="btn" disabled={!d?.has_track} onPointerDown={() => tr(n, { action: "cue_down" })} onPointerUp={() => tr(n, { action: "cue_up" })}>Cue</button>
         <button className="btn" disabled={!d?.has_track} aria-pressed={d?.sync} onClick={() => tr(n, { action: "sync", on: !d?.sync })}>Sync</button>
         <button className="btn" disabled={!d?.has_track} aria-pressed={d?.is_master} onClick={() => tr(n, { action: "master" })}>Master</button>
+        <button className="btn" disabled={!d?.has_track} aria-pressed={d?.keylock} title="Keep the original pitch when the tempo changes"
+          onClick={() => tr(n, { action: "keylock", on: !d?.keylock })}>Key lock</button>
       </div>
       <div className="row">
         {[1, 2, 4, 8, 16].map((b) => <button key={b} className="btn small" disabled={!d?.grid_valid} onClick={() => tr(n, { action: "loop", beats: b })}>{b}</button>)}
@@ -131,7 +133,9 @@ function Deck({ n, d, tr }: { n: number; d?: DeckView; tr: (deck: number, c: Tra
         <button className="btn small" disabled={!d?.playing} onPointerDown={() => tr(n, { action: "nudge", amount: -0.04 })} onPointerUp={() => tr(n, { action: "nudge", amount: 0 })} aria-label="Nudge slower">−</button>
         <button className="btn small" disabled={!d?.playing} onPointerDown={() => tr(n, { action: "nudge", amount: 0.04 })} onPointerUp={() => tr(n, { action: "nudge", amount: 0 })} aria-label="Nudge faster">+</button>
       </div>
-      <p className="muted" style={{ margin: 0 }}>Tempo changes pitch (keylock arrives in a later phase).</p>
+      <p className="muted" style={{ margin: 0 }}>{d?.keylock
+        ? `Key lock on: tempo changes keep the original pitch (time-stretch; ${d.keylock_latency_ms.toFixed(0)} ms look-ahead, beat timing unchanged).`
+        : "Key lock off: tempo changes also change pitch, like a turntable."}</p>
     </section>
   );
 }

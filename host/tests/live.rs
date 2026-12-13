@@ -25,6 +25,11 @@ fn live_null_device() {
     live.transport(0, Transport::Sync { on: true }).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(50));
     assert!(live.rejections().iter().any(|r| r.contains("grid")));
+    // keylock toggles through the same transport path and reports its compensated latency
+    live.transport(0, Transport::Keylock { on: true }).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let t = live.telemetry().unwrap();
+    assert!(t.decks[0].keylock && t.decks[0].keylock_latency_ms > 10.0 && t.decks[0].playing);
     live.preview_load(pcm, false).unwrap();
     live.preview_play(0.0).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(200));

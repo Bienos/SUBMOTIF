@@ -1,0 +1,28 @@
+PASS sinc_passthrough_bit_exact
+PASS eq_neutral_flat_magnitude
+PASS eq_kill_and_boost
+PASS shared_filter_lowpass_highpass
+PASS filter_extreme_modulation_finite
+PASS ae04_absolute_schedule_sample_exact
+PASS ack_reports_applied_frame_and_late
+PASS ae05_grid_no_cumulative_drift_6h
+PASS ae06_loop_1000_repeats_no_drift
+PASS ae09_offline_reproducible_across_block_sizes
+PASS routing_cue_independent_of_master_and_record
+PASS stereo_split_mono_is_explicit
+PASS rt_no_allocation_in_process
+PASS ae11_queue_overflow_visible
+PASS sync_tempo_and_phase_lock
+PASS sync_rejected_for_low_confidence_grid
+PASS quantized_play_lands_on_master_beat
+PASS cdj_cue_behaviour
+PASS rate_change_resamples_correctly
+PASS keylock_bass_pitch_exact
+    keylock 440 Hz @ +10%: 439.999 Hz, compensated latency 7200 frames
+PASS keylock_preserves_pitch_and_clock
+    13 bursts, mean offset 0.44 ms, worst 0.48 ms
+PASS keylock_latency_compensated
+    block 64 residual -300.0 dBFS RMS
+    block 441 residual -129.7 dBFS RMS
+PASS keylock_offline_reproducible
+23 passed, 0 failed

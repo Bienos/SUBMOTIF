@@ -66,6 +66,7 @@ pub enum Transport {
     LoopExit,
     Reloop,
     BeatJump { beats: f64 },
+    Keylock { on: bool },
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -83,6 +84,8 @@ pub struct DeckView {
     pub duration_s: f64,
     pub position_frames: f64,
     pub rate: f64,
+    pub keylock: bool,
+    pub keylock_latency_ms: f64,
     pub bpm: f64,
     pub beat: f64,
     pub cue_s: f64,
@@ -190,6 +193,7 @@ impl Live {
             Transport::LoopExit => Command::new(cmd::LOOP_EXIT, deck, 0.0),
             Transport::Reloop => Command::new(cmd::RELOOP, deck, 0.0),
             Transport::BeatJump { beats } => Command::new(cmd::BEAT_JUMP, deck, fin(beats)?.clamp(-64.0, 64.0)).quantized(true),
+            Transport::Keylock { on } => Command::new(cmd::SET_KEYLOCK, deck, on as i32 as f64),
         };
         self.engine.send(c).map_err(HostError::unavailable)?;
         Ok(())
@@ -235,7 +239,7 @@ impl Live {
                 asset_id: self.decks[i].0.clone(), title: self.decks[i].1.clone(),
                 playing: d.state == 2, has_track: d.has_track != 0, sync: d.sync != 0, is_master: d.is_master != 0,
                 loop_active: d.loop_active != 0, end_reached: d.end_reached != 0, grid_valid: d.grid_valid != 0,
-                position_s: d.position / sr, duration_s: d.track_frames / sr, position_frames: d.position, rate: d.rate, bpm: d.bpm, beat: d.beat,
+                position_s: d.position / sr, duration_s: d.track_frames / sr, position_frames: d.position, rate: d.rate, keylock: d.keylock != 0, keylock_latency_ms: d.keylock_latency as f64 * 1000.0 / t.sample_rate.max(1) as f64, bpm: d.bpm, beat: d.beat,
                 cue_s: d.cue_point / sr, loop_start_s: d.loop_start / sr, loop_end_s: d.loop_end / sr, peak: d.peak_l.max(d.peak_r),
             }
         }).collect();

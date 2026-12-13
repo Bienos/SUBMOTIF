@@ -328,6 +328,8 @@ TEST(rt_no_allocation_in_process) {
   auto* g = BeatGrid::constant(0, 22500, 200);
   e->send(load(0, clickTrack(128, 30, 48000), g));
   e->send(load(1, sine(300, 30)));
+  e->send(cmd(Cmd::SetKeylock, 0, 1));
+  e->send(cmd(Cmd::SetKeylock, 1, 1));
   run(*e, 512);
   std::vector<float> out(256 * 2);
   g_allocs = 0;
@@ -339,7 +341,7 @@ TEST(rt_no_allocation_in_process) {
       case 2: e->send(param(Param::FilterCutoffHz, 0, 200 + i)); break;
       case 3: e->send(cmd(Cmd::BeatJump, 0, 4)); break;
       case 4: e->send(cmd(Cmd::Play, 1)); break;
-      case 5: e->send(param(Param::ChEqLoMidDb, 1, (i % 20) - 10)); break;
+      case 5: e->send(param(Param::ChEqLoMidDb, 1, (i % 20) - 10)); e->send(cmd(Cmd::SetRate, 1, 0.9 + 0.01 * (i % 20))); break;
       case 6: e->send(cmd(Cmd::CueDown, 0)); break;
       case 7: e->send(cmd(Cmd::CueUp, 0)); break;
       default: e->send(param(Param::XfPos, 0, std::sin(i))); break;
@@ -463,4 +465,130 @@ int main(int argc, char** argv) {
   }
   std::printf("%d passed, %d failed\n", g_pass, g_fail);
   return g_fail;
+}
+
+// ---- keylock (Signalsmith Stretch, latency hidden by look-ahead) ----
+static double zeroCrossHz(const std::vector<float>& v, size_t nch, size_t from, size_t to, double fs) {
+  int zc = 0; size_t first = 0, last = 0;
+  for (size_t i = from + 1; i < to; ++i) {
+    const float a = v[(i - 1) * nch], b = v[i * nch];
+    if (a <= 0.f && b > 0.f) { if (!zc) first = i; last = i; ++zc; }
+  }
+  return zc > 1 ? double(zc - 1) * fs / double(last - first) : 0.0;
+}
+
+TEST(keylock_bass_pitch_exact) {
+  for (double rate : {0.92, 1.08}) {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, sine(55, 10, 44100)));  // 44.1 kHz source on a 48 kHz engine
+    e->send(cmd(Cmd::SetRate, 0, rate));
+    e->send(cmd(Cmd::SetKeylock, 0, 1));
+    e->send(cmd(Cmd::Play, 0));
+    auto out = run(*e, 48000 * 4, 441);
+    const double hz = zeroCrossHz(out, 2, 48000, 48000 * 4, 48000);
+    const double cents = 1200 * std::log2(hz / 55.0);
+    CHECK(std::fabs(cents) < 0.5, "rate %.2f: 55 Hz -> %.4f Hz (%.2f cents)", rate, hz, cents);
+  }
+}
+
+TEST(keylock_preserves_pitch_and_clock) {
+  for (int kl : {0, 1}) {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, sine(440, 10)));
+    e->send(cmd(Cmd::SetRate, 0, 1.1));
+    if (kl) e->send(cmd(Cmd::SetKeylock, 0, 1));
+    e->send(cmd(Cmd::Play, 0));
+    auto out = run(*e, 96000);
+    const double hz = zeroCrossHz(out, 2, 48000, 96000, 48000);
+    Telemetry t; e->readTelemetry(t);
+    CHECK(std::fabs(t.decks[0].position - 96000 * 1.1) < 2, "clock %f", t.decks[0].position);
+    if (kl) {
+      CHECK(std::fabs(hz - 440) < 0.05, "keylock pitch %.3f Hz", hz);
+      CHECK(t.decks[0].keylock == 1 && t.decks[0].keylockLatency > 0, "telemetry");
+      std::printf("    keylock 440 Hz @ +10%%: %.3f Hz, compensated latency %d frames\n", hz, t.decks[0].keylockLatency);
+    } else {
+      CHECK(std::fabs(hz - 484) < 0.5, "varispeed pitch %.2f Hz", hz);
+    }
+  }
+}
+
+// Onsets of a keylocked deck must land where the varispeed deck puts them: at start (cue), steady state,
+// and right after a seek. This is what keeps sync, quantize and scheduled sets aligned.
+TEST(keylock_latency_compensated) {
+  auto render = [](bool kl) {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, clickTrack(120, 30, 48000, 0)));
+    e->send(cmd(Cmd::SetRate, 0, 1.06));
+    if (kl) e->send(cmd(Cmd::SetKeylock, 0, 1));
+    e->send(cmd(Cmd::Play, 0));
+    auto a = run(*e, 48000 * 3);
+    e->send(cmd(Cmd::Seek, 0, 48000 * 10));
+    auto b = run(*e, 48000 * 3);
+    a.insert(a.end(), b.begin(), b.end());
+    return a;
+  };
+  const auto ref = render(false), key = render(true);
+  auto env = [](const std::vector<float>& v, size_t i) {  // 1 ms mean |x|
+    double s = 0; for (size_t k = i; k < i + 48 && k * 2 < v.size(); ++k) s += std::fabs(v[k * 2]); return s;
+  };
+  int beats = 0; long worst = 0; double sum = 0;
+  const size_t n = ref.size() / 2;
+  for (size_t i = 0; i + 1200 < n;) {
+    if (std::fabs(ref[i * 2]) < 0.1) { ++i; continue; }
+    const size_t p = i;  // burst onset in reference
+    size_t lo = p > 2400 ? p - 2400 : 0, best = lo; double bv = -1, rv = -1; size_t rbest = p;
+    for (size_t k = p; k < p + 600; ++k) { const double x = env(ref, k); if (x > rv) { rv = x; rbest = k; } }
+    for (size_t k = lo; k < p + 2400 && k < n; ++k) { const double x = env(key, k); if (x > bv) { bv = x; best = k; } }
+    const long off = long(best) - long(rbest);
+    worst = std::max(worst, std::labs(off)); sum += double(off); ++beats;
+    i = p + 12000;
+  }
+  std::printf("    %d bursts, mean offset %.2f ms, worst %.2f ms\n", beats, sum / beats / 48.0, double(worst) / 48.0);
+  CHECK(beats >= 10, "bursts found %d", beats);
+  CHECK(worst <= 48 * 3, "keylock onset offset %.2f ms", double(worst) / 48.0);
+}
+
+// AE09 time-stretch variant: identical block schedule -> bit identical; other block sizes bounded
+// (the stretcher's analysis depends slightly on how input is chunked).
+TEST(keylock_offline_reproducible) {
+  auto render = [](uint32_t block) {
+    sm_engine_config cfg{48000, 2, 2, 0.5};
+    auto* a = reinterpret_cast<sm_pcm*>(clickTrack(124, 20, 44100));
+    auto* ga = reinterpret_cast<sm_grid*>(BeatGrid::constant(0, 60.0 * 44100 / 124, 40));
+    std::vector<sm_command> c;
+    sm_command la{}; la.type = SM_CMD_LOAD; la.flags = SM_FLAG_ABSOLUTE; la.pcm = a; la.grid = ga; c.push_back(la);
+    auto add = [&](uint16_t type, int64_t at, double v) {
+      sm_command x{}; x.type = type; x.at_frame = at; x.flags = SM_FLAG_ABSOLUTE; x.value = v; c.push_back(x);
+    };
+    add(SM_CMD_SET_KEYLOCK, 0, 1);
+    add(SM_CMD_SET_RATE, 0, 1.04);
+    add(SM_CMD_PLAY, 0, 0);
+    add(SM_CMD_SET_RATE, 100000, 1.07);
+    add(SM_CMD_LOOP_BEATS, 200000, 2);
+    add(SM_CMD_LOOP_EXIT, 330000, 0);
+    add(SM_CMD_BEAT_JUMP, 400000, 8);
+    char err[256] = {0};
+    sm_pcm* r = sm_render(&cfg, c.data(), c.size(), 48000 * 11, 0, block, err, sizeof err);
+    sm_pcm_release(a); sm_grid_release(ga);
+    return r;
+  };
+  sm_pcm* r1 = render(256);
+  sm_pcm* r2 = render(256);
+  CHECK(r1 && r2, "renders");
+  uint64_t n = 0; sm_pcm_info(r1, &n, nullptr, nullptr);
+  const float* d1 = sm_pcm_data(r1); const float* d2 = sm_pcm_data(r2);
+  double e = 0, sig = 0;
+  for (uint64_t i = 0; i < n * 2; ++i) { e = std::max(e, double(std::fabs(d1[i] - d2[i]))); sig = std::max(sig, double(std::fabs(d1[i]))); }
+  CHECK(e == 0.0 && sig > 0.05, "bit identical (diff %g, peak %g)", e, sig);
+  for (uint32_t blk : {64u, 441u}) {
+    sm_pcm* r3 = render(blk);
+    const float* d3 = sm_pcm_data(r3);
+    double sq = 0;
+    for (uint64_t i = 0; i < n * 2; ++i) { const double x = d1[i] - d3[i]; sq += x * x; }
+    const double residualDb = 10 * std::log10(sq / double(n * 2) + 1e-30);
+    std::printf("    block %u residual %.1f dBFS RMS\n", blk, residualDb);
+    CHECK(residualDb < -80, "block %u residual %.1f dBFS", blk, residualDb);
+    sm_pcm_release(r3);
+  }
+  sm_pcm_release(r1); sm_pcm_release(r2);
 }

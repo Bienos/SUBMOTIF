@@ -1,4 +1,4 @@
-//! Raw bindings mirroring engine/include/submotif_engine.h (ABI version 1).
+//! Raw bindings mirroring engine/include/submotif_engine.h (ABI version 2).
 #![allow(non_camel_case_types, dead_code)]
 use std::os::raw::{c_char, c_int};
 
@@ -41,7 +41,12 @@ pub struct sm_deck_telemetry {
     pub position: f64, pub track_frames: f64, pub track_rate: f64, pub rate: f64, pub bpm: f64,
     pub beat: f64, pub bar_phase: f64, pub loop_start: f64, pub loop_end: f64, pub cue_point: f64,
     pub peak_l: f32, pub peak_r: f32,
+    pub keylock: i32, pub keylock_latency: i32,
 }
+
+/// Must equal the C header's SM_ABI_VERSION; checked when an engine is created.
+pub const SM_ABI_VERSION: u32 = 2;
+const _: () = assert!(std::mem::size_of::<sm_deck_telemetry>() == 128);
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]

@@ -80,7 +80,7 @@ struct SignalsmithStretch {
 		bands = int(stft.bands());
 		_channelBands.assign(bands*channels, Band());
 		
-		peaks.reserve(bands/2);
+		peaks.reserve(bands/2 + 1); // SUBMOTIF local patch: worst case is ceil(bands/2); no growth in process()
 		energy.resize(bands);
 		smoothedEnergy.resize(bands);
 		outputMap.resize(bands);

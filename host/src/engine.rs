@@ -30,6 +30,7 @@ pub mod cmd {
     pub const PREVIEW_PLAY: u16 = 22;
     pub const PREVIEW_STOP: u16 = 23;
     pub const PANIC: u16 = 24;
+    pub const SET_KEYLOCK: u16 = 25;
 }
 
 pub mod param {
@@ -214,6 +215,7 @@ impl Drop for Engine {
 
 impl Engine {
     pub fn new(config: EngineConfig) -> Engine {
+        assert_eq!(unsafe { sm_abi_version() }, SM_ABI_VERSION, "engine library ABI mismatch");
         let p = unsafe { sm_engine_create(&config.raw()) };
         Engine { raw: NonNull::new(p).expect("engine alloc"), next_id: AtomicU64::new(1), config }
     }

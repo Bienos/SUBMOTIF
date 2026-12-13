@@ -3,11 +3,53 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <vector>
+
+#include "signalsmith-stretch.h"
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__)
 #include <xmmintrin.h>
 #endif
 
 namespace sm {
+
+// Per-deck pitch-preserving tempo (Signalsmith Stretch, MIT, vendored; ADR-044 §3, ADR-046).
+// The generator reads the source at native pitch (sample-rate conversion only); the stretcher consumes
+// speed x n generator frames per n output frames (time-stretch mode, qualified to <0.02 cents).
+// Its latency is hidden by running the generator ahead of the audible clock d.pos, so onsets land
+// where varispeed playback would put them.
+struct Keylock {
+  using Stretch = signalsmith::stretch::SignalsmithStretch<float>;
+  static constexpr double kMaxSpeed = 4.5;
+  Stretch st{20261213L};  // fixed seed: offline renders are reproducible
+  int inLat = 0, outLat = 0;
+  std::vector<float> primeL, primeR, inL, inR, outL, outR, tailL, tailR;
+  int tailLen = 0, tailPos = 0;
+  double g = 0;                      // generator head (source frames)
+  double ratio = 1, tickAcc = 0;     // input frames per output frame (this tick), fractional carry
+  int tickM = 0;                     // output frames rendered since the last control tick
+  double gTailPos = 0;               // generator-domain crossfade for loop wraps / large re-syncs
+  int gTailRem = 0, gTailTotal = 1;
+  bool wasPlaying = false;
+  int fadeOut = 0, fadeOutTotal = 1;
+  Keylock(double fs, int declick) {
+    st.presetDefault(2, float(fs), true);  // split computation: spread FFT bursts across callbacks
+    inLat = st.inputLatency();
+    outLat = st.outputLatency();
+    const size_t primeMax = size_t(inLat + kMaxSpeed * outLat) + 8;
+    primeL.assign(primeMax, 0.f); primeR.assign(primeMax, 0.f);
+    const size_t inMax = size_t(kMaxSpeed * 1.05 * std::max(kControlTick, declick)) + 8;
+    inL.assign(inMax, 0.f); inR.assign(inMax, 0.f);
+    outL.assign(kControlTick, 0.f); outR.assign(kControlTick, 0.f);
+    tailL.assign(size_t(declick), 0.f); tailR.assign(size_t(declick), 0.f);
+    gTailTotal = fadeOutTotal = std::max(1, declick);
+  }
+  // Generator frames to consume for output frames [tickM, tickM + n) of this tick (split-independent).
+  int take(int n) {
+    const int m0 = tickM, m1 = tickM + n;
+    tickM = m1;
+    return int(std::floor(tickAcc + m1 * ratio) - std::floor(tickAcc + m0 * ratio));
+  }
+};
 
 namespace {
 // Flush denormals to zero while processing (decaying filter states on silent
@@ -92,6 +134,8 @@ Engine::Engine(const EngineConfig& cfg)
   cueMix_.setTimeConstant(0.005, fs_); cueMix_.reset(0.0);
   previewGain_.setTimeConstant(0.005, fs_); previewGain_.reset(1.0);
   meterDecay_ = std::pow(10.0, -1.0 / (1.5 * fs_));  // 20 dB per 1.5 s
+  const int declick = std::clamp(int(cfg_.declickSeconds * fs_), 1, 4096);
+  for (int i = 0; i < cfg_.activeDecks; ++i) decks_[i].kl = new Keylock(fs_, declick);
   std::memset(&tel_, 0, sizeof(tel_));
 }
 
@@ -107,7 +151,7 @@ Engine::~Engine() {
     if (p.type == Cmd::Load || p.type == Cmd::PreviewLoad) releaseHandle(static_cast<PcmBuffer*>(p.ptr));
     if (p.type == Cmd::Load || p.type == Cmd::SetGrid) releaseHandle(static_cast<BeatGrid*>(p.ptr2));
   }
-  for (auto& d : decks_) { releaseHandle(d.pcm); releaseHandle(d.grid); }
+  for (auto& d : decks_) { releaseHandle(d.pcm); releaseHandle(d.grid); delete d.kl; d.kl = nullptr; }
   releaseHandle(preview_);
 }
 
@@ -234,6 +278,7 @@ void Engine::jump(DeckRt& d, double newPos) {
   }
   d.pos = newPos;
   d.endReached = false;
+  d.klJump = true;
 }
 
 void Engine::apply(const Command& c, bool lateIn) {
@@ -326,6 +371,8 @@ void Engine::apply(const Command& c, bool lateIn) {
       d.loopActive = d.loopValid = false;
       d.nudge = d.syncCorr = 0;
       d.cuePreview = d.endReached = false;
+      d.klJump = true;
+      if (d.kl) d.kl->wasPlaying = false;
       ack(c.id, okStatus, 0);
       return;
     }
@@ -343,6 +390,18 @@ void Engine::apply(const Command& c, bool lateIn) {
       d.grid = static_cast<BeatGrid*>(c.ptr2);
       ack(c.id, okStatus, 0);
       return;
+    case Cmd::SetKeylock: {
+      const bool on = c.value > 0.5;
+      if (on && !d.kl) { ack(c.id, AckStatus::Rejected, 4); return; }
+      if (on != d.keylock) {
+        d.keylock = on;
+        d.tail.active = false;
+        if (d.kl) { d.kl->wasPlaying = false; d.kl->fadeOut = 0; d.kl->tailLen = d.kl->tailPos = 0; }
+        d.fadeInTotal = d.fadeIn = std::max(1, int(cfg_.declickSeconds * fs_));  // switch is a short fade-in
+      }
+      ack(c.id, okStatus, 0);
+      return;
+    }
     default: break;
   }
   if (!d.pcm) { ack(c.id, AckStatus::Rejected, 1); return; }
@@ -468,6 +527,50 @@ void Engine::apply(const Command& c, bool lateIn) {
   ack(c.id, okStatus, 0);
 }
 
+namespace {
+inline void genRead(const PcmBuffer* pcm, const Keylock& k, float& l, float& r) {
+  const double len = double(pcm->frames);
+  l = r = 0.f;
+  if (k.g >= 0.0 && k.g < len) { l = readSinc(pcm, k.g, 0); r = readSinc(pcm, k.g, 1); }
+  if (k.gTailRem > 0) {
+    const float w = float(k.gTailRem) / float(k.gTailTotal);
+    float tl = 0.f, tr = 0.f;
+    if (k.gTailPos >= 0.0 && k.gTailPos < len) { tl = readSinc(pcm, k.gTailPos, 0); tr = readSinc(pcm, k.gTailPos, 1); }
+    l = l * (1.f - w) + tl * w;
+    r = r * (1.f - w) + tr * w;
+  }
+}
+inline double foldLoop(double p, bool loop, double a, double b) {
+  if (!loop || !(b > a) || p < b) return p;
+  return a + std::fmod(p - a, b - a);
+}
+}  // namespace
+
+// Control-rate (absolute tick grid, so offline renders are block-size independent): keep the keylock
+// generator ahead of the audible clock d.pos by exactly the stretcher latency. Corrections change only
+// the time ratio, never pitch.
+template <class Deck>
+static void keylockTrack(Keylock& k, const Deck& d, double step, double fs) {
+  const double srcRate = double(d.pcm->sampleRate);
+  const double step0 = srcRate / fs;
+  const double speed = std::min(step / step0, Keylock::kMaxSpeed);
+  const bool loop = d.loopActive && d.loopEnd > d.loopStart;
+  const double target = foldLoop(d.pos + k.inLat * step0 + k.outLat * step, loop, d.loopStart, d.loopEnd);
+  double diff = target - k.g;
+  if (loop) diff = std::remainder(diff, d.loopEnd - d.loopStart);
+  double corr = 0;
+  if (std::fabs(diff) > 0.05 * srcRate) {  // discontinuity (loop exit etc.): crossfade in generator domain
+    k.gTailPos = k.g; k.gTailRem = k.gTailTotal;
+    k.g = target;
+  } else {
+    corr = std::clamp(diff / (0.25 * fs * std::max(step, 1e-6)), -0.02, 0.02);
+  }
+  const double x = k.tickAcc + k.tickM * k.ratio;
+  k.tickAcc = x - std::floor(x);
+  k.tickM = 0;
+  k.ratio = speed * (1.0 + corr);
+}
+
 void Engine::controlTick() {
   // Sync: tempo match then bounded phase correction toward master.
   const int m = resolveMaster();
@@ -514,12 +617,18 @@ void Engine::controlTick() {
       fr.appliedRes = res;
     }
   }
+  for (int i = 0; i < cfg_.activeDecks; ++i) {
+    DeckRt& d = decks_[i];
+    if (d.keylock && d.kl && d.pcm && d.state == DeckState::Playing && d.kl->wasPlaying && !d.klJump)
+      keylockTrack(*d.kl, d, deckStep(d), fs_);
+  }
 }
 
 void Engine::renderDeck(DeckRt& d, uint32_t n) {
   float* buf = d.buf;
   std::memset(buf, 0, sizeof(float) * 2 * n);
   if (!d.pcm) return;
+  if (d.keylock && d.kl) { renderDeckKeylock(d, n); return; }
   const double step = deckStep(d);
   const double len = double(d.pcm->frames);
   for (uint32_t i = 0; i < n; ++i) {
@@ -553,6 +662,112 @@ void Engine::renderDeck(DeckRt& d, uint32_t n) {
       }
       d.tail.pos += step;
       if (--d.tail.remaining <= 0) d.tail.active = false;
+    }
+    buf[i * 2] = l;
+    buf[i * 2 + 1] = r;
+  }
+}
+
+// Prime the stretcher so its next output sample is the source at d.pos (latency fully pre-rolled).
+void Engine::primeKeylock(DeckRt& d, double step) {
+  Keylock& k = *d.kl;
+  const double step0 = double(d.pcm->sampleRate) / fs_;
+  const double speed = std::min(step / step0, Keylock::kMaxSpeed);
+  const bool loop = d.loopActive && d.loopEnd > d.loopStart;
+  const int nPrime = std::min(int(k.primeL.size()), int(std::lround(k.inLat + speed * k.outLat)));
+  const double len = double(d.pcm->frames);
+  double p = d.pos;
+  for (int i = 0; i < nPrime; ++i) {
+    const bool in = p >= 0.0 && p < len;
+    k.primeL[size_t(i)] = in ? readSinc(d.pcm, p, 0) : 0.f;
+    k.primeR[size_t(i)] = in ? readSinc(d.pcm, p, 1) : 0.f;
+    p = foldLoop(p + step0, loop, d.loopStart, d.loopEnd);
+  }
+  k.st.reset();
+  float* ins[2] = {k.primeL.data(), k.primeR.data()};
+  k.st.outputSeek(ins, nPrime);
+  k.g = p;
+  k.ratio = speed;
+  k.tickAcc = 0;
+  k.tickM = 0;
+  k.gTailRem = 0;
+}
+
+void Engine::renderDeckKeylock(DeckRt& d, uint32_t n) {
+  Keylock& k = *d.kl;
+  float* buf = d.buf;
+  const bool playing = d.state == DeckState::Playing;
+  const double step = deckStep(d);
+  const double step0 = double(d.pcm->sampleRate) / fs_;
+  const double len = double(d.pcm->frames);
+  const bool loop = d.loopActive && d.loopEnd > d.loopStart;
+  d.tail.active = false;  // varispeed tail voice is not used on this path
+
+  // Generator: native-pitch source frames, folded into an active loop with a short crossfade.
+  auto gen = [&](int count) {
+    for (int i = 0; i < count; ++i) {
+      genRead(d.pcm, k, k.inL[size_t(i)], k.inR[size_t(i)]);
+      k.g += step0;
+      if (k.gTailRem > 0) { k.gTailPos += step0; --k.gTailRem; }
+      if (loop && k.g >= d.loopEnd) { k.gTailPos = k.g; k.gTailRem = k.gTailTotal; k.g -= d.loopEnd - d.loopStart; }
+    }
+  };
+
+  if (playing && (!k.wasPlaying || d.klJump)) {
+    if (k.wasPlaying) {
+      // Jump while playing: keep the old trajectory's next few ms as a crossfade tail.
+      const int nt = int(k.tailL.size());
+      const int nin = std::min(int(k.inL.size()), int(std::lround(nt * k.ratio)));
+      gen(nin);
+      float* ins[2] = {k.inL.data(), k.inR.data()};
+      float* outs[2] = {k.tailL.data(), k.tailR.data()};
+      k.st.process(ins, nin, outs, nt);
+      k.tailLen = nt;
+      k.tailPos = 0;
+    }
+    primeKeylock(d, step);
+    k.fadeOut = 0;
+  }
+  d.klJump = false;
+  if (!playing && k.wasPlaying) k.fadeOut = k.fadeOutTotal;  // pause / end: drain with a short fade
+  k.wasPlaying = playing;
+  if (!playing && k.fadeOut <= 0) return;
+
+  const int nin = std::min(int(k.inL.size()), k.take(int(n)));
+  gen(nin);
+  if (playing) {
+    for (uint32_t i = 0; i < n; ++i) {
+      d.pos += step;
+      if (loop && d.pos >= d.loopEnd) {
+        d.pos -= d.loopEnd - d.loopStart;
+      } else if (d.pos >= len) {
+        d.pos = len;
+        d.state = DeckState::Paused;
+        d.endReached = true;
+        d.cuePreview = false;
+        break;
+      }
+    }
+  }
+  float* ins[2] = {k.inL.data(), k.inR.data()};
+  float* outs[2] = {k.outL.data(), k.outR.data()};
+  k.st.process(ins, nin, outs, int(n));
+  for (uint32_t i = 0; i < n; ++i) {
+    float l = k.outL[i], r = k.outR[i];
+    if (d.fadeIn > 0) {
+      const float g = float(d.fadeInTotal - d.fadeIn + 1) / float(d.fadeInTotal);
+      l *= g; r *= g; --d.fadeIn;
+    }
+    if (k.tailPos < k.tailLen) {
+      const float w = 1.f - float(k.tailPos) / float(k.tailLen);
+      l = l * (1.f - w) + k.tailL[size_t(k.tailPos)] * w;
+      r = r * (1.f - w) + k.tailR[size_t(k.tailPos)] * w;
+      ++k.tailPos;
+    }
+    if (!playing) {
+      const float g = float(k.fadeOut) / float(k.fadeOutTotal);
+      l *= g; r *= g;
+      if (k.fadeOut > 0) --k.fadeOut;
     }
     buf[i * 2] = l;
     buf[i * 2 + 1] = r;
@@ -734,6 +949,8 @@ void Engine::publishTelemetry() {
     o.cuePoint = d.cuePoint;
     o.peakL = d.mL.peak;
     o.peakR = d.mR.peak;
+    o.keylock = d.keylock ? 1 : 0;
+    o.keylockLatency = d.kl ? d.kl->inLat + d.kl->outLat : 0;
   }
   std::atomic_thread_fence(std::memory_order_release);
   telSeq_.store(s + 2, std::memory_order_release);

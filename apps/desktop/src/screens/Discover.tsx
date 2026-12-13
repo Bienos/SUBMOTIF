@@ -43,7 +43,7 @@ export default function Discover() {
             <td><button className="btn small" onClick={() => go("lab", { to: m.id })}>Mix into…</button></td>
           </tr>)}
         </tbody></table>)}
-      <p className="muted" style={{ marginTop: 8 }}>Key relations account for the pitch change of the tempo adjustment (keylock is not yet available). Weak key estimates are reported as unknown rather than guessed.</p>
+      <p className="muted" style={{ marginTop: 8 }}>Key relations account for the pitch change of the tempo adjustment (generated sets and previews use varispeed; key lock is a Booth deck option). Weak key estimates are reported as unknown rather than guessed.</p>
     </div>
   );
 }

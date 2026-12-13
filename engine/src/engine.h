@@ -28,6 +28,8 @@ enum class Cmd : uint16_t {
   PreviewLoad, PreviewPlay, PreviewStop,
   // safety
   Panic,
+  // deck keylock (value > 0.5 = on); appended to keep earlier numbering
+  SetKeylock,
 };
 
 enum class Param : uint16_t {
@@ -71,6 +73,7 @@ struct DeckTelemetry {
   int32_t state, hasTrack, sync, isMaster, loopActive, endReached, cuePreview, gridValid;
   double position, trackFrames, trackRate, rate, bpm, beat, barPhase, loopStart, loopEnd, cuePoint;
   float peakL, peakR;
+  int32_t keylock, keylockLatency;  // latency in output frames, compensated by look-ahead
 };
 struct Telemetry {
   uint64_t engineFrame;
@@ -125,6 +128,8 @@ class Engine {
     bool active = false;
   };
   struct DeckRt {
+    struct Keylock* kl = nullptr;  // owned; allocated at construction (never in the callback)
+    bool keylock = false, klJump = false;
     PcmBuffer* pcm = nullptr;
     BeatGrid* grid = nullptr;
     DeckState state = DeckState::Empty;
@@ -165,6 +170,8 @@ class Engine {
   void controlTick();
   void renderSub(float* out, uint32_t offset, uint32_t n);
   void renderDeck(DeckRt& d, uint32_t n);
+  void renderDeckKeylock(DeckRt& d, uint32_t n);
+  void primeKeylock(DeckRt& d, double step);
   void jump(DeckRt& d, double newPos);
   void startTail(DeckRt& d);
   void retire(void* p, int kind);

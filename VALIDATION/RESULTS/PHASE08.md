@@ -1,0 +1,28 @@
+# Phase 08 results (in progress) — 13 Dec 2026
+Environment: Linux x86_64 VM (Intel Xeon 2.10 GHz, 4 vCPU), no audio hardware, no Mac.
+
+## Set gain staging (ADR-045 §8)
+`cd host && cargo test --release` → lib 5/5 (incl. `auto_trim_targets_loudness_under_peak_ceiling`),
+library_analysis 1/1, live 1/1, set_maker 1/1. Fixture set render peak −0.03 → −1.44 dBFS, 0 clipped.
+
+## Keylock (ADR-046)
+`cmake --build engine/build && engine/build/engine_tests` → **23 passed, 0 failed** (`phase08_engine_tests.txt`):
+| Test | Result |
+|---|---|
+| keylock_preserves_pitch_and_clock | 440 Hz at +10 % → 439.999 Hz; deck clock exact |
+| keylock_bass_pitch_exact | 55 Hz, 44.1 kHz source on 48 kHz engine, rate 0.92/1.08: < 0.5 cents |
+| keylock_latency_compensated | 13 bursts, worst onset offset vs varispeed 0.48 ms (cue start, steady, after seek) |
+| keylock_offline_reproducible | same schedule bit identical; block 64 −300 dBFS, block 441 −129.7 dBFS RMS |
+| rt_no_allocation_in_process | 0 allocations with keylock on both decks + rate changes, jumps, loops, cue |
+
+Probe (not a committed test): transposition-mode prototype gave +13 to +20 cents at 110 Hz → rejected.
+Time-stretch mode probe: all of 55/110/440/1000 Hz at rates 0.94–1.10 within ±0.02 cents.
+
+CPU (`bench.cpp`, 4 decks, 256-frame blocks, 60 s): keylock off 1.7 % of one core; keylock on 10.6 %,
+p99 0.88 ms, p99.9 1.08 ms, worst steady block 1.35 ms (deadline 5.33 ms); priming block 9.3 ms for 4 decks.
+
+Host/UI: `host/tests/live.rs` toggles keylock on a playing deck (150 ms compensated look-ahead reported);
+E2E smoke 17/17 incl. "key lock engages on a playing deck" (`phase07_e2e_smoke.txt`).
+
+NOT RUN / BLOCKED: AE08 keylock listening comparison, real-device callback timing (PERF01–05), MIDI,
+2 h/6 h soak.

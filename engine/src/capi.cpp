@@ -15,6 +15,7 @@ static_assert(sizeof(sm_telemetry) == sizeof(Telemetry), "telemetry layout misma
 static_assert(sizeof(sm_deck_telemetry) == sizeof(DeckTelemetry), "deck telemetry layout mismatch");
 static_assert(int(SM_P_COUNT) == int(Param::Count), "param enum mismatch");
 static_assert(int(SM_CMD_PANIC) == int(Cmd::Panic), "command enum mismatch");
+static_assert(int(SM_CMD_SET_KEYLOCK) == int(Cmd::SetKeylock), "command enum mismatch");
 
 namespace {
 void setErr(char* err, size_t len, const std::string& m) {

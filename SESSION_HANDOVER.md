@@ -11,9 +11,9 @@ float_roundtrip, dialog plugin only, null-device fallback).
 ## How to verify (actual commands used)
 ```bash
 cmake -S engine -B engine/build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build engine/build
-engine/build/engine_tests                      # 19/19
+engine/build/engine_tests                      # 23/23
 python3 engine/tests/analyzer_fixtures.py      # 5/5
-cd host && cargo test --release                # lib 4, library_analysis 1, set_maker 1, live 1
+cd host && cargo test --release                # lib 5, library_analysis 1, set_maker 1, live 1
 cd apps/desktop && npm ci && npx tsc --noEmit && npm run build
 cd apps/desktop/src-tauri && cargo build --release --features tauri/custom-protocol
 ```
@@ -23,6 +23,7 @@ E2E UI smoke: see `VALIDATION/RESULTS/PHASE07.md` (16/16).
 See STATUS.md "Known issues" and "Blocked".
 
 ## Next exact action
-Phase 08: wire Signalsmith Stretch (vendored, qualified) into deck playback as keylock with explicit
-latency compensation and an engine test; add set loudness normalisation (per-track gain from analyser
-loudness) before full render; MIDI learn mapping to `live::registry`; portable project export/restore.
+Done in phase 08 so far: set gain staging (ADR-045 §8), deck keylock (ADR-046, 23/23 engine tests).
+Next: MIDI input + learn mapping to `live::registry` (needs a MIDI library: licence review first —
+candidate `midir` (MIT) in the Rust host, keep MIDI off the audio thread); 4-deck Booth layout;
+portable project export/restore; long-set soak (2 h render + memory).
