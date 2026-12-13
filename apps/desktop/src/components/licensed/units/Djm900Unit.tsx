@@ -73,7 +73,7 @@ const band = (x0: number, y0: number, x1: number, y1: number, title: string, siz
 const meterBack = (x: number, y0: number, y1: number) => box(x - 13, y0 - 22, x + 13, y1 + 22, "#060606", "#242424", 0.9, 0.35);
 const CROW = (i: number) => 509 + i * 44.5;   // channel meter rows (12 … −30)
 const MROW = (i: number) => 527 + i * 43.9;   // master meter rows (15 … −27)
-const ISO_Y = [707, 904, 1100];               // HI / MID / LOW knob rows
+const ISO_Y = [700, 900, 1098];               // HI / MID / LOW knob rows
 /** Black box with a white "−∞" (the EQ kill legend). */
 const killMark = (x: number, y: number) => box(x - 20, y - 11, x + 20, y + 11, "#f2f2f2", "none", 0.3) + tx(x, y, "−∞", 2.9, { c: "#111", w: 700 });
 /** Fader-curve legend glyphs (filled ramps) and crossfader-curve glyphs (crossing lines). */
@@ -130,7 +130,7 @@ function buildBg(): string {
   for (const cx of CH.slice(0, 3)) s.push(ln(cx + 139, 290, cx + 139, 1690, LINE, SEP), ln(cx + 139, 1715, cx + 139, 1790, LINE, SEP), ln(cx + 139, 2160, cx + 139, 2380, LINE, SEP));
   s.push(`<path d="M${f(X(405))} ${f(Y(2691))}V${f(Y(1703) + 1.6)}Q${f(X(405))} ${f(Y(1703))} ${f(X(405) + 1.6)} ${f(Y(1703))}H${f(X(1541) - 1.6)}Q${f(X(1541))} ${f(Y(1703))} ${f(X(1541))} ${f(Y(1703) + 1.6)}V${f(Y(2691))}" stroke="#3a3a3a" stroke-width=".45" fill="none"/>`);
 
-  for (const [x, y] of [[47, 150], [685, 152], [1500, 152], [2160, 150], [42, 1088], [42, 2615], [373, 2615], [444, 1740], [1494, 1740], [437, 2622], [1493, 2621], [969, 2324],
+  for (const [x, y] of [[47, 150], [685, 152], [1500, 152], [2160, 150], [42, 1088], [42, 2615], [373, 2615], [444, 1740], [1494, 1740], [437, 2622], [1493, 2621], [969, 2324], [969, 1195],
     [1573, 2620], [2157, 2620], [2160, 2056], [2160, 1720]]) s.push(screw(x, y));
   s.push(tx(1908, 135, "POWER", 3.3, { w: 600 }), ln(1990, 118, 1990, 142), ln(1980, 142, 1990, 142));
 
@@ -181,13 +181,13 @@ function buildBg(): string {
     s.push(tx(cx + 96, 364.5, String(c + 1), 13.2, { w: 500 }));
     s.push(tx(cx, 433, "TRIM", 3.4, { w: 600 }), tx(cx + 81, 430, ["DECK 3/C", "DECK 1/A", "DECK 2/B", "DECK 4/D"][c], 2.2, { w: 600, c: "#a8a8a8" }));
     s.push(box(cx - 132, 420, cx - 51, 447, "#0a0a0a", "#3a3a3a", 0.6, 0.35));
-    s.push(shade(cx, 500, 50), dots(cx, 500, 66), tx(cx - 44, 550, "−∞", 3.0), tx(cx + 46, 550, "+9", 3.0));
+    s.push(shade(cx, 506, 47), dots(cx, 506, 59), tx(cx - 51, 570, "−∞", 3.0), tx(cx + 45, 570, "+9", 3.0));
     // EQ / ISO
     ISO_Y.forEach((y, i) => {
-      s.push(tx(cx, y - 88, ["HI", "MID", "LOW"][i], 3.4, { w: 600 }), shade(cx, y, 56), dots(cx, y, 71, { top: "line" }), circ(cx, y, 49.5, "none", "url(#d900-ring)", L(11)));
-      s.push(tx(cx - 62, y + 77, "−26/", 2.8), killMark(cx - 16, y + 77), tx(cx + 45, y + 77, "+6", 2.9));
+      s.push(tx(cx, y - 86, ["HI", "MID", "LOW"][i], 3.4, { w: 600 }), shade(cx, y, 56), dots(cx, y, 67, { top: "line" }), circ(cx, y, 49.5, "none", "url(#d900-ring)", L(11)));
+      s.push(tx(cx - 62, y + 80, "−26/", 2.8), killMark(cx - 16, y + 80), tx(cx + 45, y + 80, "+6", 2.9));
     });
-    s.push(ln(cx + 92, 712, cx + 106, 712, INK, 0.3), ln(cx + 106, 712, cx + 106, 880, INK, 0.3), ln(cx + 106, 950, cx + 106, 1100, INK, 0.3), ln(cx + 92, 1100, cx + 106, 1100, INK, 0.3));
+    s.push(ln(cx + 92, 705, cx + 106, 705, INK, 0.3), ln(cx + 106, 705, cx + 106, 880, INK, 0.3), ln(cx + 106, 950, cx + 106, 1100, INK, 0.3), ln(cx + 92, 1100, cx + 106, 1100, INK, 0.3));
     s.push(tx(cx + 106, 903, "EQ/", 3.0, { w: 600 }), box(cx + 89, 919, cx + 123, 941, "#f2f2f2", "none", 0.3), tx(cx + 106, 930, "ISO", 2.6, { c: "#111", w: 700 }));
     // meter + scale
     s.push(meterBack(cx - 122, CROW(0), CROW(14)));
@@ -470,7 +470,7 @@ export function Djm900Unit({ n, v, set, t, profile }: MixerProps) {
             <Led x0={cx - 129} y0={423} x1={cx - 54} y1={444} on={clipOn(peak)} color="#ff2a1a" off="#1a0606" title={`Channel ${c + 1} clip`} rx={0.4}>
               <Label x={X(cx - 91.5)} y={Y(433.5) + 0.85} size={2.4} weight={800} fill={clipOn(peak) ? "#ffffff" : "#e8202a"}>CLIP</Label>
             </Led>
-            <Kn x={cx} y={500} r={50} fin="grey" centre={0} aria={`Channel ${c + 1} trim`} value={v("trim", c, 0)} min={-24} max={12} def={0} format={dbFmt}
+            <Kn x={cx} y={506} r={47} fin="grey" centre={0} aria={`Channel ${c + 1} trim`} value={v("trim", c, 0)} min={-24} max={12} def={0} format={dbFmt}
               {...(live ? { onChange: (x: number) => set("trim", c, x) } : off)} />
             {profile.bands.slice(0, 3).map((b, i) => {
               const floor = b.kill ? -26 : b.min;
@@ -479,7 +479,7 @@ export function Djm900Unit({ n, v, set, t, profile }: MixerProps) {
                 format={(x) => (b.kill && x <= floor ? "kill" : dbFmt(x))} {...(live ? { onChange: (x: number) => set(b.control, c, b.kill && x <= floor ? -80 : x) } : off)} />;
             })}
             <Pills x={cx - 122} rows={CROW} labels={CH_LBL} reds={1} peak={peak} label={`Channel ${c + 1} level`} w={15} />
-            <Kn x={cx - 3} y={1350} r={62} fin="color" aria={`Channel ${c + 1} colour`} value={v("color", c, 0)} min={-1} max={1} def={0}
+            <Kn x={cx - 3} y={1350} r={66} fin="color" aria={`Channel ${c + 1} colour`} value={v("color", c, 0)} min={-1} max={1} def={0}
               format={(x) => (Math.abs(x) < 0.03 ? "off" : `${x < 0 ? "◀" : "▶"} ${Math.round(Math.abs(x) * 100)}`)} {...(live ? { onChange: (x: number) => set("color", c, x) } : off)} />
             <SPush {...key(cx - 68, 1508, cx + 68, 1567)} {...ORANGE} label="CUE" size={3.4} lit={v("cue", c, 0) > 0.5} aria={`Channel ${c + 1} cue`}
               {...(live ? { onClick: () => set("cue", c, v("cue", c, 0) > 0.5 ? 0 : 1) } : off)} />

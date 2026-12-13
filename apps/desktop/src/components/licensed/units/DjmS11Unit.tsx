@@ -159,7 +159,7 @@ function buildBg(): string {
   // ---- booth / master
   s.push(tx(423.7, 61, "BOOTH LEVEL", 3.5), shade(423.5, 92, 19), dots(423.5, 92, 24.5), tx(404, 122.5, "−∞", 3.0), tx(442, 122.5, "0", 3.0));
   s.push(tx(525, 61, "MASTER LEVEL", 3.5), shade(525, 92, 19), dots(525, 92, 24.5, { big: 60 }), tx(506, 122.5, "−∞", 3.0), tx(541.5, 122.5, "+5", 3.0, { a: "start" }),
-    tx(552, 123.5, "dB", 1.9, { a: "start" }), tx(547.5, 76, "0", 2.4, { a: "start" }), tx(552.5, 77, "dB", 1.9, { a: "start" }));
+    tx(552, 123.5, "dB", 2.3, { a: "start" }), tx(547.5, 76, "0", 2.4, { a: "start" }), tx(552.5, 77, "dB", 2.3, { a: "start" }));
 
   // ---- centre: bank / tap, LEVEL/DEPTH, SHIFT
   s.push(plate(402.5, 455, 438.5, 465, "◀BANK", 2.6), plate(450, 455, 501, 465, "AUTO BPM", 2.6), plate(512.5, 455, 547.5, 465, "BANK▶", 2.6));
@@ -252,22 +252,22 @@ function buildBg(): string {
     const cx = (x0 + x1) / 2, half = (t.length * size * 0.33 + 1.6) / FK;
     return fln(x0, y, cx - half, y, INK, 0.55) + fln(cx + half, y, x1, y, INK, 0.55) + ftx(cx, y, t, size);
   };
-  s.push(head(77.5, 285, 24, "MIC"), head(300, 475, 25, "CROSS FADER"), head(239, 285, 107.5, "AUX", 3.0), head(300, 382.5, 107.5, "CH1 CURVE", 3.0), head(395, 475, 107.5, "CH2 CURVE", 3.0));
+  s.push(head(77.5, 285, 24, "MIC", 3.4), head(300, 475, 25, "CROSS FADER", 3.4), head(239, 285, 107.5, "AUX", 3.2), head(300, 382.5, 107.5, "CH1 CURVE", 3.2), head(395, 475, 107.5, "CH2 CURVE", 3.2));
   // mic
-  s.push(ftx(96, 44, "ON", 2.6), ftx(134, 41, "TALK", 2.6), ftx(134, 48.5, "OVER", 2.6), fln(104, 44, 124, 44), fln(144, 44, 160, 44), `<circle cx="${f(FX(165))}" cy="${f(FY(46))}" r=".7" fill="#2a2a2a" stroke="#777" stroke-width=".25"/>`);
+  s.push(ftx(96, 44, "ON", 2.9), ftx(134, 41, "TALK", 2.9), ftx(134, 48.5, "OVER", 2.9), fln(104, 44, 124, 44), fln(144, 44, 160, 44), `<circle cx="${f(FX(165))}" cy="${f(FY(46))}" r=".7" fill="#2a2a2a" stroke="#777" stroke-width=".25"/>`);
   s.push(`<rect x="${f(FX(89))}" y="${f(FY(51))}" width="${f(FL(17))}" height="${f(FL(48))}" rx="3" fill="#060606" stroke="#3c3c3c" stroke-width=".45"/>`,
-    `<rect x="${f(FX(91.5))}" y="${f(FY(70))}" width="${f(FL(12))}" height="${f(FL(26))}" rx="2.4" fill="url(#s11-chromeh)" stroke="#111" stroke-width=".3"/>`, ftx(96, 105, "OFF", 2.6));
+    `<rect x="${f(FX(91.5))}" y="${f(FY(70))}" width="${f(FL(12))}" height="${f(FL(26))}" rx="2.4" fill="url(#s11-chromeh)" stroke="#111" stroke-width=".3"/>`, ftx(96, 105, "OFF", 2.9));
   s.push(`<rect x="${f(FX(125))}" y="${f(FY(57.5))}" width="${f(FL(20))}" height="${f(FL(32.5))}" rx=".8" fill="#070707" stroke="#4a4a4a" stroke-width=".45"/>`,
-    `<rect x="${f(FX(128))}" y="${f(FY(66))}" width="${f(FL(14))}" height="${f(FL(14))}" rx=".5" fill="#2c2c2c" stroke="#000" stroke-width=".3"/>`, ftx(135, 98.5, "OFF", 2.6));
-  s.push(ftx(198.5, 46, "EQ HI", 2.6), fdots(198.5, 71.5, 19, "line"), ftx(183, 96.5, "−12", 2.3), ftx(215, 96.5, "+12", 2.3));
-  s.push(ftx(261, 46, "ECHO", 2.6), fdots(261, 71.5, 19), ftx(248.5, 96.5, "MIN", 2.3), ftx(275, 96.5, "MAX", 2.3));
-  s.push(ftx(135, 119, "LEVEL", 2.6), fdots(135, 145, 19), ftx(120, 169, "−∞", 2.3), ftx(149, 169, "0", 2.3));
-  s.push(ftx(198.5, 119, "EQ LOW", 2.6), fdots(198.5, 145, 19, "line"), ftx(183, 169, "−12", 2.3), ftx(215, 169, "+12", 2.3));
-  s.push(ftx(261, 119, "LEVEL", 2.6), fdots(261, 145, 19), ftx(247, 169, "−∞", 2.3), ftx(275, 169, "0", 2.3));
+    `<rect x="${f(FX(128))}" y="${f(FY(66))}" width="${f(FL(14))}" height="${f(FL(14))}" rx=".5" fill="#2c2c2c" stroke="#000" stroke-width=".3"/>`, ftx(135, 98.5, "OFF", 2.9));
+  s.push(ftx(198.5, 46, "EQ HI", 2.9), fdots(198.5, 71.5, 19, "line"), ftx(183, 96.5, "−12", 2.5), ftx(215, 96.5, "+12", 2.5));
+  s.push(ftx(261, 46, "ECHO", 2.9), fdots(261, 71.5, 19), ftx(248.5, 96.5, "MIN", 2.5), ftx(275, 96.5, "MAX", 2.5));
+  s.push(ftx(135, 119, "LEVEL", 2.9), fdots(135, 145, 19), ftx(120, 169, "−∞", 2.5), ftx(149, 169, "0", 2.5));
+  s.push(ftx(198.5, 119, "EQ LOW", 2.9), fdots(198.5, 145, 19, "line"), ftx(183, 169, "−12", 2.5), ftx(215, 169, "+12", 2.5));
+  s.push(ftx(261, 119, "LEVEL", 2.9), fdots(261, 145, 19), ftx(247, 169, "−∞", 2.5), ftx(275, 169, "0", 2.5));
   // crossfader
-  s.push(ftx(325, 36, "FEELING", 2.6), ftx(325, 43, "ADJUST", 2.6), fdots(325, 71.5, 19), ftx(312, 96.5, "LIGHT", 2.2), ftx(342, 96.5, "HEAVY", 2.2));
-  s.push(ftx(389, 46, "REVERSE", 2.6), ftx(389, 53.5, "ON", 2.3), ftx(389, 89, "OFF", 2.3));
-  s.push(ftx(452.5, 46, "CURVE", 2.6), fdots(452.5, 71.5, 19));
+  s.push(ftx(325, 36, "FEELING", 2.9), ftx(325, 43, "ADJUST", 2.9), fdots(325, 71.5, 19), ftx(312, 96.5, "LIGHT", 2.45), ftx(342, 96.5, "HEAVY", 2.45));
+  s.push(ftx(389, 46, "REVERSE", 2.9), ftx(389, 53.5, "ON", 2.5), ftx(389, 89, "OFF", 2.5));
+  s.push(ftx(452.5, 46, "CURVE", 2.9), fdots(452.5, 71.5, 19));
   {
     const y = FY(95.5), a = FX(431), b = FX(467.5);
     s.push(`<path d="M${f(a - 2)} ${f(y - 1)}Q${f(a)} ${f(y + 1.2)} ${f(a + 2)} ${f(y - 1)}M${f(a - 2)} ${f(y + 1)}Q${f(a)} ${f(y - 1.2)} ${f(a + 2)} ${f(y + 1)}" stroke="${INK}" stroke-width=".4" fill="none"/>`,
@@ -276,10 +276,10 @@ function buildBg(): string {
   // channel curves + reverse
   for (const [kx, rx, ra] of [[325, 372.5, 360], [452.5, 402.5, 414]] as [number, number, number][]) {
     s.push(fdots(kx, 145, 19), curveGlyph(kx + 1, 116, 1, 0.9), curveGlyph(kx - 21, 170, 0, 0.8), curveGlyph(kx + 20, 170, 2, 0.8));
-    s.push(ftx(ra, 121.5, "REVERSE", 2.4), ftx(rx, 131.5, "ON", 2.2), ftx(rx, 161.5, "OFF", 2.2));
+    s.push(ftx(ra, 121.5, "REVERSE", 2.65), ftx(rx, 131.5, "ON", 2.45), ftx(rx, 161.5, "OFF", 2.45));
   }
   // phones
-  s.push(ftx(526, 47.5, "PHONES", 2.8), `<circle cx="${f(FX(526))}" cy="${f(FY(72.5))}" r="${f(FL(12.5))}" fill="#0a0a0a" stroke="#333" stroke-width=".4"/>`,
+  s.push(ftx(526, 47.5, "PHONES", 3.1), `<circle cx="${f(FX(526))}" cy="${f(FY(72.5))}" r="${f(FL(12.5))}" fill="#0a0a0a" stroke="#333" stroke-width=".4"/>`,
     `<circle cx="${f(FX(526))}" cy="${f(FY(72.5))}" r="${f(FL(10))}" fill="none" stroke="url(#s11-gold)" stroke-width="${f(FL(3.2))}"/><circle cx="${f(FX(526))}" cy="${f(FY(72.5))}" r="${f(FL(6))}" fill="#000"/>`,
     fln(526, 92, 526, 114, "#bdbdbd", 0.45), `<circle cx="${f(FX(526))}" cy="${f(FY(131))}" r="${f(FL(7.5))}" fill="#0a0a0a" stroke="#3a3a3a" stroke-width=".4"/><circle cx="${f(FX(526))}" cy="${f(FY(131))}" r="${f(FL(3.8))}" fill="#000" stroke="#555" stroke-width=".3"/>`);
   return s.join("");
@@ -509,7 +509,7 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
               const y0 = row ? 484 : 428.5, l = c ? `FX${row + 1}|${i + 1}` : [["ECHO", "BACK|SPIN", "FLANGER"], ["REVERB", "VINYL|BRAKE", "PHASER"]][row][i];
               const [p, q] = l.split("|");
               return <SPush key={`${i}${row}`} {...key(x0, y0, x0 + 35.5, y0 + 27)} {...BLUE} size={c ? 2.6 : 2.5} aria={c ? `Software FX ${row + 1} slot ${i + 1}` : `Beat FX select ${l.replace("|", " ")}`}
-                label={q ? (c ? [<tspan key="a" x={X(x0 + 17.75)} dy={-1.6} fontSize={1.9}>{p}</tspan>, <tspan key="b" x={X(x0 + 17.75)} dy={3.4} fontSize={3.2}>{q}</tspan>] : two(x0, x0 + 35.5, p, q, 2.4)) : p}
+                label={q ? (c ? [<tspan key="a" x={X(x0 + 17.75)} dy={-1.6} fontSize={2.3}>{p}</tspan>, <tspan key="b" x={X(x0 + 17.75)} dy={3.5} fontSize={3.2}>{q}</tspan>] : two(x0, x0 + 35.5, p, q, 2.4)) : p}
                 {...(c ? soft : beat)} />;
             }))}
             <g role="slider" aria-label={`Channel ${c + 1} FX paddle`} aria-disabled="true" className="dead">
