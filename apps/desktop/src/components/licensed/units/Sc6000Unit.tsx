@@ -1,6 +1,557 @@
-// LICENSED SKIN placeholder — replaced by the measured redraw (compiled only with SUBMOTIF_LICENSED_SKINS=1).
-import { Label, Unit } from "../../rig/Svg";
-import type { PlayerProps } from "./common";
-export function Sc6000Unit({ n }: PlayerProps) {
-  return <Unit w={342} h={456} bg={`<rect width="342" height="456" rx="6" fill="#1b1c1e"/>`} label={`Deck ${n + 1}`} className="lic-unit"><Label x={171} y={228} size={12}>SC6000 PRIME</Label></Unit>;
+// LICENSED SKIN (compiled only with SUBMOTIF_LICENSED_SKINS=1). True-scale (mm) SC6000 PRIME media player top panel.
+// Geometry: measured from the user guide's "Top Panel" drawing (scaled to the 320 × 462 mm W × D from its technical
+// specifications); colours and finishes sampled from the official top-down product image. No manufacturer logos or
+// wordmarks are drawn (only the printed model name). Enabled controls drive the engine; controls SUBMOTIF cannot honour
+// (layers, Engine OS menus, media bays, streaming, slicer/sampler, stop time) stay drawn but disabled with the reason.
+import { ReactNode, useEffect, useRef, useState } from "react";
+import { api, CueInfo, errText, TrackDetail } from "../../../api";
+import { useApp } from "../../../ctx";
+import { Waveform } from "../../Waveform";
+import { Label, SFader, SJog, SKnob, SPush, SScreen, Unit } from "../../rig/Svg";
+import { NA, type PlayerProps } from "./common";
+
+const W = 320, H = 462;
+const JX = 160, JY = 298; // jog centre
+const LEG = "#d6d6d8", GREEN = "#22d873", BLUE = "#7d93ff";
+// Pad LED colours (as shown lit on the reference image, left to right).
+const PAD = ["#3a9be8", "#5f78f5", "#1fd3cf", "#f0465a", "#f7862a", "#f2d22a", "#a5e04a", "#22d47a"];
+const RANGES = [4, 8, 10, 20, 50]; // ±100 % is not offered: the host limits tempo to ±50 %
+const JUMPS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64];
+const SIZES = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32, 64]; // auto-loop sizes (beats)
+const PADSIZES = [1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16];
+const beatsTxt = (b: number) => (b >= 1 ? `${b}` : `1/${Math.round(1 / b)}`);
+
+// Unit-specific paints (ids prefixed sc6-).
+const BG = `<defs>
+<linearGradient id="sc6-body" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#3e3e41"/><stop offset=".22" stop-color="#2e2e31"/><stop offset=".62" stop-color="#1f1f21"/><stop offset="1" stop-color="#151517"/></linearGradient>
+<linearGradient id="sc6-shade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#000" stop-opacity=".05"/><stop offset=".5" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></linearGradient>
+<pattern id="sc6-brush" width="23" height="1.1" patternUnits="userSpaceOnUse"><rect width="23" height="1.1" fill="none"/><path d="M0 .3H14M9 .85H23" stroke="#fff" stroke-opacity=".06" stroke-width=".25"/></pattern>
+<linearGradient id="sc6-key" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#323235"/><stop offset="1" stop-color="#232325"/></linearGradient>
+<linearGradient id="sc6-pad" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2b2b2d"/><stop offset="1" stop-color="#1f1f21"/></linearGradient>
+<radialGradient id="sc6-rkey" cx="45%" cy="35%" r="70%"><stop stop-color="#38383b"/><stop offset="1" stop-color="#1d1d1f"/></radialGradient>
+<radialGradient id="sc6-knob" cx="40%" cy="32%" r="75%"><stop stop-color="#6a6a6d"/><stop offset=".55" stop-color="#3a3a3d"/><stop offset="1" stop-color="#1c1c1e"/></radialGradient>
+<radialGradient id="sc6-cap" cx="42%" cy="35%" r="70%"><stop stop-color="#4c4c4f"/><stop offset="1" stop-color="#202022"/></radialGradient>
+<radialGradient id="sc6-platter" cx="50%" cy="50%" r="50%"><stop offset=".4" stop-color="#222225"/><stop offset=".9" stop-color="#2d2d30"/><stop offset="1" stop-color="#232326"/></radialGradient>
+<linearGradient id="sc6-sheen" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff" stop-opacity=".02"/><stop offset=".25" stop-color="#fff" stop-opacity=".5"/><stop offset=".45" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<linearGradient id="sc6-fcap" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#3a3a3c"/><stop offset=".45" stop-color="#242426"/><stop offset=".55" stop-color="#2e2e30"/><stop offset="1" stop-color="#1c1c1e"/></linearGradient>
+<radialGradient id="sc6-art" cx="38%" cy="30%" r="80%"><stop stop-color="#bfe2ff"/><stop offset=".3" stop-color="#3f7fd8"/><stop offset=".7" stop-color="#1b3a86"/><stop offset="1" stop-color="#0b1838"/></radialGradient>
+<filter id="sc6-led" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation=".9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>`;
+
+const at = (r: number, a: number): [number, number] => [JX + r * Math.sin((a * Math.PI) / 180), JY - r * Math.cos((a * Math.PI) / 180)];
+
+/** Printed legend in a light box (the panel's SHIFT functions). */
+function Boxed({ x, y, w, children }: { x: number; y: number; w: number; children: ReactNode }) {
+  return (
+    <g style={{ pointerEvents: "none" }}>
+      <rect x={x - w / 2} y={y - 2.6} width={w} height={3.3} rx={0.5} fill="#c4c4c6" />
+      <text x={x} y={y - 0.05} fontSize={2.3} fontWeight={800} fill="#1c1c1e" textAnchor="middle">{children}</text>
+    </g>
+  );
 }
+const Screw = ({ x, y }: { x: number; y: number }) => <g><circle cx={x} cy={y} r={1.5} fill="#0c0c0d" /><circle cx={x} cy={y} r={0.9} fill="#2a2a2c" /></g>;
+
+/** Static, non-interactive artwork: body, screen bezel, frames, printed legends, jog well and skirt. */
+function Panel() {
+  return (
+    <g style={{ pointerEvents: "none" }}>
+      <rect x={0} y={0} width={W} height={H} rx={3} fill="url(#sc6-body)" stroke="#070708" strokeWidth={0.5} />
+      <rect x={0} y={0} width={W} height={H} rx={3} fill="url(#sc6-brush)" />
+      <rect x={0} y={0} width={W} height={H} rx={3} fill="url(#sc6-shade)" />
+      {/* side rails, screen-module seam, front edge */}
+      <path d="M2.6 3V459M317.4 3V459" stroke="#0b0b0c" strokeWidth={0.6} />
+      <path d="M1.4 3V459" stroke="#5a5a5d" strokeWidth={0.4} opacity={0.6} />
+      <path d="M3 181.6H317" stroke="#09090a" strokeWidth={0.9} />
+      <path d="M3 182.5H317" stroke="#4a4a4d" strokeWidth={0.3} opacity={0.6} />
+      <path d="M3 458.2H317" stroke="#0a0a0b" strokeWidth={0.6} />
+      <rect x={0.3} y={458.4} width={W - 0.6} height={3.4} rx={1.4} fill="#2c2c2f" />
+
+      {/* screen bezel and glass */}
+      <rect x={39.5} y={12} width={241.5} height={155} rx={3.2} fill="#1d1d1f" stroke="#4a4a4d" strokeWidth={0.5} />
+      <rect x={43.5} y={16} width={233.5} height={147} rx={1.6} fill="#0b0b0c" />
+      <rect x={40.4} y={12.9} width={239.7} height={153.2} rx={2.7} fill="none" stroke="#000" strokeWidth={0.5} />
+      <rect x={50.8} y={23.8} width={219.9} height={137.4} rx={0.6} fill="#000" stroke="#1a1a1b" strokeWidth={0.4} />
+      <text x={102.6} y={7.6} fontSize={3.2} fill="#cfcfd1" fontWeight={700}>⏻</text>
+      <path d="M106.8 6.9l1.1-1.8 1.1 1.8z" fill="#cfcfd1" />
+
+      {/* media indicators and left column legends */}
+      {[["USB", 11.8], ["SD", 21], ["LINK", 29.7]].map(([t, x]) => (
+        <g key={t as string}>
+          <circle cx={x as number} cy={8.7} r={1.15} fill="#141416" stroke="#5a5a5d" strokeWidth={0.3} />
+          <Label x={x as number} y={13.2} size={2} fill="#b8b8ba" weight={700}>{t}</Label>
+        </g>
+      ))}
+      <Label x={21} y={42} size={2.4} fill={LEG} weight={700}>MEDIA</Label>
+      <Label x={21} y={45.2} size={2.4} fill={LEG} weight={700}>EJECT</Label>
+      <Label x={21.6} y={76} size={2.3} fill={LEG} weight={700}>▬PREFERENCES</Label>
+      <Label x={21} y={79.4} size={2.3} fill={LEG} weight={700}>/UTILITY</Label>
+      {/* right column legends */}
+      <Label x={292.5} y={62.6} size={2.4} fill={LEG} weight={700}>BACK</Label>
+      <Label x={304} y={62.6} size={2.4} fill={LEG} weight={700}>FWD</Label>
+      <Label x={299.6} y={114.4} size={2.5} fill={LEG} weight={700}>SELECT / ZOOM</Label>
+      <Label x={290.2} y={118.4} size={2.1} fill="#bdbdbf" anchor="start" weight={700}>LOAD</Label>
+      <Label x={290.2} y={121.4} size={2.1} fill="#bdbdbf" anchor="start" weight={700}>INST. DOUBLES</Label>
+      <Label x={290.2} y={124.4} size={2.1} fill="#bdbdbf" anchor="start" weight={700}>GRID EDIT</Label>
+      <circle cx={287.6} cy={117.6} r={0.55} fill="#bdbdbf" />
+      <circle cx={286.6} cy={120.6} r={0.55} fill="#bdbdbf" /><circle cx={288.4} cy={120.6} r={0.55} fill="#bdbdbf" />
+      <rect x={286.2} y={123.3} width={2.6} height={0.6} fill="#bdbdbf" />
+
+      {/* deck: loop section */}
+      <Label x={27.5} y={192} size={2.5} fill={LEG} weight={700}>AUTO LOOP</Label>
+      <Boxed x={27.5} y={226} w={19}>LOOP MOVE</Boxed>
+      <rect x={11.5} y={231.6} width={32} height={12.8} rx={2.6} fill="#0f0f10" stroke="#3a3a3d" strokeWidth={0.45} />
+      <Label x={27.5} y={249} size={2.4} fill={LEG} weight={700}>MANUAL LOOP</Label>
+      <Boxed x={27} y={291.4} w={15.6}>REVERSE</Boxed>
+      <Label x={28.5} y={317.6} size={2.5} fill={LEG} weight={700}>TRACK SKIP</Label>
+      <rect x={10.5} y={319.6} width={36} height={18.4} rx={9.2} fill="#0f0f10" stroke="#3a3a3d" strokeWidth={0.45} />
+      <circle cx={14.2} cy={348.8} r={0.7} fill={LEG} />
+      <Label x={28.5} y={349.8} size={2.5} fill={LEG} weight={700}>BEAT JUMP</Label>
+      <rect x={10.5} y={351.4} width={36} height={18.8} rx={9.4} fill="#0f0f10" stroke="#3a3a3d" strokeWidth={0.45} />
+      <Boxed x={28.5} y={374.4} w={14.8}>SEARCH</Boxed>
+      {/* CUE / PLAY surrounds */}
+      <rect x={10} y={385.5} width={33} height={28.6} rx={2.6} fill="#0c0c0d" stroke="#3c3c3f" strokeWidth={0.5} />
+      <rect x={10} y={422.4} width={33} height={28.6} rx={2.6} fill="#0c0c0d" stroke="#3c3c3f" strokeWidth={0.5} />
+
+      {/* right column: wheel adjust, stop time, vinyl, sync, key lock */}
+      <Label x={244.2} y={190.4} size={2} fill="#bdbdbf" weight={700}>LIGHT</Label>
+      <Label x={262.8} y={190.4} size={2} fill="#bdbdbf" weight={700}>HEAVY</Label>
+      {[-60, -30, 0, 30, 60].map((a) => { const r = 7.8, x = 253 + r * Math.sin((a * Math.PI) / 180), y = 196 - r * Math.cos((a * Math.PI) / 180); return <circle key={a} cx={x} cy={y} r={0.4} fill="#bdbdbf" />; })}
+      <Label x={253} y={208.6} size={2.3} fill={LEG} weight={700}>WHEEL</Label>
+      <Label x={253} y={211.8} size={2.3} fill={LEG} weight={700}>ADJUST</Label>
+      <Label x={293} y={188} size={2.5} fill={LEG} weight={700}>STOP TIME</Label>
+      {[-135, -100, -65, -30, 0, 30, 65, 100, 135].map((a) => { const r = 7.9, x = 292.6 + r * Math.sin((a * Math.PI) / 180), y = 199 - r * Math.cos((a * Math.PI) / 180); return <circle key={a} cx={x} cy={y} r={0.4} fill="#bdbdbf" />; })}
+      <Label x={287.4} y={209.8} size={2} fill="#bdbdbf" weight={700}>FAST</Label>
+      <Label x={298.4} y={209.8} size={2} fill="#bdbdbf" weight={700}>SLOW</Label>
+      <rect x={277} y={214} width={35} height={22.8} rx={2.8} fill="#0f0f10" stroke="#3a3a3d" strokeWidth={0.5} />
+      <rect x={279} y={247.2} width={34} height={11.4} rx={2.2} fill="#0f0f10" stroke="#3a3a3d" strokeWidth={0.45} />
+      <Boxed x={285.4} y={263.2} w={8}>OFF</Boxed>
+      <Boxed x={294.7} y={288} w={11.6}>RESET</Boxed>
+
+      {/* tempo fader housing, scale and printed marks */}
+      <rect x={282.6} y={292.6} width={24.7} height={129.2} rx={3} fill="#0a0a0b" stroke="#2e2e31" strokeWidth={0.5} />
+      <rect x={284.5} y={295} width={20.9} height={124.5} rx={2} fill="#141416" stroke="#232325" strokeWidth={0.4} />
+      {Array.from({ length: 27 }, (_, i) => 307 + i * (101 / 26)).map((y, i) => {
+        const bold = i === 0 || i === 13 || i === 26;
+        return <path key={i} d={`M285.6 ${y}H293M297 ${y}H304.4`} stroke={bold ? "#d9d9db" : "#8c8c8f"} strokeWidth={bold ? 0.75 : 0.55} />;
+      })}
+      <rect x={293.7} y={301.8} width={2.6} height={111.6} rx={1} fill="#020202" />
+      <path d="M277 307V405" stroke="#8c8c8f" strokeWidth={0.45} />
+      <Label x={277} y={300.4} size={2.8} fill={LEG} weight={800}>−</Label>
+      <path d="M274.6 306.2L277 301.6L279.4 306.2Z" fill="#8c8c8f" />
+      <path d="M274.6 408.2L277 412.8L279.4 408.2Z" fill="#8c8c8f" />
+      <Label x={277} y={417.4} size={2.8} fill={LEG} weight={800}>+</Label>
+      <Label x={272} y={358.6} size={2.3} fill={LEG} weight={700}>0</Label>
+      <Label x={293.5} y={431.4} size={2.5} fill={LEG} weight={700}>PITCH BEND</Label>
+      <rect x={278} y={433.3} width={31} height={14.9} rx={2.4} fill="#0f0f10" stroke="#3a3a3d" strokeWidth={0.45} />
+      <Boxed x={293.5} y={452} w={12.6}>RANGE</Boxed>
+
+      {/* pads area legends, model name */}
+      <Label x={132} y={452.6} size={2.1} fill={LEG} weight={700}>SD</Label>
+      <path d="M130.9 454.2h2.2l-1.1 1.5z" fill={LEG} />
+      <Label x={187} y={452.6} size={2.1} fill={LEG} weight={700}>USB 1</Label>
+      <path d="M185.9 454.2h2.2l-1.1 1.5z" fill={LEG} />
+      <text x={245.6} y={406.6} fontSize={7.6} fontWeight={800} fill="none" stroke="#e2e2e4" strokeWidth={0.45} textAnchor="middle" letterSpacing={0.5}>SC6000</text>
+      <rect x={253.2} y={407.4} width={13} height={3.2} rx={0.4} fill="#cfcfd1" />
+      <text x={259.7} y={409.9} fontSize={2.3} fontWeight={800} fill="#1a1a1c" textAnchor="middle" letterSpacing={0.3}>PRIME</text>
+
+      {/* REV / FWD arrows beside the jog */}
+      {[-1, 1].map((s) => {
+        const [x0, y0] = at(115, s * 108), [x1, y1] = at(115, s * 130);
+        return <g key={s}>
+          <path d={`M${x0} ${y0}A115 115 0 0 ${s > 0 ? 1 : 0} ${x1} ${y1}`} stroke="#c8c8ca" strokeWidth={0.6} fill="none" />
+          <path d={`M${x1} ${y1}l${s > 0 ? -3.4 : 3.4} -0.6l${s > 0 ? 1.2 : -1.2} -2.4z`} fill="#c8c8ca" />
+        </g>;
+      })}
+      <Label x={66.6} y={374.4} size={2.5} fill={LEG} weight={800}>−</Label>
+      <Label x={66.6} y={377.8} size={2.3} fill={LEG} weight={700}>REV</Label>
+      <Label x={253.4} y={374.4} size={2.5} fill={LEG} weight={800}>+</Label>
+      <Label x={253.4} y={377.8} size={2.3} fill={LEG} weight={700}>FWD</Label>
+
+      {/* screws */}
+      {[[4.6, 44], [4.6, 168], [315.4, 44], [315.4, 168], [6.9, 189], [6.9, 276], [55, 240], [6.9, 374], [55, 353], [89, 190], [231, 190], [265, 240], [314, 330], [270, 394], [104, 402]].map(([x, y]) => <Screw key={`${x},${y}`} x={x} y={y} />)}
+
+      {/* jog well and turbine skirt */}
+      <circle cx={JX} cy={JY} r={110.8} fill="#060607" stroke="#2c2c2f" strokeWidth={0.6} />
+      <circle cx={JX} cy={JY} r={108.8} fill="#141416" stroke="#000" strokeWidth={0.5} />
+    </g>
+  );
+}
+
+/** Platter, LED ring and the centre platter display, drawn above SJog (pointer-transparent). */
+function JogFace({ rot, art, loop, touch }: { rot: number; art: boolean; loop: string | null; touch: boolean }) {
+  const ticks = 60, gap = Math.round(((rot % 360) + 360) % 360 / 6), fins = 44;
+  return (
+    <g style={{ pointerEvents: "none" }}>
+      {/* turbine skirt (static) */}
+      <circle cx={JX} cy={JY} r={104} fill="none" stroke="#101012" strokeWidth={9.6} />
+      {Array.from({ length: fins }, (_, i) => {
+        const a = (i * 360) / fins;
+        const p = [at(99, a), at(108.4, a + 3.4), at(108.4, a + 7.2), at(99, a + 4.6)];
+        const lit = Math.max(0, Math.cos(((a - 320) * Math.PI) / 180)); // light from the upper left, as in the reference
+        const v = Math.round(22 + lit * 16 + (i % 2) * 4);
+        return <path key={i} d={`M${p.map((q) => q.join(" ")).join("L")}Z`} fill={`rgb(${v},${v},${v + 2})`} stroke="#0a0a0b" strokeWidth={0.35} />;
+      })}
+      <circle cx={JX} cy={JY} r={99} fill="none" stroke="#08080a" strokeWidth={1} />
+      <circle cx={JX} cy={JY} r={97.9} fill="none" stroke="#4a5cff" strokeWidth={3.2} opacity={0.7} filter="url(#sc6-led)" />
+      <circle cx={JX} cy={JY} r={97.9} fill="none" stroke={touch ? "#ffffff" : "#c4ceff"} strokeWidth={1.2} />
+      <circle cx={JX} cy={JY} r={97} fill="url(#sc6-platter)" />
+      {Array.from({ length: 26 }, (_, i) => <circle key={i} cx={JX} cy={JY} r={42 + i * 2.1} fill="none" stroke="#000" strokeWidth={0.35} opacity={0.35} />)}
+      {/* brushed reflections (static light, as in the reference image) */}
+      <path d={`M${JX} ${JY}L${at(96.6, 286).join(" ")}A96.6 96.6 0 0 1 ${at(96.6, 352).join(" ")}Z`} fill="url(#sc6-sheen)" opacity={0.95} />
+      <path d={`M${JX} ${JY}L${at(96.6, 106).join(" ")}A96.6 96.6 0 0 1 ${at(96.6, 172).join(" ")}Z`} fill="url(#sc6-sheen)" opacity={0.35} />
+      <circle cx={JX} cy={JY} r={97} fill="none" stroke="#3a3a3d" strokeWidth={0.5} />
+      {/* centre platter display */}
+      <circle cx={JX} cy={JY} r={39.3} fill="#121214" stroke="#4a4a4d" strokeWidth={0.4} />
+      <circle cx={JX} cy={JY} r={30.4} fill="#060607" />
+      <circle cx={JX} cy={JY} r={22.2} fill="none" stroke="#7a7a7d" strokeWidth={2.2} />
+      <circle cx={JX} cy={JY} r={21} fill="#000" />
+      {Array.from({ length: ticks }, (_, i) => {
+        if (Math.abs(i - gap) <= 1 || Math.abs(i - gap) >= ticks - 1) return null;
+        const a = (i * 360) / ticks, [x0, y0] = at(14.8, a), [x1, y1] = at(19.6, a);
+        return <path key={i} d={`M${x0} ${y0}L${x1} ${y1}`} stroke="#f2f2f2" strokeWidth={1.25} />;
+      })}
+      <circle cx={JX} cy={JY} r={14.1} fill={art ? "url(#sc6-art)" : "#050506"} />
+      {loop && <><circle cx={JX} cy={JY} r={6.4} fill="#000" opacity={0.7} /><text x={JX} y={JY + 1.6} fontSize={4.6} fontWeight={800} fill="#ffffff" textAnchor="middle">{loop}</text></>}
+    </g>
+  );
+}
+
+/** Knurled grip of a metal encoder, drawn over its SKnob (pointer-transparent). */
+const Knurl = ({ cx, cy, r0, r1 }: { cx: number; cy: number; r0: number; r1: number }) => (
+  <g style={{ pointerEvents: "none" }}>
+    <circle cx={cx} cy={cy} r={(r0 + r1) / 2} fill="none" stroke="#8e8e91" strokeWidth={r1 - r0} opacity={0.85} />
+    {Array.from({ length: 30 }, (_, i) => { const a = (i * Math.PI) / 15, c = Math.cos(a), s = Math.sin(a); return <path key={i} d={`M${cx + c * r0} ${cy + s * r0}L${cx + c * r1} ${cy + s * r1}`} stroke="#3a3a3d" strokeWidth={0.5} />; })}
+    <circle cx={cx} cy={cy} r={r1} fill="none" stroke="#1a1a1c" strokeWidth={0.4} />
+  </g>
+);
+
+const rem = (s: number) => { const t = Math.max(0, s); const m = Math.floor(t / 60), x = t - m * 60; return `${String(m).padStart(2, "0")}:${x.toFixed(1).padStart(4, "0")}`; };
+
+export function Sc6000Unit({ n, d, tr, color }: PlayerProps) {
+  const { notify, go } = useApp() as any;
+  const [detail, setDetail] = useState<TrackDetail | null>(null);
+  const [shift, setShift] = useState(false); // SHIFT latched: the next press uses its shifted (boxed) function
+  const [quantize, setQuantize] = useState(true);
+  const [range, setRange] = useState(8);
+  const [jump, setJump] = useState(4);
+  const [vinyl, setVinyl] = useState(true);
+  const [wheel, setWheel] = useState(0.5);
+  const [zoom, setZoom] = useState(8);
+  const [mode, setMode] = useState<"hotcue" | "loop" | "roll">("hotcue");
+  const [bank, setBank] = useState(0); // pad-size bank (PARAMETER ◀ / ▶) for AUTO LOOP and ROLL
+  const [auto, setAuto] = useState(SIZES.indexOf(16));
+  const [loopIn, setLoopIn] = useState<number | null>(null);
+  const [roll, setRoll] = useState<number | null>(null);
+  const [censor, setCensor] = useState(false);
+  const [touch, setTouch] = useState(false);
+  const owns = useRef({ censor: false, roll: false });
+  const search = useRef(false);
+  const [local, setLocal] = useState<{ v: number; at: number } | null>(null);
+  const reload = () => { if (d?.asset_id) api.trackDetail(d.asset_id).then(setDetail).catch(() => setDetail(null)); else setDetail(null); };
+  useEffect(() => { reload(); setLoopIn(null); }, [d?.asset_id]);
+  const has = !!d?.has_track;
+  const sr = detail?.sample_rate ?? 44100;
+  const pos = d?.position_frames ?? 0;
+  const g = detail?.grid;
+  const fpb = g?.frames_per_beat ?? (d?.bpm ? (sr * 60) / d.bpm : sr / 2);
+  const snap = (f: number) => {
+    if (!quantize || !g?.beats?.length) return f;
+    let best = g.beats[0];
+    for (const b of g.beats) if (Math.abs(b - f) < Math.abs(best - f)) best = b;
+    return best;
+  };
+  const pitch = local && Date.now() - local.at < 500 ? local.v : d ? (d.rate - 1) * 100 : 0;
+  const setPitch = (x: number) => { setLocal({ v: x, at: Date.now() }); tr(n, { action: "rate", rate: 1 + x / 100 }); };
+  const cues = detail?.cues ?? [];
+  const hot: (CueInfo | undefined)[] = Array.from({ length: 8 }, (_, i) => cues.find((c) => c.hotcue_slot === i));
+  const sh = (e?: { shiftKey?: boolean }) => shift || !!e?.shiftKey;
+  const used = () => setShift(false);
+  const dead = (why: string) => ({ disabled: true, title: NA(why) });
+
+  const hotPad = async (i: number, del: boolean) => {
+    if (!d?.asset_id) return;
+    const c = hot[i];
+    try {
+      if (c && del) { await api.deleteCue(c.id); used(); reload(); }
+      else if (c) tr(n, { action: "seek", frame: c.frame });
+      else { await api.setHotcue(d.asset_id, i, snap(pos)); reload(); }
+    } catch (e) { notify(errText(e), "err"); }
+  };
+  const padSize = (i: number) => PADSIZES[i] * Math.pow(2, bank);
+  const loopLen = d && d.loop_end_s > d.loop_start_s ? (d.loop_end_s - d.loop_start_s) * sr : 0;
+  const loopBeats = loopLen ? loopLen / fpb : 0;
+  const autoLoop = (beats: number) => {
+    if (!d) return;
+    if (d.loop_active && Math.abs(loopBeats - beats) < 0.01) { tr(n, { action: "loop_exit" }); return; }
+    tr(n, { action: "loop", beats });
+  };
+  const rollDown = (i: number) => {
+    if (!has || !d) return;
+    owns.current.roll = !d.slip;
+    if (!d.slip) tr(n, { action: "slip", on: true });
+    tr(n, { action: "loop", beats: padSize(i) });
+    setRoll(i);
+  };
+  const rollUp = () => {
+    if (roll == null) return;
+    tr(n, { action: "loop_exit" });
+    if (owns.current.roll) tr(n, { action: "slip", on: false });
+    owns.current.roll = false;
+    setRoll(null);
+  };
+  // AUTO LOOP encoder: turn = loop size (resizes an active loop); SHIFT + turn = LOOP MOVE by one beat per step.
+  const turnAuto = (x: number) => {
+    const k = Math.max(0, Math.min(SIZES.length - 1, Math.round(x)));
+    const step = k - auto;
+    if (!step) return;
+    if (sh() && d?.loop_active && loopLen) {
+      const a = d.loop_start_s * sr + step * fpb;
+      if (a >= 0 && a + loopLen < d.duration_s * sr) tr(n, { action: "loop_set", start: a, end: a + loopLen });
+      return;
+    }
+    setAuto(k);
+    if (d?.loop_active && loopLen) {
+      const a = d.loop_start_s * sr, len = loopLen * Math.pow(2, step);
+      if (len > sr * 0.005 && a + len < d.duration_s * sr) tr(n, { action: "loop_set", start: a, end: a + len });
+    }
+  };
+  // CENSOR: hold = reverse while the timeline continues (slip); SHIFT + CENSOR = latched REVERSE.
+  const censorDown = () => {
+    if (!has || !d) return;
+    if (sh()) { tr(n, { action: "reverse", on: !d.reverse }); used(); return; }
+    owns.current.censor = !d.slip;
+    if (!d.slip) tr(n, { action: "slip", on: true });
+    tr(n, { action: "reverse", on: true });
+    setCensor(true);
+  };
+  const censorUp = () => {
+    if (!censor) return;
+    tr(n, { action: "reverse", on: false });
+    if (owns.current.censor) tr(n, { action: "slip", on: false });
+    owns.current.censor = false;
+    setCensor(false);
+  };
+  const searchDown = (dir: 1 | -1) => { search.current = true; tr(n, { action: "scratch", touch: true, speed: 4 * dir }); used(); };
+  const searchUp = () => { if (search.current) { search.current = false; tr(n, { action: "scratch", touch: false, speed: 0 }); } };
+  const atCue = has && Math.abs((d?.position_s ?? 0) - (d?.cue_s ?? -1)) < 0.02;
+  const cueSkip = useRef(false);
+  const zeroLit = Math.abs(pitch) < 0.005;
+  const rot = ((d?.position_s ?? 0) * 200) % 360;
+  const beatNo = d?.grid_valid ? ((Math.floor(d.beat) % 4) + 4) % 4 : null;
+  const barsLeft = d?.grid_valid && d.bpm ? Math.ceil((((d.duration_s - d.position_s) * d.bpm) / 60 / 4)) : null;
+  const bpmNow = d?.bpm ? (d.bpm * (d.rate || 1)).toFixed(1) : "—";
+  const loopTxt = d?.loop_active && loopBeats ? beatsTxt(Math.round(loopBeats * 32) / 32) : null;
+
+  // Rectangular rubber key in the reference finish.
+  const key = (x: number, y: number, w: number, h: number, label: ReactNode, extra: Record<string, any> = {}) =>
+    <SPush key={`${x},${y}`} x={x} y={y} w={w} h={h} rx={1.3} label={label} size={2.4} fill="url(#sc6-key)" ring="#060607" ringWidth={0.5} textColor="#d8d8da" color="#4a4a4e" litText="#ffffff" {...extra} />;
+  // Round rubber key.
+  const rk = (cx: number, cy: number, r: number, label: ReactNode, extra: Record<string, any> = {}) =>
+    <SPush key={`${cx},${cy}`} cx={cx} cy={cy} r={r} label={label} size={2.3} fill="url(#sc6-rkey)" ring="#060607" ringWidth={0.6} textColor="#e2e2e4" color="#4a4a4e" litText="#ffffff" {...extra} />;
+  const modeKey = (x: number, l: string, m: "hotcue" | "loop" | "roll", extra: Record<string, any> = {}) =>
+    key(x, 415, 22.4, 10, l, { size: 2.5, aria: `${l} pad mode`, lit: mode === m, color: "#2e3140", litText: "#8fd0ff", textColor: "#cfcfd1", onClick: () => { setMode(m); setBank(0); }, ...extra });
+
+  return (
+    <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { const id = e.dataTransfer.getData("text/submotif-asset"); if (id) api.loadDeck(n, id).catch((x) => notify(errText(x), "err")); }}>
+      <Unit w={W} h={H} bg={BG} label={`Deck ${n + 1}`} className="lic-unit">
+        <Panel />
+
+        {/* screen-module controls (left) */}
+        {rk(21, 32, 6.2, "⏏", { size: 4, aria: "Media eject", ...dead("USB/SD media — tracks come from the Library") })}
+        {rk(21, 65.5, 6.2, "VIEW", { size: 2.2, aria: "View (Library view)", onClick: () => go?.("library") })}
+        {key(11.8, 86.4, 21.6, 13.1, "SOURCE", { size: 2.6, textColor: GREEN, aria: "Source", ...dead("media sources, network players and streaming services (Engine OS) — tracks come from the Library") })}
+        {key(11.8, 114.5, 21.6, 13.1, "SHORTCUTS", { size: 2.4, textColor: GREEN, aria: "Shortcuts", ...dead("Engine OS Control Center and settings menus") })}
+        {rk(21, 149.3, 6.2, "LAYER", { size: 2.1, textColor: BLUE, aria: "Layer", ...dead("dual-layer playback — each SUBMOTIF deck is one unit") })}
+        {/* media bays on the front edge */}
+        <rect x={122} y={455.6} width={20} height={2.6} fill="transparent"><title>{NA("SD card bay — tracks come from the Library")}</title></rect>
+        <rect x={177} y={455.6} width={20} height={2.6} fill="transparent"><title>{NA("USB bay — tracks come from the Library")}</title></rect>
+
+        {/* touch screen (performance view) */}
+        <SScreen x={51.2} y={24.2} w={219.1} h={136.6}>
+          <div style={{ display: "flex", flexDirection: "column", height: "100%", fontSize: 3.4, color: "#e8eaec", background: "#050505", boxSizing: "border-box", padding: "1px 1.6px", gap: 1.2 }}>
+            {/* toolbar */}
+            <div style={{ display: "flex", alignItems: "center", gap: 4, height: 6.4, color: "#c3c6ca", fontSize: 3.2 }}>
+              <button type="button" onClick={() => go?.("library")} aria-label="Browse library" style={sbtn}>▮ Browse</button>
+              <button type="button" onClick={() => go?.("library")} aria-label="Search library" style={sbtn}>⌕ Search</button>
+              <span style={{ flex: 1, display: "flex", justifyContent: "center" }}><i style={{ width: 12, height: 0.8, background: "#3a3d41", borderRadius: 0.4 }} /></span>
+              <button type="button" onClick={() => setQuantize((q) => !q)} aria-label="Quantize" aria-pressed={quantize}
+                style={{ ...sbtn, padding: "0 1.4px", borderRadius: 0.6, background: quantize ? "#22c55e" : "#2a2d31", color: quantize ? "#000" : "#c3c6ca", fontWeight: 700 }}>QUANTIZE</button>
+            </div>
+            {/* deck header */}
+            <div style={{ display: "flex", alignItems: "center", gap: 2.4, height: 12, background: "#16181b", padding: "0 1.6px", borderRadius: 0.6 }}>
+              <span style={{ width: 9, height: 8.4, border: `0.5px solid ${color}`, color, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 4.4, fontWeight: 600, boxSizing: "border-box" }}>{n + 1}A</span>
+              <span style={{ fontSize: 4.6, color: "#c3c6ca" }}>♫</span>
+              <div style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: 1, lineHeight: 1.15 }}>
+                <b style={{ fontSize: 4.4, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{d?.title ?? "No track loaded"}</b>
+                <span style={{ fontSize: 3.4, color: "#9aa0a6", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{has ? detail?.summary?.artist ?? "" : "Drag a track here or load one from the Library"}</span>
+              </div>
+              <span style={{ fontSize: 4.6 }}>{d?.bpm ? Math.round(d.bpm) : ""}</span>
+              <span style={{ fontSize: 4.6, color: "#f59a2a", textDecoration: "underline" }}>{detail?.summary?.camelot ?? ""}</span>
+            </div>
+            {/* info row: loop size, bars, remaining time, sync, BPM, pitch */}
+            <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 17, padding: "0 1px" }}>
+              <span style={{ fontSize: 4, color: "#c3c6ca", alignSelf: "center", marginTop: 6 }} title="Auto loop size">⟲ {beatsTxt(SIZES[auto])}</span>
+              <span style={{ flex: 1 }} />
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", lineHeight: 1 }}>
+                <span style={{ display: "flex", gap: 0.8, alignItems: "center", fontSize: 2.6, color: "#22c55e" }}>
+                  {[0, 1, 2, 3].map((b) => <i key={b} style={{ width: 4.6, height: 2, background: beatNo === b ? (b === 0 ? "#22c55e" : "#f4f6f8") : "#2c3034" }} />)}
+                  <span style={{ marginLeft: 1 }}>{barsLeft != null ? `${barsLeft} BARS` : ""}</span>
+                </span>
+                <span style={{ fontSize: 9.4, fontWeight: 300, marginTop: 0.6 }}>{has ? `-${rem((d?.duration_s ?? 0) - (d?.position_s ?? 0))}` : "--:--.-"}</span>
+              </div>
+              <span style={{ width: 6, height: 6, borderRadius: "50%", border: `0.6px solid ${d?.sync ? "#22c55e" : "#5a5e63"}`, color: d?.sync ? "#22c55e" : "#5a5e63", fontSize: 3.2, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 2 }}
+                title={d?.is_master ? "Sync lead" : d?.sync ? "Synced" : "Sync off"}>{d?.is_master ? "★" : "⟳"}</span>
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", lineHeight: 1, minWidth: 30 }}>
+                <span style={{ fontSize: 9.4, fontWeight: 300 }}>{bpmNow}</span>
+                <span style={{ fontSize: 3.4, color: "#c3c6ca", marginTop: 0.6 }}>{`${pitch >= 0 ? "+" : "−"}${Math.abs(pitch).toFixed(2)}%`}<span style={{ marginLeft: 3 }}>±{range}</span>{d?.keylock && <b style={{ marginLeft: 2, color: "#22c55e" }}>♪</b>}</span>
+              </div>
+            </div>
+            {/* flags */}
+            <div style={{ display: "flex", gap: 1.6, height: 3.4, fontSize: 2.6, fontWeight: 700 }}>
+              {d?.is_master && <span style={{ ...flag, background: "#3a5ad8" }}>SYNC LEAD</span>}
+              {d?.slip && <span style={{ ...flag, background: d.slip_active ? "#f0465a" : "#5a2028" }}>SLIP</span>}
+              {d?.reverse && <span style={{ ...flag, background: "#f7862a" }}>REVERSE</span>}
+              {d?.loop_active && <span style={{ ...flag, background: "#22c55e", color: "#000" }}>LOOP {loopTxt}</span>}
+              {!vinyl && <span style={{ ...flag, background: "#2a2d31" }}>VINYL OFF</span>}
+              <span style={{ flex: 1 }} />
+              <span role="button" tabIndex={0} style={{ ...flag, background: "#2a2d31", cursor: "pointer" }} aria-label={`Beat jump size ${beatsTxt(jump)}`} title="Beat jump size (click to change)"
+                onClick={() => setJump((j) => JUMPS[(JUMPS.indexOf(j) + 1) % JUMPS.length])}
+                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setJump((j) => JUMPS[(JUMPS.indexOf(j) + 1) % JUMPS.length]); } }}>BEAT JUMP {beatsTxt(jump)}</span>
+            </div>
+            <Waveform label={`Deck ${n + 1} waveform`} placeholder={has ? undefined : " "} wf={detail?.waveform ?? null} height={56} resolution={4} beats={g?.beats} beatInBar={g?.beat_in_bar}
+              cues={detail?.cues} frames={detail?.frames ?? undefined} position={pos} view={[pos - fpb * zoom, pos + fpb * zoom]} />
+            {/* pad strip: hot cues, or the loop/roll sizes of the pads */}
+            <div style={{ display: "flex", gap: 1, height: 4.8, fontSize: 2.6, color: "#c3c6ca" }}>
+              {Array.from({ length: 8 }, (_, i) => (
+                <span key={i} style={{ flex: 1, textAlign: "center", borderBottom: `0.6px solid ${mode === "hotcue" ? (hot[i] ? PAD[i] : "#2c3034") : "#3a5ad8"}`, lineHeight: "4px", whiteSpace: "nowrap", overflow: "hidden" }}>
+                  {mode === "hotcue" ? (hot[i]?.label ?? `Cue ${i + 1}`) : `${mode === "roll" ? "Roll" : "Loop"} ${beatsTxt(padSize(i))}`}
+                </span>
+              ))}
+            </div>
+            <Waveform label={`Deck ${n + 1} overview`} placeholder={has ? undefined : "No track"} wf={detail?.waveform ?? null} height={15} resolution={4}
+              frames={detail?.frames ?? undefined} position={pos} cues={detail?.cues} onSeek={(f) => tr(n, { action: "seek", frame: f })} />
+          </div>
+        </SScreen>
+
+        {/* screen-module controls (right): BACK, FWD, SELECT/ZOOM */}
+        {key(287.5, 65.6, 10, 15, "", { aria: "Back (Library view)", onClick: () => go?.("library") })}
+        {key(299, 65.6, 10, 15, "", { aria: "Forward (Library view)", onClick: () => go?.("library") })}
+        <circle cx={299.8} cy={96.9} r={12.4} fill="#0d0d0e" stroke="#2a2a2c" strokeWidth={0.5} style={{ pointerEvents: "none" }} />
+        <circle cx={299.8} cy={96.9} r={10.8} fill="none" stroke="#e8e8ea" strokeWidth={2.2} style={{ pointerEvents: "none" }} />
+        <SKnob x={299.8} y={96.9} r={9.4} aria="Select / zoom (waveform zoom)" value={zoom} min={2} max={32} def={8} onChange={(x) => setZoom(Math.round(x))}
+          format={(x) => `zoom ${Math.round(x)} beats`} skirt="#1a1a1c" ring="#0a0a0b" tick="none" face="url(#sc6-knob)" capFill="url(#sc6-cap)" capScale={1.05} pointer="#d0d0d2" />
+        <Knurl cx={299.8} cy={96.9} r0={7} r1={9.1} />
+
+        {/* AUTO LOOP encoder (turn: size / SHIFT: loop move) with push (loop on/off) */}
+        <circle cx={27.9} cy={208.4} r={11.3} fill="none" stroke="#e8e8ea" strokeWidth={2} style={{ pointerEvents: "none" }} />
+        <SKnob x={27.9} y={208.4} r={10} aria="Auto loop size (SHIFT: loop move)" value={auto} min={0} max={SIZES.length - 1} def={SIZES.indexOf(16)} onChange={turnAuto}
+          format={(x) => `${beatsTxt(SIZES[Math.round(x)])} beats`} skirt="#121214" ring="#0a0a0b" tick="none" face="url(#sc6-knob)" capFill="url(#sc6-cap)" capScale={1.05} pointer="none" />
+        <Knurl cx={27.9} cy={208.4} r0={7.4} r1={9.7} />
+        {rk(27.9, 208.4, 5.4, "", { aria: "Auto loop on/off", fill: "url(#sc6-cap)", ring: "#1a1a1c", disabled: !d?.grid_valid, lit: d?.loop_active, color: "#3a4a3a",
+          onClick: () => (d?.loop_active ? tr(n, { action: "loop_exit" }) : tr(n, { action: "loop", beats: SIZES[auto] })) })}
+        {key(13, 233, 12.5, 10, "IN", { aria: "Loop in", disabled: !has, lit: loopIn != null && !d?.loop_active, color: "#3a3d4a", onClick: () => setLoopIn(snap(pos)) })}
+        {key(29, 233, 12.5, 10, "OUT", { aria: "Loop out", disabled: !has || (loopIn == null && !d?.loop_active), lit: d?.loop_active, color: "#3a3d4a", onClick: () => {
+          if (!d) return;
+          const end = snap(pos), start = loopIn ?? d.loop_start_s * sr;
+          if (end > start + 16) tr(n, { action: "loop_set", start, end });
+          setLoopIn(null);
+        } })}
+
+        {key(16, 273.7, 22, 13.5, "CENSOR", { size: 2.5, textColor: GREEN, aria: "Censor (hold; SHIFT: reverse)", disabled: !has, lit: censor || d?.reverse, color: "#1d4a30", litText: "#9cffc6", onDown: censorDown, onUp: censorUp })}
+
+        {/* TRACK SKIP and BEAT JUMP pairs */}
+        {rk(19.6, 328.8, 7, "|◀◀", { size: 3.2, textColor: "#ffffff", aria: "Previous track (restart; SHIFT: search back)", disabled: !has,
+          onDown: () => (sh() ? searchDown(-1) : tr(n, { action: "seek", frame: 0 })), onUp: searchUp })}
+        {rk(37.4, 328.8, 7, "▶▶|", { size: 3.2, textColor: "#ffffff", aria: "Next track (SHIFT: search forward)", ...(has && shift ? { onDown: () => searchDown(1), onUp: searchUp } : dead("next track — load tracks from the Library (SHIFT + ▶▶| searches)")) })}
+        {rk(19.6, 360.8, 7, "↶", { size: 5, textColor: "#ffffff", aria: `Beat jump back ${beatsTxt(jump)} (SHIFT: search back)`, disabled: !d?.grid_valid && !shift,
+          onDown: () => (sh() ? searchDown(-1) : tr(n, { action: "beat_jump", beats: -jump })), onUp: searchUp })}
+        {rk(37.4, 360.8, 7, "↷", { size: 5, textColor: "#ffffff", aria: `Beat jump forward ${beatsTxt(jump)} (SHIFT: search forward)`, disabled: !d?.grid_valid && !shift,
+          onDown: () => (sh() ? searchDown(1) : tr(n, { action: "beat_jump", beats: jump })), onUp: searchUp })}
+
+        {/* CUE and PLAY/PAUSE with their LED frames */}
+        {key(13, 389, 26.5, 21.5, "CUE", { size: 3.6, aria: "Cue (SHIFT: set cue)", disabled: !has, fill: "#29292b", color: "#3a3a3d",
+          onDown: () => { if (sh()) { cueSkip.current = true; tr(n, { action: "set_cue", frame: snap(pos) }); used(); } else tr(n, { action: "cue_down" }); },
+          onUp: () => { if (cueSkip.current) cueSkip.current = false; else tr(n, { action: "cue_up" }); } })}
+        <rect x={14.4} y={390.4} width={23.7} height={18.7} rx={0.8} fill="none" stroke={atCue && !d?.playing ? "#f2f2f2" : "#8a8a8c"} strokeWidth={0.55} style={{ pointerEvents: "none" }} />
+        {key(13, 426, 26.5, 21.5, "▶/❚❚", { size: 3.6, textColor: GREEN, aria: d?.playing ? "Pause" : "Play (SHIFT: stutter from cue)", disabled: !has, fill: "#29292b", color: "#22392c", litText: "#a8ffcc",
+          lit: d?.playing, onClick: (e: React.MouseEvent) => {
+            if (!d) return;
+            if (sh(e)) { tr(n, { action: "seek", frame: d.cue_s * sr }); tr(n, { action: "play", quantize: false }); used(); return; }
+            tr(n, d.playing ? { action: "pause" } : { action: "play", quantize });
+          } })}
+        <rect x={14.4} y={427.4} width={23.7} height={18.7} rx={0.8} fill="none" stroke={d?.playing ? "#2bf08a" : "#1d6a3e"} strokeWidth={0.6} filter={d?.playing ? "url(#sc6-led)" : undefined}
+          style={{ pointerEvents: "none", animation: has && !d?.playing ? "hw-blink-flag 1s steps(2, start) infinite" : undefined }} />
+
+        {/* jog: SJog handles touch (platter top = scratch in VINYL, edge = bend); platter and display drawn above */}
+        <g onPointerDown={() => has && setTouch(true)} onPointerUp={() => setTouch(false)} onPointerCancel={() => setTouch(false)}>
+          <SJog cx={JX} cy={JY} r={108.5} innerR={39} n={n} d={d} tr={tr} vinyl={vinyl} sensitivity={1.5 - wheel} color={color} />
+        </g>
+        <JogFace rot={rot} art={has} loop={loopTxt} touch={touch} />
+
+        {/* WHEEL ADJUST, STOP TIME */}
+        <SKnob x={253} y={196} r={5.6} aria="Wheel adjust (jog sensitivity)" value={wheel} min={0} max={1} def={0.5} onChange={setWheel} format={(x) => (x < 0.33 ? "light" : x > 0.66 ? "heavy" : "normal")}
+          skirt="#141416" ring="#0a0a0b" tick="none" face="url(#sc6-knob)" capFill="#2a2a2c" pointer="#e8e8ea" />
+        <SKnob x={292.6} y={199} r={5.8} aria="Stop time" value={0.5} min={0} max={1} def={0.5} disabled title={NA("stop (brake) time — playback stops immediately")}
+          skirt="#141416" ring="#0a0a0b" tick="none" face="url(#sc6-knob)" capFill="#2a2a2c" pointer="#e8e8ea" />
+
+        {key(281.5, 218, 26, 15, "VINYL", { size: 2.6, textColor: "#5a6cc8", aria: "Vinyl (platter scratch mode)", lit: vinyl, color: "#1e2650", litText: BLUE, onClick: () => setVinyl((v) => !v) })}
+        {key(280.5, 248.6, 13, 8.8, "SYNC", { size: 2.3, aria: "Sync (SHIFT: sync off)", disabled: !has, lit: d?.sync, color: "#1d4a30", litText: "#9cffc6",
+          onClick: (e: React.MouseEvent) => { if (sh(e)) { tr(n, { action: "sync", on: false }); used(); } else tr(n, { action: "sync", on: !d?.sync }); } })}
+        {key(297, 248.6, 13.5, 8.8, "MASTER", { size: 2.1, aria: "Master (tempo lead)", disabled: !has, lit: d?.is_master, color: "#4a3208", litText: "#ffbe3a", onClick: () => tr(n, { action: "master" }) })}
+        {key(288.4, 274, 12.6, 9.2, "♪", { size: 4.2, textColor: "#5a8a6c", aria: "Key lock", disabled: !has, lit: d?.keylock, color: "#173a26", litText: GREEN,
+          title: "KEY LOCK (SHIFT + RESET resets key shift: not available in SUBMOTIF)", onClick: () => tr(n, { action: "keylock", on: !d?.keylock }) })}
+
+        {/* pitch fader */}
+        <rect x={274} y={356.2} width={6} height={2.5} rx={0.4} fill={zeroLit ? "#f4f4f6" : "#141416"} stroke="#8c8c8f" strokeWidth={0.35} style={{ pointerEvents: "none" }} />
+        <SFader x={293.7} y={307} w={2.6} h={101} aria={`Deck ${n + 1} pitch`} value={Math.max(-range, Math.min(range, pitch))} min={-range} max={range} def={0} invert centerDetent
+          onChange={has && !d?.sync ? setPitch : undefined} format={(x) => `${x >= 0 ? "+" : ""}${x.toFixed(2)} percent`} capw={19.6} caph={22} tickSide="none"
+          capFill="url(#sc6-fcap)" capLine="#f2f2f4" slotFill="#020202" />
+        <g style={{ pointerEvents: "none" }} transform={`translate(0 ${307 + ((Math.max(-range, Math.min(range, pitch)) + range) / (2 * range)) * 101})`}>
+          {[-9.6, -8.2, -6.8, -5.4, -4, 4, 5.4, 6.8, 8.2, 9.6].map((y) => <path key={y} d={`M286.4 ${y}H303.6`} stroke="#0c0c0d" strokeWidth={0.55} />)}
+        </g>
+        {key(280, 435, 12, 11.2, "−", { size: 4.2, aria: "Pitch bend down (SHIFT: range)", disabled: !has,
+          onDown: () => { if (sh()) { setRange((r) => RANGES[Math.max(0, RANGES.indexOf(r) - 1)]); used(); } else tr(n, { action: "nudge", amount: -0.03 }); },
+          onUp: () => tr(n, { action: "nudge", amount: 0 }) })}
+        {key(295.5, 435, 12, 11.2, "+", { size: 4.2, aria: "Pitch bend up (SHIFT: range)", disabled: !has,
+          onDown: () => { if (sh()) { setRange((r) => RANGES[Math.min(RANGES.length - 1, RANGES.indexOf(r) + 1)]); used(); } else tr(n, { action: "nudge", amount: 0.03 }); },
+          onUp: () => tr(n, { action: "nudge", amount: 0 }) })}
+
+        {rk(253, 392.4, 4.8, "SLIP", { size: 2, aria: "Slip", disabled: !has, lit: d?.slip, blink: d?.slip_active, color: "#5a2028", litText: "#ffd0d6", onClick: () => tr(n, { action: "slip", on: !d?.slip }) })}
+
+        {/* SHIFT, pad modes, parameter */}
+        {key(54, 415, 49.2, 10, "SHIFT", { size: 2.8, aria: "Shift (latching)", fill: "#1a1a1c", ring: "#d6d6d8", ringWidth: 0.5, lit: shift, color: "#d6d6d8", litText: "#111",
+          title: "SHIFT (latching: press, then the shifted function; Shift on the keyboard also works)", onClick: () => setShift((s) => !s) })}
+        {modeKey(108, "HOT CUE", "hotcue")}
+        {modeKey(135, "LOOP", "loop", { aria: "Loop pad mode (auto loops)", title: "LOOP: auto-loop pads (manual saved-loop pads are not available in SUBMOTIF)" })}
+        {modeKey(162, "ROLL", "roll", { aria: "Roll pad mode", title: "ROLL (SHIFT + ROLL sampler: not available in SUBMOTIF)" })}
+        {key(189, 415, 22.4, 10, "SLICER", { size: 2.5, aria: "Slicer pad mode", textColor: "#cfcfd1", ...dead("slicer pad mode") })}
+        {key(216, 415, 22.8, 10, "◀", { size: 3.2, aria: "Parameter left (halve pad sizes)", ...(mode === "hotcue" ? dead("no parameter in Hot Cue mode") : { disabled: bank <= -2, onClick: () => setBank((b) => b - 1) }) })}
+        {key(243, 415, 22.8, 10, "▶", { size: 3.2, aria: "Parameter right (double pad sizes)", ...(mode === "hotcue" ? dead("no parameter in Hot Cue mode") : { disabled: bank >= 2, onClick: () => setBank((b) => b + 1) }) })}
+
+        {/* performance pads */}
+        {Array.from({ length: 8 }, (_, i) => {
+          const x = 54 + i * 27;
+          const c = hot[i];
+          const k = padSize(i);
+          const loopOn = mode === "loop" && d?.loop_active && Math.abs(loopBeats - k) < 0.01;
+          const on = mode === "hotcue" ? !!c : mode === "loop" ? loopOn : roll === i;
+          const led = mode === "hotcue" ? PAD[i] : mode === "loop" ? "#3a7bf0" : "#7a5cf0";
+          const p = mode === "hotcue"
+            ? { aria: c ? `Hot cue ${i + 1} (SHIFT: delete)` : `Set hot cue ${i + 1}`, disabled: !has, onClick: (e: React.MouseEvent) => hotPad(i, sh(e)) }
+            : mode === "loop"
+              ? { aria: `Auto loop ${beatsTxt(k)} beats`, disabled: !d?.grid_valid, onClick: () => autoLoop(k) }
+              : { aria: `Roll ${beatsTxt(k)} beats (hold)`, disabled: !d?.grid_valid, onDown: () => rollDown(i), onUp: rollUp };
+          return (
+            <g key={i}>
+              <SPush x={x} y={431} w={22.4} h={17} rx={1.4} label="" fill="url(#sc6-pad)" ring="#060607" ringWidth={0.6} color="#2c2c2f" lit={false} {...p} />
+              <rect x={x + 3.6} y={433.4} width={15.2} height={1.2} rx={0.5} fill={led} opacity={on ? 1 : mode === "hotcue" ? 0.4 : 0.5} filter={on ? "url(#sc6-led)" : undefined} style={{ pointerEvents: "none" }} />
+            </g>
+          );
+        })}
+      </Unit>
+    </div>
+  );
+}
+
+const sbtn: React.CSSProperties = { background: "none", border: 0, padding: 0, minHeight: 0, color: "inherit", fontFamily: "inherit", fontSize: "inherit", cursor: "pointer", lineHeight: 1 };
+const flag: React.CSSProperties = { padding: "0.3px 1.4px", borderRadius: 0.6, color: "#fff", lineHeight: "2.8px" };
