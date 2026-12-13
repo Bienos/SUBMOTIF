@@ -4,9 +4,11 @@
 // 1–4 levels, MIC XLR / MIC LEVEL / mic HF-LF, the stereo MIX/CUE meter, MASTER / MONITOR / CUE-MIX / PHONES, the two
 // TOTAL KILL EQ boxes (HF / MF / LF), EXT-ON, FILTER and CUE keys, the VCF (HPF / LPF, RESONANCE, FREQ), the XFADE
 // CURVE slide switch, two short channel faders and the crossfader. Channel 1 is fed from INPUT 1, channel 2 from
-// INPUT 4 (the outer, line-level inputs); the phono inputs (2, 3), the mic, the FX loop (EXT-ON) and the monitor
-// (booth) output are drawn but disabled with the reason. No manufacturer logos or wordmarks; the model name is text.
-import { ComponentProps, useEffect } from "react";
+// INPUT 4 (the outer, line-level inputs); MONITOR drives the booth output (interface outputs 5/6). The phono inputs
+// (2, 3), the mic and the external FX loop (EXT-ON) are drawn but disabled with the reason. Behaviour follows the user
+// guide (AP9250): CUE/MIX falls back to the mix when no CUE key is on, the meter shows the cue while a CUE key is on,
+// with peak hold. No manufacturer logos or wordmarks; the model name is text.
+import { ComponentProps, useEffect, useRef, useState } from "react";
 import { SFader, SKnob, SPush, Unit } from "../../rig/Svg";
 import { MixerProps, NA, dbFmt, hzFmt } from "./common";
 
@@ -156,12 +158,18 @@ function Key({ cx, cy, label, tint, lit, icon, ...rest }: { cx: number; cy: numb
 const MDB = [-2, -6, -9, -12, -15, -18, -22, -27, -32];  // top → bottom (+10 … −20)
 const MCOL: [string, string][] = [["#cfe6ff", "#2c3a46"], ["#ff3b22", "#3a1510"], ["#ff7424", "#3a1c10"], ["#ffa22a", "#3a2610"],
   ...Array.from({ length: 5 }, () => ["#bfe22f", "#2b3410"] as [string, string])];
+const HOLD_MS = 1500;
 function Column({ x, peak, label }: { x: number; peak: number; label: string }) {
   const db = 20 * Math.log10(Math.max(peak, 1e-6));
+  // peak hold: the highest LED reached stays lit for HOLD_MS ("accurate signal level monitoring with peak hold")
+  const hold = useRef({ db: -120, at: 0 });
+  const now = performance.now();
+  if (db >= hold.current.db || now - hold.current.at > HOLD_MS) hold.current = { db, at: now };
+  const held = MDB.findIndex((t) => hold.current.db >= t);
   return (
     <g role="meter" aria-label={label} aria-valuemin={-60} aria-valuemax={0} aria-valuenow={Math.round(Math.max(db, -60))}>
       {MDB.map((t, i) => {
-        const on = db >= t, [c, o] = MCOL[i];
+        const on = db >= t || i === held, [c, o] = MCOL[i];
         return <rect key={i} x={x - 1.45} y={39.8 + 7.5 * i - 2.7} width={2.9} height={5.4} rx={0.9} fill={on ? c : o} stroke="#000" strokeWidth={0.25}
           style={on ? { filter: `drop-shadow(0 0 .8px ${c})` } : undefined} />;
       })}
@@ -169,14 +177,21 @@ function Column({ x, peak, label }: { x: number; peak: number; label: string }) 
   );
 }
 
+let savedCueMix: number | undefined;  // CUE/MIX knob position (kept across remounts; the engine value follows the cue state)
+
 export function Xone23Unit({ n, v, set, t, profile }: MixerProps) {
   // The crossfader is hard-wired on this mixer: channel 1 on the left, channel 2 on the right.
   useEffect(() => { set("xf_assign", 0, 1); set("xf_assign", 1, 2); }, []);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const mode = v("filter_mode", 0, 0) & 5;  // HPF (4) or LPF (1); press the lit key again for off
   const pickType = (m: number) => set("filter_mode", 0, mode === m ? 0 : m);
-  const anyCue = [0, 1].some((c) => c < n && v("cue", c, 0) > 0.5);
-  const meter = anyCue ? t?.cue_peak ?? [0, 0] : t?.master_peak ?? [0, 0];
+  const cued = [0, 1].filter((c) => c < n && v("cue", c, 0) > 0.5), anyCue = cued.length > 0;
+  // meter: MIX L/R, or the (pre-fader) cue signal of the cued channels while a CUE key is on
+  const cuePk = Math.max(0, ...cued.map((c) => t?.decks?.[c]?.peak ?? 0));
+  const meter = anyCue ? [cuePk, cuePk] : t?.master_peak ?? [0, 0];
+  // CUE/MIX: left = cue, right = mix, centre = both; with no CUE key on the phones hear the mix (user guide p. 8)
+  const [cueMix, setCueMix] = useState(() => savedCueMix ?? v("cue_mix", 0, 0));
+  useEffect(() => { savedCueMix = cueMix; set("cue_mix", 0, anyCue ? cueMix : 1); }, [cueMix, anyCue]);  // eslint-disable-line react-hooks/exhaustive-deps
   const curve = v("xf_curve", 0, 0) === 1 ? 1 : 0;  // XFADE (progressive) · CURVE (sharp)
   const na = { disabled: true, title: NA("channel not in use") };
   const bands = profile.bands.slice(0, 3);
@@ -187,7 +202,7 @@ export function Xone23Unit({ n, v, set, t, profile }: MixerProps) {
         {/* input levels: channel 1 ← INPUT 1, channel 2 ← INPUT 4 (line); INPUT 2 / 3 are the phono inputs */}
         {IN.map((x, i) => {
           const c = i < 2 ? 0 : 1, bound = i === 0 || i === 3, live = c < n;
-          if (!bound) return <Dead key={i} x={x} y={30.8} r={6.4} aria={`Input ${i + 1} level (phono)`} why={`second (phono) source of channel ${c + 1}: one deck feeds each channel`} />;
+          if (!bound) return <Dead key={i} x={x} y={30.8} r={6.4} aria={`Input ${i + 1} level (phono)`} why={`phono input ${i + 1} (each channel plays its deck through INPUT ${c ? 4 : 1})`} />;
           return <XKnob key={i} x={x} y={30.8} r={6.4} aria={`Channel ${c + 1} input ${i + 1} level`} value={toPos(v("trim", c, 0), -24, 10)} min={0} max={1} def={0.5}
             format={(p) => dbFmt(toDb(p, -24, 10))} {...(live ? { onChange: (p: number) => set("trim", c, toDb(p, -24, 10)) } : na)} />;
         })}
@@ -210,7 +225,7 @@ export function Xone23Unit({ n, v, set, t, profile }: MixerProps) {
                   {...(live ? { onChange: (p: number) => set(b.control, c, b.kill && p <= 0.002 ? -80 : toDb(p, lo, b.max)) } : na)} />;
               })}
               <Key cx={x} cy={143.25} label="FILTER" tint={TINT.filter} lit={live && fa} aria={`Channel ${c + 1} filter`}
-                {...(live ? { onClick: () => set("filter_assign", c, fa ? 0 : 1), title: "Send the channel to the VCF filter" } : na)} />
+                {...(live ? { onClick: () => set("filter_assign", c, fa ? 0 : 1), title: "FILTER: send the channel to the VCF filter (the FX SND output is external hardware)" } : na)} />
               <Key cx={x} cy={165.75} label="CUE" tint={TINT.cue} lit={live && cue} aria={`Channel ${c + 1} cue`}
                 {...(live ? { onClick: () => set("cue", c, cue ? 0 : 1) } : na)} />
               <SFader x={x - 0.8} y={190.4} w={1.6} h={43.2} tickSide="none" aria={`Fader ${c + 1}`} value={v("fader", c, 1)} min={0} max={1} def={1} capw={20.4} caph={9.3}
@@ -226,13 +241,15 @@ export function Xone23Unit({ n, v, set, t, profile }: MixerProps) {
 
         {/* master section */}
         <XKnob x={MX} y={30.8} r={6.4} aria="Master level" value={v("master_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt} onChange={(x) => set("master_db", 0, x)} />
-        <Dead x={MX} y={60.8} r={6.4} aria="Monitor level" why="booth / monitor output" />
-        <XKnob x={MX} y={90.8} r={6.4} aria="Cue/mix" value={v("cue_mix", 0, 0)} min={0} max={1} def={0}
-          format={(x) => (x < 0.02 ? "CUE" : x > 0.98 ? "MIX" : `${Math.round(x * 100)}% mix`)} onChange={(x) => set("cue_mix", 0, x)} />
+        <XKnob x={MX} y={60.8} r={6.4} aria="Monitor (booth) level" value={v("booth_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt}
+          title={`Booth output: interface outputs 5/6 — ${dbFmt(v("booth_db", 0, 0))}`} onChange={(x) => set("booth_db", 0, x)} />
+        <XKnob x={MX} y={90.8} r={6.4} aria="Cue/mix" value={cueMix} min={0} max={1} def={0.5}
+          format={(x) => `${x < 0.02 ? "CUE" : x > 0.98 ? "MIX" : Math.abs(x - 0.5) < 0.02 ? "CUE + MIX" : `${Math.round(x * 100)}% mix`}${anyCue ? "" : " (no CUE on: mix heard)"}`}
+          onChange={setCueMix} />
         <XKnob x={MX} y={120.8} r={6.4} aria="Headphone level" value={v("cue_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt} onChange={(x) => set("cue_db", 0, x)} />
 
         {/* VCF filter and FX loop */}
-        <Key cx={120} cy={120.75} label="EXT-ON" tint={TINT.ext} aria="External effects loop on" disabled title={NA("external effects send / return loop")} />
+        <Key cx={120} cy={120.75} label="EXT-ON" tint={TINT.ext} aria="External effects loop on" disabled title={NA("EXT-ON switches the external effects send / return loop (external hardware on the rear FX SND / RTN sockets)")} />
         <Key cx={120} cy={143.25} label="HPF" icon="hp" tint={TINT.hpf} lit={mode === 4} aria="Filter high-pass" onClick={() => pickType(4)} title="High-pass filter on / off" />
         <Key cx={120} cy={165.75} label="LPF" icon="lp" tint={TINT.lpf} lit={mode === 1} aria="Filter low-pass" onClick={() => pickType(1)} title="Low-pass filter on / off" />
         <XKnob x={120} y={195.8} r={7.3} aria="Filter resonance" value={v("filter_res", 0, 0.5)} min={0} max={1} def={0.5}
