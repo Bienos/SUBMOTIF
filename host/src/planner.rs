@@ -367,6 +367,8 @@ fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidat
 }
 
 /// Builds the output schedule for an ordered list of steps (alternating decks).
+pub use crate::transitions::{auto_trim_db, TARGET_LUFS, TRUE_PEAK_CEILING_DBTP};
+
 pub fn build_schedule(m: &[TrackModel], steps: &[Step], fs: u32) -> Result<Schedule> {
     let fsf = fs as f64;
     let find = |id: &str| m.iter().find(|t| t.id == id).ok_or_else(|| HostError::not_found("track"));
@@ -391,6 +393,10 @@ pub fn build_schedule(m: &[TrackModel], steps: &[Step], fs: u32) -> Result<Sched
     let last = find(&cur.asset_id)?;
     transitions::finish_segment(&mut cur, last.frames, fsf);
     segs.push(cur);
+    for sg in &segs {
+        let t = find(&sg.asset_id)?;
+        set(&mut auto, "gain", sg.deck, Control::Trim, sg.out_start, auto_trim_db(t));
+    }
     let total = segs.iter().map(|s| s.out_end).max().unwrap_or(0);
     Ok(Schedule { rate_hz: fs, total_frames: total, segments: segs, automation: auto })
 }
@@ -417,7 +423,7 @@ mod tests {
             id: id.into(), sha256: format!("sha-{id}"), title: id.into(), artist: None, sample_rate: sr, frames: off + nbars as f64 * 4.0 * fpb + 1000.0,
             grid_id: Some(format!("g-{id}")), analysis_id: None, grid_status: "estimated".into(), grid_confidence: 0.9, bpm: Some(120.0),
             frames_per_beat: Some(fpb), beats, beat_in_bar: bib, key: Some("Am".into()), camelot: Some("8A".into()), key_confidence: Some(0.5),
-            lufs: Some(-9.0), lra: Some(3.0), centroid_hz: Some(1500.0), low_share: Some(0.8), stereo_correlation: Some(0.9), bars,
+            lufs: Some(-9.0), true_peak_dbtp: Some(-0.5), lra: Some(3.0), centroid_hz: Some(1500.0), low_share: Some(0.8), stereo_correlation: Some(0.9), bars,
             segments: segs.iter().map(|s| Segment { start_bar: s.0, end_bar: s.1, label: s.2.into(), energy_db: 45.0, kick_ratio: 1.0 }).collect(),
             cues: cues.iter().map(|c| CuePoint { bar: c.0, frame: off + c.0 as f64 * 4.0 * fpb, role: c.1.into(), score: c.2 }).collect(),
             passages: vec![],
@@ -472,6 +478,19 @@ mod tests {
         let mut s = c.schedule.clone();
         s.segments[0].source_end = m[0].frames * 2.0;
         assert!(schedule::validate(&s, &frames, 0.06, 2).iter().any(|i| i.code == "source_range"));
+    }
+
+    #[test]
+    fn auto_trim_targets_loudness_under_peak_ceiling() {
+        let mut t = synth("x", 16, &[(0, 16, "core")], &[]);
+        t.lufs = Some(-20.0); t.true_peak_dbtp = Some(-10.0);
+        assert_eq!(auto_trim_db(&t), 5.0);            // loudness-bound
+        t.lufs = Some(-20.0); t.true_peak_dbtp = Some(-4.0);
+        assert_eq!(auto_trim_db(&t), 2.5);            // true-peak ceiling -1.5 dBTP wins
+        t.lufs = Some(-6.0); t.true_peak_dbtp = Some(0.5);
+        assert_eq!(auto_trim_db(&t), -9.0);
+        t.lufs = None;
+        assert_eq!(auto_trim_db(&t), 0.0);            // unknown loudness: no correction
     }
 
     #[test]

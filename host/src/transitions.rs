@@ -422,6 +422,17 @@ pub struct Preview {
 }
 
 /// Builds the two-segment preview schedule (context before, release tail after).
+/// Per-track gain staging for generated sets (ADR-045 §8): bring each track to TARGET_LUFS, but never
+/// let its own true peak exceed TRUE_PEAK_CEILING_DBTP, and bound the correction. Unknown loudness → 0 dB.
+pub const TARGET_LUFS: f64 = -15.0;
+pub const TRUE_PEAK_CEILING_DBTP: f64 = -1.5;
+pub fn auto_trim_db(t: &TrackModel) -> f64 {
+    let Some(l) = t.lufs.filter(|x| x.is_finite()) else { return 0.0 };
+    let mut g = (TARGET_LUFS - l).clamp(-12.0, 6.0);
+    if let Some(tp) = t.true_peak_dbtp.filter(|x| x.is_finite()) { g = g.min(TRUE_PEAK_CEILING_DBTP - tp); }
+    (g.max(-12.0) * 10.0).round() / 10.0
+}
+
 pub fn preview_schedule(a: &TrackModel, b: &TrackModel, p: &Proposal, fs: u32, context_bars: i64, post_bars: i64) -> Result<(Schedule, (i64, i64))> {
     let fsf = fs as f64;
     let j = p.junction;
@@ -437,6 +448,8 @@ pub fn preview_schedule(a: &TrackModel, b: &TrackModel, p: &Proposal, fs: u32, c
     let b_end = b.bar_frame(j.entry_bar + j.overlap_bars as i64 + post_bars).unwrap_or(b.frames).min(b.frames);
     segb.id = "b".into();
     finish_segment(&mut segb, b_end, fsf);
+    set(&mut auto, "gain", 0, Control::Trim, 0, auto_trim_db(a));
+    set(&mut auto, "gain", 1, Control::Trim, segb.out_start, auto_trim_db(b));
     let total = sega.out_end.max(segb.out_end);
     Ok((Schedule { rate_hz: fs, total_frames: total, segments: vec![sega, segb], automation: auto }, ov))
 }

@@ -134,6 +134,8 @@ fn set_maker_end_to_end() {
     let t = std::time::Instant::now();
     let rr = project::render_wav(&db, &s1, &models, &wav, &|_| {}, &|| false).unwrap();
     eprintln!("render {} frames in {:?}: peak {:.2} dBFS clipped {} status {}", rr.frames, t.elapsed(), rr.peak_dbfs, rr.clipped_samples, rr.status);
+    // Gain staging (ADR-045 §8): every segment gets a trim, and the summed set keeps >= 1 dB headroom on these fixtures.
+    assert!(rr.peak_dbfs < -1.0, "set peak {:.2} dBFS", rr.peak_dbfs);
     assert_eq!(rr.frames as i64, s1.duration_frames);
     assert_eq!(rr.nonfinite_samples, 0);
     let pcm = submotif_host::engine::Pcm::decode(wav.to_str().unwrap(), 0.0).unwrap();
