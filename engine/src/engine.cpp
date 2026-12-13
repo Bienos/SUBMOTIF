@@ -3,10 +3,30 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__)
+#include <xmmintrin.h>
+#endif
 
 namespace sm {
 
 namespace {
+// Flush denormals to zero while processing (decaying filter states on silent
+// channels otherwise cost 10-100x CPU). Restores the caller's mode on exit.
+struct DenormalGuard {
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__)
+  unsigned int saved = _mm_getcsr();
+  DenormalGuard() { _mm_setcsr(saved | 0x8040); }  // FTZ | DAZ
+  ~DenormalGuard() { _mm_setcsr(saved); }
+#elif defined(__aarch64__)
+  uint64_t saved = 0;
+  DenormalGuard() {
+    asm volatile("mrs %0, fpcr" : "=r"(saved));
+    asm volatile("msr fpcr, %0" ::"r"(saved | (uint64_t(1) << 24)));  // FZ
+  }
+  ~DenormalGuard() { asm volatile("msr fpcr, %0" ::"r"(saved)); }
+#endif
+};
+
 constexpr double kLoHz = 180.0, kLoMidHz = 350.0, kHiMidHz = 1100.0, kHiHz = 3000.0;
 constexpr double kMidQ = 0.9;
 constexpr double kButterQ = 0.70710678118654752;
@@ -648,6 +668,7 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
 }
 
 void Engine::process(float* out, uint32_t frames) {
+  DenormalGuard ftz;
   drainCommands();
   uint32_t done = 0;
   while (done < frames) {

@@ -1,0 +1,485 @@
+//! Set Maker: bounded, diversified beam search over passage states.
+//! A state is a sequence of (track, entry bar, junction) choices; exits are
+//! chosen when the next track is attached, so several passages of the same
+//! recording remain alternatives (see SET_MAKER.md pruning counterexample).
+use crate::error::{HostError, Result};
+use crate::features::TrackModel;
+use crate::schedule::{self, set, Control, DeckSegment, Issue, Schedule};
+use crate::transitions::{self, Estimate, Junction, Outgoing, Recipe};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::time::Instant;
+
+pub const PLANNER_VERSION: &str = "beam-1";
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct Brief {
+    pub duration_s: f64,
+    #[serde(default = "d_tol")]
+    pub tolerance_s: f64,
+    /// Candidate pool (crate members); default = every analysed, grid-qualified track.
+    pub pool: Option<Vec<String>>,
+    pub start: Option<String>,
+    pub end: Option<String>,
+    #[serde(default)]
+    pub exclude: Vec<String>,
+    pub master_bpm: Option<f64>,
+    #[serde(default = "d_rate")]
+    pub max_rate_change: f64,
+    pub recipes: Option<Vec<Recipe>>,
+    /// Journey corridor: (position 0..1, low, high) on the pool-relative energy scale 0..1.
+    #[serde(default)]
+    pub energy_corridor: Vec<(f64, f64, f64)>,
+    #[serde(default)]
+    pub seed: u64,
+    #[serde(default = "d_beam")]
+    pub beam_width: usize,
+    #[serde(default = "d_alts")]
+    pub alternatives: usize,
+    #[serde(default = "d_minplay")]
+    pub min_play_bars: i64,
+    #[serde(default = "d_budget")]
+    pub time_budget_ms: u64,
+    #[serde(default = "d_fs")]
+    pub project_rate: u32,
+}
+fn d_tol() -> f64 { 60.0 }
+fn d_rate() -> f64 { 0.06 }
+fn d_beam() -> usize { 24 }
+fn d_alts() -> usize { 3 }
+fn d_minplay() -> i64 { 32 }
+fn d_budget() -> u64 { 8000 }
+fn d_fs() -> u32 { 48000 }
+
+/// Named journey corridors (engineering presets, not emotion science).
+pub fn journey_preset(name: &str) -> Vec<(f64, f64, f64)> {
+    match name {
+        "warm_up" => vec![(0.0, 0.0, 0.45), (0.5, 0.2, 0.65), (1.0, 0.4, 0.85)],
+        "peak_time" => vec![(0.0, 0.4, 0.8), (0.4, 0.6, 1.0), (0.8, 0.7, 1.0), (1.0, 0.5, 0.9)],
+        "wave" => vec![(0.0, 0.2, 0.6), (0.33, 0.5, 1.0), (0.55, 0.1, 0.5), (0.8, 0.6, 1.0), (1.0, 0.3, 0.7)],
+        _ => vec![(0.0, 0.0, 1.0), (1.0, 0.0, 1.0)],
+    }
+}
+
+fn corridor_at(c: &[(f64, f64, f64)], x: f64) -> Option<(f64, f64)> {
+    if c.is_empty() { return None; }
+    if x <= c[0].0 { return Some((c[0].1, c[0].2)); }
+    for w in c.windows(2) {
+        if x <= w[1].0 {
+            let t = (x - w[0].0) / (w[1].0 - w[0].0).max(1e-9);
+            return Some((w[0].1 + t * (w[1].1 - w[0].1), w[0].2 + t * (w[1].2 - w[0].2)));
+        }
+    }
+    let l = c.last().unwrap();
+    Some((l.1, l.2))
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Step {
+    pub asset_id: String,
+    pub title: String,
+    pub entry_bar: i64,
+    /// Junction from the previous step into this one.
+    pub junction: Option<Junction>,
+    pub estimate: Option<Estimate>,
+    pub rate: f64,
+    pub start_s: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Candidate {
+    pub id: String,
+    pub status: &'static str,
+    pub steps: Vec<Step>,
+    pub duration_s: f64,
+    pub master_bpm: f64,
+    pub transition_mean: f64,
+    pub worst_transition: f64,
+    pub journey_penalty: f64,
+    pub score: f64,
+    pub schedule: Schedule,
+    pub issues: Vec<Issue>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PlanResult {
+    pub status: &'static str,
+    pub candidates: Vec<Candidate>,
+    pub expanded_states: usize,
+    pub elapsed_ms: u128,
+    pub planner: &'static str,
+    pub diagnostics: Vec<String>,
+}
+
+#[derive(Clone)]
+struct St {
+    /// (model index, entry bar, junction into it, estimate)
+    steps: Vec<(usize, i64, Option<(Junction, Estimate)>)>,
+    /// output seconds at which the last step's entry bar plays
+    last_start: f64,
+    used: Vec<bool>,
+    tsum: f64,
+    worst: f64,
+    jpen: f64,
+    jn: f64,
+}
+
+struct Ctx<'a> {
+    m: &'a [TrackModel],
+    brief: &'a Brief,
+    master: f64,
+    emin: f64,
+    erange: f64,
+    cache: HashMap<(usize, i64, usize), Vec<(Junction, Estimate)>>,
+}
+
+impl Ctx<'_> {
+    fn rate(&self, i: usize) -> f64 { self.master / self.m[i].bpm.unwrap() }
+    /// Output seconds between two source frames of track i.
+    fn dur(&self, i: usize, a: f64, b: f64) -> f64 { (b - a) / self.rate(i) / self.m[i].sample_rate }
+    fn energy01(&self, i: usize, a: i64, b: i64) -> Option<f64> {
+        TrackModel::bar_mean(&self.m[i].bars.rms_db, a, b).map(|e| ((e - self.emin) / self.erange).clamp(0.0, 1.0))
+    }
+    fn journey(&self, i: usize, a: i64, b: i64, t0: f64, t1: f64) -> f64 {
+        let Some(e) = self.energy01(i, a, b) else { return 0.0 };
+        let x = ((t0 + t1) * 0.5 / self.brief.duration_s).clamp(0.0, 1.0);
+        match corridor_at(&self.brief.energy_corridor, x) { Some((l, h)) => (l - e).max(0.0).max(e - h), None => 0.0 }
+    }
+    fn junctions(&mut self, from: usize, exit_min: i64, to: usize) -> Vec<(Junction, Estimate)> {
+        let key = (from, exit_min, to);
+        if let Some(v) = self.cache.get(&key) { return v.clone(); }
+        let (a, b) = (&self.m[from], &self.m[to]);
+        let (ra, rb) = (self.rate(from), self.rate(to));
+        let recipes = self.brief.recipes.clone().unwrap_or_else(|| transitions::ALL.to_vec());
+        let mut v = Vec::new();
+        for r in recipes {
+            for &n in transitions::info(r).overlaps {
+                for x in transitions::exit_bars(a, exit_min, n).into_iter().take(3) {
+                    for e in transitions::entry_bars(b, n).into_iter().take(2) {
+                        let j = Junction { recipe: r, exit_bar: x, entry_bar: e, overlap_bars: n };
+                        if schedule::has_errors(&transitions::feasibility(a, b, &j, rb, self.brief.max_rate_change)) { continue; }
+                        // a rate change also applies to the outgoing track (constant master tempo)
+                        if (ra - 1.0).abs() > self.brief.max_rate_change + 1e-9 { continue; }
+                        v.push((j, transitions::estimate(a, b, &j, ra, rb, self.brief.max_rate_change)));
+                    }
+                }
+            }
+        }
+        v.sort_by(|x, y| y.1.score.partial_cmp(&x.1.score).unwrap());
+        // keep distinct passage pairs (exit, entry): best two recipes each, at most 6
+        let mut per: HashMap<(i64, i64), usize> = HashMap::new();
+        v.retain(|(j, _)| { let c = per.entry((j.exit_bar, j.entry_bar)).or_default(); *c += 1; *c <= 2 });
+        v.truncate(6);
+        self.cache.insert(key, v.clone());
+        v
+    }
+    fn end_of(&self, i: usize, entry: i64) -> f64 {
+        let t = &self.m[i];
+        self.dur(i, t.bar_frame(entry).unwrap_or(0.0), t.frames)
+    }
+}
+
+fn q(s: &St) -> f64 {
+    let n = (s.steps.len() - 1).max(1) as f64;
+    let tm = if s.steps.len() > 1 { s.tsum / n } else { 0.5 };
+    tm - 0.15 * s.worst - (if s.jn > 0.0 { s.jpen / s.jn } else { 0.0 })
+}
+
+/// Deterministic tie-break from the seed.
+fn jitter(seed: u64, i: usize) -> f64 {
+    let mut x = seed ^ (i as u64).wrapping_mul(0x9E3779B97F4A7C15);
+    x ^= x >> 33; x = x.wrapping_mul(0xff51afd7ed558ccd); x ^= x >> 33;
+    (x % 1000) as f64 * 1e-9
+}
+
+pub fn plan(models: &[TrackModel], brief: &Brief) -> Result<PlanResult> {
+    plan_with_prefix(models, brief, &[])
+}
+
+/// `prefix`: locked leading steps (asset id, entry bar, junction into it) kept verbatim.
+pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String, i64, Option<Junction>)]) -> Result<PlanResult> {
+    let t_start = Instant::now();
+    let mut diag = Vec::new();
+    if !(brief.duration_s >= 60.0 && brief.duration_s <= 6.0 * 3600.0) { return Err(HostError::invalid("duration must be 1 min to 6 h")); }
+    if !(0.0..=0.16).contains(&brief.max_rate_change) { return Err(HostError::invalid("max rate change must be 0..16%")); }
+    let pool: Vec<usize> = (0..models.len()).filter(|&i| {
+        let t = &models[i];
+        let in_pool = brief.pool.as_ref().is_none_or(|p| p.contains(&t.id)) || brief.start.as_deref() == Some(&t.id) || brief.end.as_deref() == Some(&t.id)
+            || prefix.iter().any(|p| p.0 == t.id);
+        in_pool && !brief.exclude.contains(&t.id) && t.grid_qualified()
+    }).collect();
+    let unq: Vec<&str> = models.iter().filter(|t| !t.grid_qualified() && brief.pool.as_ref().is_none_or(|p| p.contains(&t.id))).map(|t| t.title.as_str()).collect();
+    if !unq.is_empty() { diag.push(format!("{} track(s) skipped without a qualified grid: {}", unq.len(), unq.join(", "))); }
+    let idx = |id: &str| models.iter().position(|t| t.id == id);
+    let start = match (prefix.first(), &brief.start) {
+        (Some(p), _) => Some(idx(&p.0).ok_or_else(|| HostError::not_found("locked track"))?),
+        (None, Some(s)) => Some(idx(s).ok_or_else(|| HostError::not_found("start track"))?),
+        _ => None,
+    };
+    let end = brief.end.as_deref().map(|s| idx(s).ok_or_else(|| HostError::not_found("end track"))).transpose()?;
+    for a in [start, end].into_iter().flatten() {
+        if !models[a].grid_qualified() { return Err(HostError::invalid(format!("anchor '{}' needs a qualified grid", models[a].title))); }
+    }
+    let master = brief.master_bpm.or_else(|| start.and_then(|s| models[s].bpm)).unwrap_or_else(|| {
+        let mut b: Vec<f64> = pool.iter().filter_map(|&i| models[i].bpm).collect();
+        b.sort_by(|x, y| x.partial_cmp(y).unwrap());
+        b.get(b.len() / 2).copied().unwrap_or(124.0)
+    });
+    // tempo-reachable pool
+    let pool: Vec<usize> = pool.into_iter().filter(|&i| ((master / models[i].bpm.unwrap()) - 1.0).abs() <= brief.max_rate_change + 1e-9).collect();
+    if pool.is_empty() { return Ok(PlanResult { status: "infeasible_proven", candidates: vec![], expanded_states: 0, elapsed_ms: 0, planner: PLANNER_VERSION, diagnostics: vec![format!("no tracks within ±{:.0}% of {master:.1} BPM", brief.max_rate_change * 100.0)] }); }
+    let es: Vec<f64> = pool.iter().filter_map(|&i| models[i].mean_energy()).collect();
+    let emin = es.iter().cloned().fold(f64::INFINITY, f64::min);
+    let emax = es.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let mut cx = Ctx { m: models, brief, master, emin, erange: (emax - emin).max(1.0), cache: HashMap::new() };
+    let lo = brief.duration_s - brief.tolerance_s;
+    let hi = brief.duration_s + brief.tolerance_s;
+
+    // initial states
+    let mut beam: Vec<St> = Vec::new();
+    let seeds: Vec<usize> = match start { Some(s) => vec![s], None => pool.clone() };
+    for s in seeds {
+        if !pool.contains(&s) { return Err(HostError::invalid(format!("'{}' is outside the tempo range", models[s].title))); }
+        if Some(s) == end && start.is_none() { continue; }
+        let mut used = vec![false; models.len()];
+        used[s] = true;
+        let entry = prefix.first().map(|p| p.1).unwrap_or_else(|| transitions::entry_bars(&models[s], 16).first().copied().unwrap_or(0));
+        let mut st = St { steps: vec![(s, entry, None)], last_start: 0.0, used, tsum: 0.0, worst: 0.0, jpen: 0.0, jn: 0.0 };
+        // replay locked prefix transitions exactly
+        let mut ok = true;
+        for p in prefix.iter().skip(1) {
+            let Some(to) = idx(&p.0) else { ok = false; break };
+            let Some(j) = p.2 else { ok = false; break };
+            let (from, from_entry, _) = *st.steps.last().unwrap();
+            let a = &models[from];
+            let est = transitions::estimate(a, &models[to], &j, cx.rate(from), cx.rate(to), brief.max_rate_change);
+            let t_exit = st.last_start + cx.dur(from, a.bar_frame(from_entry).unwrap_or(0.0), a.bar_frame(j.exit_bar).unwrap_or(0.0));
+            st.tsum += est.score; st.worst = st.worst.max(est.worst);
+            st.used[to] = true;
+            st.steps.push((to, j.entry_bar, Some((j, est))));
+            st.last_start = t_exit;
+        }
+        if !ok { return Err(HostError::invalid("locked prefix incomplete")); }
+        beam.push(st);
+    }
+    let mut complete: Vec<St> = Vec::new();
+    let mut expanded = 0usize;
+    let mut timed_out = false;
+    while !beam.is_empty() {
+        let mut next: Vec<St> = Vec::new();
+        for s in &beam {
+            if t_start.elapsed().as_millis() as u64 > brief.time_budget_ms { timed_out = true; break; }
+            let (l, le, ref jin) = *s.steps.last().unwrap();
+            let lt = &models[l];
+            let in_n = jin.as_ref().map(|j| j.0.overlap_bars as i64).unwrap_or(0);
+            // close here: last track plays to its end
+            let total = s.last_start + cx.end_of(l, le);
+            if total >= lo && total <= hi && (end.is_none() || end == Some(l)) && s.steps.len() > 1 {
+                let mut c = s.clone();
+                let jp = cx.journey(l, le, lt.bar_count(), s.last_start, total);
+                c.jpen += jp; c.jn += 1.0;
+                complete.push(c);
+            }
+            if end == Some(l) { continue; }
+            let exit_min = le + brief.min_play_bars.max(in_n + 4);
+            for &c in &pool {
+                if s.used[c] { continue; }
+                let is_end = end == Some(c);
+                for (j, est) in cx.junctions(l, exit_min, c) {
+                    expanded += 1;
+                    let t_exit = s.last_start + cx.dur(l, lt.bar_frame(le).unwrap_or(0.0), lt.bar_frame(j.exit_bar).unwrap_or(0.0));
+                    // the incoming must still be able to finish within the window
+                    let min_after = if is_end { cx.end_of(c, j.entry_bar) } else { cx.dur(c, 0.0, models[c].bar_frames() * (brief.min_play_bars as f64 + 8.0)) };
+                    if t_exit + min_after > hi { continue; }
+                    if is_end && t_exit + cx.end_of(c, j.entry_bar) < lo { continue; }
+                    let mut n = s.clone();
+                    n.used[c] = true;
+                    n.tsum += est.score;
+                    n.worst = n.worst.max(est.worst);
+                    n.jpen += cx.journey(l, le, j.exit_bar + j.overlap_bars as i64, s.last_start, t_exit);
+                    n.jn += 1.0;
+                    n.steps.push((c, j.entry_bar, Some((j, est))));
+                    n.last_start = t_exit;
+                    next.push(n);
+                }
+            }
+        }
+        if timed_out { diag.push("time budget reached; returning best complete plans found".into()); break; }
+        // rank, then diversify: at most two states per (last track, entry bar)
+        next.sort_by(|a, b| {
+            let (qa, qb) = (q(a) + jitter(brief.seed, a.steps.last().unwrap().0), q(b) + jitter(brief.seed, b.steps.last().unwrap().0));
+            qb.partial_cmp(&qa).unwrap()
+        });
+        let mut per: HashMap<(usize, i64), usize> = HashMap::new();
+        next.retain(|s| { let k = (s.steps.last().unwrap().0, s.steps.last().unwrap().1); let c = per.entry(k).or_default(); *c += 1; *c <= 2 });
+        next.truncate(brief.beam_width.max(1));
+        beam = next;
+    }
+    complete.sort_by(|a, b| q(b).partial_cmp(&q(a)).unwrap());
+    // alternatives must differ in at least a third of their tracks
+    let mut chosen: Vec<St> = Vec::new();
+    for c in complete {
+        let set_c: Vec<usize> = c.steps.iter().map(|s| s.0).collect();
+        let distinct = chosen.iter().all(|o| {
+            let so: Vec<usize> = o.steps.iter().map(|s| s.0).collect();
+            let inter = set_c.iter().filter(|x| so.contains(x)).count() as f64;
+            let uni = (set_c.len() + so.len()) as f64 - inter;
+            1.0 - inter / uni >= 0.33 || so != set_c
+        });
+        if distinct { chosen.push(c); }
+        if chosen.len() >= brief.alternatives.max(1) { break; }
+    }
+    let mut candidates = Vec::new();
+    for (k, s) in chosen.iter().enumerate() {
+        candidates.push(build_candidate(&cx, s, k, brief)?);
+    }
+    let status = if !candidates.is_empty() { "estimated" } else { "no_solution_within_budget" };
+    if candidates.is_empty() { diag.push("no sequence met duration/anchor/tempo constraints; widen tolerance, tempo range or pool".into()); }
+    Ok(PlanResult { status, candidates, expanded_states: expanded, elapsed_ms: t_start.elapsed().as_millis(), planner: PLANNER_VERSION, diagnostics: diag })
+}
+
+fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidate> {
+    let fs = brief.project_rate as f64;
+    let m = cx.m;
+    let steps: Vec<Step> = {
+        let mut out = Vec::new();
+        let mut t = 0.0;
+        for (i, (ti, e, j)) in s.steps.iter().enumerate() {
+            if i > 0 {
+                let (pi, pe, _) = s.steps[i - 1];
+                let jj = j.as_ref().unwrap().0;
+                t += cx.dur(pi, m[pi].bar_frame(pe).unwrap_or(0.0), m[pi].bar_frame(jj.exit_bar).unwrap_or(0.0));
+            }
+            out.push(Step { asset_id: m[*ti].id.clone(), title: m[*ti].title.clone(), entry_bar: *e, junction: j.as_ref().map(|x| x.0), estimate: j.as_ref().map(|x| x.1.clone()), rate: cx.rate(*ti), start_s: t });
+        }
+        out
+    };
+    let sched = build_schedule(m, &steps, fs as u32)?;
+    let frames: HashMap<String, f64> = m.iter().map(|t| (t.id.clone(), t.frames)).collect();
+    let issues = schedule::validate(&sched, &frames, brief.max_rate_change, 2);
+    let n = (steps.len() - 1).max(1) as f64;
+    let jp = if s.jn > 0.0 { s.jpen / s.jn } else { 0.0 };
+    Ok(Candidate {
+        id: format!("cand-{k}"), status: if schedule::has_errors(&issues) { "failed" } else { "estimated" },
+        duration_s: sched.total_frames as f64 / fs, master_bpm: cx.master,
+        transition_mean: s.tsum / n, worst_transition: s.worst, journey_penalty: jp, score: q(s), schedule: sched, issues, steps,
+    })
+}
+
+/// Builds the output schedule for an ordered list of steps (alternating decks).
+pub fn build_schedule(m: &[TrackModel], steps: &[Step], fs: u32) -> Result<Schedule> {
+    let fsf = fs as f64;
+    let find = |id: &str| m.iter().find(|t| t.id == id).ok_or_else(|| HostError::not_found("track"));
+    let mut auto = Vec::new();
+    set(&mut auto, "init", 0, Control::Fader, 0, 1.0);
+    set(&mut auto, "init", 1, Control::Fader, 0, 0.0);
+    let first = find(&steps[0].asset_id)?;
+    let src0 = first.bar_frame(steps[0].entry_bar).unwrap_or(0.0).max(0.0);
+    let mut cur = DeckSegment { id: "p0".into(), deck: 0, asset_id: first.id.clone(), source_start: src0, source_end: src0, source_rate: first.sample_rate, out_start: 0, out_end: 0, rate: steps[0].rate };
+    let mut segs = Vec::new();
+    for (i, st) in steps.iter().enumerate().skip(1) {
+        let a = find(&steps[i - 1].asset_id)?;
+        let b = find(&st.asset_id)?;
+        let j = st.junction.ok_or_else(|| HostError::invalid("missing junction"))?;
+        let o = Outgoing { deck: cur.deck, source_start: cur.source_start, out_start: cur.out_start, rate: cur.rate };
+        let (mut nb, _ov, a_end) = transitions::apply(&o, a, b, &j, st.rate, 1 - cur.deck, fsf, &format!("t{i}"), &mut auto)?;
+        transitions::finish_segment(&mut cur, a_end, fsf);
+        segs.push(cur);
+        nb.id = format!("p{i}");
+        cur = nb;
+    }
+    let last = find(&cur.asset_id)?;
+    transitions::finish_segment(&mut cur, last.frames, fsf);
+    segs.push(cur);
+    let total = segs.iter().map(|s| s.out_end).max().unwrap_or(0);
+    Ok(Schedule { rate_hz: fs, total_frames: total, segments: segs, automation: auto })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::{Bars, CuePoint, Segment};
+
+    /// Constant-tempo synthetic model (120 BPM at 44.1 kHz: one bar = 2 s).
+    pub(crate) fn synth(id: &str, nbars: i64, segs: &[(i64, i64, &str)], cues: &[(i64, &str, f64)]) -> TrackModel {
+        let sr = 44100.0;
+        let fpb = 22050.0;
+        let off = 1000.0;
+        let beats: Vec<f64> = (0..=nbars * 4).map(|k| off + k as f64 * fpb).collect();
+        let bib: Vec<i32> = (0..=nbars * 4).map(|k| (k % 4) as i32).collect();
+        let n = nbars as usize;
+        let bars = Bars {
+            start_frame: (0..n).map(|k| off + k as f64 * 4.0 * fpb).collect(),
+            rms_db: vec![45.0; n], low_db: vec![44.0; n], lowmid_db: vec![25.0; n], mid_db: vec![10.0; n], high_db: vec![15.0; n],
+            hat_activity: vec![0.2; n], kick_on: vec![true; n], centroid_hz: vec![1500.0; n],
+        };
+        TrackModel {
+            id: id.into(), sha256: format!("sha-{id}"), title: id.into(), artist: None, sample_rate: sr, frames: off + nbars as f64 * 4.0 * fpb + 1000.0,
+            grid_id: Some(format!("g-{id}")), analysis_id: None, grid_status: "estimated".into(), grid_confidence: 0.9, bpm: Some(120.0),
+            frames_per_beat: Some(fpb), beats, beat_in_bar: bib, key: Some("Am".into()), camelot: Some("8A".into()), key_confidence: Some(0.5),
+            lufs: Some(-9.0), lra: Some(3.0), centroid_hz: Some(1500.0), low_share: Some(0.8), stereo_correlation: Some(0.9), bars,
+            segments: segs.iter().map(|s| Segment { start_bar: s.0, end_bar: s.1, label: s.2.into(), energy_db: 45.0, kick_ratio: 1.0 }).collect(),
+            cues: cues.iter().map(|c| CuePoint { bar: c.0, frame: off + c.0 as f64 * 4.0 * fpb, role: c.1.into(), score: c.2 }).collect(),
+            passages: vec![],
+        }
+    }
+
+    fn counterexample() -> (Vec<TrackModel>, Brief) {
+        let a = synth("A", 64, &[(0, 16, "intro"), (16, 48, "core"), (48, 64, "outro")], &[(0, "entry", 0.9), (48, "exit", 0.9)]);
+        let b = synth("B", 128, &[(0, 16, "intro"), (16, 64, "core"), (64, 112, "stable_groove"), (112, 128, "outro")],
+                      &[(0, "entry", 0.9), (64, "percussion_entry", 0.8), (112, "exit", 0.9)]);
+        let z = synth("Z", 54, &[(0, 16, "intro"), (16, 54, "core")], &[(0, "entry", 0.9)]);
+        let brief = Brief {
+            duration_s: 300.0, tolerance_s: 10.0, pool: None, start: Some("A".into()), end: Some("Z".into()), exclude: vec![], master_bpm: None,
+            max_rate_change: 0.06, recipes: Some(vec![Recipe::BassSwap, Recipe::Blend]), energy_corridor: vec![], seed: 7, beam_width: 1,
+            alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100,
+        };
+        (vec![a, b, z], brief)
+    }
+
+    #[test]
+    fn greedy_dead_end_beam_recovers() {
+        let (m, mut brief) = counterexample();
+        let greedy = plan(&m, &brief).unwrap();
+        assert!(greedy.candidates.is_empty(), "greedy should dead-end: {:?}", greedy.candidates.iter().map(|c| c.duration_s).collect::<Vec<_>>());
+        brief.beam_width = 8;
+        let r = plan(&m, &brief).unwrap();
+        assert_eq!(r.status, "estimated");
+        let c = &r.candidates[0];
+        let ids: Vec<&str> = c.steps.iter().map(|s| s.asset_id.as_str()).collect();
+        assert_eq!(ids, ["A", "B", "Z"]);
+        assert_eq!(c.steps[1].entry_bar, 64, "must keep the later passage of B");
+        assert!((c.duration_s - 300.0).abs() <= 10.0, "duration {}", c.duration_s);
+        assert!(c.issues.is_empty(), "{:?}", c.issues);
+        // determinism: same inputs and seed give the identical schedule
+        let r2 = plan(&m, &brief).unwrap();
+        assert_eq!(r2.candidates[0].schedule, c.schedule);
+    }
+
+    #[test]
+    fn validator_rejects_overlap_and_rate() {
+        let (m, mut brief) = counterexample();
+        brief.beam_width = 8;
+        let c = plan(&m, &brief).unwrap().candidates.remove(0);
+        let frames: HashMap<String, f64> = m.iter().map(|t| (t.id.clone(), t.frames)).collect();
+        let mut s = c.schedule.clone();
+        s.segments[2].deck = s.segments[1].deck; // same-deck overlap during transition
+        assert!(schedule::validate(&s, &frames, 0.06, 2).iter().any(|i| i.code == "deck_overlap"));
+        let mut s = c.schedule.clone();
+        s.segments[1].rate = 1.2;
+        let codes: Vec<&str> = schedule::validate(&s, &frames, 0.06, 2).iter().map(|i| i.code).collect();
+        assert!(codes.contains(&"rate_limit") && codes.contains(&"clock"), "{codes:?}");
+        let mut s = c.schedule.clone();
+        s.segments[0].source_end = m[0].frames * 2.0;
+        assert!(schedule::validate(&s, &frames, 0.06, 2).iter().any(|i| i.code == "source_range"));
+    }
+
+    #[test]
+    fn infeasible_tempo_reported() {
+        let (mut m, mut brief) = counterexample();
+        m[1].bpm = Some(140.0);
+        brief.beam_width = 8;
+        let r = plan(&m, &brief).unwrap();
+        assert!(r.candidates.is_empty());
+    }
+}

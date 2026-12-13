@@ -4,8 +4,14 @@ pub mod analysis;
 pub mod db;
 pub mod engine;
 pub mod error;
+pub mod features;
 mod ffi;
 pub mod library;
+pub mod planner;
+pub mod project;
+pub mod retrieval;
+pub mod schedule;
+pub mod transitions;
 pub mod util;
 
 pub use error::{HostError, Result};

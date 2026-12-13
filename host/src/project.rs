@@ -1,0 +1,244 @@
+//! Immutable project revisions with compare-and-swap head updates, locks with
+//! protected hashes, and exports (M3U, cue sheet, rendered WAV).
+use crate::db::Db;
+use crate::error::{HostError, Result};
+use crate::features::TrackModel;
+use crate::planner::{Brief, Candidate, Step};
+use crate::schedule::{self, Schedule};
+use crate::util::{canonical_json, new_id, now_utc, sha256_bytes};
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+pub const SCHEMA_VERSION: i64 = 1;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Placement {
+    pub id: String,
+    pub asset_id: String,
+    pub sha256: String,
+    pub grid_id: Option<String>,
+    pub analysis_id: Option<String>,
+    pub entry_bar: i64,
+    pub junction: Option<crate::transitions::Junction>,
+    pub rate: f64,
+    pub title: String,
+    pub start_s: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Lock { pub id: String, pub placement_ids: Vec<String>, pub protected_hash: String }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub schema_version: i64,
+    pub project_id: String,
+    pub name: String,
+    pub project_rate_hz: u32,
+    pub master_bpm: Option<f64>,
+    pub brief: Option<Brief>,
+    pub placements: Vec<Placement>,
+    pub locks: Vec<Lock>,
+    pub schedule: Schedule,
+    pub duration_frames: i64,
+    pub generator: Value,
+    /// Render verification state of this exact snapshot (diagnostic, not protected).
+    pub render_status: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Revision { pub id: String, pub parent_id: Option<String>, pub hash: String, pub author: String, pub reason: String, pub created_at: String }
+
+pub fn snapshot_hash(s: &Snapshot) -> String {
+    let mut v = serde_json::to_value(s).unwrap();
+    v.as_object_mut().unwrap().remove("render_status");
+    sha256_bytes(canonical_json(&v).as_bytes())
+}
+
+fn placement_hash(p: &Placement, sched: &Schedule) -> String {
+    // closure: the placement, its incoming junction and the automation it owns
+    let idx = p.id.trim_start_matches('p');
+    let owned: Vec<&schedule::Automation> = sched.automation.iter().filter(|a| a.owner == format!("t{idx}")).collect();
+    sha256_bytes(canonical_json(&json!({ "placement": p, "automation": owned })).as_bytes())
+}
+
+pub fn create(db: &Db, name: &str, rate: u32) -> Result<(String, String)> {
+    let name = name.trim();
+    if name.is_empty() || name.len() > 200 { return Err(HostError::invalid("project name")); }
+    let id = new_id();
+    let snap = Snapshot {
+        schema_version: SCHEMA_VERSION, project_id: id.clone(), name: name.into(), project_rate_hz: rate, master_bpm: None, brief: None,
+        placements: vec![], locks: vec![], schedule: Schedule { rate_hz: rate, ..Default::default() }, duration_frames: 0,
+        generator: json!(null), render_status: "empty".into(),
+    };
+    let tx = db.conn.unchecked_transaction()?;
+    tx.execute("INSERT INTO projects(id, name, head_revision_id, created_at) VALUES (?1,?2,NULL,?3)", params![id, name, now_utc()])?;
+    tx.commit()?;
+    let rev = commit(db, &id, None, &snap, "user", "create")?;
+    Ok((id, rev))
+}
+
+/// Writes a new immutable revision and moves the head only if it still equals `base`.
+pub fn commit(db: &Db, project_id: &str, base: Option<&str>, snap: &Snapshot, author: &str, reason: &str) -> Result<String> {
+    if snap.project_id != project_id { return Err(HostError::invalid("snapshot belongs to another project")); }
+    let tx = db.conn.unchecked_transaction()?;
+    let head: Option<Option<String>> = tx.query_row("SELECT head_revision_id FROM projects WHERE id=?1", [project_id], |r| r.get(0)).optional()?;
+    let head = head.ok_or_else(|| HostError::not_found("project"))?;
+    if head.as_deref() != base { return Err(HostError::conflict("project changed since this view was loaded; reload and retry")); }
+    // locks: protected hashes must be unchanged relative to the base revision
+    if let Some(b) = base {
+        let prev: String = tx.query_row("SELECT snapshot_json FROM project_revisions WHERE id=?1", [b], |r| r.get(0))?;
+        let prev: Snapshot = serde_json::from_str(&prev).map_err(|e| HostError::new("corrupt", e.to_string()))?;
+        for l in &prev.locks {
+            if !snap.locks.iter().any(|x| x.id == l.id) && reason != "unlock" { return Err(HostError::conflict("a lock was removed without an explicit unlock")); }
+            let now = lock_hash(snap, &l.placement_ids);
+            if now.as_deref() != Some(l.protected_hash.as_str()) && reason != "unlock" {
+                return Err(HostError::conflict(format!("locked material changed (lock {}); unlock explicitly first", l.id)));
+            }
+        }
+    }
+    let id = new_id();
+    let json = serde_json::to_string(snap).unwrap();
+    tx.execute("INSERT INTO project_revisions(id, project_id, parent_id, snapshot_json, snapshot_hash, schema_version, author, reason, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+               params![id, project_id, base, json, snapshot_hash(snap), SCHEMA_VERSION, author, reason, now_utc()])?;
+    let n = tx.execute("UPDATE projects SET head_revision_id=?1, name=?2 WHERE id=?3 AND head_revision_id IS ?4", params![id, snap.name, project_id, base])?;
+    if n != 1 { return Err(HostError::conflict("project head moved concurrently")); }
+    tx.commit()?;
+    Ok(id)
+}
+
+pub fn head(db: &Db, project_id: &str) -> Result<(String, Snapshot)> {
+    let (rid, json): (String, String) = db.conn.query_row(
+        "SELECT r.id, r.snapshot_json FROM projects p JOIN project_revisions r ON r.id=p.head_revision_id WHERE p.id=?1",
+        [project_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?.ok_or_else(|| HostError::not_found("project"))?;
+    let snap: Snapshot = serde_json::from_str(&json).map_err(|e| HostError::new("corrupt", e.to_string()))?;
+    if snap.schema_version > SCHEMA_VERSION { return Err(HostError::new("unsupported", "project saved by a newer version (read-only)")); }
+    Ok((rid, snap))
+}
+
+pub fn revisions(db: &Db, project_id: &str) -> Result<Vec<Revision>> {
+    let mut st = db.conn.prepare("SELECT id, parent_id, snapshot_hash, author, reason, created_at FROM project_revisions WHERE project_id=?1 ORDER BY created_at DESC, rowid DESC")?;
+    let v = st.query_map([project_id], |r| Ok(Revision { id: r.get(0)?, parent_id: r.get(1)?, hash: r.get(2)?, author: r.get(3)?, reason: r.get(4)?, created_at: r.get(5)? }))?;
+    Ok(v.flatten().collect())
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProjectInfo { pub id: String, pub name: String, pub head_revision_id: Option<String>, pub created_at: String }
+pub fn list(db: &Db) -> Result<Vec<ProjectInfo>> {
+    let mut st = db.conn.prepare("SELECT id, name, head_revision_id, created_at FROM projects ORDER BY created_at DESC")?;
+    let v = st.query_map([], |r| Ok(ProjectInfo { id: r.get(0)?, name: r.get(1)?, head_revision_id: r.get(2)?, created_at: r.get(3)? }))?;
+    Ok(v.flatten().collect())
+}
+
+/// Undo: new head = parent of `base` (still CAS-checked; history is never deleted).
+pub fn undo(db: &Db, project_id: &str, base: &str) -> Result<String> {
+    let parent: Option<String> = db.conn.query_row("SELECT parent_id FROM project_revisions WHERE id=?1 AND project_id=?2", params![base, project_id], |r| r.get(0)).optional()?.flatten();
+    let parent = parent.ok_or_else(|| HostError::invalid("nothing to undo"))?;
+    let n = db.conn.execute("UPDATE projects SET head_revision_id=?1 WHERE id=?2 AND head_revision_id=?3", params![parent, project_id, base])?;
+    if n != 1 { return Err(HostError::conflict("project changed since this view was loaded")); }
+    Ok(parent)
+}
+
+fn lock_hash(s: &Snapshot, ids: &[String]) -> Option<String> {
+    let mut parts = Vec::new();
+    for id in ids { parts.push(placement_hash(s.placements.iter().find(|p| &p.id == id)?, &s.schedule)); }
+    Some(sha256_bytes(parts.join(",").as_bytes()))
+}
+
+/// Snapshot from an accepted planner candidate (never applied implicitly).
+pub fn snapshot_from_candidate(base: &Snapshot, c: &Candidate, models: &[TrackModel], brief: &Brief) -> Snapshot {
+    let placements = c.steps.iter().enumerate().map(|(i, s): (usize, &Step)| {
+        let m = models.iter().find(|t| t.id == s.asset_id);
+        Placement {
+            id: format!("p{i}"), asset_id: s.asset_id.clone(), sha256: m.map(|t| t.sha256.clone()).unwrap_or_default(),
+            grid_id: m.and_then(|t| t.grid_id.clone()), analysis_id: m.and_then(|t| t.analysis_id.clone()),
+            entry_bar: s.entry_bar, junction: s.junction, rate: s.rate, title: s.title.clone(), start_s: s.start_s,
+        }
+    }).collect();
+    Snapshot {
+        schema_version: SCHEMA_VERSION, project_id: base.project_id.clone(), name: base.name.clone(), project_rate_hz: c.schedule.rate_hz,
+        master_bpm: Some(c.master_bpm), brief: Some(brief.clone()), placements, locks: base.locks.clone(), schedule: c.schedule.clone(),
+        duration_frames: c.schedule.total_frames,
+        generator: json!({ "planner": crate::planner::PLANNER_VERSION, "seed": brief.seed, "score": c.score, "transition_mean": c.transition_mean, "worst_transition": c.worst_transition, "journey_penalty": c.journey_penalty }),
+        render_status: "estimated".into(),
+    }
+}
+
+pub fn add_lock(s: &mut Snapshot, placement_ids: Vec<String>) -> Result<String> {
+    let h = lock_hash(s, &placement_ids).ok_or_else(|| HostError::invalid("unknown placement"))?;
+    let id = new_id();
+    s.locks.push(Lock { id: id.clone(), placement_ids, protected_hash: h });
+    Ok(id)
+}
+
+/// Locked placements must form a leading prefix to regenerate the remainder.
+pub fn locked_prefix(s: &Snapshot) -> Vec<(String, i64, Option<crate::transitions::Junction>)> {
+    let locked: Vec<&String> = s.locks.iter().flat_map(|l| l.placement_ids.iter()).collect();
+    let mut out = Vec::new();
+    for p in &s.placements {
+        if !locked.contains(&&p.id) { break; }
+        out.push((p.asset_id.clone(), p.entry_bar, p.junction));
+    }
+    out
+}
+
+// ---------------------------------------------------------------- export
+
+fn ts(seconds: f64) -> String {
+    let s = seconds.max(0.0);
+    format!("{:02}:{:02}:{:02}", (s / 3600.0) as u64, ((s / 60.0) as u64) % 60, (s as u64) % 60)
+}
+
+/// Cue sheet: order, timestamps, recipes. Carries references, not exact automation.
+pub fn cue_sheet(s: &Snapshot) -> String {
+    let mut o = format!("SUBMOTIF set: {}\nTempo: {} BPM (constant master tempo)\nDuration: {}\n\n", s.name,
+        s.master_bpm.map(|b| format!("{b:.2}")).unwrap_or("-".into()), ts(s.duration_frames as f64 / s.project_rate_hz.max(1) as f64));
+    for (i, p) in s.placements.iter().enumerate() {
+        let how = p.junction.map(|j| format!("{:?} over {} bars (exit bar {}, entry bar {})", j.recipe, j.overlap_bars, j.exit_bar + 1, j.entry_bar + 1)).unwrap_or_else(|| "start".into());
+        o.push_str(&format!("{:>2}. {}  {}  [{:+.1}%]  {}\n", i + 1, ts(p.start_s), p.title, (p.rate - 1.0) * 100.0, how));
+    }
+    o.push_str("\nTimestamps mark where each track enters; mix automation is stored in the project, not in this sheet.\n");
+    o
+}
+
+pub fn m3u(db: &Db, s: &Snapshot) -> Result<String> {
+    let mut o = String::from("#EXTM3U\n");
+    for p in &s.placements {
+        let path = crate::library::verified_path(db, &p.asset_id)?;
+        o.push_str(&format!("#EXTINF:-1,{}\n{}\n", p.title.replace('\n', " "), path.to_string_lossy()));
+    }
+    Ok(o)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RenderReport { pub path: String, pub frames: u64, pub peak_dbfs: f64, pub clipped_samples: u64, pub nonfinite_samples: u64, pub status: &'static str, pub issues: Vec<schedule::Issue> }
+
+/// Full offline render of a snapshot to 24-bit WAV through the shared engine core.
+pub fn render_wav(db: &Mutex<Db>, s: &Snapshot, models: &[TrackModel], dest: &std::path::Path, progress: &dyn Fn(f64), cancel: &dyn Fn() -> bool) -> Result<RenderReport> {
+    let frames: HashMap<String, f64> = models.iter().map(|t| (t.id.clone(), t.frames)).collect();
+    for p in &s.placements {
+        let m = models.iter().find(|t| t.id == p.asset_id).ok_or_else(|| HostError::unavailable(format!("'{}' is not available", p.title)))?;
+        if m.sha256 != p.sha256 { return Err(HostError::conflict(format!("'{}' changed since planning", p.title))); }
+    }
+    let max_rate = s.brief.as_ref().map(|b| b.max_rate_change).unwrap_or(0.08);
+    let issues = schedule::validate(&s.schedule, &frames, max_rate, 2);
+    if schedule::has_errors(&issues) { return Err(HostError::invalid(format!("schedule invalid: {}", issues[0].message))); }
+    let mut loader = crate::transitions::DbLoader { db, models: models.iter().map(|t| (t.id.clone(), t.clone())).collect() };
+    let mut w = schedule::WavWriter::create(dest, s.project_rate_hz)?;
+    let (mut peak, mut clipped, mut nonfinite, mut done) = (0f32, 0u64, 0u64, 0u64);
+    let total = s.schedule.total_frames.max(1) as f64;
+    schedule::render_stream(&s.schedule, &mut loader, 0, s.schedule.total_frames, 0, &mut |b: &[f32]| {
+        for &x in b { if !x.is_finite() { nonfinite += 1; } else { peak = peak.max(x.abs()); if x.abs() >= 0.999 { clipped += 1; } } }
+        done += b.len() as u64 / 2;
+        if done % (48000 * 10) < 512 { progress(done as f64 / total); }
+        w.write(b)
+    }, cancel)?;
+    let n = w.finish()?;
+    let mut gates = issues;
+    if nonfinite > 0 { gates.push(schedule::Issue { severity: "error", code: "nonfinite", message: format!("{nonfinite} non-finite samples") }); }
+    if clipped > 0 { gates.push(schedule::Issue { severity: "error", code: "clipping", message: format!("{clipped} samples at full scale; lower channel trims") }); }
+    let status = if schedule::has_errors(&gates) { "failed_gate" } else { "full_render_verified" };
+    Ok(RenderReport { path: dest.to_string_lossy().into_owned(), frames: n, peak_dbfs: 20.0 * (peak.max(1e-9) as f64).log10(), clipped_samples: clipped, nonfinite_samples: nonfinite, status, issues: gates })
+}
