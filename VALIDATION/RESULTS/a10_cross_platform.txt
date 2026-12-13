@@ -15,3 +15,13 @@ A10 cross-platform checks, 13 Dec 2026, Linux x86_64 container (no macOS SDK, no
 7. CI: .github/workflows/cross-platform.yml (workflow_dispatch only; ubuntu-24.04, macos-14, windows-2022):
    engine build+tests, analyser fixtures, host tests, desktop release build (no bundle), SBOM guard (Linux).
    NOT RUN yet: needs a manual dispatch on GitHub.
+
+UPDATE 13 Dec 2026 — CI run 49147329690 (workflow_dispatch, commit a354d4e, after the fsutil.h Windows fix):
+  build-test (ubuntu-24.04)  success  18:31:24Z–18:41:03Z
+  build-test (macos-latest)  success  18:31:23Z–18:45:53Z
+  build-test (windows-2022)  success  18:31:23Z–18:47:42Z
+  Each job: engine build + engine tests, analyser fixtures, host tests (incl. stems with/without research-stems),
+  desktop release build (no bundle); SBOM guard on Linux. The Windows analyser-fixture failure of run
+  49123103436 (std::rename could not replace an existing file) is fixed. Still not verified: audio/MIDI
+  hardware on Windows/macOS, installers, signing (runners have no audio devices; release requirements).
+https://github.com/Bienos/SUBMOTIF/actions/runs/49147329690
