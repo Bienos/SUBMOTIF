@@ -204,7 +204,7 @@ function Platter({ rot, touch }: { rot: number; touch: boolean }) {
         <circle cx={JX} cy={JY} r={107.8} fill="url(#sc6m-rim)" stroke="#2a2d3a" strokeWidth={0.3} />
         {Array.from({ length: dots }, (_, i) => {
           const a = (i * 360) / dots, [x, y] = at(103.4, a);
-          return <rect key={i} x={x - 0.7} y={y - 0.55} width={1.4} height={1.1} fill="#5b6072" transform={`rotate(${a} ${x} ${y})`} />;
+          return <rect key={i} x={x - 0.7} y={y - 0.55} width={1.4} height={1.1} fill="#7d8396" transform={`rotate(${a} ${x} ${y})`} />;
         })}
         {/* control record: grooves from r 49 to the edge, smooth inner band, label, stripe */}
         <circle cx={JX} cy={JY} r={100.4} fill="#030303" stroke="#1a1a1c" strokeWidth={0.4} />
