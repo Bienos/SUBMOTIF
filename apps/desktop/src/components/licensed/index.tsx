@@ -20,15 +20,36 @@ import { Flx10Unit } from "./units/Flx10Unit";
 import { Rx3Unit } from "./units/Rx3Unit";
 import { Prime4Unit } from "./units/Prime4Unit";
 import { S4Mk3Unit } from "./units/S4Mk3Unit";
+import { Cdj3000Unit } from "./units/Cdj3000Unit";
+import { Sc6000mUnit } from "./units/Sc6000mUnit";
+import { Sl1210Unit } from "./units/Sl1210Unit";
+import { Rp8000Unit } from "./units/Rp8000Unit";
+import { Djm750Unit } from "./units/Djm750Unit";
+import { Djm450Unit } from "./units/Djm450Unit";
+import { XonePx5Unit } from "./units/XonePx5Unit";
+import { X1850Unit } from "./units/X1850Unit";
+import { Mp2015Unit } from "./units/Mp2015Unit";
+import { DjmS7Unit } from "./units/DjmS7Unit";
+import { DjmS5Unit } from "./units/DjmS5Unit";
+import { Rane70Unit } from "./units/Rane70Unit";
+import { ReloopEliteUnit } from "./units/ReloopEliteUnit";
+import { XdjXzUnit } from "./units/XdjXzUnit";
+import { OpusQuadUnit } from "./units/OpusQuadUnit";
+import { DdjRev7Unit } from "./units/DdjRev7Unit";
+import { RaneOneUnit } from "./units/RaneOneUnit";
+import { MixstreamUnit } from "./units/MixstreamUnit";
+import { PrimeGoUnit } from "./units/PrimeGoUnit";
 import type { ControllerProps, MixerProps, PlayerProps } from "./units/common";
 
 const PLAYERS: Record<string, ComponentType<PlayerProps>> = {
   "lic-cdj3000x": CdjUnit, "lic-cdj2000nxs2": Cdj2000Unit, "lic-sc6000": Sc6000Unit, "lic-sl1200mk7": Sl1200Unit,
+  "lic-cdj3000": Cdj3000Unit, "lic-sc6000m": Sc6000mUnit, "lic-sl1210mk7": Sl1210Unit, "lic-rp8000mk2": Rp8000Unit,
 };
 const MIXERS: Record<string, ComponentType<MixerProps>> = {
   "lic-djma9": DjmUnit, "lic-djmv10": DjmV10Unit, "lic-djm900nxs2": Djm900Unit, "lic-djms11": DjmS11Unit,
   "lic-model1": Model1Unit, "lic-rane72": RaneS72Unit,
   "lic-xone96": XoneUnit, "lic-xone92": Xone92Unit, "lic-xone43": Xone43Unit, "lic-xone23": Xone23Unit,
+  "lic-djm750mk2": Djm750Unit, "lic-djm450": Djm450Unit, "lic-xonepx5": XonePx5Unit, "lic-x1850": X1850Unit, "lic-mp2015": Mp2015Unit, "lic-djms7": DjmS7Unit, "lic-djms5": DjmS5Unit, "lic-rane70": Rane70Unit, "lic-reloopelite": ReloopEliteUnit,
 };
 export function LicensedPlayer({ model, ...p }: PlayerProps & { model: string }) {
   const P = PLAYERS[model] ?? CdjUnit;
@@ -41,6 +62,7 @@ export function LicensedMixer({ model, ...p }: MixerProps & { model: string }) {
 
 const CONTROLLERS: Record<string, ComponentType<ControllerProps>> = {
   "lic-ddjflx4": Flx4Unit, "lic-ddjflx10": Flx10Unit, "lic-xdjrx3": Rx3Unit, "lic-prime4": Prime4Unit, "lic-s4mk3": S4Mk3Unit,
+  "lic-xdjxz": XdjXzUnit, "lic-opusquad": OpusQuadUnit, "lic-ddjrev7": DdjRev7Unit, "lic-raneone": RaneOneUnit, "lic-mixstreamproplus": MixstreamUnit, "lic-primegoplus": PrimeGoUnit,
 };
 export function LicensedController({ model, ...p }: ControllerProps & { model: string }) {
   const C = CONTROLLERS[model] ?? Flx4Unit;

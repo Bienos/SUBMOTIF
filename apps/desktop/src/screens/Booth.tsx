@@ -14,16 +14,27 @@ const LicPlayer = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed
 const LicMixer = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.LicensedMixer }))) : null;
 const PLAYERS: { id: PlayerModel; name: string }[] = [{ id: "sm-p3k", name: "SM-P3K Media Player" }, { id: "sm-tt", name: "SM-TT Turntable" },
   ...(__LICENSED_SKINS__ ? [{ id: "lic-cdj3000x", name: "CDJ-3000X (licensed skin)" }, { id: "lic-cdj2000nxs2", name: "CDJ-2000NXS2 (licensed skin)" },
-    { id: "lic-sc6000", name: "SC6000 PRIME (licensed skin)" }, { id: "lic-sl1200mk7", name: "SL-1200MK7 turntable (licensed skin)" }] : [])];
+    { id: "lic-sc6000", name: "SC6000 PRIME (licensed skin)" }, { id: "lic-sl1200mk7", name: "SL-1200MK7 turntable (licensed skin)" },
+    { id: "lic-cdj3000", name: "CDJ-3000 (licensed skin)" }, { id: "lic-sc6000m", name: "SC6000M PRIME (licensed skin)" }, { id: "lic-sl1210mk7", name: "SL-1210MK7 turntable (licensed skin)" }, { id: "lic-rp8000mk2", name: "RP-8000 MK2 turntable (licensed skin)" }] : [])];
 const MIXER_LIST: { id: string; name: string; summary?: string }[] = [...MIXERS,
   ...(__LICENSED_SKINS__ ? [{ id: "lic-djma9", name: "DJM-A9 (licensed skin)" }, { id: "lic-djmv10", name: "DJM-V10 (licensed skin)" },
     { id: "lic-djm900nxs2", name: "DJM-900NXS2 (licensed skin)" }, { id: "lic-djms11", name: "DJM-S11, 2 ch (licensed skin)" },
     { id: "lic-rane72", name: "SEVENTY-TWO, 2 ch (licensed skin)" },
     { id: "lic-xone96", name: "XONE:96 (licensed skin)" }, { id: "lic-xone92", name: "XONE:92 (licensed skin)" },
     { id: "lic-xone43", name: "XONE:43 (licensed skin)" }, { id: "lic-xone23", name: "XONE:23, 2 ch (licensed skin)" },
-    { id: "lic-model1", name: "MODEL 1 (licensed skin)" }] : [])];
+    { id: "lic-model1", name: "MODEL 1 (licensed skin)" },
+    { id: "lic-djm750mk2", name: "DJM-750MK2 (licensed skin)" },
+    { id: "lic-djm450", name: "DJM-450, 2 ch (licensed skin)" },
+    { id: "lic-xonepx5", name: "XONE:PX5 (licensed skin)" },
+    { id: "lic-x1850", name: "X1850 PRIME (licensed skin)" },
+    { id: "lic-mp2015", name: "MP2015 (licensed skin)" },
+    { id: "lic-djms7", name: "DJM-S7, 2 ch (licensed skin)" },
+    { id: "lic-djms5", name: "DJM-S5, 2 ch (licensed skin)" },
+    { id: "lic-rane70", name: "SEVENTY, 2 ch (licensed skin)" },
+    { id: "lic-reloopelite", name: "ELITE, 2 ch (licensed skin)" }] : [])];
 const MIXER_EQ: Record<string, number[]> = { "sm-a4": [0], "sm-c9": [2, 1], "sm-r4": [1], "lic-djma9": [2, 1], "lic-djmv10": [4],
-  "lic-djm900nxs2": [2, 1], "lic-djms11": [2, 1], "lic-rane72": [2, 1], "lic-xone96": [0], "lic-xone92": [3], "lic-xone43": [1], "lic-xone23": [1], "lic-model1": [5] };
+  "lic-djm900nxs2": [2, 1], "lic-djms11": [2, 1], "lic-rane72": [2, 1], "lic-xone96": [0], "lic-xone92": [3], "lic-xone43": [1], "lic-xone23": [1], "lic-model1": [5],
+  "lic-djm750mk2": [2, 1], "lic-djm450": [2], "lic-xonepx5": [1], "lic-x1850": [2], "lic-mp2015": [1], "lic-djms7": [2, 1], "lic-djms5": [2], "lic-rane70": [2, 1], "lic-reloopelite": [2], };
 // All-in-one controllers replace both players and the mixer: deck count and EQ topology per model.
 const CONTROLLERS: { id: string; name: string; decks: number; eq: number[] }[] = __LICENSED_SKINS__ ? [
   { id: "lic-ddjflx4", name: "DDJ-FLX4 controller (licensed skin)", decks: 2, eq: [2] },
@@ -31,9 +42,15 @@ const CONTROLLERS: { id: string; name: string; decks: number; eq: number[] }[] =
   { id: "lic-xdjrx3", name: "XDJ-RX3 all-in-one (licensed skin)", decks: 2, eq: [2, 1] },
   { id: "lic-prime4", name: "PRIME 4+ standalone (licensed skin)", decks: 4, eq: [2] },
   { id: "lic-s4mk3", name: "KONTROL S4 MK3 controller (licensed skin)", decks: 4, eq: [2] },
+  { id: "lic-xdjxz", name: "XDJ-XZ (licensed skin)", decks: 2, eq: [2, 1] },
+  { id: "lic-opusquad", name: "OPUS-QUAD (licensed skin)", decks: 4, eq: [2, 1] },
+  { id: "lic-ddjrev7", name: "DDJ-REV7 (licensed skin)", decks: 2, eq: [2, 1] },
+  { id: "lic-raneone", name: "ONE (licensed skin)", decks: 2, eq: [2] },
+  { id: "lic-mixstreamproplus", name: "MIXSTREAM PRO+ (licensed skin)", decks: 2, eq: [2] },
+  { id: "lic-primegoplus", name: "PRIME GO+ (licensed skin)", decks: 2, eq: [2] },
 ] : [];
 // Mixers with fewer than four channels limit the Booth to that many decks.
-const MIXER_CH: Record<string, number> = { "lic-djms11": 2, "lic-rane72": 2, "lic-xone23": 2 };  // first = default
+const MIXER_CH: Record<string, number> = { "lic-djms11": 2, "lic-rane72": 2, "lic-xone23": 2, "lic-djm450": 2, "lic-djms7": 2, "lic-djms5": 2, "lic-rane70": 2, "lic-reloopelite": 2, };  // first = default
 
 /** Hardware-style rig: two or four media players and a 2/4-channel mixer. Every control maps to the host
  *  control registry or deck transport (shared with MIDI); generic SUBMOTIF design, no manufacturer replica. */
@@ -90,7 +107,7 @@ export default function Booth() {
   };
   const chooseMixer = (m: string) => {
     if ((MIXER_CH[m] ?? 4) < 4 && (decks[2]?.playing || decks[3]?.playing)) { notify("Pause decks 3 and 4 before choosing a two-channel mixer", "warn"); return; }
-    if (m === "sm-r4" || m === "lic-model1") for (let c = 0; c < 4; c++) set("xf_assign", c, 0);  // no crossfader on a rotary mixer
+    if (m === "sm-r4" || m === "lic-model1" || m === "lic-mp2015") for (let c = 0; c < 4; c++) set("xf_assign", c, 0);  // no crossfader on a rotary mixer
     setMixerModel(m); localStorage.setItem("booth.mixer", m);
   };
   const mixer = mixerModel.startsWith("lic-") && LicMixer ? <Suspense fallback={null}><LicMixer model={mixerModel} n={nDecks} v={v} set={set} t={t} profile={profile} /></Suspense>
