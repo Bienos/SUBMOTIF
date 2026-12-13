@@ -174,7 +174,7 @@ def main():
     # licences (COMMERCIAL/LICENSED_SKINS.md): the built app bundle must not contain them or their names.
     dist = os.path.join(APP, "dist", "assets")
     if os.path.isdir(dist):
-        marks = ("CDJ-3000X", "DJM-A9", "XONE:96", "licensed skin")
+        marks = ("CDJ-3000X", "DJM-A9", "DJM-V10", "XONE:96", "XONE:92", "MODEL 1", "licensed skin")
         for fn in os.listdir(dist):
             if fn.startswith("licensed-"): leaks.append(f"apps/desktop/dist/assets/{fn} (licensed skin chunk)"); continue
             txt = open(os.path.join(dist, fn), errors="replace").read()

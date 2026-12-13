@@ -10,13 +10,13 @@ type PlayerModel = string;
 // Licensed replica skins exist only in builds made with SUBMOTIF_LICENSED_SKINS=1 (written licences required,
 // COMMERCIAL/LICENSED_SKINS.md). With the flag off these branches are constant-false and removed by the bundler.
 const LicCdj = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.CdjPlayer }))) : null;
-const LicDjm = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.DjmMixer }))) : null;
-const LicXone = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.XoneMixer }))) : null;
+const LicMixer = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.LicensedMixer }))) : null;
 const PLAYERS: { id: PlayerModel; name: string }[] = [{ id: "sm-p3k", name: "SM-P3K Media Player" }, { id: "sm-tt", name: "SM-TT Turntable" },
   ...(__LICENSED_SKINS__ ? [{ id: "lic-cdj3000x", name: "CDJ-3000X (licensed skin)" }] : [])];
 const MIXER_LIST: { id: string; name: string; summary?: string }[] = [...MIXERS,
-  ...(__LICENSED_SKINS__ ? [{ id: "lic-djma9", name: "DJM-A9 (licensed skin)" }, { id: "lic-xone96", name: "XONE:96 (licensed skin)" }] : [])];
-const MIXER_EQ: Record<string, number[]> = { "sm-a4": [0], "sm-c9": [2, 1], "sm-r4": [1], "lic-djma9": [2, 1], "lic-xone96": [0] };  // first = default
+  ...(__LICENSED_SKINS__ ? [{ id: "lic-djma9", name: "DJM-A9 (licensed skin)" }, { id: "lic-djmv10", name: "DJM-V10 (licensed skin)" },
+    { id: "lic-xone96", name: "XONE:96 (licensed skin)" }, { id: "lic-xone92", name: "XONE:92 (licensed skin)" }, { id: "lic-model1", name: "MODEL 1 (licensed skin)" }] : [])];
+const MIXER_EQ: Record<string, number[]> = { "sm-a4": [0], "sm-c9": [2, 1], "sm-r4": [1], "lic-djma9": [2, 1], "lic-djmv10": [4], "lic-xone96": [0], "lic-xone92": [3], "lic-model1": [5] };  // first = default
 
 /** Hardware-style rig: two or four media players and a 2/4-channel mixer. Every control maps to the host
  *  control registry or deck transport (shared with MIDI); generic SUBMOTIF design, no manufacturer replica. */
@@ -61,11 +61,10 @@ export default function Booth() {
     api.setControl("eq_profile", 0, MIXER_EQ[mixerModel][0]).catch(() => {});
   }, [mixerModel, profileId, anyPlaying, !!t]);
   const chooseMixer = (m: string) => {
-    if (m === "sm-r4") for (let c = 0; c < 4; c++) set("xf_assign", c, 0);  // no crossfader on a rotary mixer
+    if (m === "sm-r4" || m === "lic-model1") for (let c = 0; c < 4; c++) set("xf_assign", c, 0);  // no crossfader on a rotary mixer
     setMixerModel(m); localStorage.setItem("booth.mixer", m);
   };
-  const mixer = mixerModel === "lic-djma9" && LicDjm ? <Suspense fallback={null}><LicDjm n={nDecks} v={v} set={set} t={t} profile={profile} /></Suspense>
-    : mixerModel === "lic-xone96" && LicXone ? <Suspense fallback={null}><LicXone n={nDecks} v={v} set={set} t={t} profile={profile} /></Suspense>
+  const mixer = mixerModel.startsWith("lic-") && LicMixer ? <Suspense fallback={null}><LicMixer model={mixerModel} n={nDecks} v={v} set={set} t={t} profile={profile} /></Suspense>
     : <MixerFace model={(MIXERS.some((m) => m.id === mixerModel) ? mixerModel : "sm-a4") as MixerModel} n={nDecks} v={v} set={set} t={t} profile={profile} profiles={info?.eq_profiles ?? []} deckColors={colors} />;
   const deck = (i: number, compact?: boolean) => playerModel === "lic-cdj3000x" && LicCdj ? <Suspense fallback={null}><LicCdj n={i} d={decks[i]} tr={tr} color={colors[i]} /></Suspense>
     : playerModel === "sm-tt" ? <TurntableFace n={i} d={decks[i]} tr={tr} color={colors[i]} compact={compact} />

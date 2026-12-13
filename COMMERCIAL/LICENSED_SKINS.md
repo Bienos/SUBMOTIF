@@ -9,13 +9,23 @@ release check if the built frontend contains the skin chunk or the product names
 |---|---|---|---|
 | CDJ-3000X (licensed skin) | AlphaTheta CDJ-3000X media player (Pioneer DJ brand) | AlphaTheta Corporation | not obtained |
 | DJM-A9 (licensed skin) | Pioneer DJ DJM-A9 DJ mixer | AlphaTheta Corporation | not obtained |
+| DJM-V10 (licensed skin) | Pioneer DJ DJM-V10 DJ mixer | AlphaTheta Corporation | not obtained |
 | XONE:96 (licensed skin) | Allen & Heath Xone:96 DJ mixer | Allen & Heath Ltd | not obtained |
+| XONE:92 (licensed skin) | Allen & Heath Xone:92 DJ mixer | Allen & Heath Ltd | not obtained |
+| MODEL 1 (licensed skin) | MODEL 1 analogue DJ mixer (Playdifferently, built by Allen & Heath) | Playdifferently / Allen & Heath Ltd (confirm which party holds the trade dress) | not obtained |
 
 Required before any distribution (including beta testers): written licence covering product names/trademarks,
 trade dress (panel layout and appearance) and any artwork/logos, for the territories and channels intended.
 Logos and official artwork are **not** included; they can only be added from licensor-supplied assets.
 
-Layout sources: published user documentation (DJM-A9 instruction manual "Part names"; Xone:96 user guide
-AP11645; a published CDJ-3000X control reference). Visual detail is an approximation from documentation, not
+Layout sources: published user documentation (DJM-A9 and DJM-V10 instruction manuals "Part names"; Xone:96 user
+guide AP11645; Xone:92 user guide; MODEL 1 user guide; a published CDJ-3000X control reference). Visual detail is an approximation from documentation, not
 measured drawings. Functions follow SUBMOTIF's engine; controls needing hardware or features SUBMOTIF lacks are
 present but disabled with the reason (no fake controls).
+
+Engine support per mixer (implemented, tested in `engine_tests.cpp`): EQ profile 3 = Xone:92 four-band
+(220/320/1800/2400 Hz crossovers, mids −30/+6 dB per its guide); profile 4 = DJM-V10 four-band (mid ranges per its
+manual, HI/LO crossover frequencies assumed); profile 5 = MODEL 1 contour HPF/LPF + swept sculpt bell (−20/+8 dB),
+per-channel DRIVE; shared filters gained a low-pass stage and LFO (Xone:92 filter LFO, MODEL 1 master filter).
+Channels 5–6, sends, beat FX, master isolator, CUE B / second headphone, aux, returns, booth and mic are drawn but
+disabled with the reason.
