@@ -5,7 +5,10 @@ Usage: python3 -I engine/tests/analyzer_fixtures.py <build_dir>"""
 import json, os, subprocess, sys, tempfile
 
 build = sys.argv[1] if len(sys.argv) > 1 else "engine/build"
-fx, an = os.path.join(build, "sm_fixture"), os.path.join(build, "submotif-analyze")
+exe = ".exe" if os.name == "nt" else ""
+if not os.path.exists(os.path.join(build, "sm_fixture" + exe)) and os.path.exists(os.path.join(build, "Release", "sm_fixture" + exe)):
+    build = os.path.join(build, "Release")  # multi-config generators (Visual Studio, Xcode)
+fx, an = os.path.join(build, "sm_fixture" + exe), os.path.join(build, "submotif-analyze" + exe)
 cases = [
     ("--bpm 128 --offset-ms 250", "A"), ("--bpm 124 --rate 48000 --root 2 --minor 1", "D"),
     ("--bpm 140 --offset-ms 1200 --root 7 --minor 0 --layout intro:8,groove:48,breakdown:8,groove:32,outro:8", "G"),

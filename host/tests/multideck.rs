@@ -1,15 +1,12 @@
 //! Multideck composition (layering.rs): a three-deck plan adds a complementary percussion/texture layer
 //! over a solo span; the two-deck plan of the same brief has none; the render passes the gates and the
 //! layer is audible (level rises modestly in its window). Requires engine/build/sm_fixture.
-use std::path::{Path, PathBuf};
+mod common;
+use common::fixture_tool;
+use std::path::PathBuf;
 use std::sync::Mutex;
 use submotif_host::{analysis, db::Db, engine::Pcm, features::TrackModel, library, planner, project};
 
-fn fixture_tool() -> PathBuf {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/build/sm_fixture");
-    assert!(p.exists(), "build engine tools first: cmake --build engine/build");
-    p
-}
 
 fn window_db(p: &Pcm, a: i64, b: i64) -> f64 {
     let d = p.data();

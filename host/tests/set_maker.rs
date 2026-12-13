@@ -1,15 +1,12 @@
 //! End-to-end: synthetic fixtures -> analysis -> transition proposals ->
 //! rendered preview with gates -> Set Maker plan -> independent validation ->
 //! project revision (CAS, locks, regenerate) -> full WAV render.
-use std::path::{Path, PathBuf};
+mod common;
+use common::fixture_tool;
+use std::path::Path;
 use std::sync::Mutex;
 use submotif_host::{analysis, db::Db, features::TrackModel, library, planner, project, retrieval, transitions};
 
-fn fixture_tool() -> PathBuf {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/build/sm_fixture");
-    assert!(p.exists(), "build engine tools first: cmake --build engine/build (missing {})", p.display());
-    p
-}
 
 fn make(dir: &Path, name: &str, args: &[&str]) {
     let out = dir.join(format!("{name}.wav"));

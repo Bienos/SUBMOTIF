@@ -31,7 +31,8 @@ all feasible advanced functionality sequentially; external verification gaps are
    Runtime), excluded from release builds by the SBOM guard; commercial assessment in ADR-056.
 8. **A8 Education** — DONE: Learn → Listen and compare (A/B lessons from the user's library, ADR-057).
 9. **A9 Design/UX** — DONE: plain-language transition notes, accepted-set development + reasons, getting-started (ADR-058).
-10. **A10 Cross-platform CI**.
+10. **A10 Cross-platform** — DONE as far as practical here: Windows (GNU) cross-build of engine, host, tests and
+    desktop crate; manual-dispatch CI matrix (ADR-059). Pending: first CI dispatch, macOS/Windows runtime.
 
 Commercial release gates (signing, hardware, legal, WCAG) stay in COMMERCIAL/RELEASE_READINESS.md and do not
 block this work.

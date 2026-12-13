@@ -2,16 +2,13 @@
 //! time, full streaming render (time, peak memory, exact length, gates, gaps). Not run by default:
 //!   cargo test --release --test soak -- --ignored --nocapture
 //! Optional: SUBMOTIF_SOAK_MINUTES (default 120), SUBMOTIF_SOAK_TRACKS (default 64).
-use std::path::{Path, PathBuf};
+mod common;
+use common::fixture_tool;
+
 use std::sync::Mutex;
 use std::time::Instant;
 use submotif_host::{analysis, db::Db, features::TrackModel, library, planner, project};
 
-fn fixture_tool() -> PathBuf {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/build/sm_fixture");
-    assert!(p.exists(), "build engine tools first: cmake --build engine/build (missing {})", p.display());
-    p
-}
 
 fn peak_rss_mb() -> f64 {
     std::fs::read_to_string("/proc/self/status").ok()

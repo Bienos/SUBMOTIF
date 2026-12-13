@@ -18,7 +18,10 @@ fn main() {
         println!("cargo:rustc-link-lib=dl");
         println!("cargo:rustc-link-lib=pthread");
         println!("cargo:rustc-link-lib=m");
+    } else if target.contains("windows-gnu") {
+        println!("cargo:rustc-link-lib=stdc++");
     }
+    // windows-msvc: the C++ runtime is linked by the MSVC toolchain; miniaudio loads WASAPI at runtime
     let exe = if target.contains("windows") { "submotif-analyze.exe" } else { "submotif-analyze" };
     println!("cargo:rustc-env=SUBMOTIF_ANALYZER_BUILD_PATH={}/bin/{}", dst.display(), exe);
     // for the desktop crate's build script, which stages it as the Tauri sidecar

@@ -1,15 +1,12 @@
 //! SEC01 / SEC02 (VALIDATION/TEST_PLAN.md): hostile files and invalid values are rejected in a bounded
 //! way — no panic, no path escape, no hang — and the library stays usable afterwards.
+mod common;
+use common::fixture_tool;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+
 use std::sync::Mutex;
 use submotif_host::{analysis, db::Db, engine::Pcm, library, live::{Live, Transport}, midi, project};
 
-fn fixture_tool() -> PathBuf {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/build/sm_fixture");
-    assert!(p.exists(), "build engine tools first: cmake --build engine/build");
-    p
-}
 
 /// Deterministic pseudo-random bytes (no extra dependency).
 fn noise(n: usize, seed: u64) -> Vec<u8> {

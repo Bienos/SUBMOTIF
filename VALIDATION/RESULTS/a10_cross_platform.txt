@@ -1,0 +1,17 @@
+A10 cross-platform checks, 13 Dec 2026, Linux x86_64 container (no macOS SDK, no Windows host)
+
+1. Engine + tools + analyser cross-compiled for Windows (MinGW-w64 GCC 13.2 posix threads):
+   cmake -S engine -B <build-win> -G Ninja -DCMAKE_TOOLCHAIN_FILE=<mingw toolchain>; cmake --build <build-win>
+   -> libsubmotif_engine.a, engine_tests.exe, sm_qualify.exe, sm_fixture.exe, submotif-analyze.exe built.
+   Two -Wstringop-truncation warnings in device.cpp (benign: zeroed buffer, size-1) -> replaced with snprintf; rebuilt clean.
+2. Host library + all integration test binaries cross-built for x86_64-pc-windows-gnu:
+   CC/CXX/AR_x86_64_pc_windows_gnu=mingw, linker mingw gcc; cargo build --target x86_64-pc-windows-gnu --tests -> OK
+   (build.rs: windows-gnu now links stdc++).
+3. Desktop crate (Tauri 2): cargo check --target x86_64-pc-windows-gnu -> OK (exit 0).
+4. Windows runtime: NOT VERIFIED. Wine 9.0 (wine64) in this container aborts with "free(): invalid pointer"
+   even on a static hello-world exe, so engine_tests.exe could not be run here.
+5. Linux native after the changes: engine_tests 25/25; analyzer_fixtures 5/5; host security 4/4, set_maker 1/1.
+6. macOS: NOT VERIFIED here (no SDK). CoreAudio/CoreMIDI paths exist (miniaudio, midir); CMake links the frameworks.
+7. CI: .github/workflows/cross-platform.yml (workflow_dispatch only; ubuntu-24.04, macos-14, windows-2022):
+   engine build+tests, analyser fixtures, host tests, desktop release build (no bundle), SBOM guard (Linux).
+   NOT RUN yet: needs a manual dispatch on GitHub.

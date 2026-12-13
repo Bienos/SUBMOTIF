@@ -1,0 +1,61 @@
+# Cross-platform build and test (roadmap A10, ADR-059). Manual dispatch only: it does not run on push,
+# so it never consumes CI minutes unasked. Builds the C++ engine + analyser, runs the engine and analyser
+# fixture tests, the host unit and integration tests, and builds the desktop app (no bundle, unsigned).
+# Signing, notarisation and installers are release requirements and are not done here.
+name: cross-platform
+on:
+  workflow_dispatch:
+    inputs:
+      soak:
+        description: "Also run the long-form soak test (slow)"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-14, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Rust toolchain
+        run: rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
+      - name: Linux system packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build libwebkit2gtk-4.1-dev libgtk-3-dev \
+            librsvg2-dev libayatana-appindicator3-dev libasound2-dev patchelf
+      - name: Engine (configure + build)
+        run: |
+          cmake -S engine -B engine/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build engine/build --config Release --parallel
+      - name: Engine tests
+        shell: bash
+        run: |
+          if [ -x engine/build/Release/engine_tests.exe ]; then engine/build/Release/engine_tests.exe; else engine/build/engine_tests; fi
+      - name: Analyser fixture tests
+        run: python -I engine/tests/analyzer_fixtures.py engine/build
+      - name: Host tests
+        working-directory: host
+        run: cargo test --lib --test library_analysis --test set_maker --test security --test live --test multideck
+      - name: Soak (optional)
+        if: inputs.soak
+        working-directory: host
+        run: cargo test --release --test soak -- --ignored --nocapture
+      - name: Desktop app (frontend + release build, no bundle)
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npx tauri build --no-bundle
+      - name: SBOM and release-exclusion guard
+        if: runner.os == 'Linux'
+        run: python3 tools/sbom.py --out ${{ runner.temp }}/sbom

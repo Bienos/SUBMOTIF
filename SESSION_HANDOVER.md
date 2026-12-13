@@ -1,34 +1,40 @@
 # Session handover — 13 Dec 2026
-Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 VM, no audio hardware, no Mac.
+Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
+no Windows host (Wine broken here).
 
-## Done this session
-Phases 00–07 as vertical slices: C++ engine + analyser (`engine/`), Rust host (`host/`: SQLite library,
-analysis queue, grid correction, retrieval, transition recipes, preview render, planner, projects with
-CAS/locks/undo, full render, live control registry), Tauri + React app (`apps/desktop/`).
-Decisions: ADR-044 (stack), ADR-045 (constant master tempo, schedule contract, denormal guard,
-float_roundtrip, dialog plugin only, null-device fallback).
+## State
+Phases 00–09 done earlier (qualified local Linux beta, ADR-044…050). Phase 10 (owner instruction of
+13 Dec 2026: implement all feasible advanced functionality) is implemented A1–A10:
 
-## How to verify (actual commands used)
+| Item | What | Verified here | Not verified |
+|---|---|---|---|
+| A1 | Analysis v2: groove, Bark spectra, recurrence, microtiming (analyser 0.2.0) | analyser fixtures 5/5 | real-music accuracy |
+| A2 | Masking, groove fit, tension, anticipation, novelty/development in estimates + planner (ADR-051) | models tests, 2 h soak | weights on real music |
+| A3 | 3–4 deck layering over solo spans (ADR-052) | multideck.rs render | listening |
+| A4 | Generic EQ profiles: 4-band, 3-band LR4, classic shelving (ADR-053) | engine 25/25 | hardware feel |
+| A5 | Learned preferences, Bradley–Terry, hold-out gated (ADR-054) | learning tests | real users |
+| A6 | Capability registry, MusicBrainz identity, discovery modes, store links (ADR-055) | unit + opt-in live test | other providers need agreements |
+| A7 | Research-only Spleeter 4-stem separation in `experimental/`, SBOM release-exclusion guard (ADR-056) | reconstruction −299.8 dB, stems sensible on fixtures | quality on real music; counsel review |
+| A8 | A/B listening lessons from the user's library (ADR-057) | multideck.rs, smoke | learner test |
+| A9 | Plain-language transition notes, accepted-set insight, getting-started (ADR-058) | smoke 39/39 | usability study |
+| A10 | Windows cross-build (engine, host, tests, desktop check), manual CI matrix (ADR-059) | cross-build OK | Windows/macOS runtime; CI not yet dispatched |
+
+## How to verify (commands used this session)
 ```bash
 cmake -S engine -B engine/build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build engine/build
-engine/build/engine_tests                      # 23/23
-python3 engine/tests/analyzer_fixtures.py      # 5/5
-cd host && cargo test --release                # lib 10, library_analysis 1, set_maker 1, live 1
-cd apps/desktop && npm ci && npx tsc --noEmit && npm run build
-cd apps/desktop/src-tauri && cargo build --release --features tauri/custom-protocol
+engine/build/engine_tests                                  # 25/25
+python3 -I engine/tests/analyzer_fixtures.py engine/build  # 5/5
+cd host && cargo test -q --lib                             # 23
+cargo test -q --test multideck --test set_maker --test security --test live --test library_analysis
+python3 tools/sbom.py                                      # 357 components, 0 blocked, research guard PASS
+# app smoke (Xvfb + tauri-driver): VALIDATION/RESULTS/PHASE07.md → 39/39 (phase07_e2e_smoke.txt)
+# research separation: experimental/README.md → a7_separation.txt
 ```
-E2E UI smoke: see `VALIDATION/RESULTS/PHASE07.md` (16/16).
 
-## Open issues
-See STATUS.md "Known issues" and "Blocked".
-
-## Next exact action
-Done in phase 08 so far: set gain staging (ADR-045 §8), deck keylock (ADR-046, 23/23 engine tests).
-MIDI input + learn (ADR-047, midir approved by the user), 4-deck Booth, portable projects (ADR-048).
-Verified backup + guarded restore (DB03 slice).
-2 h soak (tests/soak.rs, ignored by default) and overlap headroom fix.
-Explicit taste profile (ADR-049; play length addresses the short-play tendency seen in the soak).
-Phase 09: SBOM/licence review (tools/sbom.py), audits, security tests (host/tests/security.rs), path guard,
-sidecar packaging, .deb install/smoke/uninstall (ADR-050, PHASE09). Release level: qualified local beta.
-Next: owner/hardware-dependent blockers in COMMERCIAL/RELEASE_READINESS.md; package with
-`cd apps/desktop && npx tauri build --bundles deb` (build.rs stages the analyser sidecar).
+## Next exact actions
+1. Dispatch `.github/workflows/cross-platform.yml` on GitHub (Actions → cross-platform → Run workflow)
+   and fix whatever macOS/Windows report.
+2. Owner/external: hardware qualification, macOS signing, counsel review (incl. Spleeter weights),
+   provider agreements listed in ADR-055, listening/user studies — see COMMERCIAL/RELEASE_READINESS.md.
+3. Feasible software next: stems as derived assets behind a research flag (ADR-056 "Next"); 3-deck
+   transitions (not only layers); more lessons (tempo/keylock, filter, breakdown).

@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <string>
 
@@ -55,7 +56,7 @@ bool initContext(ma_context* ctx, int useNull) {
 
 void fillInfo(ma_context* ctx, const ma_device_info& di, int index, sm_device_info* out) {
   std::memset(out, 0, sizeof(*out));
-  std::strncpy(out->name, di.name, sizeof(out->name) - 1);
+  std::snprintf(out->name, sizeof(out->name), "%s", di.name);
   out->index = index;
   out->is_default = di.isDefault ? 1 : 0;
   uint32_t maxCh = 0, rate = 0;
@@ -126,7 +127,7 @@ sm_device* sm_device_open(int index, uint32_t rate, uint32_t channels, uint32_t 
   d->bufferFrames = d->dev.playback.internalPeriodSizeInFrames;
   if (opened) {
     std::memset(opened, 0, sizeof(*opened));
-    std::strncpy(opened->name, d->dev.playback.name, sizeof(opened->name) - 1);
+    std::snprintf(opened->name, sizeof(opened->name), "%s", d->dev.playback.name);
     opened->index = index;
     opened->max_channels = int32_t(d->channels);
     opened->native_rate = d->rate;
