@@ -19,6 +19,10 @@ midir = "=0.11.2"
 # HTTPS for permitted metadata providers (MIT OR Apache-2.0); OS trust store via platform verifier. ADR-055.
 ureq = { version = "=3.6.0", default-features = false, features = ["rustls", "platform-verifier", "json"] }
 
+[features]
+# Research-only: import source-separation stems as derived assets (ADR-056/060). Never in release builds.
+research-stems = []
+
 [build-dependencies]
 cmake = "0.1.54"
 

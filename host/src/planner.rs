@@ -268,7 +268,8 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
         let t = &models[i];
         let in_pool = brief.pool.as_ref().is_none_or(|p| p.contains(&t.id)) || brief.start.as_deref() == Some(&t.id) || brief.end.as_deref() == Some(&t.id)
             || prefix.iter().any(|p| p.0 == t.id);
-        in_pool && !brief.exclude.contains(&t.id) && t.grid_qualified()
+        // stems are layer material, never main-sequence tracks
+        in_pool && !brief.exclude.contains(&t.id) && t.grid_qualified() && t.stem_of.is_none()
     }).collect();
     let unq: Vec<&str> = models.iter().filter(|t| !t.grid_qualified() && brief.pool.as_ref().is_none_or(|p| p.contains(&t.id))).map(|t| t.title.as_str()).collect();
     if !unq.is_empty() { diag.push(format!("{} track(s) skipped without a qualified grid: {}", unq.len(), unq.join(", "))); }
@@ -516,7 +517,7 @@ pub(crate) mod tests {
             hat_activity: vec![0.2; n], kick_on: vec![true; n], centroid_hz: vec![1500.0; n], ..Default::default()
         };
         TrackModel {
-            id: id.into(), sha256: format!("sha-{id}"), title: id.into(), artist: None, sample_rate: sr, frames: off + nbars as f64 * 4.0 * fpb + 1000.0,
+            id: id.into(), stem_of: None, sha256: format!("sha-{id}"), title: id.into(), artist: None, sample_rate: sr, frames: off + nbars as f64 * 4.0 * fpb + 1000.0,
             grid_id: Some(format!("g-{id}")), analysis_id: None, grid_status: "estimated".into(), grid_confidence: 0.9, bpm: Some(120.0),
             frames_per_beat: Some(fpb), beats, beat_in_bar: bib, key: Some("Am".into()), camelot: Some("8A".into()), key_confidence: Some(0.5),
             lufs: Some(-9.0), true_peak_dbtp: Some(-0.5), lra: Some(3.0), centroid_hz: Some(1500.0), low_share: Some(0.8), stereo_correlation: Some(0.9), bars, groove: None, tension: vec![],

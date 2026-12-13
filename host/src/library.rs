@@ -147,18 +147,23 @@ pub struct TrackSummary {
     pub energy_db: Option<f64>,
     pub kick_ratio: Option<f64>,
     pub labels: Vec<String>,
+    /// derived stem: source asset id and kind (e.g. "stem:drums"); research builds only
+    pub stem_of: Option<String>,
+    pub stem_kind: Option<String>,
 }
 
 pub fn list_tracks(db: &Db, search: &str) -> Result<Vec<TrackSummary>> {
     let mut stmt = db.conn.prepare(
         "SELECT a.id, a.title, a.artist, a.format, a.status, a.error, a.decoded_frames, a.source_rate,
-                g.bpm, g.status, g.confidence, r.summary_json
+                g.bpm, g.status, g.confidence, r.summary_json, d.source_asset_id, d.kind
          FROM assets a LEFT JOIN asset_heads h ON h.asset_id=a.id
          LEFT JOIN grid_revisions g ON g.id=h.current_grid_id
          LEFT JOIN analysis_revisions r ON r.id=h.current_analysis_id
+         LEFT JOIN derived_assets d ON d.asset_id=a.id
          WHERE (?1 = '' OR a.title LIKE '%' || ?1 || '%' OR a.artist LIKE '%' || ?1 || '%')
+           AND (?2 = 1 OR d.research_only IS NULL OR d.research_only = 0)
          ORDER BY COALESCE(a.artist,''), a.title LIMIT 5000")?;
-    let rows = stmt.query_map([search], |r| {
+    let rows = stmt.query_map(rusqlite::params![search, crate::RESEARCH_STEMS as i64], |r| {
         let frames: Option<i64> = r.get(6)?;
         let rate: Option<i64> = r.get(7)?;
         let summary: Option<String> = r.get(11)?;
@@ -167,6 +172,7 @@ pub fn list_tracks(db: &Db, search: &str) -> Result<Vec<TrackSummary>> {
             duration_s: match (frames, rate) { (Some(f), Some(sr)) if sr > 0 => Some(f as f64 / sr as f64), _ => None },
             source_rate: rate, bpm: r.get(8)?, grid_status: r.get(9)?, grid_confidence: r.get(10)?,
             key: None, camelot: None, key_confidence: None, lufs: None, energy_db: None, kick_ratio: None, labels: vec![],
+            stem_of: r.get(12)?, stem_kind: r.get(13)?,
         }, summary))
     })?;
     let mut out = Vec::new();

@@ -94,7 +94,7 @@ export default function Library() {
                 {rows.map((t) => (
                   <tr key={t.id} className={sel === t.id ? "sel" : ""} onClick={() => setSel(t.id)} draggable onDragStart={(e) => e.dataTransfer.setData("text/submotif-asset", t.id)}>
                     <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={checked.has(t.id)} onChange={() => toggle(t.id)} aria-label={`Select ${t.title}`} style={{ minHeight: 0 }} /></td>
-                    <td title={t.title}>{pv?.profile.favourites.includes(t.id) && <span aria-label="favourite" title="Favourite" style={{ color: "var(--accent)" }}>★ </span>}{pv?.profile.avoid.includes(t.id) && <span aria-label="avoided" title="Avoided by Set Maker" className="muted">⊘ </span>}{t.title}</td>
+                    <td title={t.title}>{pv?.profile.favourites.includes(t.id) && <span aria-label="favourite" title="Favourite" style={{ color: "var(--accent)" }}>★ </span>}{pv?.profile.avoid.includes(t.id) && <span aria-label="avoided" title="Avoided by Set Maker" className="muted">⊘ </span>}{t.title}{t.stem_kind && <span className="badge" style={{ marginLeft: 6 }} title="Derived stem (research build): used only as a layer, never as a main track">stem · research</span>}</td>
                     <td className="text2">{t.artist ?? "–"}</td>
                     <td className="num">{t.bpm?.toFixed(2) ?? "–"}</td>
                     <td className="num" title={t.key_confidence != null ? `confidence ${t.key_confidence.toFixed(2)}` : ""}>{t.camelot ? `${t.camelot} ${t.key}` : "–"}{t.key_confidence != null && t.key_confidence < 0.15 ? " ?" : ""}</td>
@@ -128,7 +128,7 @@ function StatusBadge({ t }: { t: TrackSummary }) {
 }
 
 function Inspector({ id, onChanged, go }: { id: string; onChanged: () => void; go: (s: any, a?: any) => void }) {
-  const { notify } = useApp();
+  const { notify, info } = useApp();
   const { pv, update } = useProfile();
   const fav = !!pv?.profile.favourites.includes(id), avoid = !!pv?.profile.avoid.includes(id);
   const mark = (kind: "fav" | "avoid") => update((p) => {
@@ -142,9 +142,10 @@ function Inspector({ id, onChanged, go }: { id: string; onChanged: () => void; g
   const [marker, setMarker] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [sim, setSim] = useState<Similar[] | null>(null);
-  const load = () => api.trackDetail(id).then(setD).catch((e) => notify(errText(e), "err"));
-  useEffect(() => { load(); }, [id]);
-  if (!d) return <div className="empty">Loading…</div>;
+  const load = () => api.trackDetail(id).then((x) => setD((cur) => (x.summary.id === id ? x : cur))).catch((e) => notify(errText(e), "err"));
+  // never show (or act on) the previous track's details while the selected one loads
+  useEffect(() => { setD(null); setSim(null); setMarker(null); load(); }, [id]);
+  if (!d || d.summary.id !== id) return <div className="empty">Loading…</div>;
   const rate = d.sample_rate ?? 44100;
   const g = d.grid;
   const fpb = g?.frames_per_beat ?? 0;
@@ -160,7 +161,7 @@ function Inspector({ id, onChanged, go }: { id: string; onChanged: () => void; g
   };
   return (
     <div className="panel" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <div><div style={{ fontWeight: 600, fontSize: 15 }}>{d.summary.title}</div><div className="text2">{d.summary.artist ?? "Unknown artist"}</div></div>
+      <div><div className="inspector-title" style={{ fontWeight: 600, fontSize: 15 }}>{d.summary.title}</div><div className="text2">{d.summary.artist ?? "Unknown artist"}</div></div>
       <Waveform label={`Overview of ${d.summary.title}`} wf={d.waveform} height={72} cues={d.cues} segments={segs} frames={d.frames ?? undefined} position={marker ?? undefined} onSeek={setMarker} />
       {g && fpb > 0 && <Waveform label="Zoomed beat grid" wf={d.waveform} height={90} beats={g.beats} beatInBar={g.beat_in_bar} cues={d.cues} view={view} frames={d.frames ?? undefined} position={marker ?? undefined} onSeek={setMarker} />}
       <p className="muted" style={{ margin: 0 }}>Click the overview to place a marker; the lower view shows ±2 bars of the grid around it (green lines = downbeats).</p>
@@ -212,6 +213,11 @@ function Inspector({ id, onChanged, go }: { id: string; onChanged: () => void; g
         <button className="btn" onClick={() => go("lab", { from: id })}>Mix out of this…</button>
         <button className="btn" onClick={() => api.similar(id, 6).then(setSim).catch((e) => notify(errText(e), "err"))}>Similar</button>
         <button className="btn" onClick={() => api.reanalyze(id).then(() => notify("Re-analysis queued")).catch((e) => notify(errText(e), "err"))}>Re-analyse</button>
+        {info?.research_stems && !d.summary.stem_of && <button className="btn" title="Research build: import the stems the separation tool wrote for this track (audio you own or may process)" onClick={async () => {
+          const p = await open({ multiple: false, directory: false, filters: [{ name: "Separation manifest", extensions: ["json"] }] });
+          if (typeof p !== "string") return;
+          api.importStems(id, p).then((r) => { notify(`Imported ${r.stems.length} stems (${r.generator}); analysing`); onChanged(); }).catch((e) => notify(errText(e), "err"));
+        }}>Import stems (research)…</button>}
       </div>
       {sim && <table className="data"><thead><tr><th>Similar (library-relative)</th><th>dist</th><th>key</th></tr></thead><tbody>
         {sim.map((s) => <tr key={s.id} onClick={() => go("lab", { from: id, to: s.id })} title={`by feature: ${s.contributions.map(([k, v]) => `${k} ${v.toFixed(2)}`).join(", ")}${s.missing.length ? `; missing ${s.missing.join(", ")}` : ""}`}>

@@ -99,6 +99,11 @@ try:
     except RuntimeError as e:
         off = "online metadata lookups are off" in str(e)
     check("online lookups are off by default (default deny)", off and not invoke("providers")["online"])
+    try:
+        invoke("import_stems", {"id": ids["Alpha"], "manifest_path": os.path.join(OUT, "none.json")}); refused = False
+    except RuntimeError as e:
+        refused = "not available in this build" in str(e)
+    check("release build: research stems off and refused", refused and not invoke("app_info")["research_stems"])
     nav("Transition lab")
     find(f"//label[contains(.,'Incoming')]//select/option[@value='{ids['Beta']}']")
     set_value("//label[contains(.,'Outgoing')]//select", ids["Alpha"])
@@ -239,11 +244,12 @@ try:
     # taste profile: explicit avoid (track + technique) is honoured by the planner and reported
     nav("Library")
     click("//td[normalize-space()='Zeta']")
+    find("//div[contains(@class,'inspector-title') and normalize-space()='Zeta']")
     click("//button[contains(., 'Avoid in sets')]")
-    wait(lambda: ids["Zeta"] in invoke("get_profile")["profile"]["avoid"], 5)
+    assert wait(lambda: ids["Zeta"] in invoke("get_profile")["profile"]["avoid"], 5), "Zeta avoided"
     nav("Settings")
     set_value("//section[@aria-label='Taste profile']//label[contains(., 'Filter-assisted')]//select", "avoid")
-    wait(lambda: ["filter_out", "avoid"] in invoke("get_profile")["profile"]["recipes"], 5)
+    assert wait(lambda: ["filter_out", "avoid"] in invoke("get_profile")["profile"]["recipes"], 5), "filter-assisted avoided"
     proj = invoke("get_project", {"project_id": pid})
     brief = {"duration_s": 600, "tolerance_s": 120, "pool": None, "start": None, "end": None, "master_bpm": None, "recipes": None}
     pv = invoke("generate_set", {"project_id": pid, "base_rev": proj["revision_id"], "brief": brief, "journey": "warm_up"})
@@ -251,7 +257,7 @@ try:
     recs = [s["junction"]["recipe"] for c in pv["result"]["candidates"] for s in c["steps"] if s.get("junction")]
     check("taste profile: avoided track and technique are not used, and this is reported",
           pv["profile"] and "filter_out" in pv["profile"]["avoided_recipes"] and ids["Zeta"] not in used and "filter_out" not in recs and pv["result"]["candidates"],
-          f"profile v{pv['profile']['version']}, {len(pv['result']['candidates'])} options")
+          f"profile v{pv['profile']['version']}, {len(pv['result']['candidates'])} options; avoided {pv['profile']['avoided_recipes']}; zeta used {ids['Zeta'] in used}; recipes {sorted(set(recs))}")
     dev = pv["result"]["candidates"][0]["development"]
     est = [s["estimate"] for s in pv["result"]["candidates"][0]["steps"] if s.get("estimate")]
     check("musical models active (analysis v2 in the packaged analyser)",

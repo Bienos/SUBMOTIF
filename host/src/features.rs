@@ -53,6 +53,8 @@ fn fixed<const N: usize>(v: &Value) -> [f64; N] {
 #[derive(Debug, Clone, Serialize)]
 pub struct TrackModel {
     pub id: String,
+    /// derived stem: the asset it was separated from (research builds only; ADR-060)
+    pub stem_of: Option<String>,
     pub sha256: String,
     pub title: String,
     pub artist: Option<String>,
@@ -127,7 +129,7 @@ impl TrackModel {
             percussion: p["roles"]["percussion"].as_f64().unwrap_or(f64::NAN), texture: p["roles"]["texture"].as_f64().unwrap_or(f64::NAN),
         })).collect();
         let mut t = TrackModel {
-            id: id.into(), sha256: sha.into(), title: title.into(), artist,
+            id: id.into(), stem_of: None, sha256: sha.into(), title: title.into(), artist,
             sample_rate: s["decode"]["sample_rate"].as_f64().unwrap_or(0.0), frames: s["decode"]["frames"].as_f64().unwrap_or(0.0),
             grid_id: grid.map(|g| g.id.clone()), analysis_id: None,
             grid_status: grid.map(|g| g.status.clone()).unwrap_or_else(|| "unknown".into()),
@@ -155,11 +157,15 @@ impl TrackModel {
         let grid = crate::analysis::head_grid(db, asset_id)?;
         let mut m = TrackModel::from_summary(asset_id, &sha, &title, artist, &s, grid.as_ref());
         m.analysis_id = aid;
+        m.stem_of = db.conn.query_row("SELECT source_asset_id FROM derived_assets WHERE asset_id=?1", [asset_id], |r| r.get(0)).optional()?;
         Ok(m)
     }
 
     pub fn load_all_ready(db: &Db) -> Result<Vec<TrackModel>> {
-        let ids: Vec<String> = db.conn.prepare("SELECT id FROM assets WHERE status='ready' ORDER BY id")?
+        // release builds never see research-derived assets (e.g. stems), even in a library that holds them
+        let sql = if crate::RESEARCH_STEMS { "SELECT id FROM assets WHERE status='ready' ORDER BY id" } else {
+            "SELECT id FROM assets WHERE status='ready' AND id NOT IN (SELECT asset_id FROM derived_assets WHERE research_only=1) ORDER BY id" };
+        let ids: Vec<String> = db.conn.prepare(sql)?
             .query_map([], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?;
         ids.iter().map(|id| TrackModel::load(db, id)).collect()
     }

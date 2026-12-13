@@ -139,6 +139,19 @@ CREATE TABLE external_metadata(
   UNIQUE(asset_id, provider, external_id)
 );
 CREATE INDEX external_metadata_asset ON external_metadata(asset_id);
+"#), (3, r#"
+CREATE TABLE derived_assets(
+  asset_id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
+  source_asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  generator TEXT NOT NULL,
+  generator_revision TEXT NOT NULL,
+  research_only INTEGER NOT NULL CHECK(research_only IN (0,1)),
+  manifest_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  CHECK(asset_id <> source_asset_id)
+);
+CREATE INDEX derived_assets_source ON derived_assets(source_asset_id);
 "#)];
 
 pub struct Db {

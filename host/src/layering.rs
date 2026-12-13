@@ -117,6 +117,11 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
         let mut best: Option<(f64, Layer)> = None;
         for lay in models {
             if taken.contains(&lay.id) || !lay.grid_qualified() || lay.groove.is_none() { continue; }
+            // a stem never doubles its own source, and only one stem per source track per set
+            if let Some(src) = &lay.stem_of {
+                let same_source_layered = out.iter().any(|l| find(&l.asset_id).is_some_and(|m| m.stem_of.as_ref() == Some(src)));
+                if *src == base.id || same_source_layered { continue; }
+            }
             let Some(bpm) = lay.bpm else { continue };
             let rate = o.master_bpm / bpm;
             if (rate - 1.0).abs() > o.max_rate_change + 1e-9 { continue; }

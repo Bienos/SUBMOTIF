@@ -11,13 +11,13 @@ export function errText(e: unknown): string {
 export interface ControlDef { id: string; label: string; scope: "channel" | "filter" | "global"; min: number; max: number; default: number; unit: string }
 export interface RecipeInfo { id: Recipe; name: string; summary: string; overlaps: number[] }
 export type Recipe = "blend" | "bass_swap" | "percussion_first" | "filter_out" | "breakdown";
-export interface AppInfo { engine: string; sqlite: string; data_dir: string; analyzer_found: boolean; planner: string; audio_warning: string | null; controls: ControlDef[]; recipes: RecipeInfo[]; eq_profiles: EqProfile[] }
+export interface AppInfo { research_stems: boolean; engine: string; sqlite: string; data_dir: string; analyzer_found: boolean; planner: string; audio_warning: string | null; controls: ControlDef[]; recipes: RecipeInfo[]; eq_profiles: EqProfile[] }
 export interface EqProfile { id: number; name: string; summary: string; bands: { control: string; label: string; min: number; max: number; kill: boolean; hz: number }[] }
 
 export interface TrackSummary {
   id: string; title: string; artist: string | null; format: string | null; status: string; error: string | null;
   duration_s: number | null; source_rate: number | null; bpm: number | null; grid_status: string | null; grid_confidence: number | null;
-  key: string | null; camelot: string | null; key_confidence: number | null; lufs: number | null; energy_db: number | null; kick_ratio: number | null; labels: string[];
+  key: string | null; camelot: string | null; key_confidence: number | null; lufs: number | null; energy_db: number | null; kick_ratio: number | null; labels: string[]; stem_of: string | null; stem_kind: string | null;
 }
 export interface ImportReport { scanned: number; added: string[]; duplicates: string[]; relinked: number; unsupported: number; errors: string[] }
 export interface GridInfo { id: string; status: string; bpm: number | null; frames_per_beat: number | null; first_beat_frame: number | null; bar_phase: number | null; confidence: number; beats: number[]; beat_in_bar: number[] }
@@ -122,6 +122,7 @@ export const api = {
   audition: (cache_key: string, to_master: boolean, from_s: number) => invoke<void>("audition", { cache_key, to_master, from_s }),
   auditionStop: () => invoke<void>("audition_stop"),
   lessons: () => invoke<Lesson[]>("lessons"),
+  importStems: (id: string, manifest_path: string) => invoke<{ stems: [string, string][]; generator: string; generator_revision: string; reconstruction_db: number }>("import_stems", { id, manifest_path }),
   setInsight: (project_id: string) => invoke<Insight>("set_insight", { project_id }),
   listProjects: () => invoke<ProjectInfo[]>("list_projects"),
   createProject: (name: string) => invoke<string>("create_project", { name }),

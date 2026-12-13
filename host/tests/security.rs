@@ -144,14 +144,15 @@ fn sec05_newer_library_is_refused_and_upgrades_keep_a_copy() {
     { let db = Db::open(&dir).unwrap(); db.conn.execute("INSERT INTO schema_migrations(version, applied_at, migration_hash) VALUES (99, 'x', 'x')", []).unwrap(); }
     let e = Db::open(&dir).err().expect("older app must refuse a newer library");
     assert_eq!(e.code, "unsupported");
-    // an older library (schema 1) is copied before migration 2 is applied
+    // an older library (schema 1) is copied before migrations 2 and 3 are applied
     let dir2 = std::env::temp_dir().join(format!("submotif-sec-m2-{}", submotif_host::util::new_id()));
     { let db = Db::open(&dir2).unwrap();
-      db.conn.execute_batch("DROP TABLE external_metadata; DELETE FROM schema_migrations WHERE version = 2;").unwrap(); }
+      db.conn.execute_batch("DROP TABLE derived_assets; DROP TABLE external_metadata; DELETE FROM schema_migrations WHERE version >= 2;").unwrap(); }
     let db2 = Db::open(&dir2).unwrap();
     let copies: Vec<_> = std::fs::read_dir(dir2.join("backups")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
     assert!(copies.iter().any(|n| n.starts_with("pre-migrate-v1-")), "{copies:?}");
     assert!(db2.conn.query_row("SELECT COUNT(*) FROM external_metadata", [], |r| r.get::<_, i64>(0)).is_ok());
+    assert!(db2.conn.query_row("SELECT COUNT(*) FROM derived_assets", [], |r| r.get::<_, i64>(0)).is_ok(), "migration 3 applied");
     std::fs::remove_dir_all(&dir2).ok();
     std::fs::remove_dir_all(&dir).ok();
 }

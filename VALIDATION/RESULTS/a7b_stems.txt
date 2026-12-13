@@ -1,0 +1,19 @@
+Derived stems (research build), 13 Dec 2026, Linux x86_64
+
+cargo test --test stems                                  -> release_build_hides_research_stems ok
+cargo test --features research-stems --test stems        -> stems_import_validated_and_layer_only ok
+  refused (different audio): manifest was made from different audio than this track (SHA-256 mismatch)
+  refused (not research-only): manifest is not marked research_only
+  refused (escapes folder): manifest: stem file '../music/Fx - Alpha.wav' must be a .wav next to the manifest
+  (library row count unchanged after each refusal; re-import idempotent)
+  layers: [("Source — drums (stem)", complement 0.79, risk 0.30), ("Source", 0.50, 0.08)]
+  portable export of a set with a stem layer refused
+Real separation output (opt-in, ignored test):
+  sm_fixture source.wav --bpm 128 --seed 7 (196 s); separate.py run ... --authorised -> reconstruction -299.76 dB
+  SUBMOTIF_STEM_DIR=... cargo test --features research-stems --test stems real_separation -- --ignored
+  bass:   ready, 128.0 BPM, grid estimated conf 0.848
+  drums:  ready, 128.0 BPM, grid estimated conf 0.934
+  other:  ready, 128.0 BPM, grid estimated conf 0.565
+  vocals: ready, no grid (fixture has no vocals: near-silent stem)
+Release app binary (no feature): 0 occurrences of the stems module's messages; app smoke
+"release build: research stems off and refused" PASS (40/40, two consecutive runs).

@@ -8,9 +8,10 @@ PASS inspector shows grid tools and marker
 PASS grid correction creates verified revision
 PASS discovery modes rank mixable ideas (complement)  [top: Tool]
 PASS online lookups are off by default (default deny)
-PASS rendered preview plays  [pos 7.42s]
+PASS release build: research stems off and refused
+PASS rendered preview plays  [pos 7.41s]
 PASS A/B comparison recorded and the preference model reports its status  [needs at least 12 comparisons (have 1)]
-PASS Learn: A/B lessons built from the library and an example plays  [bass: Band collision A 0.50 B 0.00; phrase: Phrase fit A 1.00 B 0.67; groove: High-band collision A 0.13 B 0.99, Combined density A 5.12 B 4.34]
+PASS Learn: A/B lessons built from the library and an example plays  [bass: Band collision A 0.50 B 0.00; phrase: Phrase fit A 1.00 B 0.67; filter: Outgoing presence A 0.53 B 0.41; groove: High-band collision A 0.13 B 0.99, Combined density A 5.12 B 4.34; tempo: Tempo change (%) A 0.00 B 2.38, Pitch shift (semitones) A 0.00 B 0.41]
 PASS accepting a set feeds the set-preference model  [2 pairs, needs at least 12 comparisons (have 2)]
 PASS accepted set is a new revision  [5 tracks, 534s]
 PASS accepted set shows its development and explains each transition  [changes land on phrase boundaries; little frequency overlap (band collision 0.00) | hands over as the outgoing builds, into the incoming kick; little frequency overlap (band collision 0.00)]
@@ -28,14 +29,14 @@ PASS EQ profile switch changes the channel strip (classic 3-band)
 PASS MIDI status is reported honestly  [MIDI unavailable: MIDI support could not be initialized]
 PASS MIDI learn arms and cancels
 PASS Booth knobs show host values after navigating away and back  [host -2.15 ui -2.15]
-PASS taste profile: avoided track and technique are not used, and this is reported  [profile v2, 3 options]
+PASS taste profile: avoided track and technique are not used, and this is reported  [profile v2, 3 options; avoided ['filter_out']; zeta used False; recipes ['bass_swap', 'percussion_first']]
 PASS musical models active (analysis v2 in the packaged analyser)  [tension [0.77, 0.82, 0.8, 0.81, 0.81], novelty [0, 0.52, 0.03, 0.0, 0.0]]
 PASS three-deck brief plans validly (layers where they complement)  [2 layer(s): Tool deck 3; Zeta deck 3]
 PASS taste profile reset deletes profile and recorded choices
 PASS exports can never overwrite the live library
 PASS invalid export destinations are refused
 PASS restore refused while a deck is playing
-PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261213T134554Z-291e7ff6.sqlite]
+PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261213T142044Z-c50cc896.sqlite]
 PASS notifications expire on their own
 PASS no uncaught UI errors
-39 passed, 0 failed
+40 passed, 0 failed

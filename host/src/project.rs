@@ -300,6 +300,8 @@ pub fn export_portable(db: &Db, project_id: &str) -> Result<String> {
     let idents: Vec<(String, String, String)> = snap.placements.iter().map(|p| (p.asset_id.clone(), p.sha256.clone(), p.title.clone()))
         .chain(snap.layers.iter().map(|l| (l.asset_id.clone(), l.sha256.clone(), l.title.clone()))).collect();
     for (id, sha, title) in idents {
+        let research: bool = db.conn.query_row("SELECT COUNT(*) FROM derived_assets WHERE asset_id=?1 AND research_only=1", [&id], |r| r.get::<_, i64>(0))? > 0;
+        if research { return Err(HostError::invalid(format!("'{title}' is a research-only stem; remove that layer before exporting a portable project"))); }
         if assets.iter().any(|a| a.sha256 == sha) { continue; }
         let artist: Option<String> = db.conn.query_row("SELECT artist FROM assets WHERE id=?1", [&id], |r| r.get(0)).optional()?.flatten();
         assets.push(PortableAsset { sha256: sha, title, artist });

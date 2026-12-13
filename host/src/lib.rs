@@ -24,3 +24,9 @@ pub mod transitions;
 pub mod util;
 
 pub use error::{HostError, Result};
+
+/// Research build: derived stems (source separation output) are importable and usable as layers.
+/// Release builds compile without the feature and hide any research-derived asset (ADR-060).
+pub const RESEARCH_STEMS: bool = cfg!(feature = "research-stems");
+#[cfg(feature = "research-stems")]
+pub mod stems;

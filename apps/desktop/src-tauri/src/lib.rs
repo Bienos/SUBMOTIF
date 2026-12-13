@@ -52,12 +52,12 @@ fn export_path(app: &App, dest: &str, exts: &[&str]) -> Result<PathBuf> {
 // ------------------------------------------------------------------ app / library
 
 #[derive(Serialize)]
-struct AppInfo { engine: String, sqlite: String, data_dir: String, analyzer_found: bool, analyzer_path: String, planner: &'static str, audio_warning: Option<String>, controls: Vec<live::ControlDef>, recipes: Vec<transitions::RecipeInfo>, eq_profiles: Vec<live::EqProfile> }
+struct AppInfo { research_stems: bool, engine: String, sqlite: String, data_dir: String, analyzer_found: bool, analyzer_path: String, planner: &'static str, audio_warning: Option<String>, controls: Vec<live::ControlDef>, recipes: Vec<transitions::RecipeInfo>, eq_profiles: Vec<live::EqProfile> }
 
 #[tauri::command]
 fn app_info(app: State<'_, App>) -> AppInfo {
     AppInfo {
-        engine: engine::engine_version(), sqlite: app.db.lock().unwrap().sqlite_version(), data_dir: app.data_dir.to_string_lossy().into(),
+        research_stems: submotif_host::RESEARCH_STEMS, engine: engine::engine_version(), sqlite: app.db.lock().unwrap().sqlite_version(), data_dir: app.data_dir.to_string_lossy().into(),
         analyzer_found: analysis::analyzer_path().exists(), analyzer_path: analysis::analyzer_path().to_string_lossy().into(), planner: planner::PLANNER_VERSION, audio_warning: app.live_warning.lock().unwrap().clone(),
         controls: live::registry(), recipes: transitions::ALL.iter().map(|r| transitions::info(*r)).collect(), eq_profiles: live::eq_profiles(),
     }
@@ -339,6 +339,24 @@ async fn discover_mode(app: State<'_, App>, seed_id: String, mode: retrieval::Mo
     if !(0.0..=0.16).contains(&max_rate_change) { return Err(HostError::invalid("tempo range")); }
     let db = app.db.clone();
     blocking(move || Ok(retrieval::discover_mode(&models(&db)?, &seed_id, mode, max_rate_change, 12))).await
+}
+
+/// Research build only: import stems written by the separation tool for a track (validated by the host).
+/// In release builds the command exists but refuses, and the stems module is not compiled in.
+#[tauri::command(rename_all = "snake_case")]
+async fn import_stems(app: State<'_, App>, id: String, manifest_path: String) -> R<serde_json::Value> {
+    #[cfg(feature = "research-stems")]
+    {
+        let db = app.db.clone();
+        let imp = blocking(move || submotif_host::stems::import_manifest(&db.lock().unwrap(), &id, std::path::Path::new(&manifest_path))).await?;
+        for (_, sid) in &imp.stems { app.queue.enqueue(sid); }
+        Ok(serde_json::to_value(imp)?)
+    }
+    #[cfg(not(feature = "research-stems"))]
+    {
+        let _ = (app, id, manifest_path);
+        Err(HostError::new("unavailable", "stems are a research-build feature and are not available in this build"))
+    }
 }
 
 #[tauri::command]
@@ -664,7 +682,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, set_insight, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

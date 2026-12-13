@@ -21,6 +21,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 submotif_host = { path = "../../../host" }
 
+[features]
+# Research build only (ADR-060): import source-separation stems. Release builds are made without it.
+research-stems = ["submotif_host/research-stems"]
+
 [profile.release]
 codegen-units = 1
 lto = true

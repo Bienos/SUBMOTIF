@@ -46,7 +46,9 @@ jobs:
         run: python -I engine/tests/analyzer_fixtures.py engine/build
       - name: Host tests
         working-directory: host
-        run: cargo test --lib --test library_analysis --test set_maker --test security --test live --test multideck
+        run: |
+          cargo test --lib --test library_analysis --test set_maker --test security --test live --test multideck --test stems
+          cargo test --features research-stems --test stems
       - name: Soak (optional)
         if: inputs.soak
         working-directory: host
