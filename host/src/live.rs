@@ -88,8 +88,9 @@ pub fn registry() -> Vec<ControlDef> {
         c("master_eq_lf", "Master EQ LF", Global, -20.0, 6.0, 0.0, "dB", param::MASTER_EQ_LF_DB),
         c("master_color", "Master filter", Global, -1.0, 1.0, 0.0, "LPF ← off → HPF", param::MASTER_COLOR),
         c("booth_db", "Booth level", Global, -60.0, 6.0, 0.0, "dB (outputs 5/6)", param::BOOTH_DB),
-        c("booth_eq_hi", "Booth EQ high", Global, -12.0, 6.0, 0.0, "dB", param::BOOTH_EQ_HI_DB),
-        c("booth_eq_lo", "Booth EQ low", Global, -12.0, 6.0, 0.0, "dB", param::BOOTH_EQ_LO_DB),
+        c("booth_eq_hi", "Booth EQ high", Global, -12.0, 10.0, 0.0, "dB", param::BOOTH_EQ_HI_DB),
+        c("booth_eq_lo", "Booth EQ low", Global, -12.0, 10.0, 0.0, "dB", param::BOOTH_EQ_LO_DB),
+        c("booth_mono", "Booth mono", Global, 0.0, 1.0, 0.0, "on/off", param::BOOTH_MONO),
         // deck features (target = deck)
         c("key_shift", "Key shift", Channel, -12.0, 12.0, 0.0, "semitones", param::DECK_KEY_SHIFT),
         c("vinyl_start", "Vinyl start time", Channel, 0.0, 6.0, 0.0, "s", param::DECK_START_S),

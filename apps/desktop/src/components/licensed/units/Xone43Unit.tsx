@@ -4,9 +4,11 @@
 // total-kill EQ in the outlined "TOTAL KILL EQ" box, X:FX dry/wet, XFADE assign, FILTER, CUE, 9-LED meter, 45 mm
 // fader), MIX meters, MASTER / BOOTH and the VCF filter box (RESONANCE, X:FX, HPF / BPF / LPF, FREQ) on the right,
 // crossfader with the XFADER curve switch at the bottom. The engine EQ profile is the three-band total-kill isolator.
-// Controls SUBMOTIF has no engine for (MIC/AUX channel, X:FX loop, phono/line select, booth) are drawn but disabled
-// with the reason. No manufacturer logos or wordmarks are reproduced; the model name is plain text.
-import { ComponentProps, ReactNode, useState } from "react";
+// Behaviour follows the user guide and its signal-flow diagram (cue post-EQ / pre-fade, cue logic switching the
+// headphones between mix and CUE/MIX, mix meters pre-master and following the cue, split cue, single VCF with
+// combinable types, booth fed pre-master). Controls that need hardware SUBMOTIF does not have (MIC/AUX input
+// channel, phono/line input select, the external X:FX send/return loop) are drawn but disabled with the reason. No manufacturer logos or wordmarks are reproduced; the model name is plain text.
+import { ComponentProps, ReactNode, useEffect, useRef, useState } from "react";
 import { Label, SFader, SKnob, SPush, Unit } from "../../rig/Svg";
 import { MixerProps, NA, dbFmt, hzFmt } from "./common";
 
@@ -164,6 +166,37 @@ export function Xone43Unit({ n, v, set, t, profile }: MixerProps) {
     setSel(nm); set("filter_mode", 0, nm);
   };
   const split = v("output_mode", 0, 0) === 3;
+  const anyCue = [0, 1, 2, 3].some((c) => v("cue", c, 0) > 0.5);
+
+  // The unit's fixed signal path (no switch for it on the panel): post-EQ cue, linear VCA channel faders, one VCF
+  // without LFO / drive / extra LPF. Applied once when this face is shown, only where the shared state differs.
+  useEffect(() => {
+    const fix = (id: string, tg: number, def: number, want: number) => { if (Math.abs(v(id, tg, def) - want) > 1e-6) set(id, tg, want); };
+    fix("cue_pre_eq", 0, 0, 0); fix("fader_curve", 0, 0, 0);
+    fix("filter_lfo_depth", 0, 0, 0); fix("filter_crunch", 0, 0, 0); fix("filter_lp", 0, 20000, 20000);
+    for (let c = 0; c < 4; c++) if (v("filter_assign", c, 0) === 2) set("filter_assign", c, 1);  // one VCF on this unit
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Cue logic: with no CUE pressed the headphones carry the mix; with a CUE pressed CUE/MIX blends cue and mix
+  // (fully anticlockwise = cue only). The pot position is kept here while the cue logic forces the mix.
+  const eng = v("cue_mix", 0, 0);
+  const [cm, setCm] = useState(eng);
+  const wasCue = useRef(anyCue);
+  useEffect(() => {
+    if (!anyCue) { if (Math.abs(eng - 1) > 1e-3) set("cue_mix", 0, 1); }
+    else if (!wasCue.current) set("cue_mix", 0, cm);
+    else if (Math.abs(eng - cm) > 1e-3) setCm(eng);  // moved from elsewhere (MIDI) while cueing
+    wasCue.current = anyCue;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anyCue, eng, cm]);
+
+  // MIX meters: pre-master mix level (MASTER does not move them); with a CUE pressed they show the cue level
+  // (split cue: left = cue, right = mix). Cue level = cued channels (post-EQ, pre-fader).
+  const mdb = Math.max(-80, Math.min(6, v("master_db", 0, 0)));
+  const pre = (i: number) => (t?.master_peak?.[i] ?? 0) / 10 ** (mdb / 20);
+  const cuePk = Math.max(0, ...[0, 1, 2, 3].map((c) => (c < n && v("cue", c, 0) > 0.5 ? t?.decks?.[c]?.peak ?? 0 : 0)));
+  const meterL = anyCue ? cuePk : pre(0), meterR = anyCue && !split ? cuePk : pre(1);
   const xfVals = [0, 2, 1];  // XFADER switch left → right: dipped (smooth) · dipless (constant) · fast cut
   const bands = profile.bands.slice(0, 3);
   return (
@@ -179,17 +212,17 @@ export function Xone43Unit({ n, v, set, t, profile }: MixerProps) {
           <Label x={41.3} y={45.9} size={2.6} fill={INK} weight={700}>AUX</Label>
           <Label x={21.3} y={61} size={2.4} fill={INK} weight={700}>L</Label><Label x={35.4} y={61} size={2.4} fill={INK} weight={700}>R</Label>
           <Label x={MX - 8.8} y={80.9} size={2.6} fill={INK} anchor="end" weight={700}>MIC</Label>
-          <Slide x={MX} y={79.9} names={["MIC", "AUX"]} values={[0, 1]} value={0} aria="Mic / aux select" title={NA("microphone / aux input channel")} />
+          <Slide x={MX} y={79.9} names={["MIC", "AUX"]} values={[0, 1]} value={0} aria="Mic / aux select" title={NA("microphone / AUX input channel (no such input hardware)")} />
           <Label x={MX + 8.8} y={80.9} size={2.6} fill={INK} anchor="start" weight={700}>AUX</Label>
           <g dangerouslySetInnerHTML={{ __html: tri(MX - 6.6, 79.9, -1) + tri(MX + 6.6, 79.9, 1) }} />
           <Label x={MX} y={91.3} size={2.6} fill={INK} weight={700}>GAIN</Label>
-          <Dead x={MX} y={101.7} r={5.1} aria="Mic / aux gain" why="microphone / aux input channel" />
+          <Dead x={MX} y={101.7} r={5.1} aria="Mic / aux gain" why="microphone / AUX input channel (no such input hardware)" />
           <Label x={36} y={115.6} size={2.6} fill={INK} weight={700}>HF</Label>
-          <Dead x={MX} y={122} r={5.1} aria="Mic / aux HF" why="microphone / aux input channel" />
+          <Dead x={MX} y={122} r={5.1} aria="Mic / aux HF" why="microphone / AUX input channel (no such input hardware)" />
           <Label x={36} y={135.3} size={2.6} fill={INK} weight={700}>LF</Label>
-          <Dead x={MX} y={141.7} r={5.1} aria="Mic / aux LF" why="microphone / aux input channel" />
-          <XKey cx={MX} cy={180.3} label="CUE" tone="cue" aria="Mic / aux cue" disabled title={NA("microphone / aux input channel")} />
-          <XKey cx={MX} cy={202.1} label="CH ON" tone="on" aria="Mic / aux channel on" disabled title={NA("microphone / aux input channel")} />
+          <Dead x={MX} y={141.7} r={5.1} aria="Mic / aux LF" why="microphone / AUX input channel (no such input hardware)" />
+          <XKey cx={MX} cy={180.3} label="CUE" tone="cue" aria="Mic / aux cue" disabled title={NA("microphone / AUX input channel (no such input hardware)")} />
+          <XKey cx={MX} cy={202.1} label="CH ON" tone="on" aria="Mic / aux channel on" disabled title={NA("microphone / AUX input channel (no such input hardware)")} />
         </g>
 
         {/* headphones */}
@@ -199,8 +232,9 @@ export function Xone43Unit({ n, v, set, t, profile }: MixerProps) {
         <Slide x={MX} y={223.8} names={["ON", "OFF"]} values={[3, 0]} value={split ? 3 : 0} aria="Split cue" onPick={(m) => set("output_mode", 0, m)}
           title="Split cue: cue on the left, programme on the right" />
         <Label x={MX + 8.8} y={224.8} size={2.6} fill={INK} anchor="start" weight={700}>OFF</Label>
-        <XKnob x={MX} y={246} r={5.1} aria="Cue/mix" value={v("cue_mix", 0, 0)} min={0} max={1} def={0}
-          format={(x) => (x < 0.02 ? "CUE" : x > 0.98 ? "MIX" : `${Math.round(x * 100)}% mix`)} onChange={(x) => set("cue_mix", 0, x)} />
+        <XKnob x={MX} y={246} r={5.1} aria="Cue/mix" value={anyCue ? eng : cm} min={0} max={1} def={0}
+          format={(x) => (x < 0.02 ? "CUE" : x > 0.98 ? "MIX" : `${Math.round(x * 100)}% mix`)}
+          onChange={(x) => { setCm(x); if (anyCue) set("cue_mix", 0, x); }} />
         <Label x={22.2} y={256.8} size={2.6} fill={INK} weight={700}>CUE</Label><Label x={34.6} y={256.8} size={2.6} fill={INK} weight={700}>MIX</Label>
         <XKnob x={MX} y={276.5} r={5.1} aria="Headphone level" value={toPos(v("cue_db", 0, 0), -60, 6, 0.75)} min={0} max={1} def={0.75}
           format={(p) => dbFmt(toDb(p, -60, 6, 0.75))} onChange={(p) => set("cue_db", 0, toDb(p, -60, 6, 0.75))} />
@@ -218,7 +252,7 @@ export function Xone43Unit({ n, v, set, t, profile }: MixerProps) {
               <Label x={x - 9.8} y={43.3} size={2.6} fill={INK} anchor="end" weight={700}>PHONO</Label>
               <g dangerouslySetInnerHTML={{ __html: tri(x - 7.6, 42.3, -1) + tri(x + 7.6, 42.3, 1) }} />
               <Slide x={x} y={42.3} names={["PHONO", "LINE"]} values={[0, 1]} value={1} aria={`Channel ${c + 1} phono / line`}
-                title={NA("phono / line input select (input routing is set per deck)")} />
+                title={NA("phono / line input selector (each channel plays its deck)")} />
               <Label x={x + 9.8} y={43.3} size={2.6} fill={INK} anchor="start" weight={700}>LINE</Label>
               {bands.map((b, i) => {
                 const y = EQY[i], lo = b.kill ? -26 : b.min;  // fully anticlockwise on a kill band = total kill
@@ -231,7 +265,7 @@ export function Xone43Unit({ n, v, set, t, profile }: MixerProps) {
                   </g>
                 );
               })}
-              <Dead x={x} y={160} r={10.6} aria={`Channel ${c + 1} X:FX dry / wet`} why="X:FX external effects send / return" />
+              <Dead x={x} y={160} r={10.6} aria={`Channel ${c + 1} X:FX dry / wet`} why="X:FX external effects send / return loop (external hardware)" />
               <Label x={x - 8.9} y={171.6} size={2.6} fill={INK} weight={700}>DRY</Label><Label x={x + 8.1} y={171.6} size={2.6} fill={INK} weight={700}>WET</Label>
               <Label x={x} y={178.4} size={2.6} fill={INK} weight={700}>OFF</Label>
               <Label x={x - 11.6} y={183.8} size={2.6} fill={INK} weight={700}>X</Label><Label x={x + 11} y={183.8} size={2.6} fill={INK} weight={700}>Y</Label>
@@ -254,13 +288,15 @@ export function Xone43Unit({ n, v, set, t, profile }: MixerProps) {
         {/* MIX meters, master, booth */}
         <Label x={RX} y={28.6} size={2.4} fill={INK} weight={700}>L – MIX – R</Label>
         {meterScale(RX, 33.1 + 8 * 7.45)}
-        <XMeter x={275.7} y={33.1 + 8 * 7.45} peak={t?.master_peak?.[0] ?? 0} label="Mix level left" />
-        <XMeter x={288.7} y={33.1 + 8 * 7.45} peak={t?.master_peak?.[1] ?? 0} label="Mix level right" />
+        <XMeter x={275.7} y={33.1 + 8 * 7.45} peak={meterL} label={anyCue ? "Mix meter left: cue level" : "Mix meter left: mix level"} />
+        <XMeter x={288.7} y={33.1 + 8 * 7.45} peak={meterR} label={anyCue && !split ? "Mix meter right: cue level" : "Mix meter right: mix level"} />
         <Label x={RX} y={100.6} size={2.2} fill={INK} weight={700}>CUE – SPLIT – PRG</Label>
         <XKnob x={RX} y={115.7} r={5.1} aria="Master level" value={toPos(v("master_db", 0, 0), -60, 6, 0.75)} min={0} max={1} def={0.75}
           format={(p) => dbFmt(toDb(p, -60, 6, 0.75))} onChange={(p) => set("master_db", 0, toDb(p, -60, 6, 0.75))} />
         <Label x={RX} y={128} size={2.6} fill={INK} weight={700}>MASTER</Label>
-        <Dead x={RX} y={141.3} r={5.1} aria="Booth level" why="booth output" />
+        <XKnob x={RX} y={141.3} r={5.1} aria="Booth level" value={toPos(v("booth_db", 0, 0), -60, 6, 0.75)} min={0} max={1} def={0.75}
+          format={(p) => dbFmt(toDb(p, -60, 6, 0.75))} title={`Booth output: interface outputs 5/6 — ${dbFmt(v("booth_db", 0, 0))}`}
+          onChange={(p) => set("booth_db", 0, toDb(p, -60, 6, 0.75))} />
         <Label x={RX} y={153.7} size={2.6} fill={INK} weight={700}>BOOTH</Label>
 
         {/* VCF filter */}
@@ -269,7 +305,7 @@ export function Xone43Unit({ n, v, set, t, profile }: MixerProps) {
           <XKnob x={RX} y={178.1} r={6.6} aria="Filter resonance" value={v("filter_res", 0, 0.5)} min={0} max={1} def={0.5}
             format={(y) => `${Math.round(y * 100)}%`} onChange={(y) => set("filter_res", 0, y)} />
           <Label x={RX - 6.9} y={191.2} size={2.4} fill={INK} weight={700}>MILD</Label><Label x={RX + 6.7} y={191.2} size={2.4} fill={INK} weight={700}>WILD</Label>
-          <XKey cx={RX} cy={202.1} label="X:FX" tone="xfx" aria="X:FX return to filter" disabled title={NA("X:FX external effects send / return")} />
+          <XKey cx={RX} cy={202.1} label="X:FX" tone="xfx" aria="X:FX return to filter" disabled title={NA("X:FX external effects send / return loop (external hardware)")} />
           {([[4, "HPF", 224.0], [2, "BPF", 246.0], [1, "LPF", 267.7]] as const).map(([m, l, y]) => (
             <g key={l}>
               <XKey cx={RX} cy={y} label="" tone="type" lit={(types & m) !== 0} aria={`Filter ${l}`} onClick={() => pick(m)}

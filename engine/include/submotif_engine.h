@@ -75,6 +75,7 @@ enum sm_param {
   SM_P_DECK_START_S, /* per deck vinyl start time s (0 = instant) */
   SM_P_DECK_BRAKE_S, /* per deck vinyl brake time s (0 = instant) */
   SM_P_BEAT_FX_BPM, /* beat FX tempo: 0 = AUTO (master deck), > 0 = TAP/manual BPM */
+  SM_P_BOOTH_MONO, /* booth output summed to mono 0/1 */
   SM_P_COUNT
 };
 #define SM_FLAG_QUANTIZE 1u

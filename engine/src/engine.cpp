@@ -387,8 +387,9 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::ColorFx: colorFx_ = std::clamp(int(v), 0, 5); break;
       case Param::ChFaderCurve: faderCurve_ = std::clamp(int(v), 0, 2); break;
       case Param::FilterCrunch: filters_[t].crunch = std::clamp(v, 0.0, 1.0); break;
-      case Param::MasterDb: masterGain_.target = dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
-      case Param::CueDb: cueGain_.target = dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
+      // level controls: the bottom of the range (<= -59.9 dB, shown as -inf on the faces) is silence
+      case Param::MasterDb: masterGain_.target = v <= -59.9 ? 0.0 : dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
+      case Param::CueDb: cueGain_.target = v <= -59.9 ? 0.0 : dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
       case Param::CueMix: cueMix_.target = std::clamp(v, 0.0, 1.0); break;
       case Param::OutputMode: outputMode_ = OutputMode(std::clamp(int(v), 0, 3)); break;
       case Param::PreviewDb: previewGain_.target = dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
@@ -417,9 +418,10 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::MasterEqMfDb: meqDb_[1] = std::clamp(v, -20.0, 6.0); break;
       case Param::MasterEqLfDb: meqDb_[0] = std::clamp(v, -20.0, 6.0); break;
       case Param::MasterColor: masterColor_.target = std::clamp(v, -1.0, 1.0); break;
-      case Param::BoothDb: boothGain_.target = dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
-      case Param::BoothEqHiDb: boothEqDb_[1] = std::clamp(v, -12.0, 6.0); break;
-      case Param::BoothEqLoDb: boothEqDb_[0] = std::clamp(v, -12.0, 6.0); break;
+      case Param::BoothDb: boothGain_.target = v <= -59.9 ? 0.0 : dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
+      case Param::BoothMono: boothMono_ = v > 0.5; break;
+      case Param::BoothEqHiDb: boothEqDb_[1] = std::clamp(v, -12.0, 10.0); break;
+      case Param::BoothEqLoDb: boothEqDb_[0] = std::clamp(v, -12.0, 10.0); break;
       case Param::DeckKeyShift: decks_[t].keyShift = std::clamp(std::round(v), -12.0, 12.0); break;
       case Param::DeckStartS: decks_[t].startS = std::clamp(v, 0.0, 6.0); break;
       case Param::DeckBrakeS: decks_[t].brakeS = std::clamp(v, 0.0, 6.0); break;
@@ -1290,6 +1292,7 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
     const double oL = mL * mg, oR = mR * mg;
     const double bg = boothGain_.tick();  // booth: own level and EQ, fed before the master level
     double bL = mL * bg, bR = mR * bg;
+    if (boothMono_) { const double mo = 0.5 * (bL + bR); bL = bR = mo; }
     if (oc >= 6 && (boothEqDb_[0] != 0.0 || boothEqDb_[1] != 0.0)) {
       bL = boothHi_.process(0, boothLo_.process(0, bL));
       bR = boothHi_.process(1, boothLo_.process(1, bR));
@@ -1309,8 +1312,13 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       const bool cueOnly = outputMode_ == OutputMode::StereoCue;
       o[0] = cueOnly ? 0.f : v[0];
       o[1] = cueOnly ? 0.f : v[1];
-      o[2] = v[2];
-      o[3] = v[3];
+      if (outputMode_ == OutputMode::SplitMono) {  // split cue on the headphone pair: cue left, master right (mono)
+        o[2] = 0.5f * (v[2] + v[3]);
+        o[3] = 0.5f * (v[0] + v[1]);
+      } else {
+        o[2] = v[2];
+        o[3] = v[3];
+      }
       for (uint32_t k = 4; k < oc; ++k) o[k] = 0.f;
       if (oc >= 6) {
         o[4] = std::isfinite(bL) ? float(bL) : 0.f;

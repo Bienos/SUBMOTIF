@@ -390,6 +390,11 @@ TEST(routing_cue_independent_of_master_and_record) {
   CHECK(power(out.data() + 2, 4, 1000) < 1e-4, "1k leaked into cue");
   CHECK(power(tap.data(), 2, 440) < 1e-4, "cue leaked into record tap");
   CHECK(power(tap.data(), 2, 1000) > 0.1, "record tap missing master");
+  // split cue on a 4-output interface: the headphone pair carries cue (left) and master (right), mono
+  e->send(param(Param::OutputMode, 0, 3));
+  e->process(out.data(), 48000);
+  CHECK(power(out.data() + 2, 4, 440) > 0.1 && power(out.data() + 2, 4, 1000) < 1e-3, "split: cue not alone on the left");
+  CHECK(power(out.data() + 3, 4, 1000) > 0.1 && power(out.data() + 3, 4, 440) < 1e-3, "split: master not alone on the right");
 }
 
 TEST(stereo_split_mono_is_explicit) {

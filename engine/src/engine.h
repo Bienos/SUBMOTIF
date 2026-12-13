@@ -85,6 +85,7 @@ enum class Param : uint16_t {
   DeckStartS,  // per deck vinyl start time s (0 = instant)
   DeckBrakeS,  // per deck vinyl brake time s (0 = instant)
   BeatFxBpm,  // beat FX tempo: 0 = AUTO (master deck), > 0 = TAP/manual BPM
+  BoothMono,  // booth output summed to mono 0/1
   Count
 };
 
@@ -309,6 +310,7 @@ class Engine {
   int masterColorMode_ = 0;
   double masterColorApplied_ = 1e9;
   dsp::Smoother boothGain_;
+  bool boothMono_ = false;
   double boothEqDb_[2] = {0, 0}, boothApplied_[2] = {1e9, 1e9};
   dsp::Biquad boothLo_, boothHi_;
   double fxBpm_ = 120.0, fxManualBpm_ = 0.0;

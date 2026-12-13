@@ -4,9 +4,12 @@
 // legends, black knobs (white stripe / red stripe / white top / white-ring styles), white and clear key caps.
 // Left: RETURN 1/2, MASTER FILTER, CUE B. Six channels: AUX, TRIM + DRIVE, CONTOUR LPF, SCULPT, CONTOUR HPF, FILTER,
 // CUE A/B, meter + fader. Right: MASTER (meters, 1, 2, EQ), BOOTH, CUE A. No crossfader on this unit.
-// Live bindings: per channel trim, drive, contour_lp/contour_hp, sculpt_hz/sculpt_db, filter_assign 1, cue, fader, meter;
-// master filter 0 (filter_cutoff HPF, filter_lp LPF, filter_res, filter_mode ON); master "1" = master_db; CUE A section
-// SOURCE = cue_mix, LEVEL = cue_db, SPLIT CUE = output_mode 3. Everything else is drawn but disabled with the reason.
+// Behaviour follows the user guide (table: scratchpad/behaviour/lic-model1.md). Live: per channel trim, DRIVE (with the
+// clip-indicating shaft LED), CONTOUR LPF/HPF, SCULPT FREQ / CUT-BOOST (centre detent), FILTER (→ master filter 0),
+// CUE A (auto-cancel), fader, meter; MASTER FILTER (HPF 30 Hz…1 kHz with RES auto-reduced at low HPF settings, LPF
+// 500 Hz…flat, ON); MASTER 1, L/R meters, master EQ HF/MF/LF + EQ ON; BOOTH EQ HF/LF + LEVEL (interface outputs 5/6);
+// CUE A section SPLIT CUE / SOURCE / LEVEL. Hardware-only parts (returns, AUX sends, CUE B, MIX 2, record out, input
+// select, channels 5–6) are drawn but disabled with the reason.
 import type { ReactElement } from "react";
 import { SFader, SKnob, SPush, Unit } from "../../rig/Svg";
 import { MixerProps, NA, dbFmt, hzFmt } from "./common";
@@ -160,6 +163,7 @@ function panelArt() {
   return s + "</g>";
 }
 const BG = panelArt();
+const AUX = "AUX sends feed the external AUX outputs (hardware)";
 
 // ---------- controls ----------
 /** Piecewise taper between printed scale points: knob position p∈[0,1] ↔ engine value (log segments for Hz). */
@@ -184,10 +188,16 @@ const SC_HZ = taper([0, 1 / 6, 0.5, 5 / 6, 1], [70, 150, 1000, 3500, 7000], true
 const SC_DB = taper([0, 0.5, 1], [-20, 0, 8]);                                     // asymmetric, 0 at the top detent
 const C_LP = taper([0, 1], [500, 20000], true);                                    // 500 Hz … FLAT
 const C_HP = taper([0, 1], [20, 1000], true);                                      // FLAT … 1 kHz
-const M_HP = taper([0, 1], [20, 1000], true);
+const M_HP = taper([0, 1], [30, 1000], true);                                      // flat down to 30 Hz … 1 kHz (manual p. 4)
 const M_LP = taper([0, 1], [500, 20000], true);
 const MASTER = taper([0, 0.8, 1], [-60, 0, 6]);                                    // OFF … +6
 const LEVEL = taper([0, 0.85, 1], [-60, 0, 6]);                                    // OFF … 0 (+6 at the end stop)
+const MEQ = taper([0, 0.5, 1], [-20, 0, 6]);                                       // master EQ: asymmetric −20 … 0 (top) … +6
+const BEQ = taper([0, 0.5, 1], [-10, 0, 6]);                                       // booth EQ: printed ±10, engine boost limit +6 dB
+/** HPF RES: "high Q settings are automatically reduced as the HPF control is turned counter clockwise" (manual p. 4).
+ *  Effective resonance = knob × this factor of the HPF position (0 = 30 Hz … 1 = 1 kHz). */
+const resScale = (hp: number) => 0.15 + 0.85 * Math.min(1, Math.max(0, hp));
+const BOOTH = "Booth output: interface outputs 5/6";
 
 type Kind = "stripe" | "red" | "white" | "ring" | "clear";
 /** Printed scale around a knob, as on the panel: thin ticks, or the heavier marks of the filter / boost ends. */
@@ -213,7 +223,7 @@ function ScaleMarks({ x, y, fr, kind }: { x: number; y: number; fr: number; kind
 const TICK = "#d9dbd6";
 /** A knob in one of the unit's cap styles with its printed scale; `fr` = knob body radius (mm), position p∈[0,1].
  *  Disabled when `why` is given or there is no `on`. */
-function K({ kind, x, y, fr, scale = "thin", aria, p = 0.5, def = 0.5, fmt, on, why }: { kind: Kind; x: number; y: number; fr: number; scale?: Scale; aria: string; p?: number; def?: number; fmt?: (p: number) => string; on?: (p: number) => void; why?: string }) {
+function K({ kind, x, y, fr, scale = "thin", aria, p = 0.5, def = 0.5, fmt, on, why, note }: { kind: Kind; x: number; y: number; fr: number; scale?: Scale; aria: string; p?: number; def?: number; fmt?: (p: number) => string; on?: (p: number) => void; why?: string; note?: string }) {
   const finish = {
     stripe: { face: "url(#m1-knob)", capFill: "url(#m1-cap)", pointer: "#f4f5f1", capScale: 1 },
     red: { face: "url(#m1-knob)", capFill: "url(#m1-cap)", pointer: "#d8403a", capScale: 1 },
@@ -224,7 +234,7 @@ function K({ kind, x, y, fr, scale = "thin", aria, p = 0.5, def = 0.5, fmt, on, 
   return <>
     <ScaleMarks x={x} y={y} fr={fr} kind={kind === "clear" ? "none" : scale} />
     <SKnob x={x} y={y} r={fr / 0.73} aria={aria} value={p} min={0} max={1} def={def} format={fmt} skirt="transparent" ring="none" tick="none"
-      {...finish} {...(on && !why ? { onChange: on } : { disabled: true, title: NA(why ?? "not in use") })} />
+      {...finish} {...(on && !why ? { onChange: on, title: note ? `${aria}: ${(fmt ?? ((q: number) => q.toFixed(2)))(p)} — ${note}` : undefined } : { disabled: true, title: NA(why ?? "not in use") })} />
   </>;
 }
 /** Round key cap (white or clear), lit = LED on. */
@@ -249,6 +259,10 @@ const Socket = ({ x, y, r, label, why }: { x: number; y: number; r: number; labe
 
 export function Model1Unit({ n, v, set, t }: MixerProps) {
   const mask = v("filter_mode", 0, 0);
+  const hp = M_HP.p(v("filter_cutoff", 0, 1000));                  // engine default cutoff is 1 kHz
+  const res = v("filter_res", 0, 0.2);
+  const resKnob = Math.min(1, res / resScale(hp));                   // knob position the effective resonance came from
+  const eqOn = v("master_eq_on", 0, 0) > 0.5;
   const split = v("output_mode", 0, 0) === 3;
   const pct = (p: number) => `${Math.round(p * 100)}%`;
   return (
@@ -260,21 +274,25 @@ export function Model1Unit({ n, v, set, t }: MixerProps) {
         const fa = v("filter_assign", c, 0) === 1;
         const cue = v("cue", c, 0) > 0.5;
         const drive = v("drive", c, 0);
+        // clip threshold: > +20 dBu clean at minimum … ≈ −4 dBu at maximum (manual p. 5); meter calibration 0 dBu = −18 dBFS
+        const peakDb = 20 * Math.log10(Math.max(live ? t?.decks?.[c]?.peak ?? 0 : 0, 1e-6));
+        const over = peakDb - (20 - 24 * drive - 18);
+        const clip = drive > 0.01 && over >= 0 ? Math.min(1, 0.35 + over / 12) * (0.4 + 0.6 * v("fader", c, 1)) : 0;
         const on = (fn: (p: number) => void) => (live ? fn : undefined);
         return (
           <g key={c} role="group" aria-label={`Channel ${c + 1}`}>
-            <K kind="stripe" x={X(13.6)} y={25.5} fr={4.75} aria={`Channel ${c + 1} aux 1`} why={why ?? "aux sends"} />
-            <K kind="stripe" x={X(13.6)} y={54.3} fr={4.75} aria={`Channel ${c + 1} aux 2`} why={why ?? "aux sends"} />
-            <Key cx={X(26)} cy={34.5} r={3.4} aria={`Channel ${c + 1} aux 1 pre fade`} why={why ?? "aux sends"} />
-            {c === 5 && <Key cx={X(26.1)} cy={21.3} r={3.4} kind="clear" aria="Lamp key" why="lamp key (hardware-only)" />}
+            <K kind="stripe" x={X(13.6)} y={25.5} fr={4.75} aria={`Channel ${c + 1} aux 1`} why={why ?? AUX} />
+            <K kind="stripe" x={X(13.6)} y={54.3} fr={4.75} aria={`Channel ${c + 1} aux 2`} why={why ?? AUX} />
+            <Key cx={X(26)} cy={34.5} r={3.4} aria={`Channel ${c + 1} aux 1 pre fade`} why={why ?? AUX} />
+            {c === 5 && <Key cx={X(26.1)} cy={21.3} r={3.4} kind="clear" aria="Lamp key" why="lamp key (hardware; not described in the user guide)" />}
             <K kind="red" x={X(13.5)} y={82.4} fr={4.38} aria={`Channel ${c + 1} trim`} p={TRIM.p(v("trim", c, 0))} def={TRIM.p(0)} why={why}
               fmt={(p) => dbFmt(TRIM.v(p))} on={on((p) => set("trim", c, TRIM.v(p)))} />
-            <Key cx={X(25.8)} cy={76.8} r={3.25} aria={`Channel ${c + 1} input select`} why={why ?? "input select — the channel plays its deck"} />
-            {/* DRIVE: on the hardware a separate small rotary with a clear shaft that glows red as headroom is reduced (manual p. 5/9);
-                here it is bound 1:1 to the engine's `drive` control (0 = clean … 1 = maximum drive), the glow follows the value. */}
+            <Key cx={X(25.8)} cy={76.8} r={3.25} aria={`Channel ${c + 1} input select`} why={why ?? "input selector LINE/PHONO/DSUB (each channel plays its deck)"} />
+            {/* DRIVE: a separate small rotary with a clear shaft (manual p. 5/9), bound 1:1 to the engine's `drive` (0 = clean …
+                1 = clip above ≈ −4 dBu). Its LED lights when the clip threshold is reached; post-fader level sets the brightness. */}
             <K kind="clear" x={X(26.7)} y={93.6} fr={3.5} aria={`Channel ${c + 1} drive`} p={drive} def={0} why={why}
               fmt={(p) => (p < 0.01 ? "clean" : pct(p))} on={on((p) => set("drive", c, p))} />
-            {drive > 0.01 && <circle cx={X(26.7)} cy={93.6} r={3.4} fill="#ff3a2a" opacity={0.25 + drive * 0.55} style={{ pointerEvents: "none" }} />}
+            {clip > 0 && <circle cx={X(26.7)} cy={93.6} r={3.4} fill="#ff3a2a" opacity={clip} style={{ pointerEvents: "none" }} data-drive-led />}
             <K kind="ring" x={X(13.5)} y={112.4} fr={8.76} scale="lpf" aria={`Channel ${c + 1} contour low-pass`} p={C_LP.p(v("contour_lp", c, 20000))} def={1} why={why}
               fmt={(p) => (p > 0.995 ? "flat" : hzFmt(C_LP.v(p)))} on={on((p) => set("contour_lp", c, p > 0.995 ? 20000 : C_LP.v(p)))} />
             <K kind="white" x={X(13.9)} y={142.5} fr={7.74} scale="freq" aria={`Channel ${c + 1} sculpt frequency`} p={SC_HZ.p(v("sculpt_hz", c, 1000))} def={0.5} why={why}
@@ -285,9 +303,10 @@ export function Model1Unit({ n, v, set, t }: MixerProps) {
               fmt={(p) => (p < 0.005 ? "flat" : hzFmt(C_HP.v(p)))} on={on((p) => set("contour_hp", c, p < 0.005 ? 20 : C_HP.v(p)))} />
             <Key cx={X(9.15)} cy={224.6} r={5.25} kind="clear" color="#5ec8f2" lit={fa} aria={`Channel ${c + 1} to master filter`} why={why}
               onClick={live ? () => set("filter_assign", c, fa ? 0 : 1) : undefined} />
+            {/* CUE A auto-cancel: selecting one channel's cue turns off the previous selection (manual p. 8) */}
             <Key cx={X(23.15)} cy={239.4} r={5.25} lit={cue} aria={`Channel ${c + 1} cue`} why={why}
-              onClick={live ? () => set("cue", c, cue ? 0 : 1) : undefined} />
-            <Key cx={X(9.15)} cy={251.6} r={5.25} aria={`Channel ${c + 1} cue B`} why={why ?? "second cue system (CUE B)"} />
+              onClick={live ? () => { if (cue) set("cue", c, 0); else { for (let o = 0; o < n; o++) if (o !== c && v("cue", o, 0) > 0.5) set("cue", o, 0); set("cue", c, 1); } } : undefined} />
+            <Key cx={X(9.15)} cy={251.6} r={5.25} aria={`Channel ${c + 1} cue B`} why={why ?? "second headphone output (CUE B)"} />
             <Meter x={X(8.3)} y={269.5} peak={live ? t?.decks?.[c]?.peak ?? 0 : 0} label={`Channel ${c + 1} level`} />
             <SFader x={X(22)} y={278.5} w={3} h={46.6} aria={`Fader ${c + 1}`} value={v("fader", c, 1)} min={0} max={1} def={1} capw={12} caph={23}
               tickSide="none" capFill="url(#m1-fcap)" capLine="#f2f3ef" slotFill="#050505"
@@ -301,46 +320,58 @@ export function Model1Unit({ n, v, set, t }: MixerProps) {
         {[0, 1].map((k) => {
           const o = k * 89.6, lv = k ? 164.5 : 76.9;
           return <g key={k}>
-            <K kind="red" x={30} y={25 + o} fr={4.96} aria={`Return ${k + 1} trim`} why="return inputs" />
-            <Key cx={26} cy={k ? 127.75 : 40} r={3.4} aria={`Return ${k + 1} cue`} why="return inputs" />
-            <K kind="red" x={30} y={lv} fr={5.26} aria={`Return ${k + 1} level`} why="return inputs" />
+            <K kind="red" x={30} y={25 + o} fr={4.96} aria={`Return ${k + 1} trim`} why="return inputs (hardware)" />
+            <Key cx={26} cy={k ? 127.75 : 40} r={3.4} aria={`Return ${k + 1} cue`} why="return inputs (hardware)" />
+            <K kind="red" x={30} y={lv} fr={5.26} aria={`Return ${k + 1} level`} why="return inputs (hardware)" />
           </g>;
         })}
-        <Key cx={26} cy={95} r={3.4} kind="clear" aria="Return 1-2 low cut" why="return inputs" />
-        <Key cx={25.9} cy={178.9} r={5.4} kind="clear" aria="Return 1-2 to master filter" why="return inputs" />
+        <Key cx={26} cy={95} r={3.4} kind="clear" aria="Return 1-2 low cut" why="return inputs (hardware)" />
+        <Key cx={25.9} cy={178.9} r={5.4} kind="clear" aria="Return 1-2 to master filter" why="return inputs (hardware)" />
       </g>
       <g role="group" aria-label="Master filter">
-        <K kind="white" x={30} y={203} fr={7.74} scale="res" aria="Master filter resonance" p={v("filter_res", 0, 0.2)} def={0.2} fmt={pct} on={(p) => set("filter_res", 0, p)} />
+        <K kind="white" x={30} y={203} fr={7.74} scale="res" aria="Master filter resonance" p={resKnob} def={0.2}
+          fmt={(p) => `${pct(p)} (effective ${pct(p * resScale(hp))})`} on={(p) => set("filter_res", 0, p * resScale(hp))} />
         <K kind="ring" x={30.5} y={233} fr={8.39} scale="lpf" aria="Master filter low-pass" p={M_LP.p(v("filter_lp", 0, 20000))} def={1}
           fmt={(p) => (p > 0.995 ? "flat" : hzFmt(M_LP.v(p)))} on={(p) => set("filter_lp", 0, p > 0.995 ? 20000 : M_LP.v(p))} />
-        <K kind="ring" x={30} y={263} fr={7.67} scale="hpf" aria="Master filter high-pass" p={M_HP.p(v("filter_cutoff", 0, 20))} def={0}
+        <K kind="ring" x={30} y={263} fr={7.67} scale="hpf" aria="Master filter high-pass" p={hp} def={0}
           fmt={(p) => (p < 0.005 ? "flat" : hzFmt(M_HP.v(p)))}
-          on={(p) => { set("filter_cutoff", 0, M_HP.v(p)); if (mask !== 4 && mask !== 0) set("filter_mode", 0, 4); }} />
+          on={(p) => {
+            set("filter_cutoff", 0, M_HP.v(p));
+            set("filter_res", 0, resKnob * resScale(p));             // keep the RES knob, re-apply the HPF-dependent reduction
+            if (mask !== 4 && mask !== 0) set("filter_mode", 0, 4);
+          }} />
         <Key cx={25.6} cy={284.5} r={5.25} kind="clear" color="#5ec8f2" lit={mask !== 0} aria="Master filter on" onClick={() => set("filter_mode", 0, mask ? 0 : 4)} />
       </g>
       <g role="group" aria-label="Cue B">
-        <K kind="red" x={30} y={305.5} fr={5.26} aria="Cue B level" why="second cue system (CUE B)" />
+        <K kind="red" x={30} y={305.5} fr={5.26} aria="Cue B level" why="second headphone output (CUE B)" />
         <Socket x={26.25} y={326.75} r={5.2} label="Cue B headphones" why="second headphone output (CUE B)" />
       </g>
 
       {/* ---- right column: master, booth, CUE A ---- */}
       <g role="group" aria-label="Master">
-        <Socket x={278.5} y={16.9} r={2.75} label="Record out" why="record output socket" />
+        <Socket x={278.5} y={16.9} r={2.75} label="Record out" why="record out (hardware)" />
         <Meter x={281} y={25.25} step={5.07} peak={t?.master_peak?.[0] ?? 0} label="Master level left" />
         <Meter x={297.5} y={25.25} step={5.07} peak={t?.master_peak?.[1] ?? 0} label="Master level right" />
         <K kind="red" x={286} y={83.1} fr={5.99} aria="Master level" p={MASTER.p(v("master_db", 0, 0))} def={MASTER.p(0)}
           fmt={(p) => dbFmt(MASTER.v(p))} on={(p) => set("master_db", 0, MASTER.v(p))} />
-        <K kind="red" x={286} y={101.9} fr={5.62} aria="Master 2 level" why="second mix output" />
+        <K kind="red" x={286} y={101.9} fr={5.62} aria="Master 2 level" why="MIX 2 feeds the second (TRS) mix output (hardware)" />
         {[["HF", 124.5], ["MF", 149.9], ["LF", 174.9]].map(([b, y]) =>
-          <K key={b} kind="white" x={285.75} y={y as number} fr={7.74} scale="boost" aria={`Master EQ ${b}`} why="master EQ" />)}
-        <Key cx={281.6} cy={194} r={5.25} kind="clear" aria="Master EQ on" why="master EQ" />
+          <K key={b} kind="white" x={285.75} y={y as number} fr={7.74} scale="boost" aria={`Master EQ ${b}`}
+            p={MEQ.p(v(`master_eq_${(b as string).toLowerCase()}`, 0, 0))} def={0.5} fmt={(p) => dbFmt(MEQ.v(p))}
+            on={(p) => set(`master_eq_${(b as string).toLowerCase()}`, 0, Math.abs(p - 0.5) < 0.012 ? 0 : MEQ.v(p))} />)}
+        {/* EQ ON: the master EQ (all mix outputs incl. booth and record) is only in circuit while this is on (manual p. 7) */}
+        <Key cx={281.6} cy={194} r={5.25} kind="clear" color="#5ec8f2" lit={eqOn} aria="Master EQ on" onClick={() => set("master_eq_on", 0, eqOn ? 0 : 1)} />
       </g>
       <g role="group" aria-label="Booth">
-        <K kind="stripe" x={286} y={213.6} fr={5.84} scale="center" aria="Booth EQ HF" why="booth output" />
-        <K kind="stripe" x={286} y={231.1} fr={5.84} scale="center" aria="Booth EQ LF" why="booth output" />
-        <K kind="red" x={286} y={253} fr={5.26} aria="Booth level" why="booth output" />
+        {([["HF", "hi", 213.6], ["LF", "lo", 231.1]] as [string, string, number][]).map(([b, id, y]) =>
+          <K key={b} kind="stripe" x={286} y={y} fr={5.84} scale="center" aria={`Booth EQ ${b}`} note={BOOTH} p={BEQ.p(v(`booth_eq_${id}`, 0, 0))} def={0.5}
+            fmt={(p) => dbFmt(BEQ.v(p))} on={(p) => set(`booth_eq_${id}`, 0, Math.abs(p - 0.5) < 0.012 ? 0 : BEQ.v(p))} />)}
+        <K kind="red" x={286} y={253} fr={5.26} aria="Booth level" note={BOOTH} p={LEVEL.p(v("booth_db", 0, 0))} def={LEVEL.p(0)}
+          fmt={(p) => dbFmt(LEVEL.v(p))} on={(p) => set("booth_db", 0, LEVEL.v(p))} />
       </g>
       <g role="group" aria-label="Cue A">
+        {/* SPLIT CUE up: SOURCE balances Cue ↔ Mix; down: cue in the left ear, mix in the right (manual p. 8). The engine's
+            split puts the (SOURCE-blended) cue bus left and the master right on a two-channel output. */}
         <Key cx={282.25} cy={270.75} r={3.75} lit={split} aria="Split cue" onClick={() => set("output_mode", 0, split ? 0 : 3)} />
         <K kind="red" x={286} y={286.75} fr={5.84} aria="Cue/master mix" p={v("cue_mix", 0, 0)} def={0}
           fmt={(p) => (p < 0.02 ? "CUE" : p > 0.98 ? "MIX" : pct(p))} on={(p) => set("cue_mix", 0, p)} />
