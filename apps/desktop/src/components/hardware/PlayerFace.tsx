@@ -19,7 +19,7 @@ export function PlayerFace({ n, d, tr, color, compact }: { n: number; d?: DeckVi
   const [range, setRange] = useState(() => Number(localStorage.getItem(`deck${n}.range`) ?? 10));
   const [zoom, setZoom] = useState(8);
   const [jump, setJump] = useState(16);
-  const [vinyl, setVinyl] = useState(() => localStorage.getItem(`deck${n}.jog`) !== "cdj");
+  const [vinyl, setVinyl] = useState(() => localStorage.getItem(`deck${n}.jog`) !== "bend");
   const [loopIn, setLoopIn] = useState<number | null>(null);
   const [local, setLocal] = useState<{ v: number; at: number } | null>(null);
   const loadDetail = () => { if (d?.asset_id) api.trackDetail(d.asset_id).then(setDetail).catch(() => setDetail(null)); else setDetail(null); };
@@ -104,8 +104,8 @@ export function PlayerFace({ n, d, tr, color, compact }: { n: number; d?: DeckVi
         <div className="hw-side">
           <HwButton shape="small" onClick={() => setZoom((z) => (z >= 32 ? 4 : z * 2))} title="Beat view zoom" ariaLabel={`Zoom ${zoom} beats`}>ZOOM<br />{zoom}</HwButton>
           <HwButton shape="small" onClick={() => setRemain((r) => !r)} lit={remain} title="Elapsed / remaining">TIME</HwButton>
-          <HwButton shape="small" lit={vinyl} onClick={() => { setVinyl((x) => { localStorage.setItem(`deck${n}.jog`, x ? "cdj" : "vinyl"); return !x; }); }}
-            title="Jog mode: VINYL = touching the top scratches; CDJ-style = the jog only bends pitch" ariaLabel={`Jog mode ${vinyl ? "vinyl" : "bend"}`}>JOG<br />{vinyl ? "VINYL" : "BEND"}</HwButton>
+          <HwButton shape="small" lit={vinyl} onClick={() => { setVinyl((x) => { localStorage.setItem(`deck${n}.jog`, x ? "bend" : "vinyl"); return !x; }); }}
+            title="Jog mode: VINYL = touching the top scratches; BEND = the jog only bends pitch" ariaLabel={`Jog mode ${vinyl ? "vinyl" : "bend"}`}>JOG<br />{vinyl ? "VINYL" : "BEND"}</HwButton>
         </div>
       </div>
 

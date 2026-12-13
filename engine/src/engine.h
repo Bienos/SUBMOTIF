@@ -46,7 +46,10 @@ enum class Param : uint16_t {
   MasterDb, CueDb, CueMix, OutputMode, PreviewDb, PreviewRoute,
   EqProfile,  // global: 0 four-band isolator, 1 three-band isolator, 2 classic three-band shelving EQ
   ChColor,    // channel one-knob "colour" filter, -1..1: <0 low-pass sweeping down, >0 high-pass sweeping up, 0 off
-  ColorRes,   // global colour-filter resonance 0..1
+  ColorRes,   // global colour PARAMETER 0..1 (FILTER: resonance, CRUSH: amount, NOISE: level, SWEEP: centre freq)
+  ColorFx,    // global sound-colour type: 0 FILTER, 1 CRUSH, 2 NOISE, 3 SWEEP
+  ChFaderCurve,  // global channel-fader curve: 0 linear, 1 slow start (steep near top), 2 fast cut
+  FilterCrunch,  // per shared filter: pre-filter harmonic drive 0..1
   Count
 };
 
@@ -176,12 +179,20 @@ class Engine {
     dsp::Svf svf[kNumFilters];
     dsp::Smoother color;
     dsp::Svf colorSvf;
-    int colorMode = 0;       // 0 off, 1 LP, 4 HP (applied at control rate)
+    int colorMode = 0;       // FILTER: 0 off, 1 LP, 4 HP; SWEEP: 5 notch, 2 band-pass; CRUSH/NOISE: post filter
     double colorApplied = 1e9, colorResApplied = -1;
+    int colorFxApplied = -1;
+    bool colorOn = false;
+    double colorWet = 0.0, crushStep = 0.0, noiseLevel = 0.0;
+    int crushHold = 1, crushPhase = 0;
+    double crushHeld[2] = {0, 0};
+    uint32_t noiseState = 0x9E3779B9u;
   };
   dsp::Smoother colorRes_;
+  int colorFx_ = 0, faderCurve_ = 0;
   struct FilterRt {
     int mask = 0;
+    double crunch = 0.0;
     dsp::Smoother cutoff, res;
     double appliedCut = -1, appliedRes = -1;
   };

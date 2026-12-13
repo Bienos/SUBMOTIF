@@ -343,6 +343,9 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::FilterResonance: filters_[t].res.target = std::clamp(v, 0.0, 1.0); break;
       case Param::ChColor: ch_[t].color.target = std::clamp(v, -1.0, 1.0); break;
       case Param::ColorRes: colorRes_.target = std::clamp(v, 0.0, 1.0); break;
+      case Param::ColorFx: colorFx_ = std::clamp(int(v), 0, 3); break;
+      case Param::ChFaderCurve: faderCurve_ = std::clamp(int(v), 0, 2); break;
+      case Param::FilterCrunch: filters_[t].crunch = std::clamp(v, 0.0, 1.0); break;
       case Param::MasterDb: masterGain_.target = dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
       case Param::CueDb: cueGain_.target = dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
       case Param::CueMix: cueMix_.target = std::clamp(v, 0.0, 1.0); break;
@@ -711,28 +714,54 @@ void Engine::controlTick() {
       if (md != ch.midApplied[0]) { ch.mid[0].setPeaking(fs_, kClassicMidHz, 0.7, md); ch.midApplied[0] = md; }
     }
   }
-  // colour filters: one bipolar knob per channel (control rate; coefficients only change when the knob moves)
+  // sound colour: one bipolar COLOR knob per channel + global PARAMETER and type (control rate; coefficients only
+  // change when a knob moves). FILTER: LPF left / HPF right. CRUSH: bit/sample-rate reduction, right adds HPF.
+  // NOISE: filtered white noise mixed in (left lowers LPF cutoff, right raises HPF cutoff). SWEEP: notch widening
+  // to the left, band-pass narrowing to the right, centre frequency from PARAMETER.
   {
     const double cres = colorRes_.tick();
-    const double q = 0.6 + cres * cres * 5.4;  // 0.6 .. 6
     for (int c = 0; c < kMaxDecks; ++c) {
       auto& ch = ch_[c];
       const double v = ch.color.tick();
-      if (v == ch.colorApplied && cres == ch.colorResApplied) continue;
+      if (v == ch.colorApplied && cres == ch.colorResApplied && colorFx_ == ch.colorFxApplied) continue;
       const double a = std::fabs(v);
-      if (a < 0.03) {
-        if (ch.colorMode != 0) ch.colorSvf.reset();
-        ch.colorMode = 0;
-      } else {
-        const int mode = v < 0 ? 1 : 4;
-        // LP: 20 kHz down to 80 Hz at full left; HP: 20 Hz up to 10 kHz at full right (log sweep)
-        const double cut = mode == 1 ? 20000.0 * std::pow(80.0 / 20000.0, a) : 20.0 * std::pow(10000.0 / 20.0, a);
-        if (mode != ch.colorMode) ch.colorSvf.reset();
-        ch.colorMode = mode;
-        ch.colorSvf.set(fs_, cut, q);
+      const int prevMode = ch.colorMode;
+      ch.colorOn = a >= 0.03;
+      ch.colorMode = 0;
+      if (ch.colorOn) {
+        const double lpCut = 20000.0 * std::pow(80.0 / 20000.0, a), hpCut = 20.0 * std::pow(10000.0 / 20.0, a);
+        switch (colorFx_) {
+          case 1: {  // CRUSH
+            const double amt = a * (0.35 + 0.65 * cres);
+            const double bits = 16.0 - 13.0 * amt;
+            ch.crushStep = std::pow(2.0, 1.0 - bits);
+            ch.crushHold = 1 + int(amt * 15.0);
+            if (v > 0) { ch.colorMode = 4; ch.colorSvf.set(fs_, hpCut, 0.707); }
+            break;
+          }
+          case 2:  // NOISE
+            ch.noiseLevel = 0.3 * cres * std::min(1.0, a * 1.5);
+            ch.colorMode = v < 0 ? 1 : 4;
+            ch.colorSvf.set(fs_, v < 0 ? 20000.0 * std::pow(200.0 / 20000.0, a) : hpCut, 0.9);
+            break;
+          case 3: {  // SWEEP
+            const double fc = 100.0 * std::pow(100.0, cres);
+            ch.colorWet = std::min(1.0, a * 4.0);
+            ch.colorMode = v < 0 ? 5 : 2;
+            ch.colorSvf.set(fs_, fc, v < 0 ? 4.0 - 3.6 * a : 0.7 + 8.0 * a);
+            break;
+          }
+          default: {  // FILTER
+            ch.colorMode = v < 0 ? 1 : 4;
+            ch.colorSvf.set(fs_, ch.colorMode == 1 ? lpCut : hpCut, 0.6 + cres * cres * 5.4);
+            break;
+          }
+        }
       }
+      if (ch.colorMode != prevMode || colorFx_ != ch.colorFxApplied) ch.colorSvf.reset();
       ch.colorApplied = v;
       ch.colorResApplied = cres;
+      ch.colorFxApplied = colorFx_;
     }
   }
   for (int f = 0; f < kNumFilters; ++f) {
@@ -984,15 +1013,39 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
         }
         if (ch.filterAssign > 0) {
           const int fi = ch.filterAssign - 1;
-          if (filters_[fi].mask) x = ch.svf[fi].process(k, x, filters_[fi].mask);
+          if (filters_[fi].mask) {
+            if (filters_[fi].crunch > 0.0) {  // CRUNCH: harmonic drive before the filter
+              const double dr = 1.0 + 9.0 * filters_[fi].crunch;
+              x = std::tanh(dr * x) / std::sqrt(dr);
+            }
+            x = ch.svf[fi].process(k, x, filters_[fi].mask);
+          }
         }
-        if (ch.colorMode) x = ch.colorSvf.process(k, x, ch.colorMode);
+        if (ch.colorOn) {
+          switch (colorFx_) {
+            case 1:  // CRUSH: sample-and-hold + quantisation, optional HPF
+              if (ch.crushPhase == 0) ch.crushHeld[k] = std::round(x / ch.crushStep) * ch.crushStep;
+              x = ch.crushHeld[k];
+              if (ch.colorMode) x = ch.colorSvf.process(k, x, ch.colorMode);
+              break;
+            case 2: {  // NOISE: xorshift white noise, filtered, mixed in
+              ch.noiseState ^= ch.noiseState << 13; ch.noiseState ^= ch.noiseState >> 17; ch.noiseState ^= ch.noiseState << 5;
+              const double nz = (double(ch.noiseState) / 4294967295.0) * 2.0 - 1.0;
+              x += ch.noiseLevel * ch.colorSvf.process(k, nz, ch.colorMode);
+              break;
+            }
+            case 3: { const double y = ch.colorSvf.process(k, x, ch.colorMode); x += ch.colorWet * (y - x); break; }
+            default: x = ch.colorSvf.process(k, x, ch.colorMode); break;
+          }
+        }
         s[k] = x;
       }
+      if (ch.colorOn && colorFx_ == 1 && ++ch.crushPhase >= ch.crushHold) ch.crushPhase = 0;
       cmax[c][0] = std::max(cmax[c][0], float(std::fabs(s[0])));
       cmax[c][1] = std::max(cmax[c][1], float(std::fabs(s[1])));
       if (ch.cue) { cL += s[0]; cR += s[1]; }  // pre-fader cue tap (post EQ/filter)
-      double g = fader;
+      // channel-fader curve: linear, slow start (steep near the top) or fast cut (full level after ~1/6 travel)
+      double g = faderCurve_ == 1 ? fader * fader : faderCurve_ == 2 ? std::min(1.0, fader * 6.0) : fader;
       if (ch.xfAssign == 1) g *= gA;
       else if (ch.xfAssign == 2) g *= gB;
       mL += s[0] * g;

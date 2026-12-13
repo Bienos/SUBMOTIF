@@ -48,7 +48,10 @@ pub fn registry() -> Vec<ControlDef> {
         c("preview_db", "Preview level", Global, -60.0, 6.0, 0.0, "dB", param::PREVIEW_DB),
         c("eq_profile", "Channel EQ profile", Global, 0.0, 2.0, 0.0, "4-band iso / 3-band iso / classic 3-band", param::EQ_PROFILE),
         c("color", "Colour filter", Channel, -1.0, 1.0, 0.0, "LPF ← off → HPF", param::CH_COLOR),
-        c("color_res", "Colour filter resonance", Global, 0.0, 1.0, 0.3, "", param::COLOR_RES),
+        c("color_res", "Colour parameter", Global, 0.0, 1.0, 0.3, "FILTER res / CRUSH amount / NOISE level / SWEEP centre", param::COLOR_RES),
+        c("color_fx", "Sound colour type", Global, 0.0, 3.0, 0.0, "filter/crush/noise/sweep", param::COLOR_FX),
+        c("fader_curve", "Channel fader curve", Global, 0.0, 2.0, 0.0, "linear/slow start/fast cut", param::CH_FADER_CURVE),
+        c("filter_crunch", "Filter crunch", Filter, 0.0, 1.0, 0.0, "", param::FILTER_CRUNCH),
     ]
 }
 

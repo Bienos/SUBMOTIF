@@ -36,7 +36,10 @@ enum sm_param {
   SM_P_PREVIEW_DB, SM_P_PREVIEW_ROUTE,
   SM_P_EQ_PROFILE, /* global: 0 four-band isolator, 1 three-band isolator, 2 classic three-band shelving EQ */
   SM_P_CH_COLOR,   /* channel one-knob colour filter -1..1 (<0 low-pass, >0 high-pass, 0 off) */
-  SM_P_COLOR_RES,  /* global colour-filter resonance 0..1 */
+  SM_P_COLOR_RES,  /* global colour PARAMETER 0..1 (FILTER res, CRUSH amount, NOISE level, SWEEP centre) */
+  SM_P_COLOR_FX,   /* global sound-colour type: 0 FILTER, 1 CRUSH, 2 NOISE, 3 SWEEP */
+  SM_P_CH_FADER_CURVE, /* global channel-fader curve: 0 linear, 1 slow start, 2 fast cut */
+  SM_P_FILTER_CRUNCH,  /* per shared filter: pre-filter harmonic drive 0..1 */
   SM_P_COUNT
 };
 #define SM_FLAG_QUANTIZE 1u

@@ -159,6 +159,42 @@ TEST(channel_color_filter_one_knob) {
   CHECK(std::fabs(other) < 0.1, "colour is per channel: channel 2 knob leaves channel 1 (%.3f dB)", other);
 }
 
+static std::vector<float> renderTone(double hz, std::vector<Command> setup) {
+  std::unique_ptr<Engine> e(stereoEngine());
+  e->send(load(0, sine(hz, 1.5)));
+  for (auto& c : setup) e->send(c);
+  e->send(cmd(Cmd::Play, 0));
+  return run(*e, 48000);
+}
+static double residualDb(const std::vector<float>& a, const std::vector<float>& b) {  // energy of a-b vs b
+  double d = 0, r = 0;
+  for (size_t i = 48000; i < a.size(); ++i) { d += (a[i] - b[i]) * (a[i] - b[i]); r += b[i] * b[i]; }
+  return 10 * std::log10(d / r + 1e-30);
+}
+
+TEST(sound_color_fx_fader_curves_crunch) {
+  // channel-fader curves at half travel: linear -6 dB, slow start -12 dB, fast cut 0 dB
+  const double lin = measureTone(1000, {param(Param::ChFader, 0, 0.5)});
+  const double slow = measureTone(1000, {param(Param::ChFader, 0, 0.5), param(Param::ChFaderCurve, 0, 1)});
+  const double fast = measureTone(1000, {param(Param::ChFader, 0, 0.5), param(Param::ChFaderCurve, 0, 2)});
+  CHECK(std::fabs(lin + 6.02) < 0.3 && std::fabs(slow + 12.04) < 0.3 && std::fabs(fast) < 0.3, "curves %.2f / %.2f / %.2f dB", lin, slow, fast);
+  // SWEEP: PARAMETER 0.5 = 1 kHz centre; full left = wide notch there, 100 Hz passes
+  const std::vector<Command> sweep = {param(Param::ColorFx, 0, 3), param(Param::ColorRes, 0, 0.5), param(Param::ChColor, 0, -1.0)};
+  const double notch = measureTone(1000, sweep), pass = measureTone(100, sweep);
+  CHECK(notch < -15 && pass > -3, "sweep notch at 1 kHz %.1f dB, 100 Hz %.1f dB", notch, pass);
+  const auto clean = renderTone(1000, {});
+  // CRUSH: bit / sample-rate reduction changes the waveform substantially
+  const double crush = residualDb(renderTone(1000, {param(Param::ColorFx, 0, 1), param(Param::ColorRes, 0, 1.0), param(Param::ChColor, 0, -1.0)}), clean);
+  CHECK(crush > -20, "crush residual %.1f dB", crush);
+  // NOISE: adds filtered noise at a level set by PARAMETER
+  const double noise = residualDb(renderTone(1000, {param(Param::ColorFx, 0, 2), param(Param::ColorRes, 0, 1.0), param(Param::ChColor, 0, 0.3)}), clean);
+  CHECK(noise > -30 && noise < -5, "noise residual %.1f dB", noise);
+  // CRUNCH on a shared filter left wide open: harmonic distortion added
+  const double crunch = residualDb(renderTone(1000, {param(Param::ChFilterAssign, 0, 1), param(Param::FilterMask, 0, 1), param(Param::FilterCutoffHz, 0, 20000),
+                                                     param(Param::FilterCrunch, 0, 1.0)}), clean);
+  CHECK(crunch > -25, "crunch residual %.1f dB", crunch);
+}
+
 TEST(shared_filter_lowpass_highpass) {
   auto lp = [](double hz) {
     return measureTone(hz, {param(Param::ChFilterAssign, 0, 1), param(Param::FilterMask, 0, 1),

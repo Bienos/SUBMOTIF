@@ -60,6 +60,9 @@ pub mod param {
     pub const EQ_PROFILE: u16 = 20;
     pub const CH_COLOR: u16 = 21;
     pub const COLOR_RES: u16 = 22;
+    pub const COLOR_FX: u16 = 23;
+    pub const CH_FADER_CURVE: u16 = 24;
+    pub const FILTER_CRUNCH: u16 = 25;
 }
 
 fn err_string(buf: &[c_char]) -> String {
