@@ -90,9 +90,9 @@ const DEFS = `<defs>
 <linearGradient id="a9-arc" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f2f2f2"/><stop offset="1" stop-color="#8e8e8e"/></linearGradient>
 <radialGradient id="a9-screw" cx="38%" cy="32%" r="70%"><stop stop-color="#4a4a4a"/><stop offset="1" stop-color="#151515"/></radialGradient>
 <linearGradient id="a9-fcap" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#4a4a4a"/><stop offset=".3" stop-color="#1c1c1c"/><stop offset=".7" stop-color="#121212"/><stop offset="1" stop-color="#2e2e2e"/></linearGradient>
-<linearGradient id="a9-xcap" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#1e1e1e"/><stop offset=".3" stop-color="#7a7a7a"/><stop offset=".5" stop-color="#c8c8c8"/><stop offset=".7" stop-color="#6a6a6a"/><stop offset="1" stop-color="#1a1a1a"/></linearGradient>
+<linearGradient id="a9-xcap" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#0c0c0c"/><stop offset=".25" stop-color="#3a3a3a"/><stop offset=".42" stop-color="#9c9c9c"/><stop offset=".55" stop-color="#2a2a2a"/><stop offset=".8" stop-color="#4a4a4a"/><stop offset="1" stop-color="#0c0c0c"/></linearGradient>
 <linearGradient id="a9-flap" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#4d4d4d"/><stop offset=".8" stop-color="#363636"/><stop offset=".86" stop-color="#151515"/><stop offset="1" stop-color="#2a2a2a"/></linearGradient>
-<linearGradient id="a9-lever" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#5a5a5a"/><stop offset=".3" stop-color="#a8a8a8"/><stop offset=".7" stop-color="#8a8a8a"/><stop offset="1" stop-color="#3a3a3a"/></linearGradient>
+<linearGradient id="a9-lever" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#6a6a6a"/><stop offset=".25" stop-color="#c9c9c9"/><stop offset=".75" stop-color="#b0b0b0"/><stop offset="1" stop-color="#5a5a5a"/></linearGradient>
 <radialGradient id="a9-onoff" cx="42%" cy="38%" r="70%"><stop stop-color="#d8e8ff"/><stop offset=".55" stop-color="#86b1ff"/><stop offset="1" stop-color="#3d6fe8"/></radialGradient>
 <linearGradient id="a9-glare" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff" stop-opacity=".06"/><stop offset=".42" stop-color="#fff" stop-opacity=".03"/><stop offset=".43" stop-color="#fff" stop-opacity="0"/></linearGradient>
 <pattern id="a9-pad" width="1" height="1" patternUnits="userSpaceOnUse"><rect width="1" height="1" fill="#1a1a1b"/><circle cx=".5" cy=".5" r=".26" fill="#2e2f31"/></pattern>
@@ -169,11 +169,11 @@ function buildBg(): string {
     s.push(tx(cx - 21.2, 199.6, "DIGITAL", 2.5, { w: 700 }), tx(cx + 1.6, 199.6, "LINE", 2.5, { w: 700 }), tx(cx + 23.4, 199.6, "PHONO", 2.5, { w: 700 }));
     s.push(laptop(cx - 30, 211.6), tx(cx - 23.5, 211.6, "B", 2.5, { w: 700 }), tx(cx + 15.5, 211.6, "RETURN", 2.5, { w: 700, a: "start" }));
     s.push(laptop(cx - 30, 223.6), tx(cx - 23.5, 223.6, "A", 2.5, { w: 700 }), phone(cx + 19.5, 223.6), tx(cx + 23, 223.6, "USB", 2.5, { w: 700, a: "start" }), btGlyph(cx - 28.8, 234, 0.75, INK, 0.3));
-    for (const [a, r0] of [[-62, 14], [-28, 14], [0, 14], [28, 14], [62, 14], [-90, 14], [-118, 14], [90, 14], [118, 14]] as [number, number][]) {
+    for (const [a, r0] of [[-62, 14], [-28, 14], [0, 14], [28, 14], [62, 14], [-90, 14], [-118, 14], [90, 14], [118, 14]].map(([a]) => [a, 16]) as [number, number][]) {
       const c0 = Math.cos(rad(a)), q0 = Math.sin(rad(a));
       s.push(`<path d="M${f(X(cx) + c0 * L(r0))} ${f(Y(222) + q0 * L(r0))}l${f(c0 * 1.4)} ${f(q0 * 1.4)}" stroke="${INK}" stroke-width=".4"/>`);
     }
-    s.push(shade(cx, 222, 12));
+    s.push(shade(cx, 222, 13.5));
     // number + trim
     s.push(tx(cx - 25.8, 260, String(c + 1), 12.4, { w: 700 }), tx(cx + 0.2, 262, "TRIM", 3.4, { w: 700 }));
     s.push(shade(cx, 286, 15.4), dots(cx, 286, 19.5), tx(cx - 13, 307, "−∞", 3.0, { w: 700 }), tx(cx + 15, 307, "+9", 3.0, { w: 700 }));
@@ -188,7 +188,7 @@ function buildBg(): string {
     ["12", "9", "6", "3", "0", "−3", "−6", "−9", "−12", "−15", "−18", "−21", "−24", "−27", "−30"].forEach((v, i) => s.push(tx(cx - 34.5, ROW(i), v, 2.6, { w: 700 })));
     s.push(tx(cx - 34.5, 492.5, "dB", 2.6, { w: 700 }));
     // colour
-    s.push(tx(cx + 0.7, 559, "COLOR", 3.4, { w: 700 }), box(cx - 8, 566.3, cx + 9.4, 571, "#efefef", "none", 0.35), tx(cx + 0.7, 568.7, "LOCK", 1.9, { w: 700, c: "#111" }));
+    s.push(tx(cx + 0.7, 559, "COLOR", 3.4, { w: 700 }), box(cx - 8, 566.3, cx + 9.4, 571, "#efefef", "none", 0.35), tx(cx + 0.7, 568.7, "LOCK", 2.2, { w: 700, c: "#111" }));
     s.push(shade(cx - 0.3, 596, 21.5), silverArc(cx - 0.3, 596, 26.3, -140, -5, 1.5), silverArc(cx - 0.3, 596, 26.3, 5, 140, 1.5));
     s.push(tx(cx - 22.8, 624.5, "LOW", 3.0, { w: 700 }), tx(cx + 22.2, 624.5, "HI", 3.0, { w: 700 }));
     // cue + beat fx indicator legend
@@ -216,7 +216,7 @@ function buildBg(): string {
 
   // ---- MASTER
   s.push(tx(712, 168.8, "MASTER", 4.6, { w: 700 }), tx(712, 180, "LEVEL", 3.4, { w: 700 }), shade(712, 206, 17), dots(712, 206, 21.5, { big: 81 }));
-  s.push(tx(740, 196, "0", 2.6, { w: 700, a: "start" }), tx(745.5, 197, "dB", 1.9, { w: 700, a: "start" }), tx(694, 233, "−∞", 3.0, { w: 700 }), tx(729, 233, "+5", 3.0, { w: 700 }), tx(737.5, 234, "dB", 1.9, { w: 700 }));
+  s.push(tx(740, 196, "0", 2.6, { w: 700, a: "start" }), tx(745.5, 197, "dB", 2.2, { w: 700, a: "start" }), tx(694, 233, "−∞", 3.0, { w: 700 }), tx(729, 233, "+5", 3.0, { w: 700 }), tx(737.5, 234, "dB", 2.2, { w: 700 }));
   s.push(tx(688.8, 263.2, "L", 2.8, { w: 700 }), tx(712, 263.2, "dB", 2.8, { w: 700 }), tx(735.5, 263.2, "R", 2.8, { w: 700 }));
   s.push(meterBack(685, 692.4), meterBack(732, 739.4));
   ["9", "6", "3", "0", "−3", "−6", "−9", "−12", "−15", "−18", "−21", "−24", "−27", "−30", "−33"].forEach((v, i) => s.push(tx(712, ROW(i), v, 2.6, { w: 700 })));
@@ -250,7 +250,7 @@ function buildBg(): string {
   for (const [y, n] of [[203, "4"], [212, "3"], [221, "2"], [231, "1"]] as [number, string][]) s.push(tx(769, y, n, 2.6, { w: 700 }));
   s.push(tx(850, 185, "INSERT SOURCE", 3.0, { w: 700 }), tx(850, 195, "RETURN", 2.8, { w: 700 }), phone(842, 239), tx(853, 239, "USB", 2.8, { w: 700 }));
   s.push(phone(887, 185), tx(904, 185, "USB", 3.4, { w: 700 }), box(884, 194, 922, 240, "#0d0d0d", "#4a4a4a", 1, 0.5), box(889, 199, 917, 235, "#1d1d1d", "#050505", 0.6, 0.4));
-  s.push(box(884, 246.5, 892, 253.5, "none", INK, 0.4, 0.35), tx(912, 250, "5V ⎓ 2.1A", 1.9, { w: 700 }), ln(901, 256, 901, 270, "#8a8a8a", 0.35), box(896, 278, 906, 283, "#0f2c5e", "none", 0.4));
+  s.push(box(884, 246.5, 892, 253.5, "none", INK, 0.4, 0.35), tx(912, 250, "5V ⎓ 2.1A", 2.2, { w: 700 }), ln(901, 256, 901, 270, "#8a8a8a", 0.35), box(896, 278, 906, 283, "#0f2c5e", "none", 0.4));
   s.push(tx(792, 254, "SEND LEVEL", 3.2, { w: 700 }), shade(792, 280, 16), dots(792, 280, 21), tx(774, 303, "MIN", 2.7, { w: 700 }), tx(811, 303, "MAX", 2.7, { w: 700 }));
   s.push(tx(850, 259, "INSERT", 3.2, { w: 700 }));
   s.push(`<path d="M${f(X(894))} ${f(Y(141))}v${f(L(6))}h${f(L(7))}" stroke="${INK}" stroke-width=".4" fill="none"/>`, circ(907.5, 146, 3, "none", INK, 0.4));
@@ -265,7 +265,7 @@ function buildBg(): string {
   for (let i = 1; i < 7; i++) s.push(ln(778 + i * 21, 480, 778 + i * 21, 484, "#6a6a6a", 0.4));
   s.push(ln(834, 522, 866, 522, "#bdbdbd", 0.45), ln(834, 545, 866, 545, "#bdbdbd", 0.45), tx(850, 533.5, "BEAT", 3.2, { w: 700 }));
   s.push(tx(807, 556, "AUTO", 2.8, { w: 700 }), tx(807, 563.5, "/TAP", 2.8, { w: 700 }), tx(893, 556, "QUANTIZE", 2.8, { w: 700 }), tx(893, 564, "— UTILITY", 2.6, { w: 700 }));
-  s.push(box(880, 591, 906, 599, "#e8e8e8", "none", 0.3), tx(893, 595, "WAKE UP", 2.0, { w: 700, c: "#111" }));
+  s.push(box(880, 591, 906, 599, "#e8e8e8", "none", 0.3), tx(893, 595, "WAKE UP", 2.2, { w: 700, c: "#111" }));
   s.push(circ(850, 573, 19, "url(#a9-bezel)", "#0a0a0a", 0.4));
   s.push(tx(850, 610, "FX FREQUENCY", 3.4, { w: 700 }));
   s.push(shade(850, 684, 15.6));
@@ -335,7 +335,7 @@ function Slide({ x0, y0, x1, y1, labels, values, value, onPick, aria, title, ver
   value: number; onPick?: (v: number) => void; aria: string; title?: string; vertical?: boolean }) {
   const x = X(x0), y = Y(y0), w = L(x1 - x0), h = L(y1 - y0), n = values.length;
   const idx = Math.max(0, values.indexOf(value));
-  const lw = vertical ? w - 1.6 : Math.min(4.6, w / (n + 0.6)), lh = vertical ? Math.min(4.6, h / (n + 0.6)) : h - 1.6;
+  const lw = vertical ? w - 1.6 : (w - 1.6) / (n === 2 ? 1.9 : 2.5), lh = vertical ? (h - 1.6) / (n === 2 ? 1.9 : 2.5) : h - 1.6;
   const pos = (k: number) => (vertical ? y + 0.8 + lh / 2 + (k * (h - 1.6 - lh)) / (n - 1) : x + 0.8 + lw / 2 + (k * (w - 1.6 - lw)) / (n - 1));
   const lx = vertical ? x + w / 2 : pos(idx), ly = vertical ? pos(idx) : y + h / 2;
   const live = !!onPick;
@@ -437,7 +437,7 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
         const fx0 = cx - 0.3;
         return (
           <g key={c} role="group" aria-label={`Channel ${c + 1}`}>
-            <Kn x={cx} y={222} r={12} aria={`Channel ${c + 1} input selector`} value={0.5} min={0} max={1} def={0.5} {...DEAD("input selector — the channel plays its deck")} />
+            <Kn x={cx} y={222} r={13.5} aria={`Channel ${c + 1} input selector`} value={0.5} min={0} max={1} def={0.5} {...DEAD("input selector — the channel plays its deck")} />
             <Kn x={cx} y={286} r={15.4} fin="grey" centre={0} aria={`Channel ${c + 1} trim`} value={v("trim", c, 0)} min={-24} max={12} def={0} format={dbFmt}
               {...(live ? { onChange: (x: number) => set("trim", c, x) } : off)} />
             {profile.bands.slice(0, 3).map((b, i) => {

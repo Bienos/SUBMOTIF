@@ -23,3 +23,6 @@
 .cdjs-bot button small { font-size: 3.25px; color: #7b8086; margin-left: 2.0px; letter-spacing: 0.1em; }
 .cdjs-bot .grow { flex: 1; }
 .cdjs-bot .hc { width: 6.5px; height: 6.5px; border: 0.5px solid; border-radius: 0.75px; display: inline-flex; align-items: center; justify-content: center; color: #000; font-weight: 800; font-size: 3.5px; }
+
+/* Licensed replicas: unavailable controls stay non-interactive (with their reason on hover) but keep the panel look. */
+.svg-unit.lic-unit .dead { opacity: 0.8; }

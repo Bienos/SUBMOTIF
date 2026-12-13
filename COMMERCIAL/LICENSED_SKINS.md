@@ -18,9 +18,11 @@ Required before any distribution (including beta testers): written licence cover
 trade dress (panel layout and appearance) and any artwork/logos, for the territories and channels intended.
 Logos and official artwork are **not** included; they can only be added from licensor-supplied assets.
 
-Layout sources: published user documentation (DJM-A9 and DJM-V10 instruction manuals "Part names"; Xone:96 user
-guide AP11645; Xone:92 user guide; MODEL 1 user guide; a published CDJ-3000X control reference). Visual detail is an approximation from documentation, not
-measured drawings. Functions follow SUBMOTIF's engine; controls needing hardware or features SUBMOTIF lacks are
+Layout sources (13 Dec 2026 redraw): official top-down product images (CDJ-3000X, DJM-A9), the DJM-V10
+manual's top-panel drawing, the MODEL 1 user guide's front-panel drawing, and top-down product photos
+(Xone:96, Xone:92) — used as visual reference only, not shipped. Earlier sources: published user documentation (DJM-A9 and DJM-V10 instruction manuals "Part names"; Xone:96 user
+guide AP11645; Xone:92 user guide; MODEL 1 user guide; a published CDJ-3000X control reference). Positions are measured from those images, not from mechanical drawings; licensor CAD/artwork would be
+needed for an exact match (typefaces, knurling, logos). Functions follow SUBMOTIF's engine; controls needing hardware or features SUBMOTIF lacks are
 present but disabled with the reason (no fake controls).
 
 Engine support per mixer (implemented, tested in `engine_tests.cpp`): EQ profile 3 = Xone:92 four-band

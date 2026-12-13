@@ -39,3 +39,11 @@ cargo test -q --features research-stems --test stems      # research build: stem
    provider agreements listed in ADR-055, listening/user studies — see COMMERCIAL/RELEASE_READINESS.md.
 3. Feasible software next: MIDI jog → scratch binding; grid inheritance for stems from their source (stems are sample-aligned);
    layer "partners" (two layers sharing a phrase); a breakdown-handover lesson.
+
+### 13 Dec 2026 — licensed faces redrawn from manufacturer references
+All six licensed units (CDJ-3000X; DJM-A9, DJM-V10, Xone:96, Xone:92, MODEL 1) were redrawn from official
+top views / manual drawings (ADR-064 addendum). Verified: type-check, preview renders, licensed app built and
+full Booth rigs screenshot-reviewed; default build smoke 46/46 (first run had one flaky failure in the Settings
+taste-profile step, "filter-assisted avoided", which waits 5 s for the profile to save — unrelated to the faces,
+passed on rerun; worth hardening); SBOM release-exclusion guard PASS; no product names in the default bundle.
+Not verified: the licensed faces in WebKit on macOS/Windows; behaviour against real hardware; licences (none).
