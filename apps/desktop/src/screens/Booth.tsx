@@ -64,7 +64,7 @@ export default function Booth() {
     return () => window.removeEventListener("keydown", onKey);
   });
   const decks = t?.decks ?? [];
-  const [deckPref, setNDecks] = useState<number>(() => (localStorage.getItem("booth.decks") === "4" ? 4 : 2));
+  const [deckPref, setNDecks] = useState<number>(() => { const k = Number(localStorage.getItem("booth.decks")); return k === 3 || k === 4 ? k : 2; });
   const profileId = t?.controls?.["eq_profile:0"] ?? 0;
   const profile = info?.eq_profiles.find((p) => p.id === profileId) ?? info?.eq_profiles[0] ?? { id: 0, name: "", summary: "", bands: [] };
   const colors = ["var(--deck-a)", "var(--deck-b)", "var(--deck-c)", "var(--deck-d)"];
@@ -134,9 +134,10 @@ export default function Booth() {
           <select aria-label="Mixer model" value={mixerModel} onChange={(e) => chooseMixer(e.target.value)}>
             {MIXER_LIST.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label></>}
         {!ctrl && <div className="row" role="group" aria-label="Number of decks">
-          {[2, 4].map((k) => <button key={k} className="btn small" aria-pressed={nDecks === k} disabled={k > maxCh}
+          {[2, 3, 4].map((k) => <button key={k} className="btn small" aria-pressed={nDecks === k} disabled={k > maxCh}
             title={k > maxCh ? "This mixer has two channels" : undefined} onClick={() => {
-            if (k === 2 && (decks[2]?.playing || decks[3]?.playing)) { notify("Pause decks 3 and 4 before hiding them", "warn"); return; }
+            const hiding = [2, 3].filter((i) => i >= k && decks[i]?.playing);
+            if (hiding.length) { notify(`Pause deck ${hiding.map((i) => i + 1).join(" and ")} before hiding it`, "warn"); return; }
             setNDecks(k); localStorage.setItem("booth.decks", String(k));
           }}>{k} decks</button>)}
         </div>}
@@ -155,7 +156,7 @@ export default function Booth() {
           <div ref={rigRef} className="hw-rig four" style={{ zoom: rigZoom } as React.CSSProperties}>
             <div className="stack">{deck(0, true)}{deck(2, true)}</div>
             {mixer}
-            <div className="stack">{deck(1, true)}{deck(3, true)}</div>
+            <div className="stack">{deck(1, true)}{nDecks === 4 && deck(3, true)}</div>
           </div>
         )}
       </div>
