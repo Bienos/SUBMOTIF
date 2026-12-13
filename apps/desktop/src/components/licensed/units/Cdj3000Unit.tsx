@@ -376,7 +376,9 @@ export function Cdj3000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const [crateId, setCrateId] = useState<string | null>(null);
   const [cursor, setCursor] = useState(0);
   const [query, setQuery] = useState("");
-  const [filterOn, setFilterOn] = useState(false);
+  const [filterOn, setFilterOnS] = useState(false);
+  const filterOnRef = useRef(false);
+  const setFilterOn = (v: boolean | ((x: boolean) => boolean)) => { const nx = typeof v === "function" ? v(filterOnRef.current) : v; filterOnRef.current = nx; setFilterOnS(nx); };
   const [filterBy, setFilterBy] = useState({ bpm: true, key: true, range: 6 });
   const [tagMenu, setTagMenu] = useState(false);
   const [paused, setPaused] = useState(false);          // Slip Pause in progress
@@ -459,7 +461,7 @@ export function Cdj3000Unit({ n, d, tr, color, decks }: PlayerProps) {
   };
   const filterRef = () => ({ bpm: master?.bpm || d?.bpm || 0, key: masterKey ?? myKey });
   const passesFilter = (t: TrackSummary) => {
-    if (!filterOn) return true;
+    if (!filterOnRef.current) return true;
     const r = filterRef();
     if (filterBy.bpm && r.bpm && t.bpm && Math.abs(t.bpm / r.bpm - 1) > filterBy.range / 100) return false;
     if (filterBy.key && r.key && !keyCompatible(t.camelot, r.key)) return false;

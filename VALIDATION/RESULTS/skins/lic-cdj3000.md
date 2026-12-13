@@ -1,0 +1,63 @@
+# lic-cdj3000: CDJ-3000 behaviour table
+Source: CDJ-3000 Operating Instructions (English), https://www.fullcompass.com/common/files/87303-CDJ3000UserManual.pdf
+(copy at c3kwork/manual.pdf, text in c3kwork/manual.txt). Sections used: Part names (p.14–26), Track selection / Track Filter / Tag List (p.36–45),
+Playback (p.46–48), Jog wheel (p.49–50), Cue (p.51–53), Loop (p.54–57), Hot Cues (p.58–60), Quantize (p.61), Beat Jump (p.62–63), Slip (p.64–65),
+Beat Sync (p.66–67), Beatgrid (p.68), Key Sync / Key Shift (p.69–70), Settings (p.73–82). Specifications: 329 × 453 mm (W × D).
+Implementation: apps/desktop/src/components/licensed/units/Cdj3000Unit.tsx. Status: works = implemented and bound. Checked here with a type-check,
+a preview screenshot and a Playwright test (c3ktools/c3ktest.cjs, 46 checks, all pass) that looks at aria state and API calls. The preview mocks the
+transport and engine, so the audible effect is implemented but not verified on audio. disabled = NA(reason).
+
+control | manual | implementation | status
+--- | --- | --- | ---
+PLAY/PAUSE | pause → play, play → pause; Slip Pause in Vinyl mode (background playback continues) | tr play{quantize}/pause; Vinyl + SLIP: scratch hold at speed 0 (engine slip shadow), next press releases; lit while playing, blinks when paused | works
+CUE | pause: set cue (fine-adjust with SEARCH/jog); play: back to cue and pause; hold at cue: Cue Point Sampler | tr cue_down/cue_up (the engine follows these semantics); lit at cue standby, blinks when paused elsewhere | works
+SEARCH ◀◀ ▶▶ | play: fast reverse/forward while held; pause: Frame Search; in IN/OUT ADJUST: moves the loop point; + jog: Super Fast Search | play: scratch ±4 while held; pause: seek ±1/75 s with auto-repeat; adjust mode: loop_set moves IN/OUT; jog ×3 while held | works
+TRACK SEARCH \|◀◀ ▶▶\| | ▶▶\|: next track; \|◀◀: start of the track, twice: previous track; + jog: Super Fast Track Search | seek 0, or previous track on a double press within 1 s; next/previous in the current folder (last list browsed, else library order; Track Filter applied) via api.loadDeck; held + jog cycles tracks | works
+DIRECTION lever FWD / REV / SLIP REV | REV: reverse playback (Slip Reverse when Slip is on); SLIP REV (spring): Slip Reverse even when Slip is off; lights during reverse | FWD/REV: tr reverse; SLIP REV onDown/onUp: slip on (if it was off) + reverse, release: reverse off, then slip restored; paddle moves, red light | works
+BEAT JUMP ◀ ▶ | jump by BEAT JUMP BEAT VALUE (1/2…64, default 16); during a loop: Loop Move; with CALL/DELETE held: change the value | tr beat_jump ±value (the engine moves the loop while looping); with CALL/DELETE latched: value down/up (saved setting) | works
+4 BEAT LOOP (1/2X) | 4-beat loop from the press point; during a loop: halve | tr loop 4 / loop_set at half length | works
+8 BEAT LOOP (2X) | 8-beat loop; during a loop: double | tr loop 8 / loop_set at double length | works
+LOOP IN/CUE (IN ADJUST) | play: sets the loop-in point and the cue point; during a loop: IN ADJUST (SEARCH/jog move the point; press again or 10 s idle ends it) | loopIn = snap(pos) + set_cue; during a loop toggles IN ADJUST (blinks) with a 10 s timeout; jog/search move the point | works
+LOOP OUT (OUT ADJUST) | sets the loop-out point and the loop plays; during a loop: OUT ADJUST | loop_set(in, snap(pos)); during a loop toggles OUT ADJUST | works
+LOOP RELOOP/EXIT | cancels the loop; press again: loop from the loop-in point | tr loop_exit / reloop; centre LED lit while looping | works
+HOT CUE A–H | empty pad: set (during a loop: a loop is set instead); set pad: play from the point; RELOOP/EXIT cancels a hot loop; colours: HOT CUE COLOR OFF = green cue / orange loop, ON = pad colour / orange loop; unlit when empty; Slip Hot Cue while held | api.setHotcue (loop length kept for the session; the store has no loop end); seek or loop_set, then play if paused; with SLIP: the background position is computed and restored on release | works (hot-cue loop length lasts for the session only)
+CALL/DELETE | held + HOT CUE: delete; held + BEAT JUMP: change the value; HOT CUE AUTO LOAD OFF: press → pads with hot cues blink, press one to call it up; the mode ends when all are called, on CALL/DELETE, or on load | a tap latches "held" (lit); pad → api.deleteCue (Shift+click also deletes); call-up mode with blinking pads, ends when all are called up or on load | works (hold emulated as a latch: a pointer can't hold two buttons)
+SLIP | toggles Slip, lit while on, blinks while slip is in use; loading a track turns it off; SLIP FLASHING blinks the buttons that support slip | tr slip; blink from slip_active; turned off on load; SLIP FLASHING blinks pads and loop buttons | works
+QUANTIZE | toggles; screen shows QUANTIZE and its beat value | local quantize; snap() to the QUANTIZE BEAT VALUE (1/8…1) for cue, loop and hot cue; play quantize flag; QUANTIZE box on screen | works
+TIME MODE/AUTO CUE | press: remaining ↔ elapsed time; hold: Auto Cue on/off (AUTO CUE indicator) | press toggles timeMode (REMAIN label); 600 ms hold toggles autoCue; Auto Cue on load sets the cue to the first memory cue (AUTO CUE LEVEL = MEMORY) | works (the dB silence levels are not offered: no first-sound detection in the library)
+USB port, USB indicator, USB STOP | USB device | drawn | disabled (USB media slots)
+SD slot, SD indicator | SD card | drawn | disabled (media slots)
+SOURCE indicator | lit in the colour of the storage device in use | lit blue while a library track is loaded | works
+Touch display: Waveform screen | device icon, track info, BEAT LOOP / KEY SHIFT / BEAT JUMP, beat countdown, enlarged waveform, ZOOM/GRID indicator, PLAYER, TRACK, A. HOT CUE, AUTO CUE, time (min:s.ms), SINGLE/CONTINUE, tempo %, range, BPM, MASTER/SYNC, QUANTIZE, BEAT JUMP, overall waveform with hot-cue marks, MT, KEY (green when it matches the master) | SScreen renders all of these from deck/track state; beat countdown = bars.beat to the next cue ahead | works (artwork is a placeholder: the library has no artwork)
+Waveform / phase meter (screen) | touch switches waveform ↔ phase meter (bar/beat deviation from the sync master) | touching the enlarged area toggles the phaseMeter setting; the phase meter shows master and player beat-in-bar plus the beat offset | works
+Overall waveform touch | pause (or jog top held in Vinyl mode): move the playback point; play: Touch Cue via a PRO DJ LINK mixer | seeks only when paused or with the jog touched; during playback, a notice gives the reason | works; Touch Cue not available (needs a Touch Cue mixer link)
+BEAT LOOP (screen) | pick beats → loop; with SLIP: loop while touched (Slip Beat Loop) | 1/4…32 → tr loop; pointer-up exits when SLIP is on | works
+KEY SHIFT (screen) | −/+ one semitone, RESET | api.setControl("key_shift", n, ±12) | works
+BEAT JUMP (screen) | pick beats → jump | tr beat_jump; also sets the Beat Jump value | works
+SOURCE | SOURCE screen | page "source": SUBMOTIF Library (the app's only source) | works
+BROWSE | browse screen | api.listTracks(""), Track Filter applied; touch or rotary press loads | works (HISTORY, HOT CUE BANK and rekordbox categories are not reproduced)
+TAG LIST | TAG LIST screen | members of crate "Tag list" | works
+PLAYLIST | PLAYLIST screen | crates as playlists → tracks | works
+SEARCH | SEARCH screen | text input → api.listTracks(query) | works
+MENU/UTILITY | hold: UTILITY; press: closes UTILITY; on TAG LIST: TAG LIST MENU (REMOVE ALL TRACKS, CREATE PLAYLIST) | 600 ms hold → UTILITY page; press on TAG LIST → menu; CREATE PLAYLIST creates crate "TAG LIST 001…" with the members | works
+UTILITY items | LOAD LOCK, QUANTIZE/BEAT JUMP BEAT VALUE, HOT CUE AUTO LOAD, HOT CUE COLOR, AUTO CUE LEVEL, VINYL SPEED ADJUST, PLAY MODE, LCD/JOG LCD BRIGHTNESS, SLIP FLASHING, JOG RING BRIGHTNESS, JOG RING INDICATOR (+ language, screen saver, calibration, PRO DJ LINK, MIDI, system, info) | the listed items are implemented and saved to localStorage; LOAD LOCK blocks loads during playback; PLAY MODE CONTINUE loads the next track at the end; brightness values dim the screen / jog display / ring | works (device-only items are not reproduced; HOT CUE AUTO LOAD has ON/OFF only, since there are no rekordbox per-track flags)
+BACK | next level up; hold: top level of the hierarchy | popup / menu / grid / crate → playlist / filter → browse / page → waveform; hold → top level, cursor 0 | works
+TAG TRACK/REMOVE | waveform: register/delete the loaded track; lists: toggle the highlighted track; TAG LIST: hold deletes; max 100 tracks | crate "Tag list" via api.listCrates/createCrate/setCrateMembers; ✓ marks; limit of 100 | works
+Rotary selector | turn: cursor / waveform zoom; press: confirm/load; hold on Waveform: Grid Adjust (turn adjusts; SNAP GRID(CUE), SHIFT GRID, <1/2, 1/2>, RESET); hold on a list: Page/Alphabet Jump | SKnob (cursor, zoom 2–32 beats, grid 1 ms per click) + centre press; Grid Adjust via api.correctGrid; SHIFT GRID shifts the grid by the beat offset to the sync master; RESET replays inverse ops of the session; list hold → Page Jump (12 rows) | works (Alphabet Jump shown as Page Jump)
+TRACK FILTER/EDIT | press: narrow by the conditions (not on TAG LIST/SEARCH); hold: editing screen (MASTER PLAYER, BPM, RANGE 0–6 %, KEY) | toggles the filter (lit) for BROWSE/PLAYLIST and track search; refused on TAG LIST/SEARCH; edit page: BPM on/off, RANGE 0–6 %, KEY (related) using the master's BPM/key | works (RATING, COLOR, MY TAG are not reproduced: no such library data)
+SHORTCUT | SHORTCUT screen: WAVEFORM/PHASE METER, HOT CUE AUTO LOAD, LCD/JOG LCD, QUANTIZE/BEAT JUMP values, WAVEFORM CURRENT POSITION, device info | page with these items + device information; press again closes it | works (WAVEFORM COLOR and MY SETTINGS LOAD/SAVE are not reproduced)
+VINYL SPEED ADJ. TOUCH/BRAKE | Vinyl mode stop/start speed; clockwise = faster; applies to TOUCH / RELEASE / TOUCH&RELEASE | knob 0…1 → (1−v)·3 s to vinyl_brake (TOUCH) and/or vinyl_start (RELEASE); CDJ mode sets both to 0; knob disabled in CDJ mode | works
+CUE/LOOP CALL ◀ ▶ | call the previous/next saved cue/loop; during a loop: halve/double | memory cues sorted; set_cue + cue standby, or seek when paused; memory loop → loop_set; during a loop: 1/2X / 2X | works
+DELETE | deletes the called-up saved cue/loop | api.deleteCue of the memory cue at the cue point / loop-in | works
+MEMORY | saves the cue point or the loop | api.addMemoryCue (+ loop length for the session) | works
+JOG MODE + VINYL/CDJ indicator | Vinyl / CDJ; the indicator lights for the selected mode | vinyl state → SJog; VINYL or CDJ legend lit | works
+JOG ADJUST | jog weight (clockwise heavier) | SJog sensitivity 1.5 − knob | works (weight emulated as sensitivity)
+MASTER | sets the sync master; on the master: hands it over | tr master; on the master, hands it to another playing deck (tr master on that deck); lit while master | works
+KEY SYNC | least-change key among same/dominant/subdominant/relative(s) of the master; KEY SYNC or MASTER TEMPO resets | Camelot maths → key_shift; lit while active; press again resets | works
+BEAT SYNC/INST.DOUBLES | press: Beat Sync (slider locked; when turned off, the tempo holds until the slider matches); hold: Instant Doubles; Pitch Bend on a non-master releases sync | tr sync; slider takeover; hold → load the master's track, seek, sync, play; jog nudge on a non-master → sync off | works
+TEMPO ±6/±10/±16/WIDE | cycles the ranges; steps 0.02/0.05/0.05/0.5 %; WIDE ±100 %, −100 % stops | RANGES 6/10/16/100; slider quantised to the step; rate clamped to the engine's 0.25…2.0; −100 % → pause | works (−75…−99.5 % plays at the engine minimum, 0.25×)
+MASTER TEMPO | Master Tempo on/off (lit); resets Key Sync/Shift | tr keylock; resets the key shift first if shifted | works
+TEMPO slider | ± speed; locked by Beat Sync | slider state; tr rate unless sync or Tempo Reset | works
+TEMPO RESET + indicator | original speed whatever the slider says; indicator lit | toggle; rate 1 while on, slider again when off; green LED | works
+Jog wheel | Pitch Bend (outer section), Scratch (top, Vinyl), Frame Search (pause), Super Fast Search / Track Search, loop adjust | SJog via jogTr, which reroutes adjust, search, track search and sync release | works
+Jog display | SLIP, SYNC, VINYL, MASTER indicators; artwork; playback point indicator (turns in play, stops on pause); cue/loop/hot cue point indicator; ring illumination blinks near the end (JOG RING INDICATOR) | JogFace: indicators lit by state, rotating notch, cue marker, blue ring band (JOG RING BRIGHTNESS OFF/1/2) blinking in the last 30 s | works (artwork: gradient placeholder)
