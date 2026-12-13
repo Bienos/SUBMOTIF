@@ -334,9 +334,9 @@ export function DjmV10Unit({ n, v, set, t, profile }: MixerProps) {
   // ---- FILTER: LPF/HPF selects the filter for channels 1–6 and the master; the selected key blinks; FILTER knobs set the cut-off ----
   const [fLocal, setFLocal] = useState<"lpf" | "hpf" | null>(null);
   const [fPos, setFPos] = useState<number[]>([0, 0, 0, 0, 0]);          // knob positions (index 4 = master)
-  const fEng = [...Array.from({ length: live4 }, (_, c) => v("color", c, 0)), v("master_color", 0, 0)];
+  const fEng = [...Array.from({ length: 4 }, (_, c) => (c < live4 ? v("color", c, 0) : 0)), v("master_color", 0, 0)];
   const fSel: "lpf" | "hpf" | null = fEng.some((x) => x < -1e-4) ? "lpf" : fEng.some((x) => x > 1e-4) ? "hpf" : fLocal;
-  const fKnob = (i: number) => { const e = i === 4 ? fEng[fEng.length - 1] : fEng[i] ?? 0; return Math.abs(e) > 1e-4 ? Math.abs(e) : fPos[i]; };
+  const fKnob = (i: number) => { const e = fEng[i]; return Math.abs(e) > 1e-4 ? Math.abs(e) : fPos[i]; };
   const fWrite = (i: number, sel: "lpf" | "hpf" | null, pos: number) => {
     const val = sel === "lpf" ? -pos : sel === "hpf" ? pos : 0;
     set("color_fx", 0, 0);
@@ -627,7 +627,10 @@ export function DjmV10Unit({ n, v, set, t, profile }: MixerProps) {
         <SPush key={l} {...BTN} cx={x} cy={300.1} r={4.8} label={l} size={2.4} aria={`FX frequency ${l}`} lit={(bands & bit) !== 0} color="#f4f4f4"
           onClick={() => { const nb = bands ^ bit; if (nb) set("beat_fx_bands", 0, nb); }} />)}
       <Detent x={387.1} y={326.7} r={5.0} n={FX.length} value={fxIdx} names={FX.map((f) => f.name)} aria="Beat FX select"
-        onPick={(i) => { set("beat_fx_type", 0, FX[i].id); setPage("main"); }} />
+        onPick={(i) => {
+          set("beat_fx_type", 0, FX[i].id); setPage("main");
+          if (FX[i].kind !== fx.kind) set("beat_fx_time", 0, FX[i].kind === "beat" ? 1 / 2 : FX[i].kind === "level" ? 0.5 : 0);
+        }} />
       <K x={387.1} y={358.0} r={6.6} aria={tapHeld ? "Beat FX time (BPM while TAP is held)" : "Beat FX time"} finish={{ pointer: "none" }} {...timeKnob} />
       <K x={387.1} y={393.5} r={5.8} aria="Beat FX level/depth" value={v("beat_fx_depth", 0, 0.5)} min={0} max={1} def={0.5}
         format={(x) => (x < 0.01 ? "original sound" : `${Math.round(x * 100)}%`)} onChange={(x) => set("beat_fx_depth", 0, x)} />
