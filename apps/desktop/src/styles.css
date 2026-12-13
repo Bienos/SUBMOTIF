@@ -110,3 +110,8 @@ dl.kv dt { color: var(--text2); }
 dl.kv dd { margin: 0; }
 .progress { height: 4px; background: var(--elev); border-radius: 2px; overflow: hidden; }
 .progress span { display: block; height: 100%; background: var(--accent); }
+
+.empty ol.steps { text-align: left; max-width: 640px; margin: 16px auto 0; padding-left: 20px; color: var(--text2); line-height: 1.6; }
+.empty ol.steps b { color: var(--text); }
+/* plain-language reasons under a transition wrap instead of clipping */
+table.data td .why { white-space: normal; line-height: 1.35; margin-top: 2px; }

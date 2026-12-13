@@ -54,6 +54,8 @@ pub struct Estimate {
     pub anticipation: Option<crate::models::AnticipationReport>,
     pub score: f64,
     pub worst: f64,
+    /// plain-language reading of the numbers above (strengths first, then cautions)
+    pub notes: Vec<String>,
 }
 
 /// Candidate exit bars of the outgoing track (phrase-structured), best first.
@@ -153,10 +155,50 @@ pub fn estimate(a: &TrackModel, b: &TrackModel, j: &Junction, rate_a: f64, rate_
     match &anticipation { Some(x) => fam.push(("anticipation".into(), x.risk)), None => missing.push("anticipation".into()) }
     let mean = fam.iter().map(|f| f.1).sum::<f64>() / fam.len().max(1) as f64;
     let worst = fam.iter().map(|f| f.1).fold(0.0, f64::max);
-    Estimate {
+    let mut e = Estimate {
         families: fam, missing, key_relation: rel, rate_in, pitch_shift_semitones: 12.0 * rate_in.log2(), alignment_p95_ms: align,
-        low_clash, energy_step_db: step, masking, groove, anticipation, score: 1.0 - (0.8 * mean + 0.2 * worst), worst,
+        low_clash, energy_step_db: step, masking, groove, anticipation, score: 1.0 - (0.8 * mean + 0.2 * worst), worst, notes: vec![],
+    };
+    e.notes = explain(&e);
+    e
+}
+
+/// Plain-language reading of an estimate. Thresholds only translate the model values into words; they
+/// add no information and make no claim about how a listener will feel.
+pub fn explain(e: &Estimate) -> Vec<String> {
+    let (mut good, mut warn) = (Vec::new(), Vec::new());
+    if let Some(a) = &e.anticipation {
+        if a.build_release { good.push("hands over as the outgoing builds, into the incoming kick".to_string()); }
+        else if a.phrase_fit >= 0.99 { good.push("changes land on phrase boundaries".to_string()); }
+        else if a.phrase_fit < 0.6 { warn.push(format!("some changes land mid-phrase (phrase fit {:.2})", a.phrase_fit)); }
     }
+    if let Some(m) = &e.masking {
+        if m.collision < 0.2 { good.push(format!("little frequency overlap (band collision {:.2})", m.collision)); }
+        else if m.collision > 0.45 { warn.push(format!("frequency regions overlap during the mix (band collision {:.2})", m.collision)); }
+    }
+    if let Some(g) = &e.groove {
+        if g.high_collision < 0.3 { good.push("percussion interlocks".to_string()); }
+        else if g.high_collision > 0.7 { warn.push("percussion hits land on the same steps".to_string()); }
+        if g.pulse_agreement < 0.6 { warn.push(format!("kick patterns differ (agreement {:.2})", g.pulse_agreement)); }
+    }
+    match e.key_relation {
+        KeyRelation::Same | KeyRelation::Adjacent | KeyRelation::Relative => good.push(format!("compatible keys ({})", serde_json::to_value(e.key_relation).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default())),
+        KeyRelation::Distant => warn.push("distant keys: avoid long melodic overlap".to_string()),
+        _ => {}
+    }
+    if (e.rate_in - 1.0).abs() > 0.04 { warn.push(format!("tempo changed {:+.1}%", (e.rate_in - 1.0) * 100.0)); }
+    if let Some(s) = e.energy_step_db.filter(|s| s.abs() > 3.0) { warn.push(format!("energy {} {:.1} dB", if s > 0.0 { "rises" } else { "drops" }, s.abs())); }
+    if let Some(p) = e.alignment_p95_ms.filter(|p| *p > 5.0) { warn.push(format!("beat alignment drifts up to {p:.0} ms")); }
+    if !e.missing.is_empty() {
+        let name = |m: &str| match m { "timing" => "beat alignment (grid)", "bass" => "low end", "tonal" => "key compatibility (key uncertain)",
+            "energy_step" => "energy change", "masking" | "groove" | "anticipation" => "musical models (re-analyse)", x => x }.to_string();
+        let mut v: Vec<String> = e.missing.iter().map(|m| name(m)).collect();
+        v.dedup();
+        warn.push(format!("not assessed: {}", v.join(", ")));
+    }
+    good.truncate(2);
+    good.extend(warn.into_iter().take(3));
+    good
 }
 
 /// 95th percentile |beat displacement| (ms) predicted from both grids during the overlap.

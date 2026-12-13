@@ -368,3 +368,41 @@ pub fn import_portable(db: &Db, text: &str) -> Result<PortableImport> {
     let revision_id = commit(db, &project_id, Some(&base), &snap, "user", "import portable project")?;
     Ok(PortableImport { project_id, revision_id, name, tracks, locks_rehashed: rehashed })
 }
+
+// ------------------------------------------------------------------ insight (read-only explanation)
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StepInsight { pub placement_id: String, pub score: Option<f64>, pub notes: Vec<String> }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Insight {
+    /// None when a placed track is no longer analysed in the library (never estimated from nothing)
+    pub development: Option<crate::models::Development>,
+    pub steps: Vec<StepInsight>,
+}
+
+/// Explains an accepted snapshot with the same models the planner used: per-transition notes and the
+/// set's development (tension / novelty / familiarity). Read-only; does not touch the revision.
+pub fn insight(s: &Snapshot, models: &[TrackModel]) -> Insight {
+    let by: HashMap<&str, &TrackModel> = models.iter().map(|m| (m.id.as_str(), m)).collect();
+    let max_rate = s.brief.as_ref().map(|b| b.max_rate_change).unwrap_or(0.08);
+    let ps = &s.placements;
+    let steps = ps.iter().enumerate().map(|(i, p)| {
+        let est = || -> Option<crate::transitions::Estimate> {
+            let prev = ps.get(i.checked_sub(1)?)?;
+            let (a, b, j) = (by.get(prev.asset_id.as_str())?, by.get(p.asset_id.as_str())?, p.junction.as_ref()?);
+            Some(crate::transitions::estimate(a, b, j, prev.rate, p.rate, max_rate))
+        };
+        let est = est();
+        StepInsight { placement_id: p.id.clone(), score: est.as_ref().map(|e| e.score), notes: est.map(|e| e.notes).unwrap_or_default() }
+    }).collect();
+    let tracks: Option<Vec<&TrackModel>> = ps.iter().map(|p| by.get(p.asset_id.as_str()).copied()).collect();
+    let development = tracks.map(|t| {
+        let played: Vec<(i64, i64)> = ps.iter().enumerate().map(|(i, p)| {
+            let exit = ps.get(i + 1).and_then(|n| n.junction.as_ref()).map(|j| j.exit_bar + j.overlap_bars as i64).unwrap_or(t[i].bar_count());
+            (p.entry_bar, exit)
+        }).collect();
+        crate::models::development(&t, &played)
+    });
+    Insight { development, steps }
+}

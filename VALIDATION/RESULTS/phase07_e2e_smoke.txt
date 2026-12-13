@@ -1,8 +1,8 @@
 note: document.visibilityState = visible (hidden => WebKit throttles timers under Xvfb)
-PASS app starts on Library with empty state
+PASS app starts on Library with empty state and getting-started steps
 PASS analyser available  [submotif-engine 0.1.0 (dsp rev 1)]
 PASS import adds fixtures  [{"scanned": 7, "added": 7, "duplicates": 0, "relinked": 0, "unsupported": 0, "errors": 0}]
-PASS background analysis completes  [8.2s]
+PASS background analysis completes  [7.2s]
 PASS library table shows BPM and key
 PASS inspector shows grid tools and marker
 PASS grid correction creates verified revision
@@ -13,6 +13,7 @@ PASS A/B comparison recorded and the preference model reports its status  [needs
 PASS Learn: A/B lessons built from the library and an example plays  [bass: Band collision A 0.50 B 0.00; phrase: Phrase fit A 1.00 B 0.67; groove: High-band collision A 0.13 B 0.99, Combined density A 5.12 B 4.34]
 PASS accepting a set feeds the set-preference model  [2 pairs, needs at least 12 comparisons (have 2)]
 PASS accepted set is a new revision  [5 tracks, 534s]
+PASS accepted set shows its development and explains each transition  [changes land on phrase boundaries; little frequency overlap (band collision 0.00) | hands over as the outgoing builds, into the incoming kick; little frequency overlap (band collision 0.00)]
 PASS lock recorded
 PASS regenerate keeps locked opening
 PASS undo moves head back
@@ -34,7 +35,7 @@ PASS taste profile reset deletes profile and recorded choices
 PASS exports can never overwrite the live library
 PASS invalid export destinations are refused
 PASS restore refused while a deck is playing
-PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261213T133410Z-0aa1fa4a.sqlite]
+PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261213T134554Z-291e7ff6.sqlite]
 PASS notifications expire on their own
 PASS no uncaught UI errors
-38 passed, 0 failed
+39 passed, 0 failed

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
-import { api, Brief, Candidate, Crate, errText, fmtTime, PlanView, Preview, ProjectInfo, ProjectView, Proposal, RECIPE_NAMES, TrackSummary } from "../api";
+import { api, Brief, Candidate, Crate, errText, fmtTime, Insight, PlanView, Preview, ProjectInfo, ProjectView, Proposal, RECIPE_NAMES, TrackSummary } from "../api";
 import { useApp } from "../ctx";
 import { Timeline } from "../components/Timeline";
 import { DevelopmentChart } from "../components/DevelopmentChart";
@@ -62,11 +62,16 @@ function Project({ id }: { id: string }) {
   const [brief, setBrief] = useState<Brief>({ duration_s: 3600, tolerance_s: 120, exclude: [], max_rate_change: 0.06, energy_corridor: [], seed: 1, beam_width: 24, alternatives: 3, min_play_bars: 32, time_budget_ms: 10000, project_rate: 48000, start: null, end: null, pool: null });
   const [journey, setJourney] = useState("warm_up");
   const [crate, setCrate] = useState("");
+  const [insight, setInsight] = useState<Insight | null>(null);
 
   const load = () => api.getProject(id).then(setPv).catch((e) => notify(errText(e), "err"));
   useEffect(() => { load(); api.listTracks("").then((t) => setTracks(t.filter((x) => x.status === "ready"))); api.listCrates().then(setCrates); }, [id]);
   useEffect(() => { const un = listen<number>("render-progress", (e) => setProgress(e.payload)); return () => { un.then((f) => f()); }; }, []);
   useEffect(() => { if (pv?.snapshot.brief) setBrief(pv.snapshot.brief); }, [pv?.snapshot.brief]);
+  useEffect(() => {
+    setInsight(null);
+    if (pv && pv.snapshot.placements.length > 0) api.setInsight(id).then(setInsight).catch(() => setInsight(null));
+  }, [pv?.revision_id]);
 
   const snap = pv?.snapshot;
   const title = (aid: string) => tracks.find((t) => t.id === aid)?.title ?? aid.slice(0, 8);
@@ -179,7 +184,7 @@ function Project({ id }: { id: string }) {
           <Timeline label="Proposed set timeline" schedule={candidate.schedule} titles={candTitle} />
           {candidate.development && <DevelopmentChart dev={candidate.development} titles={candidate.steps.map((s) => s.title)} />}
           <ol style={{ margin: "8px 0", paddingLeft: 20 }}>
-            {candidate.steps.map((s, i) => <li key={i}>{fmtTime(s.start_s)} <b>{s.title}</b> {s.junction ? <span className="text2">— {RECIPE_NAMES[s.junction.recipe]} {s.junction.overlap_bars} bars, est. {s.estimate?.score.toFixed(2)}</span> : <span className="text2">— opens</span>} <span className="muted num">({((s.rate - 1) * 100).toFixed(1)}%)</span></li>)}
+            {candidate.steps.map((s, i) => <li key={i}>{fmtTime(s.start_s)} <b>{s.title}</b> {s.junction ? <span className="text2">— {RECIPE_NAMES[s.junction.recipe]} {s.junction.overlap_bars} bars, est. {s.estimate?.score.toFixed(2)}</span> : <span className="text2">— opens</span>}{s.estimate && s.estimate.notes.length > 0 && <div className="muted why" style={{ fontSize: 12 }}>{s.estimate.notes.join(" · ")}</div>} <span className="muted num">({((s.rate - 1) * 100).toFixed(1)}%)</span></li>)}
           </ol>
           {candidate.layers.length > 0 && <div className="text2" style={{ margin: "4px 0 8px" }}><b>Layers</b> (extra decks, low end removed):
             <ul style={{ margin: "4px 0", paddingLeft: 20 }}>{candidate.layers.map((l) => <li key={l.segment_id}>{fmtTime(l.out_start / candidate.schedule.rate_hz)} <b>{l.title}</b> on deck {l.deck + 1}, {l.bars} bars at {l.gain_db.toFixed(0)} dB — {l.reasons.join("; ")}</li>)}</ul></div>}
@@ -191,12 +196,14 @@ function Project({ id }: { id: string }) {
       {snap.placements.length > 0 && <section className="split" style={{ height: "auto" }}>
         <div style={{ minWidth: 0 }}>
           <Timeline label="Accepted set timeline" schedule={snap.schedule} titles={segTitle} locked={new Set([...locked].map((p) => snap.schedule.segments[snap.placements.findIndex((x) => x.id === p)]?.id))} selected={sel} onSelect={setSel} />
+          {insight?.development && <DevelopmentChart dev={insight.development} titles={snap.placements.map((p) => p.title)} />}
           <table className="data" style={{ marginTop: 8 }}>
             <thead><tr><th>Lock</th><th>#</th><th>Start</th><th>Track</th><th>Transition in</th><th>Tempo</th><th /></tr></thead>
             <tbody>{snap.placements.map((p, i) => <tr key={p.id} className={snap.schedule.segments[i]?.id === sel ? "sel" : ""} onClick={() => setSel(snap.schedule.segments[i]?.id)}>
               <td onClick={(e) => e.stopPropagation()}>{locked.has(p.id) ? "🔒" : <input type="checkbox" aria-label={`Select ${p.title} to lock`} checked={lockSel.has(p.id)} style={{ minHeight: 0 }} onChange={() => setLockSel((s) => { const n = new Set(s); n.has(p.id) ? n.delete(p.id) : n.add(p.id); return n; })} />}</td>
               <td className="num">{i + 1}</td><td className="num">{fmtTime(p.start_s)}</td><td>{p.title}</td>
-              <td className="text2">{p.junction ? `${RECIPE_NAMES[p.junction.recipe]} · ${p.junction.overlap_bars} bars` : "opening"}</td>
+              <td className="text2">{p.junction ? `${RECIPE_NAMES[p.junction.recipe]} · ${p.junction.overlap_bars} bars` : "opening"}
+                {(insight?.steps[i]?.notes.length ?? 0) > 0 && <div className="muted why" style={{ fontSize: 12 }} title={insight!.steps[i].notes.join("\n")}>{insight!.steps[i].notes.slice(0, 2).join(" · ")}</div>}</td>
               <td className="num">{((p.rate - 1) * 100).toFixed(1)}%</td>
               <td>{p.junction && <button className="btn small" onClick={(e) => { e.stopPropagation(); previewTransition(i); }}>Preview</button>}</td>
             </tr>)}</tbody>
@@ -214,7 +221,8 @@ function Project({ id }: { id: string }) {
               <dt>Starts</dt><dd className="num">{fmtTime(selP.start_s)}</dd><dt>Entry bar</dt><dd className="num">{selP.entry_bar + 1}</dd>
               <dt>Tempo change</dt><dd className="num">{((selP.rate - 1) * 100).toFixed(2)}%</dd>
               <dt>In via</dt><dd>{selP.junction ? `${RECIPE_NAMES[selP.junction.recipe]}, out of bar ${selP.junction.exit_bar + 1}, ${selP.junction.overlap_bars} bars` : "opening"}</dd>
-              <dt>Locked</dt><dd>{locked.has(selP.id) ? "yes" : "no"}</dd></dl>
+              <dt>Locked</dt><dd>{locked.has(selP.id) ? "yes" : "no"}</dd>
+              {(insight?.steps[selIdx]?.notes.length ?? 0) > 0 && <><dt>Why</dt><dd><ul style={{ margin: 0, paddingLeft: 16 }}>{insight!.steps[selIdx].notes.map((n) => <li key={n}>{n}</li>)}</ul></dd></>}</dl>
               {selP.junction && <button className="btn" style={{ marginTop: 8 }} onClick={() => previewTransition(selIdx)}>Render & audition transition</button>}</div>
               : <div className="empty">Select a track or press Preview on a transition.</div>}
         </aside>

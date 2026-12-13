@@ -208,6 +208,15 @@ fn get_project(app: State<'_, App>, project_id: String) -> R<ProjectView> {
     Ok(ProjectView { revision_id, snapshot, revisions: project::revisions(&d, &project_id)? })
 }
 
+#[tauri::command(rename_all = "snake_case")]
+async fn set_insight(app: State<'_, App>, project_id: String) -> R<project::Insight> {
+    let db = app.db.clone();
+    blocking(move || {
+        let (_, snap) = project::head(&db.lock().unwrap(), &project_id)?;
+        Ok(project::insight(&snap, &models(&db)?))
+    }).await
+}
+
 #[derive(Serialize)]
 struct PlanView { token: String, result: PlanResult, profile: Option<profile::Applied> }
 
@@ -655,7 +664,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, set_insight, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

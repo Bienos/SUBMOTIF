@@ -79,7 +79,13 @@ export default function Library() {
         </div>
         {tracks.length === 0 && !search ? (
           <div className="empty"><p>No music yet.</p><p>Import a folder of WAV, AIFF, FLAC or MP3 files you are allowed to use. Files stay where they are; SUBMOTIF stores references and analysis only.</p>
-            <button className="btn primary" onClick={doImport}>Import folder…</button></div>
+            <button className="btn primary" onClick={doImport}>Import folder…</button>
+            <ol className="steps" aria-label="Getting started">
+              <li><b>Import</b> a folder. Analysis runs in the background: tempo, beat grid, key, structure, groove.</li>
+              <li><b>Check the grid</b> of a few tracks (select one, look at the green downbeats, confirm or nudge).</li>
+              <li><b>Plan a set</b> in Set: length, start and end, an energy journey. Compare options, listen to transitions, accept.</li>
+              <li><b>Learn</b> shows A/B examples rendered from your own tracks once two of them mix.</li>
+            </ol></div>
         ) : (
           <div className="tablewrap">
             <table className="data">

@@ -88,6 +88,11 @@ fn three_deck_plan_layers_complementary_percussion() {
     let s3 = project::snapshot_from_candidate(&empty, c3, &models, &brief);
     project::commit(&d, &pid, Some(&base), &s3, "planner", "three-deck").unwrap();
     assert!(project::cue_sheet(&s3).contains("Layers (extra decks)"));
+    // insight on the accepted snapshot reproduces the planner's development and explains each transition
+    let ins = project::insight(&s3, &models);
+    assert_eq!(ins.development.as_ref().unwrap().tension, c3.development.tension);
+    assert!(ins.steps.iter().skip(1).all(|x| x.score.is_some() && !x.notes.is_empty()), "{:?}", ins.steps);
+    eprintln!("insight notes: {:?}", ins.steps.iter().map(|x| x.notes.join("; ")).collect::<Vec<_>>());
     drop(d);
     let (w2, w3) = (dir.join("two.wav"), dir.join("three.wav"));
     let r2 = project::render_wav(&db, &s2, &models, &w2, &|_| {}, &|| false).unwrap();

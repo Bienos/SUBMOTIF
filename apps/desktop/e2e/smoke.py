@@ -62,7 +62,7 @@ try:
     js("window.__errs = []; window.addEventListener('error', e => window.__errs.push(String(e.message))); window.addEventListener('unhandledrejection', e => window.__errs.push(String(e.reason && e.reason.message || e.reason)));")
     find("//h1[normalize-space()='Library']")
     print("note: document.visibilityState =", js("return document.visibilityState"), "(hidden => WebKit throttles timers under Xvfb)")
-    check("app starts on Library with empty state", find("//*[contains(., 'No music yet')]"))
+    check("app starts on Library with empty state and getting-started steps", find("//*[contains(., 'No music yet')]") and find("//ol[@aria-label='Getting started']/li[3]"))
     shot("01-empty-library")
     info = invoke("app_info")
     check("analyser available", info["analyzer_found"], info["engine"])
@@ -151,6 +151,10 @@ try:
     ls = invoke("get_profile")["learned_set"]
     check("accepting a set feeds the set-preference model", ls is not None and ls["pairs"] >= 1, ls and f"{ls['pairs']} pairs, {ls['reason']}")
     check("accepted set is a new revision", n >= 3 and len(proj["revisions"]) == 2, f"{n} tracks, {proj['snapshot']['duration_frames'] / 48000:.0f}s")
+    ok_why = find("//figure//*[name()='svg' and contains(@aria-label,'Set development')]", 30) and find("//table//div[contains(@class,'why') and normalize-space()]", 30)
+    why = invoke("set_insight", {"project_id": pid})
+    check("accepted set shows its development and explains each transition", ok_why and why["development"] and all(x["notes"] for x in why["steps"][1:]),
+          " | ".join("; ".join(x["notes"][:2]) for x in why["steps"][1:3]))
     shot("06-set-accepted")
     for i in (1, 2):
         click(f"(//input[starts-with(@aria-label,'Select ') and contains(@aria-label,'to lock')])[{i}]")
