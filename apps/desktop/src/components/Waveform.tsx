@@ -12,6 +12,7 @@ function b64(s: string): Uint8Array {
 export function Waveform(p: {
   wf: WF | null; height?: number; beats?: number[]; beatInBar?: number[]; cues?: CueInfo[]; segments?: { start_frame: number; end_frame: number; label: string }[];
   position?: number; frames?: number; view?: [number, number]; onSeek?: (frame: number) => void; label: string; placeholder?: string;
+  /** extra internal resolution (e.g. inside a true-scale panel screen where 1 CSS px = 1 mm) */ resolution?: number;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const data = useMemo(() => (p.wf ? { low: b64(p.wf.low), mid: b64(p.wf.mid), high: b64(p.wf.high), peak: b64(p.wf.peak) } : null), [p.wf]);
@@ -19,8 +20,9 @@ export function Waveform(p: {
   useEffect(() => {
     const c = ref.current;
     if (!c || !data || !p.wf) return;
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = (window.devicePixelRatio || 1) * (p.resolution ?? 1);
     const w = c.clientWidth;
+    const stp = 1 / (p.resolution ?? 1);
     c.width = w * dpr; c.height = h * dpr;
     const g = c.getContext("2d")!;
     g.scale(dpr, dpr);
@@ -34,14 +36,14 @@ export function Waveform(p: {
       g.fillStyle = s.label === "breakdown" || s.label === "intro" || s.label === "outro" ? "#ffffff08" : "#00000000";
       g.fillRect(x(s.start_frame), 0, x(s.end_frame) - x(s.start_frame), h);
     }
-    for (let px = 0; px < w; px++) {
-      const b0 = Math.floor((v0 + (px / w) * (v1 - v0)) / fpb), b1 = Math.max(b0 + 1, Math.floor((v0 + ((px + 1) / w) * (v1 - v0)) / fpb));
+    for (let px = 0; px < w; px += stp) {
+      const b0 = Math.floor((v0 + (px / w) * (v1 - v0)) / fpb), b1 = Math.max(b0 + 1, Math.floor((v0 + ((px + stp) / w) * (v1 - v0)) / fpb));
       let lo = 0, mi = 0, hi = 0;
       for (let b = b0; b < b1 && b < p.wf.bins; b++) { if (b < 0) continue; lo = Math.max(lo, data.low[b]); mi = Math.max(mi, data.mid[b]); hi = Math.max(hi, data.high[b]); }
       const s = (v: number) => (v / 255) * (mid - 2);
-      g.fillStyle = "#3d5a8c"; g.fillRect(px, mid - s(lo), 1, 2 * s(lo));
-      g.fillStyle = "#c9a050"; g.fillRect(px, mid - s(mi), 1, 2 * s(mi));
-      g.fillStyle = "#e9ebe4"; g.fillRect(px, mid - s(hi) * 0.8, 1, 2 * s(hi) * 0.8);
+      g.fillStyle = "#3d5a8c"; g.fillRect(px, mid - s(lo), stp, 2 * s(lo));
+      g.fillStyle = "#c9a050"; g.fillRect(px, mid - s(mi), stp, 2 * s(mi));
+      g.fillStyle = "#e9ebe4"; g.fillRect(px, mid - s(hi) * 0.8, stp, 2 * s(hi) * 0.8);
     }
     if (p.beats && (v1 - v0) / (p.beats[1] - p.beats[0] || 1) < w / 3) {
       p.beats.forEach((b, i) => {
