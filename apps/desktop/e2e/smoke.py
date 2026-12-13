@@ -101,6 +101,12 @@ try:
     check("rendered preview plays", tel and tel["preview_position_s"] > 0, f"pos {tel and tel['preview_position_s']:.2f}s")
     shot("04-transition-lab")
     invoke("audition_stop")
+    click("(//table[contains(@class,'data')]//tbody/tr)[2]/td[1]")
+    find("//select[@aria-label='Compare with']/option[@value='0']", 120)
+    set_value("//select[@aria-label='Compare with']", 0)
+    click("//button[starts-with(normalize-space(), 'Prefer this')]")
+    lt = wait(lambda: invoke("get_profile")["learned_transition"], 10)
+    check("A/B comparison recorded and the preference model reports its status", lt and lt["pairs"] >= 1 and not lt["active"], lt and lt["reason"])
 
     nav("Set")
     set_value("//input[@aria-label='New project name']", "Smoke set")
@@ -118,6 +124,8 @@ try:
     pid = invoke("list_projects")[0]["id"]
     proj = invoke("get_project", {"project_id": pid})
     n = len(proj["snapshot"]["placements"])
+    ls = invoke("get_profile")["learned_set"]
+    check("accepting a set feeds the set-preference model", ls is not None and ls["pairs"] >= 1, ls and f"{ls['pairs']} pairs, {ls['reason']}")
     check("accepted set is a new revision", n >= 3 and len(proj["revisions"]) == 2, f"{n} tracks, {proj['snapshot']['duration_frames'] / 48000:.0f}s")
     shot("06-set-accepted")
     for i in (1, 2):

@@ -1,0 +1,223 @@
+//! Learned musical preferences (SPECIFICATIONS/PERSONALISATION.md): a regularised Bradley–Terry
+//! (pairwise logistic) model over the computational features of things the user compared.
+//!
+//! * Evidence: explicit A/B transition comparisons, and accepted set alternatives (the accepted option is
+//!   preferred over the others shown together with it). Ignored suggestions are not evidence.
+//! * Evaluation: chronological hold-out (last 25 %); feature normalisation fitted on the training part
+//!   only; compared with the deterministic baseline (the estimate score already shown to the user).
+//! * Use: only when there are ≥ MIN_PAIRS comparisons and the hold-out accuracy beats the baseline by
+//!   ≥ 5 points; then a bounded term (±LEARNED_WEIGHT) re-ranks alternatives. Explicit profile settings
+//!   always apply; neutral mode disables it. No claim of predicting taste beyond the measured hold-out.
+use crate::db::Db;
+use crate::error::{HostError, Result};
+use crate::planner::Candidate;
+use crate::transitions::{Estimate, Junction, Recipe, ALL};
+use crate::util::now_utc;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+pub const MIN_PAIRS: usize = 12;
+pub const LEARNED_WEIGHT: f64 = 0.08;
+const FAMILIES: &[&str] = &["timing", "bass", "tonal", "stretch", "energy_step", "structure", "masking", "groove", "anticipation"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind { Transition, Set }
+
+/// Transition features: model risk families (unknown → 0.5, flagged), technique one-hot, overlap length.
+pub fn transition_features(e: &Estimate, j: &Junction) -> Vec<f64> { features_from(&e.families, j) }
+
+/// Same features from raw risk families (as shown in the UI) and the junction.
+pub fn features_from(families: &[(String, f64)], j: &Junction) -> Vec<f64> {
+    let mut v: Vec<f64> = FAMILIES.iter().map(|f| families.iter().find(|x| x.0 == *f).map(|x| x.1).unwrap_or(0.5)).collect();
+    v.extend(ALL.iter().map(|r| if *r == j.recipe { 1.0 } else { 0.0 }));
+    v.push(j.overlap_bars as f64 / 32.0);
+    v
+}
+
+/// Set features: transition quality, journey fit, pacing and development, technique mix, layers.
+pub fn candidate_features(c: &Candidate) -> Vec<f64> {
+    let n = c.steps.len().max(1) as f64;
+    let mins = (c.duration_s / 60.0).max(1.0);
+    let nov: Vec<f64> = c.development.novelty.iter().skip(1).flatten().cloned().collect();
+    let ten: Vec<f64> = c.development.tension.iter().flatten().cloned().collect();
+    let slope = if ten.len() >= 2 { ten[ten.len() - 1] - ten[0] } else { 0.0 };
+    let mut v = vec![c.transition_mean, c.worst_transition, c.journey_penalty, n / mins,
+                     nov.iter().sum::<f64>() / nov.len().max(1) as f64, slope, c.layers.len() as f64 / n];
+    let js: Vec<&Junction> = c.steps.iter().filter_map(|s| s.junction.as_ref()).collect();
+    for r in ALL { v.push(js.iter().filter(|j| j.recipe == *r).count() as f64 / js.len().max(1) as f64); }
+    v.push(js.iter().map(|j| j.overlap_bars as f64).sum::<f64>() / js.len().max(1) as f64 / 32.0);
+    v
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Pair { pub a: Vec<f64>, pub b: Vec<f64>, /// 1 = A preferred, 0 = B preferred, 0.5 = equal
+    pub y: f64, /// deterministic baseline scores shown at the time (for the baseline comparison)
+    pub base_a: f64, pub base_b: f64 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Model {
+    pub kind: Kind,
+    pub trained_at: String,
+    pub pairs: usize,
+    pub weights: Vec<f64>,
+    pub mean: Vec<f64>,
+    pub sd: Vec<f64>,
+    pub holdout_pairs: usize,
+    pub holdout_accuracy: Option<f64>,
+    pub baseline_accuracy: Option<f64>,
+    /// applied to rankings only when evidence and hold-out performance are sufficient
+    pub active: bool,
+    pub reason: String,
+}
+
+impl Model {
+    /// Learned utility of a feature vector (≈ log-odds scale); 0 for incompatible feature lengths.
+    pub fn utility(&self, x: &[f64]) -> f64 {
+        if x.len() != self.weights.len() { return 0.0; }
+        x.iter().enumerate().map(|(i, v)| self.weights[i] * (v - self.mean[i]) / self.sd[i]).sum()
+    }
+    /// Bounded adjustment added to a deterministic score when the model is active.
+    pub fn adjustment(&self, x: &[f64]) -> f64 { if self.active { LEARNED_WEIGHT * self.utility(x).tanh() } else { 0.0 } }
+}
+
+fn sigmoid(z: f64) -> f64 { 1.0 / (1.0 + (-z).exp()) }
+
+/// Fits the model with a chronological hold-out; returns it whether or not it qualifies to be active.
+pub fn fit(kind: Kind, pairs: &[Pair]) -> Model {
+    let dim = pairs.first().map(|p| p.a.len()).unwrap_or(0);
+    let pairs: Vec<&Pair> = pairs.iter().filter(|p| p.a.len() == dim && p.b.len() == dim && p.a.iter().chain(&p.b).all(|x| x.is_finite())).collect();
+    let mut m = Model { kind, trained_at: now_utc(), pairs: pairs.len(), weights: vec![0.0; dim], mean: vec![0.0; dim], sd: vec![1.0; dim],
+                        holdout_pairs: 0, holdout_accuracy: None, baseline_accuracy: None, active: false, reason: String::new() };
+    if pairs.len() < MIN_PAIRS || dim == 0 { m.reason = format!("needs at least {MIN_PAIRS} comparisons (have {})", pairs.len()); return m; }
+    let split = (pairs.len() * 3) / 4;
+    let (train, test) = pairs.split_at(split);
+    // normalisation from training data only
+    for i in 0..dim {
+        let xs: Vec<f64> = train.iter().flat_map(|p| [p.a[i], p.b[i]]).collect();
+        let mu = xs.iter().sum::<f64>() / xs.len() as f64;
+        let sd = (xs.iter().map(|x| (x - mu).powi(2)).sum::<f64>() / xs.len() as f64).sqrt();
+        m.mean[i] = mu; m.sd[i] = if sd > 1e-9 { sd } else { 1.0 };
+    }
+    let z = |m: &Model, p: &Pair| -> Vec<f64> { (0..dim).map(|i| (p.a[i] - p.b[i]) / m.sd[i]).collect() };
+    let (lambda, lr) = (0.1, 0.1);
+    let mut w = vec![0.0; dim];
+    for _ in 0..600 {
+        let mut g = vec![0.0; dim];
+        for p in train {
+            let d = z(&m, p);
+            let pr = sigmoid(d.iter().zip(&w).map(|(a, b)| a * b).sum());
+            for i in 0..dim { g[i] += (pr - p.y) * d[i]; }
+        }
+        for i in 0..dim { w[i] -= lr * (g[i] / train.len() as f64 + lambda * w[i]); }
+    }
+    m.weights = w;
+    let decided: Vec<&&Pair> = test.iter().filter(|p| p.y != 0.5).collect();
+    m.holdout_pairs = decided.len();
+    if decided.len() >= 3 {
+        let acc = |f: &dyn Fn(&Pair) -> f64| decided.iter().filter(|p| (f(p) > 0.0) == (p.y > 0.5)).count() as f64 / decided.len() as f64;
+        let learned = acc(&|p: &Pair| m.utility(&p.a) - m.utility(&p.b));
+        let baseline = acc(&|p: &Pair| p.base_a - p.base_b);
+        m.holdout_accuracy = Some(learned);
+        m.baseline_accuracy = Some(baseline);
+        m.active = learned >= baseline + 0.05;
+        m.reason = if m.active { format!("hold-out accuracy {:.0}% vs {:.0}% for the built-in ranking", learned * 100.0, baseline * 100.0) }
+                   else { format!("not better than the built-in ranking on recent choices ({:.0}% vs {:.0}%)", learned * 100.0, baseline * 100.0) };
+    } else {
+        m.reason = "too few recent decided comparisons to evaluate".into();
+    }
+    m
+}
+
+// ------------------------------------------------------------------ persistence (observations → pairs)
+
+fn key(kind: Kind) -> &'static str { match kind { Kind::Transition => "learned_transition_model", Kind::Set => "learned_set_model" } }
+
+pub fn load_model(db: &Db, kind: Kind) -> Option<Model> { db.setting(key(kind)).and_then(|v| serde_json::from_value(v).ok()) }
+
+/// One side of an A/B comparison: the junction, its model risk families and the estimate score shown.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CompareSide { pub junction: Junction, pub families: Vec<(String, f64)>, pub score: f64 }
+
+/// Records an explicit A/B transition comparison (`choice`: "a", "b", "equal", "neither").
+pub fn record_transition_comparison(db: &Db, a: &CompareSide, b: &CompareSide, choice: &str) -> Result<()> {
+    let ok = |s: &CompareSide| s.score.is_finite() && s.families.len() <= 32 && s.families.iter().all(|f| f.0.len() <= 32 && f.1.is_finite() && (0.0..=1.0).contains(&f.1));
+    if !ok(a) || !ok(b) { return Err(HostError::invalid("comparison values out of range")); }
+    let y = match choice { "a" => 1.0, "b" => 0.0, "equal" => 0.5, "neither" => return crate::profile::observe(db, "transition_compare", json!({"choice": "neither"}), json!({})), _ => return Err(HostError::invalid("choice")) };
+    crate::profile::observe(db, "transition_compare",
+        json!({ "a": features_from(&a.families, &a.junction), "b": features_from(&b.families, &b.junction), "base_a": a.score, "base_b": b.score }), json!({ "y": y }))
+}
+
+/// Pairs from observations, oldest first.
+pub fn pairs(db: &Db, kind: Kind) -> Result<Vec<Pair>> {
+    let mut st = db.conn.prepare("SELECT context_json, choice_json FROM preference_observations ORDER BY created_at, rowid")?;
+    let rows: Vec<(Value, Value)> = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.flatten()
+        .map(|(c, ch)| (serde_json::from_str(&c).unwrap_or(Value::Null), serde_json::from_str(&ch).unwrap_or(Value::Null))).collect();
+    let fv = |v: &Value| -> Vec<f64> { v.as_array().map(|a| a.iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect()).unwrap_or_default() };
+    let mut out = Vec::new();
+    match kind {
+        Kind::Transition => for (c, ch) in &rows {
+            if c["kind"] != "transition_compare" || ch["y"].is_null() { continue; }
+            let x = &c["context"];
+            out.push(Pair { a: fv(&x["a"]), b: fv(&x["b"]), y: ch["y"].as_f64().unwrap_or(0.5), base_a: x["base_a"].as_f64().unwrap_or(0.0), base_b: x["base_b"].as_f64().unwrap_or(0.0) });
+        },
+        Kind::Set => for (c, ch) in &rows {
+            if c["kind"] != "set_accept" { continue; }
+            let token = &c["context"]["token"];
+            let Some((ex, _)) = rows.iter().find(|(e, _)| e["kind"] == "set_exposure" && &e["context"]["token"] == token) else { continue };
+            let shown = ex["context"]["candidates"].as_array().cloned().unwrap_or_default();
+            let chosen = ch["chosen"].as_str().unwrap_or("");
+            let Some(win) = shown.iter().find(|s| s["id"] == chosen) else { continue };
+            for other in shown.iter().filter(|s| s["id"] != chosen) {
+                if win["features"].is_null() || other["features"].is_null() { continue; }
+                out.push(Pair { a: fv(&win["features"]), b: fv(&other["features"]), y: 1.0,
+                                base_a: win["score"].as_f64().unwrap_or(0.0), base_b: other["score"].as_f64().unwrap_or(0.0) });
+            }
+        },
+    }
+    Ok(out)
+}
+
+/// Re-fits from all recorded evidence and stores the model.
+pub fn retrain(db: &Db, kind: Kind) -> Result<Model> {
+    let m = fit(kind, &pairs(db, kind)?);
+    db.set_setting(key(kind), &serde_json::to_value(&m).map_err(|e| HostError::new("internal", e.to_string()))?)?;
+    Ok(m)
+}
+
+pub fn recipe_index(r: Recipe) -> usize { ALL.iter().position(|x| *x == r).unwrap_or(0) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn noise(i: u64) -> f64 { let mut x = i.wrapping_mul(0x9E3779B97F4A7C15) ^ 0xD1B54A32D192ED03; x ^= x >> 29; (x % 1000) as f64 / 1000.0 }
+
+    /// a user who prefers low masking risk (feature 6) regardless of the baseline score
+    fn synthetic(n: usize, consistent: bool) -> Vec<Pair> {
+        (0..n).map(|i| {
+            let a: Vec<f64> = (0..15).map(|k| noise((i * 31 + k) as u64)).collect();
+            let b: Vec<f64> = (0..15).map(|k| noise((i * 31 + k + 900) as u64)).collect();
+            let y = if consistent { if a[6] < b[6] { 1.0 } else { 0.0 } } else if noise(i as u64 * 7 + 3) > 0.5 { 1.0 } else { 0.0 };
+            Pair { base_a: noise(i as u64 * 13), base_b: noise(i as u64 * 17), a, b, y }
+        }).collect()
+    }
+
+    #[test]
+    fn learns_a_consistent_preference_and_beats_the_baseline() {
+        let m = fit(Kind::Transition, &synthetic(160, true));
+        assert!(m.active, "{}", m.reason);
+        assert!(m.holdout_accuracy.unwrap() > 0.8, "{:?}", m.holdout_accuracy);
+        assert!(m.weights[6] < 0.0, "prefers lower masking risk: {:?}", m.weights);
+        let lo = vec![0.5; 15]; let mut hi = lo.clone(); hi[6] = 0.9;
+        assert!(m.adjustment(&lo) > m.adjustment(&hi));
+        assert!(m.adjustment(&lo).abs() <= LEARNED_WEIGHT);
+    }
+
+    #[test]
+    fn stays_inactive_without_evidence_or_signal() {
+        assert!(!fit(Kind::Transition, &synthetic(5, true)).active, "too few");
+        let random = fit(Kind::Transition, &synthetic(80, false));
+        assert!(!random.active, "random choices must not activate learning: {}", random.reason);
+    }
+}

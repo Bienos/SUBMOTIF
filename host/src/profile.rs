@@ -93,7 +93,7 @@ pub fn apply(p: &Profile, brief: &mut Brief) -> Applied {
 
 /// kind: "set_exposure" (candidates shown), "set_accept", "transition_audition", "transition_render".
 pub fn observe(db: &Db, kind: &str, context: Value, choice: Value) -> Result<()> {
-    const KINDS: &[&str] = &["set_exposure", "set_accept", "transition_audition", "transition_render"];
+    const KINDS: &[&str] = &["set_exposure", "set_accept", "transition_audition", "transition_render", "transition_compare"];
     if !KINDS.contains(&kind) { return Err(HostError::invalid("observation kind")); }
     let ctx = json!({ "kind": kind, "context": context });
     db.conn.execute("INSERT INTO preference_observations(id, context_json, choice_json, created_at) VALUES (?1,?2,?3,?4)",
@@ -120,7 +120,7 @@ pub fn export(db: &Db) -> Result<String> {
 pub fn reset(db: &Db) -> Result<()> {
     let tx = db.conn.unchecked_transaction()?;
     tx.execute("DELETE FROM preference_observations", [])?;
-    tx.execute("DELETE FROM settings WHERE key=?1", [KEY])?;
+    tx.execute("DELETE FROM settings WHERE key IN (?1, 'learned_transition_model', 'learned_set_model')", [KEY])?;
     tx.commit()?;
     Ok(())
 }

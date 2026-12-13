@@ -31,6 +31,12 @@ export default function Lab() {
     setBusy(null);
   };
   const pv = previews[selected];
+  const [cmp, setCmp] = useState<number>(-1);
+  const rendered = Object.keys(previews).map(Number).filter((i) => i !== selected);
+  const side = (p: Proposal) => ({ junction: p.junction, families: p.estimate.families, score: p.estimate.score });
+  const compare = (choice: "a" | "b" | "equal" | "neither") => props && api.compareTransitions(side(props[selected]), side(props[cmp]), choice)
+    .then((v) => { notify(v.learned_transition?.active ? `Choice recorded · learned ranking active (${v.learned_transition.reason})` : `Choice recorded (${v.learned_transition?.reason ?? "learning starts after a few comparisons"})`); setCmp(-1); })
+    .catch((e) => notify(errText(e), "err"));
   const ready = (t: TrackSummary) => `${t.title}${t.bpm ? ` · ${t.bpm.toFixed(1)}` : ""}${t.camelot ? ` · ${t.camelot}` : ""}`;
   return (
     <div className="split">
@@ -65,6 +71,17 @@ export default function Lab() {
         <p className="muted" style={{ marginTop: 8 }}>Estimated scores are pre-render proxies (timing, bass overlap, key, tempo change, energy step, structure); they are not a quality percentage. Rendered previews are measured with the same engine used live.</p>
       </section>
       <aside>
+        {pv && props && rendered.length > 0 && <div className="panel" role="group" aria-label="Compare transitions" style={{ marginBottom: 8 }}>
+          <div className="row"><b>Compare by ear</b>
+            <select aria-label="Compare with" value={cmp} onChange={(e) => setCmp(Number(e.target.value))}>
+              <option value={-1}>with…</option>{rendered.map((i) => <option key={i} value={i}>#{i + 1} {RECIPE_NAMES[props[i].junction.recipe]} {props[i].junction.overlap_bars} bars</option>)}</select></div>
+          {cmp >= 0 && <div className="row" style={{ marginTop: 6 }}>
+            <button className="btn small" onClick={() => compare("a")}>Prefer this (#{selected + 1})</button>
+            <button className="btn small" onClick={() => compare("b")}>Prefer #{cmp + 1}</button>
+            <button className="btn small" onClick={() => compare("equal")}>Equal</button>
+            <button className="btn small" onClick={() => compare("neither")}>Neither works</button></div>}
+          <p className="muted" style={{ margin: "6px 0 0" }}>Your comparisons train a small preference model; it only re-ranks suggestions once it beats the built-in ranking on your recent choices.</p>
+        </div>}
         {pv && props ? <PreviewPanel p={props[selected]} pv={pv} from={name(from)} to={name(to)} master={master} setMaster={setMaster} /> :
           <div className="empty">Propose transitions, then click one to render it.</div>}
       </aside>

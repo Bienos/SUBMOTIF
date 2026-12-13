@@ -13,6 +13,7 @@ use submotif_host::live::{self, Live, Transport};
 use submotif_host::midi::{self, Binding, Mapper, MidiEvent, MidiInputs};
 use submotif_host::planner::{self, Brief, PlanResult};
 use submotif_host::profile::{self, Profile};
+use submotif_host::learning;
 use submotif_host::project::{self, Snapshot};
 use submotif_host::transitions::{self, Proposal, ProposeOptions};
 use submotif_host::{library, retrieval, HostError, Result};
@@ -144,6 +145,14 @@ async fn propose_transitions(app: State<'_, App>, from_id: String, to_id: String
             let issues = transitions::feasibility(&a, &b, &j, rate, opt.max_rate_change);
             if !issues.is_empty() { return Err(HostError::new("infeasible", issues.iter().map(|i| i.message.clone()).collect::<Vec<_>>().join("; "))); }
         }
+        // learned preferences (bounded, only when the model beat the built-in ranking on recent choices)
+        if let Some(m) = learning::load_model(&d, learning::Kind::Transition).filter(|m| m.active && !profile::load(&d).neutral) {
+            v.sort_by(|x, y| {
+                let fx = x.estimate.score + m.adjustment(&learning::transition_features(&x.estimate, &x.junction));
+                let fy = y.estimate.score + m.adjustment(&learning::transition_features(&y.estimate, &y.junction));
+                fy.partial_cmp(&fx).unwrap_or(std::cmp::Ordering::Equal)
+            });
+        }
         v.truncate(12);
         Ok(v)
     }).await
@@ -205,7 +214,8 @@ struct PlanView { token: String, result: PlanResult, profile: Option<profile::Ap
 fn store_plan(app: &App, project_id: String, base_rev: String, brief: Brief, result: PlanResult, applied: Option<profile::Applied>) -> PlanView {
     let token = submotif_host::util::new_id();
     // exposure record: which alternatives were shown, in which order, under which planner/profile
-    let shown: Vec<serde_json::Value> = result.candidates.iter().map(|c| serde_json::json!({ "id": c.id, "tracks": c.steps.iter().map(|s| s.asset_id.clone()).collect::<Vec<_>>() })).collect();
+    let shown: Vec<serde_json::Value> = result.candidates.iter().map(|c| serde_json::json!({ "id": c.id, "score": c.score,
+        "features": learning::candidate_features(c), "tracks": c.steps.iter().map(|s| s.asset_id.clone()).collect::<Vec<_>>() })).collect();
     let _ = profile::observe(&app.db.lock().unwrap(), "set_exposure",
         serde_json::json!({ "project_id": project_id, "token": token, "planner": result.planner, "profile_version": applied.as_ref().map(|a| a.version), "neutral": applied.as_ref().map(|a| a.neutral), "candidates": shown }),
         serde_json::Value::Null);
@@ -228,7 +238,10 @@ async fn generate_set(app: State<'_, App>, project_id: String, base_rev: String,
     brief.time_budget_ms = brief.time_budget_ms.min(30000);
     let applied = { let d = db.lock().unwrap(); profile::apply(&profile::load(&d), &mut brief) };
     let b2 = brief.clone();
-    let result = blocking(move || planner::plan(&models(&db)?, &b2)).await?;
+    let mut result = blocking(move || planner::plan(&models(&db)?, &b2)).await?;
+    if let Some(m) = learning::load_model(&app.db.lock().unwrap(), learning::Kind::Set).filter(|m| m.active && !applied.neutral) {
+        result.candidates.sort_by(|x, y| (y.score + m.adjustment(&learning::candidate_features(y))).partial_cmp(&(x.score + m.adjustment(&learning::candidate_features(x)))).unwrap_or(std::cmp::Ordering::Equal));
+    }
     Ok(store_plan(&app, project_id, base_rev, brief, result, Some(applied)))
 }
 
@@ -259,25 +272,39 @@ fn accept_candidate(app: State<'_, App>, token: String, candidate_id: String) ->
     let rev = project::commit(&d, &p.project_id, Some(&p.base_rev), &snap, "user", "accept generated set")?;
     let order: Vec<&str> = p.result.candidates.iter().map(|c| c.id.as_str()).collect();
     let _ = profile::observe(&d, "set_accept", serde_json::json!({ "project_id": p.project_id, "token": token, "shown": order }), serde_json::json!({ "chosen": candidate_id, "revision": rev }));
+    let _ = learning::retrain(&d, learning::Kind::Set);
     Ok(rev)
 }
 
 // ------------------------------------------------------------------ taste profile (explicit only)
 
 #[derive(Serialize)]
-struct ProfileView { profile: Profile, observations: i64 }
+struct ProfileView { profile: Profile, observations: i64, learned_transition: Option<learning::Model>, learned_set: Option<learning::Model> }
+
+fn profile_view(d: &Db) -> R<ProfileView> {
+    Ok(ProfileView { profile: profile::load(d), observations: profile::observation_count(d)?,
+                     learned_transition: learning::load_model(d, learning::Kind::Transition), learned_set: learning::load_model(d, learning::Kind::Set) })
+}
 
 #[tauri::command]
 fn get_profile(app: State<'_, App>) -> R<ProfileView> {
-    let d = app.db.lock().unwrap();
-    Ok(ProfileView { profile: profile::load(&d), observations: profile::observation_count(&d)? })
+    profile_view(&app.db.lock().unwrap())
 }
 
 #[tauri::command(rename_all = "snake_case")]
 fn save_profile(app: State<'_, App>, base_version: u32, profile: Profile) -> R<ProfileView> {
     let d = app.db.lock().unwrap();
-    let p = profile::save(&d, base_version, profile)?;
-    Ok(ProfileView { profile: p, observations: profile::observation_count(&d)? })
+    profile::save(&d, base_version, profile)?;
+    profile_view(&d)
+}
+
+/// Explicit A/B comparison of two rendered transitions ("a", "b", "equal", "neither"); retrains.
+#[tauri::command(rename_all = "snake_case")]
+fn compare_transitions(app: State<'_, App>, a: learning::CompareSide, b: learning::CompareSide, choice: String) -> R<ProfileView> {
+    let d = app.db.lock().unwrap();
+    learning::record_transition_comparison(&d, &a, &b, &choice)?;
+    learning::retrain(&d, learning::Kind::Transition)?;
+    profile_view(&d)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -565,7 +592,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, get_profile, save_profile, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

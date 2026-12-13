@@ -7,6 +7,7 @@ pub mod error;
 pub mod features;
 mod ffi;
 pub mod layering;
+pub mod learning;
 pub mod library;
 pub mod live;
 pub mod midi;

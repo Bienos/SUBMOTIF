@@ -38,6 +38,9 @@ export default function TastePanel() {
         <button className="btn small" disabled={!p?.favourites.length} onClick={() => update((x) => ({ ...x, favourites: [] })).catch(fail)}>Clear favourites</button>
         <button className="btn small" disabled={!p?.avoid.length} onClick={() => update((x) => ({ ...x, avoid: [] })).catch(fail)}>Clear avoided</button>
       </div>
+      <h3>Learned from your choices</h3>
+      {([["Transitions (A/B comparisons in the Transition lab)", pv?.learned_transition], ["Sets (which alternative you accept)", pv?.learned_set]] as const).map(([label, m]) =>
+        <p key={label} className="text2" style={{ margin: "2px 0" }}>{label}: {m ? `${m.active ? "active" : "not active"} — ${m.reason} (${m.pairs} comparisons)` : "no comparisons yet"}</p>)}
       <div className="row" style={{ marginTop: 8 }}>
         <span className="muted">Profile version {p?.version ?? 0} · {pv?.observations ?? 0} recorded choices</span>
         <span className="grow" />

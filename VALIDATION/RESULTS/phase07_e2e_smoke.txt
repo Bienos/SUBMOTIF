@@ -6,7 +6,9 @@ PASS background analysis completes  [6.1s]
 PASS library table shows BPM and key
 PASS inspector shows grid tools and marker
 PASS grid correction creates verified revision
-PASS rendered preview plays  [pos 7.42s]
+PASS rendered preview plays  [pos 7.40s]
+PASS A/B comparison recorded and the preference model reports its status  [needs at least 12 comparisons (have 1)]
+PASS accepting a set feeds the set-preference model  [2 pairs, needs at least 12 comparisons (have 2)]
 PASS accepted set is a new revision  [5 tracks, 534s]
 PASS lock recorded
 PASS regenerate keeps locked opening
@@ -29,7 +31,7 @@ PASS taste profile reset deletes profile and recorded choices
 PASS exports can never overwrite the live library
 PASS invalid export destinations are refused
 PASS restore refused while a deck is playing
-PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261213T124636Z-6ba2671c.sqlite]
+PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261213T125359Z-8aa04e90.sqlite]
 PASS notifications expire on their own
 PASS no uncaught UI errors
-33 passed, 0 failed
+35 passed, 0 failed

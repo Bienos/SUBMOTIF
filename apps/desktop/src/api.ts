@@ -58,7 +58,9 @@ export interface Candidate { id: string; status: string; steps: Step[]; duration
 export interface PlanResult { status: string; candidates: Candidate[]; expanded_states: number; elapsed_ms: number; planner: string; diagnostics: string[] }
 export type Leaning = "prefer" | "neutral" | "avoid";
 export interface Profile { version: number; updated_at: string; neutral: boolean; favourites: string[]; avoid: string[]; recipes: [Recipe, Leaning][]; play_length: "short" | "medium" | "long" }
-export interface ProfileView { profile: Profile; observations: number }
+export interface LearnedModel { kind: "transition" | "set"; trained_at: string; pairs: number; holdout_pairs: number; holdout_accuracy: number | null; baseline_accuracy: number | null; active: boolean; reason: string }
+export interface ProfileView { profile: Profile; observations: number; learned_transition: LearnedModel | null; learned_set: LearnedModel | null }
+export interface CompareSide { junction: Junction; families: [string, number][]; score: number }
 export interface ProfileApplied { version: number; neutral: boolean; excluded: number; favourites: number; avoided_recipes: Recipe[]; preferred_recipes: Recipe[]; min_play_bars: number; notes: string[] }
 export interface PlanView { token: string; result: PlanResult; profile: ProfileApplied | null }
 export interface ProjectInfo { id: string; name: string; head_revision_id: string | null; created_at: string }
@@ -133,6 +135,7 @@ export const api = {
   getProfile: () => invoke<ProfileView>("get_profile"),
   saveProfile: (base_version: number, profile: Profile) => invoke<ProfileView>("save_profile", { base_version, profile }),
   tasteExport: (dest: string) => invoke<void>("taste_export", { dest }),
+  compareTransitions: (a: CompareSide, b: CompareSide, choice: "a" | "b" | "equal" | "neither") => invoke<ProfileView>("compare_transitions", { a, b, choice }),
   tasteReset: () => invoke<void>("taste_reset"),
   midiStatus: () => invoke<MidiStatus>("midi_status"),
   midiRescan: () => invoke<MidiStatus>("midi_rescan"),
