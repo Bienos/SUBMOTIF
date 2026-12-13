@@ -15,7 +15,12 @@ import { Xone23Unit } from "./units/Xone23Unit";
 import { Xone43Unit } from "./units/Xone43Unit";
 import { Xone92Unit } from "./units/Xone92Unit";
 import { XoneUnit } from "./units/XoneUnit";
-import type { MixerProps, PlayerProps } from "./units/common";
+import { Flx4Unit } from "./units/Flx4Unit";
+import { Flx10Unit } from "./units/Flx10Unit";
+import { Rx3Unit } from "./units/Rx3Unit";
+import { Prime4Unit } from "./units/Prime4Unit";
+import { S4Mk3Unit } from "./units/S4Mk3Unit";
+import type { ControllerProps, MixerProps, PlayerProps } from "./units/common";
 
 const PLAYERS: Record<string, ComponentType<PlayerProps>> = {
   "lic-cdj3000x": CdjUnit, "lic-cdj2000nxs2": Cdj2000Unit, "lic-sc6000": Sc6000Unit, "lic-sl1200mk7": Sl1200Unit,
@@ -32,4 +37,12 @@ export function LicensedPlayer({ model, ...p }: PlayerProps & { model: string })
 export function LicensedMixer({ model, ...p }: MixerProps & { model: string }) {
   const M = MIXERS[model] ?? DjmUnit;
   return <M {...p} />;
+}
+
+const CONTROLLERS: Record<string, ComponentType<ControllerProps>> = {
+  "lic-ddjflx4": Flx4Unit, "lic-ddjflx10": Flx10Unit, "lic-xdjrx3": Rx3Unit, "lic-prime4": Prime4Unit, "lic-s4mk3": S4Mk3Unit,
+};
+export function LicensedController({ model, ...p }: ControllerProps & { model: string }) {
+  const C = CONTROLLERS[model] ?? Flx4Unit;
+  return <C {...p} />;
 }

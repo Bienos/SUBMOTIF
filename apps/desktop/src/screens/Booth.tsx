@@ -9,6 +9,7 @@ import { TurntableFace } from "../components/hardware/TurntableFace";
 type PlayerModel = string;
 // Licensed replica skins exist only in builds made with SUBMOTIF_LICENSED_SKINS=1 (written licences required,
 // COMMERCIAL/LICENSED_SKINS.md). With the flag off these branches are constant-false and removed by the bundler.
+const LicController = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.LicensedController }))) : null;
 const LicPlayer = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.LicensedPlayer }))) : null;
 const LicMixer = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.LicensedMixer }))) : null;
 const PLAYERS: { id: PlayerModel; name: string }[] = [{ id: "sm-p3k", name: "SM-P3K Media Player" }, { id: "sm-tt", name: "SM-TT Turntable" },
@@ -23,6 +24,14 @@ const MIXER_LIST: { id: string; name: string; summary?: string }[] = [...MIXERS,
     { id: "lic-model1", name: "MODEL 1 (licensed skin)" }] : [])];
 const MIXER_EQ: Record<string, number[]> = { "sm-a4": [0], "sm-c9": [2, 1], "sm-r4": [1], "lic-djma9": [2, 1], "lic-djmv10": [4],
   "lic-djm900nxs2": [2, 1], "lic-djms11": [2, 1], "lic-rane72": [2, 1], "lic-xone96": [0], "lic-xone92": [3], "lic-xone43": [1], "lic-xone23": [1], "lic-model1": [5] };
+// All-in-one controllers replace both players and the mixer: deck count and EQ topology per model.
+const CONTROLLERS: { id: string; name: string; decks: number; eq: number[] }[] = __LICENSED_SKINS__ ? [
+  { id: "lic-ddjflx4", name: "DDJ-FLX4 controller (licensed skin)", decks: 2, eq: [2] },
+  { id: "lic-ddjflx10", name: "DDJ-FLX10 controller (licensed skin)", decks: 4, eq: [2, 1] },
+  { id: "lic-xdjrx3", name: "XDJ-RX3 all-in-one (licensed skin)", decks: 2, eq: [2, 1] },
+  { id: "lic-prime4", name: "PRIME 4+ standalone (licensed skin)", decks: 4, eq: [2] },
+  { id: "lic-s4mk3", name: "KONTROL S4 MK3 controller (licensed skin)", decks: 4, eq: [2] },
+] : [];
 // Mixers with fewer than four channels limit the Booth to that many decks.
 const MIXER_CH: Record<string, number> = { "lic-djms11": 2, "lic-rane72": 2, "lic-xone23": 2 };  // first = default
 
@@ -61,15 +70,24 @@ export default function Booth() {
   const colors = ["var(--deck-a)", "var(--deck-b)", "var(--deck-c)", "var(--deck-d)"];
   const [mixerModel, setMixerModel] = useState<string>(() => { const m = localStorage.getItem("booth.mixer") ?? ""; return MIXER_LIST.some((x) => x.id === m) ? m : "sm-a4"; });
   const [playerModel, setPlayerModel] = useState<PlayerModel>(() => { const m = localStorage.getItem("booth.player") ?? ""; return PLAYERS.some((x) => x.id === m) ? m : "sm-p3k"; });
-  const maxCh = MIXER_CH[mixerModel] ?? 4;
-  const nDecks = Math.min(deckPref, maxCh);
+  // setup: separate players + mixer, or one all-in-one controller (replaces both)
+  const [setup, setSetup] = useState<string>(() => { const s = localStorage.getItem("booth.setup") ?? ""; return CONTROLLERS.some((c) => c.id === s) ? s : "separate"; });
+  const ctrl = CONTROLLERS.find((c) => c.id === setup) ?? null;
+  const maxCh = ctrl ? ctrl.decks : MIXER_CH[mixerModel] ?? 4;
+  const nDecks = ctrl ? ctrl.decks : Math.min(deckPref, maxCh);
+  const eqList = ctrl ? ctrl.eq : MIXER_EQ[mixerModel];
   // each model has its own EQ topology; the engine only switches it while every deck is stopped
-  const eqOk = MIXER_EQ[mixerModel].includes(profileId);
+  const eqOk = eqList.includes(profileId);
   const anyPlaying = decks.some((d) => d?.playing);
   useEffect(() => {
     if (!t || eqOk || anyPlaying) return;
-    api.setControl("eq_profile", 0, MIXER_EQ[mixerModel][0]).catch(() => {});
-  }, [mixerModel, profileId, anyPlaying, !!t]);
+    api.setControl("eq_profile", 0, eqList[0]).catch(() => {});
+  }, [mixerModel, setup, profileId, anyPlaying, !!t]);
+  const chooseSetup = (s: string) => {
+    const c = CONTROLLERS.find((x) => x.id === s);
+    if (c && c.decks < 4 && (decks[2]?.playing || decks[3]?.playing)) { notify("Pause decks 3 and 4 before choosing a two-deck controller", "warn"); return; }
+    setSetup(s); localStorage.setItem("booth.setup", s);
+  };
   const chooseMixer = (m: string) => {
     if ((MIXER_CH[m] ?? 4) < 4 && (decks[2]?.playing || decks[3]?.playing)) { notify("Pause decks 3 and 4 before choosing a two-channel mixer", "warn"); return; }
     if (m === "sm-r4" || m === "lic-model1") for (let c = 0; c < 4; c++) set("xf_assign", c, 0);  // no crossfader on a rotary mixer
@@ -97,7 +115,7 @@ export default function Booth() {
     if (wrapRef.current) ro.observe(wrapRef.current);
     if (rigRef.current) ro.observe(rigRef.current);
     return () => ro.disconnect();
-  }, [nDecks, mixerModel, playerModel]);
+  }, [nDecks, mixerModel, playerModel, setup]);
   return (
     <div className="booth-hw">
       <HwDefs />
@@ -105,25 +123,33 @@ export default function Booth() {
         <h1 style={{ margin: 0 }}>Booth</h1>
         {t?.device_is_null && <span className="badge warn">No audio hardware: engine runs on a silent clock. Meters and positions are real; nothing is audible.</span>}
         <span className="grow" />
-        <label className="text2 row" title="Player model">Players
+        {CONTROLLERS.length > 0 && <label className="text2 row" title="Separate players and mixer, or one all-in-one controller">Setup
+          <select aria-label="Setup" value={setup} onChange={(e) => chooseSetup(e.target.value)}>
+            <option value="separate">Players + mixer</option>
+            {CONTROLLERS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
+        {!ctrl && <><label className="text2 row" title="Player model">Players
           <select aria-label="Player model" value={playerModel} onChange={(e) => { const m = e.target.value as PlayerModel; setPlayerModel(m); localStorage.setItem("booth.player", m); }}>
             {PLAYERS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
         <label className="text2 row" title={MIXER_LIST.find((m) => m.id === mixerModel)?.summary}>Mixer
           <select aria-label="Mixer model" value={mixerModel} onChange={(e) => chooseMixer(e.target.value)}>
-            {MIXER_LIST.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
-        <div className="row" role="group" aria-label="Number of decks">
+            {MIXER_LIST.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label></>}
+        {!ctrl && <div className="row" role="group" aria-label="Number of decks">
           {[2, 4].map((k) => <button key={k} className="btn small" aria-pressed={nDecks === k} disabled={k > maxCh}
             title={k > maxCh ? "This mixer has two channels" : undefined} onClick={() => {
             if (k === 2 && (decks[2]?.playing || decks[3]?.playing)) { notify("Pause decks 3 and 4 before hiding them", "warn"); return; }
             setNDecks(k); localStorage.setItem("booth.decks", String(k));
           }}>{k} decks</button>)}
-        </div>
+        </div>}
         {!eqOk && <span className="badge warn">Mixer EQ switches when all decks are stopped</span>}
         <span className="muted">Keys: Q play/pause deck 1 · P deck 2 · Esc stop preview</span>
         <button className="btn danger" onClick={() => api.panicStop().catch(() => {})}>Stop all</button>
       </div>
       <div ref={wrapRef} className="hw-rig-wrap">
-        {nDecks === 2 ? (
+        {ctrl && LicController ? (
+          <div ref={rigRef} className="hw-rig two" style={{ zoom: rigZoom } as React.CSSProperties}>
+            <Suspense fallback={null}><LicController model={ctrl.id} n={nDecks} v={v} set={set} t={t} profile={profile} decks={decks} tr={tr} colors={colors} /></Suspense>
+          </div>
+        ) : nDecks === 2 ? (
           <div ref={rigRef} className="hw-rig two" style={{ zoom: rigZoom } as React.CSSProperties}>{deck(0)}{mixer}{deck(1)}</div>
         ) : (
           <div ref={rigRef} className="hw-rig four" style={{ zoom: rigZoom } as React.CSSProperties}>

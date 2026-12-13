@@ -9,6 +9,8 @@ export type MixerProps = { n: number; v: V; set: S; t?: Telemetry | null; profil
 /** A deck unit: deck index, live deck state, transport sender and the deck colour. */
 export type PlayerProps = { n: number; d?: DeckView; tr: Tr; color: string; decks?: (DeckView | undefined)[] };
 /** All decks' live state (KEY SYNC, master display); optional so older units keep compiling. */
+/** An all-in-one controller: the mixer props plus every deck's state, the transport sender and deck colours. */
+export type ControllerProps = MixerProps & { decks: (DeckView | undefined)[]; tr: Tr; colors: string[] };
 export const NA = (why: string) => `Not available in SUBMOTIF: ${why}`;
 export const dbFmt = (x: number) => (x <= -59.5 ? "−∞" : `${x > 0 ? "+" : ""}${x.toFixed(1)} dB`);
 export const hzFmt = (hz: number) => (hz >= 1000 ? `${(hz / 1000).toFixed(1)} kHz` : `${Math.round(hz)} Hz`);
