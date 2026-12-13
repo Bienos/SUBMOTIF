@@ -8,10 +8,15 @@ import { Waveform } from "../components/Waveform";
 export default function Booth() {
   const { notify } = useApp();
   const t = useTelemetry(30);
-  const [vals, setVals] = useState<Record<string, number>>({});
-  const v = (id: string, target: number, def: number) => vals[`${id}:${target}`] ?? def;
+  // Host values (shared with MIDI) are the truth; a local value only bridges the ~0.5 s while dragging.
+  const [vals, setVals] = useState<Record<string, { v: number; at: number }>>({});
+  const v = (id: string, target: number, def: number) => {
+    const k = `${id}:${target}`, loc = vals[k];
+    if (loc && Date.now() - loc.at < 500) return loc.v;
+    return t?.controls?.[k] ?? loc?.v ?? def;
+  };
   const set = useCallback((id: string, target: number, value: number) => {
-    setVals((s) => ({ ...s, [`${id}:${target}`]: value }));
+    setVals((s) => ({ ...s, [`${id}:${target}`]: { v: value, at: Date.now() } }));
     api.setControl(id, target, value).catch((e) => notify(errText(e), "err"));
   }, [notify]);
   const tr = (deck: number, c: TransportCmd) => api.transport(deck, c).catch((e) => notify(errText(e), "err"));
@@ -57,10 +62,9 @@ export default function Booth() {
             ))}
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }} role="group" aria-label="Filter and master">
               <div className="muted">FILTER 1</div>
-              <select aria-label="Filter 1 channel" value={v("filter_assign_ui", 0, 0)} onChange={(e) => {
+              <select aria-label="Filter 1 channel" value={[0, 1].findIndex((c) => v("filter_assign", c, 0) === 1) + 1} onChange={(e) => {
                 const ch = Number(e.target.value);
-                setVals((s) => ({ ...s, "filter_assign_ui:0": ch }));
-                [0, 1].forEach((c) => api.setControl("filter_assign", c, c + 1 === ch ? 1 : 0).catch(() => {}));
+                [0, 1].forEach((c) => set("filter_assign", c, c + 1 === ch ? 1 : 0));
               }}><option value={0}>off</option><option value={1}>CH 1</option><option value={2}>CH 2</option></select>
               <select aria-label="Filter 1 mode" value={v("filter_mode", 0, 0)} onChange={(e) => set("filter_mode", 0, Number(e.target.value))}>
                 <option value={0}>bypass</option><option value={1}>low-pass</option><option value={2}>band-pass</option><option value={4}>high-pass</option></select>

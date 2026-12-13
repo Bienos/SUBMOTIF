@@ -24,5 +24,15 @@ p99 0.88 ms, p99.9 1.08 ms, worst steady block 1.35 ms (deadline 5.33 ms); primi
 Host/UI: `host/tests/live.rs` toggles keylock on a playing deck (150 ms compensated look-ahead reported);
 E2E smoke 17/17 incl. "key lock engages on a playing deck" (`phase07_e2e_smoke.txt`).
 
-NOT RUN / BLOCKED: AE08 keylock listening comparison, real-device callback timing (PERF01–05), MIDI,
+## MIDI (ADR-047)
+`cd host && cargo test --release` → lib 10/10 incl. `midi::tests::*` (parser rejects SysEx/pitch bend/
+malformed/truncated; centred CC scaling EQ 64 → 0 dB, 0 → kill; log cutoff; stepped selectors; learn
+replaces conflicts; buttons/momentary cue/relative encoders; JSON round trip). `tests/live.rs`: MIDI CC and
+Note bindings drive fader, play/pause toggle and key lock on the live null-device engine.
+E2E smoke 20/20: MIDI status reported honestly ("MIDI unavailable: MIDI support could not be initialized"
+— no ALSA sequencer in the VM), learn arms/cancels from Settings, Booth knobs show host values after
+navigating away and back. Defect found and fixed: `midi_status` self-deadlocked the main thread (two
+mutex guards alive in one struct expression).
+
+NOT RUN / BLOCKED: AE08 keylock listening comparison, real-device callback timing (PERF01–05), MIDI ports/latency (no hardware),
 2 h/6 h soak.

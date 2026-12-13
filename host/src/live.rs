@@ -49,7 +49,7 @@ pub fn registry() -> Vec<ControlDef> {
     ]
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Transport {
     Play { quantize: bool },
@@ -113,6 +113,8 @@ pub struct TelemetryView {
     pub device_is_null: bool,
     pub over_deadline: u64,
     pub callbacks: u64,
+    /// Current registry values ("id:target" → value) so every surface (UI, MIDI) shows the same state.
+    pub controls: std::collections::BTreeMap<String, f64>,
 }
 
 pub struct Live {
@@ -157,6 +159,8 @@ impl Live {
         self.values.insert((id.to_string(), target), v);
         Ok(v)
     }
+
+    pub fn control_value(&self, id: &str, target: u16) -> Option<f64> { self.values.get(&(id.to_string(), target)).copied() }
 
     pub fn control_values(&self) -> Vec<(String, u16, f64)> {
         self.values.iter().map(|((k, t), v)| (k.clone(), *t, *v)).collect()
@@ -251,6 +255,7 @@ impl Live {
             command_overflows: t.command_overflows, late_commands: t.late_commands, nonfinite_samples: t.nonfinite_samples,
             decks, device: self.device.as_ref().map(|d| d.info.clone()), device_is_null: self.null_device,
             over_deadline: stats.map(|s| s.over_deadline).unwrap_or(0), callbacks: stats.map(|s| s.callbacks).unwrap_or(0),
+            controls: self.values.iter().map(|((k, t), v)| (format!("{k}:{t}"), *v)).collect(),
         })
     }
 }

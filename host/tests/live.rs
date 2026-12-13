@@ -35,5 +35,27 @@ fn live_null_device() {
     std::thread::sleep(std::time::Duration::from_millis(200));
     let t = live.telemetry().unwrap();
     assert!(t.preview_playing && t.preview_position_s > 0.05);
+
+    // MIDI bindings drive the same registry and transport paths as the UI
+    use submotif_host::midi::{self, Binding, DeckAction, Mapper, Mode, Source, SourceKind, Target};
+    let mut m = Mapper::new(vec![
+        Binding { source: Source { kind: SourceKind::Cc, channel: 0, number: 7 }, target: Target::Control { id: "fader".into(), target: 1 }, mode: Mode::Absolute },
+        Binding { source: Source { kind: SourceKind::Note, channel: 0, number: 11 }, target: Target::Deck { deck: 0, action: DeckAction::PlayPause }, mode: Mode::Absolute },
+        Binding { source: Source { kind: SourceKind::Note, channel: 0, number: 12 }, target: Target::Deck { deck: 0, action: DeckAction::Keylock }, mode: Mode::Absolute },
+    ]);
+    let mut feed = |live: &mut Live, bytes: &[u8]| {
+        let ev = midi::parse(bytes).unwrap();
+        let acts = m.handle(&ev, |id, t| live.control_value(id, t));
+        for a in &acts { midi::dispatch(live, a).unwrap(); }
+        std::thread::sleep(std::time::Duration::from_millis(60));
+    };
+    feed(&mut live, &[0xB0, 7, 0]);
+    assert_eq!(live.telemetry().unwrap().controls.get("fader:1"), Some(&0.0));
+    feed(&mut live, &[0x90, 11, 100]);   // deck 0 was playing -> pause
+    assert!(!live.telemetry().unwrap().decks[0].playing);
+    feed(&mut live, &[0x90, 11, 100]);   // -> play again
+    assert!(live.telemetry().unwrap().decks[0].playing);
+    feed(&mut live, &[0x90, 12, 100]);   // keylock was on -> off
+    assert!(!live.telemetry().unwrap().decks[0].keylock);
     live.stop();
 }

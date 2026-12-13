@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { api, DeviceInfo, errText } from "../api";
 import { useApp, useTelemetry } from "../ctx";
+import MidiPanel from "../components/MidiPanel";
 
 export default function Settings() {
   const { info, notify } = useApp();
@@ -30,6 +31,7 @@ export default function Settings() {
         </div>
         <p className="muted">With a 2-channel device, independent headphone cueing needs “Split mono”. Previews default to the cue bus and only reach the master when you choose so. Device latency and hot-plug behaviour have not been qualified on real hardware yet.</p>
       </section>
+      <MidiPanel />
       <section className="panel">
         <h2 style={{ marginTop: 0 }}>Data</h2>
         <dl className="kv"><dt>Library folder</dt><dd className="num">{info?.data_dir}</dd><dt>Engine</dt><dd>{info?.engine}</dd><dt>SQLite</dt><dd>{info?.sqlite}</dd>
@@ -44,7 +46,7 @@ export default function Settings() {
       </section>
       <section className="panel">
         <h2 style={{ marginTop: 0 }}>About</h2>
-        <p>SUBMOTIF is a provisional working name. Not affiliated with or endorsed by any equipment manufacturer. Third-party components: miniaudio, Signalsmith Stretch, SQLite, Tauri, React (see licence notices in the repository).</p>
+        <p>SUBMOTIF is a provisional working name. Not affiliated with or endorsed by any equipment manufacturer. Third-party components: miniaudio, Signalsmith Stretch, SQLite, midir, Tauri, React (see licence notices in the repository).</p>
       </section>
     </div>
   );

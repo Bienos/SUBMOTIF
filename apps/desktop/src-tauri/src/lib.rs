@@ -10,6 +10,7 @@ use submotif_host::db::Db;
 use submotif_host::engine::{self, Grid, Pcm};
 use submotif_host::features::TrackModel;
 use submotif_host::live::{self, Live, Transport};
+use submotif_host::midi::{self, Binding, Mapper, MidiEvent, MidiInputs};
 use submotif_host::planner::{self, Brief, PlanResult};
 use submotif_host::project::{self, Snapshot};
 use submotif_host::transitions::{self, Proposal, ProposeOptions};
@@ -22,7 +23,11 @@ pub struct App {
     db: Arc<Mutex<Db>>,
     data_dir: PathBuf,
     queue: AnalysisQueue,
-    live: Mutex<Live>,
+    live: Arc<Mutex<Live>>,
+    midi: Arc<Mutex<Mapper>>,
+    midi_inputs: Mutex<Option<MidiInputs>>,
+    midi_error: Mutex<Option<String>>,
+    midi_tx: Mutex<std::sync::mpsc::Sender<(String, MidiEvent)>>,
     live_warning: Mutex<Option<String>>,
     plans: Mutex<HashMap<String, PlanStore>>,
     previews: Mutex<HashMap<String, String>>,
@@ -356,6 +361,94 @@ fn select_device(app: State<'_, App>, index: i32, channels: u32) -> R<Option<Str
 #[tauri::command]
 fn panic_stop(app: State<'_, App>) -> R<()> { app.live.lock().unwrap().panic() }
 
+// ------------------------------------------------------------------ MIDI (ADR-047)
+
+const MIDI_KEY: &str = "midi_bindings";
+
+#[derive(Serialize)]
+struct MidiStatus { available: bool, error: Option<String>, ports: Vec<String>, bindings: Vec<Binding>, learning: Option<midi::Target> }
+
+fn midi_status_of(app: &App) -> MidiStatus {
+    // Each lock is taken and released on its own (guards in one struct expression would live
+    // until the end of the statement and self-deadlock).
+    let error = app.midi_error.lock().unwrap().clone();
+    let ports = app.midi_inputs.lock().unwrap().as_ref().map(|i| i.ports.clone()).unwrap_or_default();
+    let (bindings, learning) = { let m = app.midi.lock().unwrap(); (m.bindings.clone(), m.learning().cloned()) };
+    MidiStatus { available: error.is_none(), error, ports, bindings, learning }
+}
+
+fn save_bindings(db: &Mutex<Db>, b: &[Binding]) -> Result<()> {
+    db.lock().unwrap().set_setting(MIDI_KEY, &serde_json::to_value(b).map_err(|e| HostError::new("internal", e.to_string()))?)
+}
+
+fn rescan_midi(app: &App) {
+    if let Some(old) = app.midi_inputs.lock().unwrap().take() { old.close(); }
+    let tx = app.midi_tx.lock().unwrap().clone();
+    match midi::open_inputs(tx) {
+        Ok(i) => { *app.midi_inputs.lock().unwrap() = Some(i); *app.midi_error.lock().unwrap() = None; }
+        Err(e) => { *app.midi_error.lock().unwrap() = Some(e.message); }
+    }
+}
+
+#[tauri::command]
+fn midi_status(app: State<'_, App>) -> MidiStatus { midi_status_of(&app) }
+
+#[tauri::command]
+fn midi_rescan(app: State<'_, App>) -> MidiStatus { rescan_midi(&app); midi_status_of(&app) }
+
+#[tauri::command(rename_all = "snake_case")]
+fn midi_learn(app: State<'_, App>, target: midi::Target, relative: bool) -> R<MidiStatus> {
+    app.midi.lock().unwrap().arm_learn(target, if relative { midi::Mode::Relative } else { midi::Mode::Absolute })?;
+    Ok(midi_status_of(&app))
+}
+
+#[tauri::command]
+fn midi_cancel_learn(app: State<'_, App>) -> MidiStatus { app.midi.lock().unwrap().cancel_learn(); midi_status_of(&app) }
+
+#[tauri::command(rename_all = "snake_case")]
+fn midi_delete_binding(app: State<'_, App>, index: usize) -> R<MidiStatus> {
+    {
+        let mut m = app.midi.lock().unwrap();
+        if index >= m.bindings.len() { return Err(HostError::invalid("no such binding")); }
+        m.bindings.remove(index);
+        save_bindings(&app.db, &m.bindings)?;
+    }
+    Ok(midi_status_of(&app))
+}
+
+#[derive(Serialize, Clone)]
+struct MidiActivity { port: String, event: MidiEvent, applied: usize, error: Option<String> }
+
+/// MIDI events arrive on midir's thread; this thread maps and applies them (never the audio thread).
+fn spawn_midi_dispatcher(rx: std::sync::mpsc::Receiver<(String, MidiEvent)>, live: Arc<Mutex<Live>>, mapper: Arc<Mutex<Mapper>>,
+                         db: Arc<Mutex<Db>>, handle: tauri::AppHandle) {
+    std::thread::Builder::new().name("midi-dispatch".into()).spawn(move || {
+        let mut last_emit = std::time::Instant::now() - std::time::Duration::from_secs(1);
+        while let Ok((port, ev)) = rx.recv() {
+            let actions = {
+                let mut m = mapper.lock().unwrap();
+                let l = live.lock().unwrap();
+                m.handle(&ev, |id, t| l.control_value(id, t))
+            };
+            let mut error = None;
+            for a in &actions {
+                if let midi::Action::Learned(_) = a {
+                    let b = mapper.lock().unwrap().bindings.clone();
+                    if let Err(e) = save_bindings(&db, &b) { error = Some(e.message); }
+                    let _ = handle.emit("midi-learned", ());
+                } else if let Err(e) = midi::dispatch(&mut live.lock().unwrap(), a) {
+                    error = Some(e.message);
+                }
+            }
+            // activity indicator: at most ~15 updates per second
+            if error.is_some() || last_emit.elapsed() > std::time::Duration::from_millis(66) {
+                last_emit = std::time::Instant::now();
+                let _ = handle.emit("midi-activity", MidiActivity { port, event: ev, applied: actions.len(), error });
+            }
+        }
+    }).expect("midi dispatcher thread");
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -372,17 +465,26 @@ pub fn run() {
             let queue = AnalysisQueue::start(db.clone(), workers, Arc::new(move |e: AnalysisEvent| { let _ = handle.emit("analysis", e); }));
             for id in pending { queue.enqueue(&id); }
             let (live, warn) = Live::start(-1, 2, 256);
+            let live = Arc::new(Mutex::new(live));
+            let saved: Vec<Binding> = db.lock().unwrap().setting(MIDI_KEY).and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+            let saved: Vec<Binding> = saved.into_iter().filter(|b| Mapper::validate(&b.target).is_ok()).collect();
+            let mapper = Arc::new(Mutex::new(Mapper::new(saved)));
+            let (tx, rx) = std::sync::mpsc::channel();
+            spawn_midi_dispatcher(rx, live.clone(), mapper.clone(), db.clone(), tapp.handle().clone());
             tapp.manage(App {
-                db, data_dir, queue, live: Mutex::new(live), live_warning: Mutex::new(warn), plans: Mutex::new(HashMap::new()),
+                db, data_dir, queue, live, midi: mapper, midi_inputs: Mutex::new(None), midi_error: Mutex::new(None), midi_tx: Mutex::new(tx),
+                live_warning: Mutex::new(warn), plans: Mutex::new(HashMap::new()),
                 previews: Mutex::new(HashMap::new()), render_cancel: Arc::new(AtomicBool::new(false)),
             });
+            rescan_midi(&tapp.state::<App>());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             app_info, import_folder, list_tracks, track_detail, reanalyze, correct_grid, set_hotcue, delete_cue, list_crates, create_crate,
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
-            export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop
+            export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
+            midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

@@ -62,6 +62,7 @@ export interface RenderReport { path: string; frames: number; peak_dbfs: number;
 export interface DeviceInfo { index: number; name: string; is_default: boolean; max_channels: number; native_rate: number; backend: string }
 export interface DeckView { asset_id: string | null; title: string | null; playing: boolean; keylock: boolean; keylock_latency_ms: number; has_track: boolean; sync: boolean; is_master: boolean; loop_active: boolean; end_reached: boolean; grid_valid: boolean; position_s: number; duration_s: number; position_frames: number; rate: number; bpm: number; beat: number; cue_s: number; loop_start_s: number; loop_end_s: number; peak: number }
 export interface Telemetry {
+  controls?: Record<string, number>;
   frame?: number; sample_rate?: number; output_channels?: number; output_mode?: number; master_peak?: [number, number]; cue_peak?: [number, number];
   preview_playing?: boolean; preview_position_s?: number; preview_duration_s?: number; command_overflows?: number; late_commands?: number; nonfinite_samples?: number;
   decks?: DeckView[]; device?: DeviceInfo | null; device_is_null?: boolean; over_deadline?: number; callbacks?: number; rejections: string[]; analysis_pending: number;
@@ -70,6 +71,13 @@ export type TransportCmd =
   | { action: "play"; quantize: boolean } | { action: "pause" } | { action: "cue_down" } | { action: "cue_up" } | { action: "set_cue"; frame: number }
   | { action: "seek"; frame: number } | { action: "rate"; rate: number } | { action: "nudge"; amount: number } | { action: "sync"; on: boolean } | { action: "master" }
   | { action: "loop"; beats: number } | { action: "loop_exit" } | { action: "reloop" } | { action: "beat_jump"; beats: number } | { action: "keylock"; on: boolean };
+
+export type DeckAction = { action: "play_pause" } | { action: "cue" } | { action: "sync" } | { action: "keylock" } | { action: "master" }
+  | { action: "loop"; beats: number } | { action: "loop_exit" } | { action: "beat_jump"; beats: number };
+export type MidiTarget = { type: "control"; id: string; target: number } | ({ type: "deck"; deck: number } & DeckAction);
+export interface MidiBinding { source: { kind: "cc" | "note"; channel: number; number: number }; target: MidiTarget; mode: "absolute" | "relative" }
+export interface MidiStatus { available: boolean; error: string | null; ports: string[]; bindings: MidiBinding[]; learning: MidiTarget | null }
+export interface MidiActivity { port: string; event: { kind: "cc" | "note"; channel: number; number: number; value: number }; applied: number; error: string | null }
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
@@ -110,6 +118,11 @@ export const api = {
   listDevices: () => invoke<DeviceInfo[]>("list_devices"),
   selectDevice: (index: number, channels: number) => invoke<string | null>("select_device", { index, channels }),
   panicStop: () => invoke<void>("panic_stop"),
+  midiStatus: () => invoke<MidiStatus>("midi_status"),
+  midiRescan: () => invoke<MidiStatus>("midi_rescan"),
+  midiLearn: (target: MidiTarget, relative: boolean) => invoke<MidiStatus>("midi_learn", { target, relative }),
+  midiCancelLearn: () => invoke<MidiStatus>("midi_cancel_learn"),
+  midiDeleteBinding: (index: number) => invoke<MidiStatus>("midi_delete_binding", { index }),
 };
 
 export const fmtTime = (s: number | null | undefined) => {

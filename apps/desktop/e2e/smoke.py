@@ -16,7 +16,7 @@ results = []
 def req(method, path, body=None):
     data = json.dumps(body).encode() if body is not None else None
     r = urllib.request.Request(BASE + path, data=data, method=method, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(r, timeout=600) as f:
+    with urllib.request.urlopen(r, timeout=180) as f:
         return json.loads(f.read() or b"{}").get("value")
 
 sid = req("POST", "/session", {"capabilities": {"alwaysMatch": {"tauri:options": {"application": APP}}}})["sessionId"]
@@ -154,6 +154,20 @@ try:
     js("document.querySelector('[aria-label=\"Low\"][role=slider]').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}))")
     shot("08-booth")
     click("//section[@aria-label='Deck 1']//button[@aria-label='Pause']")
+    nav("Settings")
+    find("//section[@aria-label='MIDI controllers']")
+    st = invoke("midi_status")
+    check("MIDI status is reported honestly", st["available"] or bool(st["error"]), st.get("error") or ", ".join(st["ports"]) or "no ports")
+    click("//section[@aria-label='MIDI controllers']//button[normalize-space()='Learn']")
+    find("//*[@role='status' and contains(., 'Move a control')]")
+    click("//section[@aria-label='MIDI controllers']//button[normalize-space()='Cancel']")
+    shot("09-settings-midi")
+    check("MIDI learn arms and cancels", wait(lambda: invoke("midi_status")["learning"] is None, 5))
+    nav("Booth")
+    host_lo = invoke("telemetry")["controls"].get("eq_lo:0")
+    read_lo = lambda: js("const e = document.querySelector('[aria-label=\"Low\"][role=slider]'); return e && e.getAttribute('aria-valuenow')")
+    ok_lo = host_lo is not None and wait(lambda: (lambda u: u is not None and abs(float(u) - host_lo) < 0.01)(read_lo()), 2, 0.1)
+    check("Booth knobs show host values after navigating away and back", ok_lo, f"host {host_lo} ui {read_lo()}")
     errs = js("return window.__errs")
     check("no uncaught UI errors", not errs, "; ".join(errs or []))
 except Exception as e:

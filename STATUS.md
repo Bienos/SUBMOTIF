@@ -12,12 +12,12 @@ Production build in progress on branch `claude/serene-wright-27agbu`. Verified o
 | 05 Transitions | DONE (2-deck: bass swap, blend, percussion-first, filter, breakdown). Loop-assisted NOT offered (seam validation not implemented) | rendered preview + measured gates in `set_maker.rs` |
 | 06 Set Maker | DONE (slice): beam search, anchors, duration window, journey corridors, independent validator, CAS revisions, locks + regenerate tail, undo, full WAV render | `planner.rs` oracle tests, `set_maker.rs` |
 | 07 UX | DONE (slice): Tauri app with Library/inspector/grid edit, Discover, Transition lab (render + audition), Set (brief, proposals, timeline, locks, regenerate, undo, WAV/cue/M3U export), Booth (2 decks + mixer on control registry), Learn, Settings (device, output routing, backup). Portable project export, relink UI, restore, WCAG audit NOT DONE | `VALIDATION/RESULTS/PHASE07.md`, E2E smoke 16/16, ADR-045 |
-| 08 Professional | IN PROGRESS: set/preview gain staging DONE; deck keylock DONE (time-stretch, latency-compensated, ≤0.02 cents, onsets ≤0.5 ms vs varispeed, RT-allocation-free); MIDI, 4-deck UI, preferences, soak pending | `VALIDATION/RESULTS/PHASE08.md`, ADR-045 §8, ADR-046 |
+| 08 Professional | IN PROGRESS: set/preview gain staging DONE; deck keylock DONE (time-stretch, latency-compensated, ≤0.02 cents, onsets ≤0.5 ms vs varispeed, RT-allocation-free); MIDI input + learn DONE (logic tested; no ports in VM); 4-deck UI, portable project, preferences, soak pending | `VALIDATION/RESULTS/PHASE08.md`, ADR-045 §8, ADR-046, ADR-047 |
 
 Engine fix this session: denormal flush-to-zero guard in `Engine::process` (offline set render 66 s → 6 s for 8.4 min; also protects live callback from CPU spikes).
 
 ## Blocked (does not block development)
-Real audio device routing/latency/hotplug (no hardware), macOS build/sign (no Mac), listening tests (SM16, MA07 DJ ratings), authorised music corpus, legal/licence approval, held-out analysis accuracy.
+Real audio device routing/latency/hotplug and MIDI ports (no hardware), macOS build/sign (no Mac), listening tests (SM16, MA07 DJ ratings), authorised music corpus, legal/licence approval, held-out analysis accuracy.
 
 ## Known issues
 - Set gain staging is loudness/true-peak trim only (ADR-045 §8), no limiter; dense overlaps of loud tracks can still clip and are reported by the render gate.
@@ -28,4 +28,4 @@ Real audio device routing/latency/hotplug (no hardware), macOS build/sign (no Ma
 - Portable project export, missing-file relink UI and backup restore not built.
 
 ## Next action
-Phase 08 (`BUILD_PHASES/08_PROFESSIONAL.md`): MIDI learn over the control registry, 4-deck UI, preferences; then portable project export + restore. See `SESSION_HANDOVER.md`.
+Phase 08 (`BUILD_PHASES/08_PROFESSIONAL.md`): 4-deck UI, preferences; then portable project export + restore. See `SESSION_HANDOVER.md`.
