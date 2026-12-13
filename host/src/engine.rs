@@ -63,6 +63,14 @@ pub mod param {
     pub const COLOR_FX: u16 = 23;
     pub const CH_FADER_CURVE: u16 = 24;
     pub const FILTER_CRUNCH: u16 = 25;
+    pub const CH_CONTOUR_HP_HZ: u16 = 26;
+    pub const CH_CONTOUR_LP_HZ: u16 = 27;
+    pub const CH_SCULPT_HZ: u16 = 28;
+    pub const CH_SCULPT_DB: u16 = 29;
+    pub const CH_DRIVE: u16 = 30;
+    pub const FILTER_LP_HZ: u16 = 31;
+    pub const FILTER_LFO_DEPTH: u16 = 32;
+    pub const FILTER_LFO_HZ: u16 = 33;
 }
 
 fn err_string(buf: &[c_char]) -> String {

@@ -34,12 +34,17 @@ enum sm_param {
   SM_P_CH_CUE, SM_P_CH_FILTER_ASSIGN, SM_P_CH_XF_ASSIGN, SM_P_XF_POS, SM_P_XF_CURVE, SM_P_FILTER_MASK,
   SM_P_FILTER_CUTOFF_HZ, SM_P_FILTER_RESONANCE, SM_P_MASTER_DB, SM_P_CUE_DB, SM_P_CUE_MIX, SM_P_OUTPUT_MODE,
   SM_P_PREVIEW_DB, SM_P_PREVIEW_ROUTE,
-  SM_P_EQ_PROFILE, /* global: 0 four-band isolator, 1 three-band isolator, 2 classic three-band shelving EQ */
+  SM_P_EQ_PROFILE, /* global: 0 four-band isolator, 1 three-band isolator, 2 classic three-band shelving EQ,
+                     3/4 four-band variants (other crossover/mid frequencies), 5 sculpt (contour HPF/LPF + swept bell) */
   SM_P_CH_COLOR,   /* channel one-knob colour filter -1..1 (<0 low-pass, >0 high-pass, 0 off) */
   SM_P_COLOR_RES,  /* global colour PARAMETER 0..1 (FILTER res, CRUSH amount, NOISE level, SWEEP centre) */
   SM_P_COLOR_FX,   /* global sound-colour type: 0 FILTER, 1 CRUSH, 2 NOISE, 3 SWEEP */
   SM_P_CH_FADER_CURVE, /* global channel-fader curve: 0 linear, 1 slow start, 2 fast cut */
   SM_P_FILTER_CRUNCH,  /* per shared filter: pre-filter harmonic drive 0..1 */
+  SM_P_CH_CONTOUR_HP_HZ, SM_P_CH_CONTOUR_LP_HZ, SM_P_CH_SCULPT_HZ, SM_P_CH_SCULPT_DB, /* sculpt EQ profile 5 */
+  SM_P_CH_DRIVE,       /* channel input drive 0..1 */
+  SM_P_FILTER_LP_HZ,   /* per shared filter: extra low-pass stage (>= 19.5 kHz off) */
+  SM_P_FILTER_LFO_DEPTH, SM_P_FILTER_LFO_HZ, /* per shared filter LFO on the cut-off */
   SM_P_COUNT
 };
 #define SM_FLAG_QUANTIZE 1u

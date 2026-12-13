@@ -195,6 +195,35 @@ TEST(sound_color_fx_fader_curves_crunch) {
   CHECK(crunch > -25, "crunch residual %.1f dB", crunch);
 }
 
+TEST(eq_variants_sculpt_drive_filter_lp_lfo) {
+  // four-band variant 3: HI-MID centred at 1.8 kHz with a −30 dB floor
+  const double hm = measureTone(1800, {param(Param::EqProfile, 0, 3), param(Param::ChEqHiMidDb, 0, -30)});
+  const double hmOld = measureTone(1100, {param(Param::EqProfile, 0, 3), param(Param::ChEqHiMidDb, 0, -30)});
+  CHECK(hm < -20 && hm < hmOld - 3, "variant 3 HI-MID cut at 1.8 kHz %.1f dB (1.1 kHz %.1f dB)", hm, hmOld);
+  // sculpt profile 5: contour HPF at 1 kHz cuts 100 Hz; swept bell +8 dB at 2 kHz
+  const double hp = measureTone(100, {param(Param::EqProfile, 0, 5), param(Param::ChContourHpHz, 0, 1000)});
+  const double bell = measureTone(2000, {param(Param::EqProfile, 0, 5), param(Param::ChSculptHz, 0, 2000), param(Param::ChSculptDb, 0, 8)});
+  const double flat = measureTone(2000, {param(Param::EqProfile, 0, 5)});
+  CHECK(hp < -15 && std::fabs(bell - 8) < 1.0 && std::fabs(flat) < 0.5, "sculpt HPF 100 Hz %.1f dB, bell %.2f dB, flat %.2f dB", hp, bell, flat);
+  // DRIVE saturates
+  const auto clean = renderTone(1000, {});
+  const double drv = residualDb(renderTone(1000, {param(Param::ChDrive, 0, 1.0)}), clean);
+  CHECK(drv > -25, "drive residual %.1f dB", drv);
+  // shared filter: HPF wide open + extra LPF at 500 Hz cuts 5 kHz
+  const double lp = measureTone(5000, {param(Param::ChFilterAssign, 0, 1), param(Param::FilterMask, 0, 4), param(Param::FilterCutoffHz, 0, 20),
+                                        param(Param::FilterLpHz, 0, 500)});
+  CHECK(lp < -20, "filter LP stage at 5 kHz %.1f dB", lp);
+  // LFO on the cut-off: level of a 1 kHz tone through a 1 kHz LPF swings over time
+  const auto mod = renderTone(1000, {param(Param::ChFilterAssign, 0, 1), param(Param::FilterMask, 0, 1), param(Param::FilterCutoffHz, 0, 1000),
+                                     param(Param::FilterLfoDepth, 0, 1.0), param(Param::FilterLfoHz, 0, 4.0)});
+  double lo = 1e9, hi = 0;
+  for (size_t w = 4800; w + 2400 <= mod.size() / 2; w += 2400) {
+    double e = 0; for (size_t i = w; i < w + 2400; ++i) e += mod[i * 2] * mod[i * 2];
+    lo = std::min(lo, e); hi = std::max(hi, e);
+  }
+  CHECK(10 * std::log10(hi / (lo + 1e-12)) > 6, "LFO swing %.1f dB", 10 * std::log10(hi / (lo + 1e-12)));
+}
+
 TEST(shared_filter_lowpass_highpass) {
   auto lp = [](double hz) {
     return measureTone(hz, {param(Param::ChFilterAssign, 0, 1), param(Param::FilterMask, 0, 1),

@@ -71,6 +71,15 @@ struct DenormalGuard {
 
 constexpr double kLoHz = 180.0, kLoMidHz = 350.0, kHiMidHz = 1100.0, kHiHz = 3000.0;
 constexpr double kMidQ = 0.9;
+// Four-band isolator variants: LO/HI crossovers, LO-MID/HI-MID peak centres and the mid cut/boost range.
+struct Band4 { double lo, lm, hm, hi, midMin, midMax; };
+constexpr Band4 kBand4[3] = {
+  {180.0, 350.0, 1100.0, 3000.0, -27.0, 10.0},   // profile 0
+  {220.0, 320.0, 1800.0, 2400.0, -30.0, 6.0},    // profile 3
+  {200.0, 400.0, 1200.0, 3000.0, -26.0, 6.0},    // profile 4
+};
+inline bool isFourBand(int p) { return p == 0 || p == 3 || p == 4; }
+inline const Band4& band4(int p) { return kBand4[p == 3 ? 1 : p == 4 ? 2 : 0]; }
 // generic three-band profiles (functional approximations, no hardware claimed)
 constexpr double kIso3LoHz = 300.0, kIso3HiHz = 4000.0;
 constexpr double kClassicLoHz = 100.0, kClassicMidHz = 1000.0, kClassicHiHz = 10000.0;
@@ -121,6 +130,11 @@ Engine::Engine(const EngineConfig& cfg)
     ch.shelfLo.setIdentity(); ch.shelfHi.setIdentity();
     for (auto& m : ch.midDb) { m.setTimeConstant(0.02, tickRate); m.reset(0.0); }
     ch.color.setTimeConstant(0.015, tickRate); ch.color.reset(0.0);
+    ch.contourHp.setTimeConstant(0.015, tickRate); ch.contourHp.reset(std::log(20.0));
+    ch.contourLp.setTimeConstant(0.015, tickRate); ch.contourLp.reset(std::log(20000.0));
+    ch.sculptHz.setTimeConstant(0.015, tickRate); ch.sculptHz.reset(std::log(1000.0));
+    ch.sculptDb.setTimeConstant(0.015, tickRate); ch.sculptDb.reset(0.0);
+    ch.drive.setTimeConstant(0.01, tickRate); ch.drive.reset(0.0);
     for (int s = 0; s < 2; ++s) {
       ch.loLP[s].setLowpass(fs_, kLoHz, kButterQ); ch.loHP[s].setHighpass(fs_, kLoHz, kButterQ);
       ch.hiLP[s].setLowpass(fs_, kHiHz, kButterQ); ch.hiHP[s].setHighpass(fs_, kHiHz, kButterQ);
@@ -133,6 +147,7 @@ Engine::Engine(const EngineConfig& cfg)
   for (auto& f : filters_) {
     f.cutoff.setTimeConstant(0.015, tickRate); f.cutoff.reset(std::log(1000.0));
     f.res.setTimeConstant(0.015, tickRate); f.res.reset(0.2);
+    f.lpCut.setTimeConstant(0.015, tickRate); f.lpCut.reset(std::log(20000.0));
   }
   colorRes_.setTimeConstant(0.015, tickRate); colorRes_.reset(0.3);
   xfPos_.setTimeConstant(0.003, fs_); xfPos_.reset(0.0);
@@ -328,10 +343,19 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::ChEqLoDb: ch_[t].loGain.target = killGain(v); break;
       case Param::ChEqHiDb: ch_[t].hiGain.target = killGain(v); break;
       case Param::ChEqLoMidDb:  // four-band: LO-MID peak; three-band profiles: MID
-        ch_[t].midDb[0].target = std::clamp(v, eqProfile_ == 2 ? -26.0 : -27.0, eqProfile_ == 0 ? 10.0 : 6.0);
+        ch_[t].midDb[0].target = isFourBand(eqProfile_) ? std::clamp(v, band4(eqProfile_).midMin, band4(eqProfile_).midMax)
+                                                        : std::clamp(v, eqProfile_ == 2 ? -26.0 : -27.0, 6.0);
         ch_[t].midGain.target = killGain(v);
         break;
-      case Param::ChEqHiMidDb: ch_[t].midDb[1].target = std::clamp(v, -27.0, 10.0); break;
+      case Param::ChEqHiMidDb: ch_[t].midDb[1].target = std::clamp(v, band4(eqProfile_).midMin, band4(eqProfile_).midMax); break;
+      case Param::ChContourHpHz: ch_[t].contourHp.target = std::log(std::clamp(v, 20.0, 2000.0)); break;
+      case Param::ChContourLpHz: ch_[t].contourLp.target = std::log(std::clamp(v, 200.0, 20000.0)); break;
+      case Param::ChSculptHz: ch_[t].sculptHz.target = std::log(std::clamp(v, 50.0, 8000.0)); break;
+      case Param::ChSculptDb: ch_[t].sculptDb.target = std::clamp(v, -20.0, 8.0); break;
+      case Param::ChDrive: ch_[t].drive.target = std::clamp(v, 0.0, 1.0); break;
+      case Param::FilterLpHz: filters_[t].lpCut.target = std::log(std::clamp(v, 200.0, 20000.0)); break;
+      case Param::FilterLfoDepth: filters_[t].lfoDepth = std::clamp(v, 0.0, 1.0); break;
+      case Param::FilterLfoHz: filters_[t].lfoHz = std::clamp(v, 0.02, 20.0); break;
       case Param::ChFader: ch_[t].fader.target = std::clamp(v, 0.0, 1.0); break;
       case Param::ChCue: ch_[t].cue = v > 0.5; break;
       case Param::ChFilterAssign: ch_[t].filterAssign = std::clamp(int(v), 0, kNumFilters); break;
@@ -352,7 +376,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::OutputMode: outputMode_ = OutputMode(std::clamp(int(v), 0, 3)); break;
       case Param::PreviewDb: previewGain_.target = dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
       case Param::PreviewRoute: previewRoute_ = v > 0.5 ? 1 : 0; break;
-      case Param::EqProfile: eqProfile_ = std::clamp(int(v), 0, 2); break;
+      case Param::EqProfile: eqProfile_ = std::clamp(int(v), 0, 5); break;
       default: break;
     }
     ack(c.id, okStatus, 0);
@@ -654,7 +678,7 @@ static void keylockTrack(Keylock& k, const Deck& d, double step, double fs) {
 void Engine::configureProfile(int p) {
   for (int c = 0; c < kMaxDecks; ++c) {
     auto& ch = ch_[c];
-    const double fl = p == 1 ? kIso3LoHz : kLoHz, fh = p == 1 ? kIso3HiHz : kHiHz;
+    const double fl = p == 1 ? kIso3LoHz : isFourBand(p) ? band4(p).lo : kLoHz, fh = p == 1 ? kIso3HiHz : isFourBand(p) ? band4(p).hi : kHiHz;
     for (int s2 = 0; s2 < 2; ++s2) {
       ch.loLP[s2].setLowpass(fs_, fl, kButterQ); ch.loHP[s2].setHighpass(fs_, fl, kButterQ);
       ch.hiLP[s2].setLowpass(fs_, fh, kButterQ); ch.hiHP[s2].setHighpass(fs_, fh, kButterQ);
@@ -663,7 +687,8 @@ void Engine::configureProfile(int p) {
     ch.mid[0].reset(); ch.mid[1].reset(); ch.shelfLo.reset(); ch.shelfHi.reset();
     ch.midApplied[0] = ch.midApplied[1] = 1e9;
     ch.shelfApplied[0] = ch.shelfApplied[1] = 1e9;
-    if (p != 0) ch.mid[1].setIdentity();
+    for (double& a : ch.sculptApplied) a = 1e9;
+    if (!isFourBand(p)) ch.mid[1].setIdentity();
   }
   eqProfileApplied_ = p;
 }
@@ -696,14 +721,22 @@ void Engine::controlTick() {
   if (eqProfile_ != eqProfileApplied_) configureProfile(eqProfile_);
   for (int c = 0; c < cfg_.activeDecks; ++c) {
     auto& ch = ch_[c];
-    if (eqProfileApplied_ == 0) {
+    ch.drive.tick();
+    if (isFourBand(eqProfileApplied_)) {
+      const Band4& bd = band4(eqProfileApplied_);
       for (int b = 0; b < 2; ++b) {
         const double db = ch.midDb[b].tick();
         if (db != ch.midApplied[b]) {
-          ch.mid[b].setPeaking(fs_, b == 0 ? kLoMidHz : kHiMidHz, kMidQ, db);
+          ch.mid[b].setPeaking(fs_, b == 0 ? bd.lm : bd.hm, kMidQ, db);
           ch.midApplied[b] = db;
         }
       }
+    } else if (eqProfileApplied_ == 5) {
+      // sculpt: low-Q contour HPF and LPF (cut only) and a wide swept bell (−20…+8 dB)
+      const double hp = ch.contourHp.tick(), lp = ch.contourLp.tick(), fz = ch.sculptHz.tick(), db = ch.sculptDb.tick();
+      if (hp != ch.sculptApplied[0]) { ch.loHP[0].setHighpass(fs_, std::exp(hp), 0.55); ch.sculptApplied[0] = hp; }
+      if (lp != ch.sculptApplied[1]) { ch.hiLP[0].setLowpass(fs_, std::exp(lp), 0.55); ch.sculptApplied[1] = lp; }
+      if (fz != ch.sculptApplied[2] || db != ch.sculptApplied[3]) { ch.mid[0].setPeaking(fs_, std::exp(fz), 0.6, db); ch.sculptApplied[2] = fz; ch.sculptApplied[3] = db; }
     } else if (eqProfileApplied_ == 2) {
       // classic shelving EQ: LO/HI controls drive shelves (−26..+6 dB), LO-MID drives the 1 kHz peak
       const double lo = std::clamp(20.0 * std::log10(std::max(ch.loGain.target, 1e-6)), -26.0, 6.0);
@@ -766,7 +799,19 @@ void Engine::controlTick() {
   }
   for (int f = 0; f < kNumFilters; ++f) {
     auto& fr = filters_[f];
-    const double cut = std::exp(fr.cutoff.tick());
+    double lcut = fr.cutoff.tick();
+    if (fr.lfoDepth > 0.0) {  // LFO: ±3 octaves at full depth, sine, phase advanced per control tick
+      fr.lfoPhase += 2.0 * dsp::kPi * fr.lfoHz * double(kControlTick) / fs_;
+      if (fr.lfoPhase > 2.0 * dsp::kPi) fr.lfoPhase -= 2.0 * dsp::kPi;
+      lcut = std::clamp(lcut + fr.lfoDepth * std::log(8.0) * std::sin(fr.lfoPhase), std::log(20.0), std::log(20000.0));
+    }
+    const double cut = std::exp(lcut);
+    const double lpl = fr.lpCut.tick();
+    if (lpl != fr.appliedLp) {
+      fr.lpOn = std::exp(lpl) < 19500.0;
+      for (int c = 0; c < kMaxDecks; ++c) ch_[c].svfLp[f].set(fs_, std::exp(lpl), 0.707);
+      fr.appliedLp = lpl;
+    }
     const double res = fr.res.tick();
     if (cut != fr.appliedCut || res != fr.appliedRes) {
       const double q = 0.5 + res * res * 9.5;  // 0.5 .. 10
@@ -986,11 +1031,15 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       const DeckRt& d = decks_[c];
       const double trim = ch.trim.tick(), fader = ch.fader.tick();
       const double lo = ch.loGain.tick(), hi = ch.hiGain.tick(), md = ch.midGain.tick();
+      const double drv = ch.drive.value;
       if (!d.pcm) continue;
       double s[2] = {d.buf[f * 2], d.buf[f * 2 + 1]};
       for (int k = 0; k < 2; ++k) {
         double x = s[k] * trim;
-        if (eqProfileApplied_ == 0) {
+        if (drv > 0.001) { const double dg = 1.0 + 15.0 * drv; x = std::tanh(dg * x) / std::tanh(dg); }  // input DRIVE
+        if (eqProfileApplied_ == 5) {
+          x = ch.mid[0].process(k, ch.hiLP[0].process(k, ch.loHP[0].process(k, x)));
+        } else if (isFourBand(eqProfileApplied_)) {
           // four-band: LO isolator (LR4 180 Hz), LO-MID/HI-MID peaks, HI isolator (LR4 3 kHz)
           const double l1 = ch.loLP[1].process(k, ch.loLP[0].process(k, x));
           const double h1 = ch.loHP[1].process(k, ch.loHP[0].process(k, x));
@@ -1019,6 +1068,7 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
               x = std::tanh(dr * x) / std::sqrt(dr);
             }
             x = ch.svf[fi].process(k, x, filters_[fi].mask);
+            if (filters_[fi].lpOn) x = ch.svfLp[fi].process(k, x, 1);
           }
         }
         if (ch.colorOn) {
