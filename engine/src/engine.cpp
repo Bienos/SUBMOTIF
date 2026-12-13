@@ -168,6 +168,7 @@ Engine::Engine(const EngineConfig& cfg)
   }
   masterColor_.setTimeConstant(0.015, tickRate); masterColor_.reset(0.0);
   boothGain_.setTimeConstant(0.005, fs_); boothGain_.reset(1.0);
+  masterBal_.setTimeConstant(0.01, fs_); masterBal_.reset(0.0);
   meterDecay_ = std::pow(10.0, -1.0 / (1.5 * fs_));  // 20 dB per 1.5 s
   const int declick = std::clamp(int(cfg_.declickSeconds * fs_), 1, 4096);
   for (int i = 0; i < cfg_.activeDecks; ++i) decks_[i].kl = new Keylock(fs_, declick);
@@ -420,6 +421,8 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::MasterColor: masterColor_.target = std::clamp(v, -1.0, 1.0); break;
       case Param::BoothDb: boothGain_.target = v <= -59.9 ? 0.0 : dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
       case Param::BoothMono: boothMono_ = v > 0.5; break;
+      case Param::MasterCue: masterCue_ = v > 0.5; break;
+      case Param::MasterBalance: masterBal_.target = std::clamp(v, -1.0, 1.0); break;
       case Param::BoothEqHiDb: boothEqDb_[1] = std::clamp(v, -12.0, 10.0); break;
       case Param::BoothEqLoDb: boothEqDb_[0] = std::clamp(v, -12.0, 10.0); break;
       case Param::DeckKeyShift: decks_[t].keyShift = std::clamp(std::round(v), -12.0, 12.0); break;
@@ -1288,8 +1291,9 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       recordTap_[(offset + f) * 2] = float(mL);
       recordTap_[(offset + f) * 2 + 1] = float(mR);
     }
-    const double mg = masterGain_.tick();
-    const double oL = mL * mg, oR = mR * mg;
+    if (masterCue_) { cL += mL; cR += mR; }  // master channel CUE (pre master level)
+    const double mg = masterGain_.tick(), bal = masterBal_.tick();
+    const double oL = mL * mg * std::min(1.0, 1.0 - bal), oR = mR * mg * std::min(1.0, 1.0 + bal);
     const double bg = boothGain_.tick();  // booth: own level and EQ, fed before the master level
     double bL = mL * bg, bR = mR * bg;
     if (boothMono_) { const double mo = 0.5 * (bL + bR); bL = bR = mo; }

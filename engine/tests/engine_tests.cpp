@@ -366,8 +366,8 @@ TEST(ae09_offline_reproducible_across_block_sizes) {
 TEST(routing_cue_independent_of_master_and_record) {
   EngineConfig c; c.outputChannels = 4; c.activeDecks = 2;
   std::unique_ptr<Engine> e(new Engine(c));
-  e->send(load(0, sine(440, 2)));
-  e->send(load(1, sine(1000, 2)));
+  e->send(load(0, sine(440, 4)));
+  e->send(load(1, sine(1000, 4)));
   e->send(param(Param::ChFader, 0, 0.0));
   e->send(param(Param::ChCue, 0, 1));
   e->send(param(Param::ChFader, 1, 1.0));
@@ -395,6 +395,13 @@ TEST(routing_cue_independent_of_master_and_record) {
   e->process(out.data(), 48000);
   CHECK(power(out.data() + 2, 4, 440) > 0.1 && power(out.data() + 2, 4, 1000) < 1e-3, "split: cue not alone on the left");
   CHECK(power(out.data() + 3, 4, 1000) > 0.1 && power(out.data() + 3, 4, 440) < 1e-3, "split: master not alone on the right");
+  // master CUE adds the master mix to the cue bus; BALANCE hard right silences the left master output
+  e->send(param(Param::OutputMode, 0, 0));
+  e->send(param(Param::MasterCue, 0, 1));
+  e->send(param(Param::MasterBalance, 0, 1.0));
+  e->process(out.data(), 48000);
+  CHECK(power(out.data() + 2, 4, 1000) > 0.1, "master cue: master missing from the cue bus");
+  CHECK(power(out.data(), 4, 1000) < 1e-3 && power(out.data() + 1, 4, 1000) > 0.1, "balance hard right");
 }
 
 TEST(stereo_split_mono_is_explicit) {

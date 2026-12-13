@@ -102,6 +102,8 @@ pub mod param {
     pub const DECK_BRAKE_S: u16 = 62;
     pub const BEAT_FX_BPM: u16 = 63;
     pub const BOOTH_MONO: u16 = 64;
+    pub const MASTER_CUE: u16 = 65;
+    pub const MASTER_BALANCE: u16 = 66;
 }
 
 fn err_string(buf: &[c_char]) -> String {
