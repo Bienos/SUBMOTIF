@@ -48,6 +48,10 @@ pub struct Estimate {
     pub alignment_p95_ms: Option<f64>,
     pub low_clash: Option<f64>,
     pub energy_step_db: Option<f64>,
+    /// computational models (models.rs); None = analysis v2 data unavailable
+    pub masking: Option<crate::models::MaskingReport>,
+    pub groove: Option<crate::models::GrooveReport>,
+    pub anticipation: Option<crate::models::AnticipationReport>,
     pub score: f64,
     pub worst: f64,
 }
@@ -140,11 +144,18 @@ pub fn estimate(a: &TrackModel, b: &TrackModel, j: &Junction, rate_a: f64, rate_
         let xb = match lb { "intro" | "texture" => 0.0, "stable_groove" => 0.4, "core" => 0.6, _ => 1.0 };
         fam.push(("structure".into(), (xa + xb) / 2.0));
     } else { missing.push("structure".into()); }
+    // psychoacoustic masking / frequency compatibility, groove compatibility, anticipation
+    let masking = crate::models::overlap_masking(a, b, j);
+    match &masking { Some(m) => fam.push(("masking".into(), m.risk)), None => missing.push("masking".into()) }
+    let groove = crate::models::groove_fit(a, b, j);
+    match &groove { Some(g) => fam.push(("groove".into(), g.risk)), None => missing.push("groove".into()) }
+    let anticipation = crate::models::anticipation(a, b, j);
+    match &anticipation { Some(x) => fam.push(("anticipation".into(), x.risk)), None => missing.push("anticipation".into()) }
     let mean = fam.iter().map(|f| f.1).sum::<f64>() / fam.len().max(1) as f64;
     let worst = fam.iter().map(|f| f.1).fold(0.0, f64::max);
     Estimate {
         families: fam, missing, key_relation: rel, rate_in, pitch_shift_semitones: 12.0 * rate_in.log2(), alignment_p95_ms: align,
-        low_clash, energy_step_db: step, score: 1.0 - (0.8 * mean + 0.2 * worst), worst,
+        low_clash, energy_step_db: step, masking, groove, anticipation, score: 1.0 - (0.8 * mean + 0.2 * worst), worst,
     }
 }
 

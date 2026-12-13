@@ -219,7 +219,10 @@ fn store_plan(app: &App, project_id: String, base_rev: String, brief: Brief, res
 async fn generate_set(app: State<'_, App>, project_id: String, base_rev: String, brief: Brief, journey: Option<String>) -> R<PlanView> {
     let db = app.db.clone();
     let mut brief = brief;
-    if let Some(j) = journey { brief.energy_corridor = planner::journey_preset(&j); }
+    if let Some(j) = journey {
+        brief.energy_corridor = planner::journey_preset(&j);
+        if brief.novelty_target.is_none() { brief.novelty_target = planner::journey_novelty(&j); }
+    }
     brief.beam_width = brief.beam_width.clamp(1, 128);
     brief.alternatives = brief.alternatives.clamp(1, 5);
     brief.time_budget_ms = brief.time_budget_ms.min(30000);

@@ -2,6 +2,7 @@
 // These are synthetic signals, not music evidence: they test extraction, not taste.
 // Usage: sm_fixture <out.wav> [--bpm 128] [--rate 44100] [--offset-ms 0] [--root 9]
 //                   [--minor 1] [--layout intro:16,groove:32,breakdown:16,groove:24,outro:16] [--seed 1]
+//                   [--style full|perc]   perc = kick-less percussion/texture tool (odd-16th shaker, rim, pads)
 // Writes <out.wav> (24-bit) and <out.wav>.truth.json.
 #include <cmath>
 #include <cstdio>
@@ -19,6 +20,7 @@ int main(int argc, char** argv) {
   if (argc < 2) { std::fprintf(stderr, "usage: sm_fixture out.wav [options]\n"); return 64; }
   double bpm = 128, offsetMs = 0;
   int rate = 44100, root = 9, minor = 1, seed = 1;
+  std::string style = "full";
   std::string layout = "intro:16,groove:32,breakdown:16,groove:24,outro:16";
   for (int i = 2; i + 1 < argc; i += 2) {
     std::string k = argv[i];
@@ -29,6 +31,7 @@ int main(int argc, char** argv) {
     else if (k == "--minor") minor = std::atoi(argv[i + 1]);
     else if (k == "--layout") layout = argv[i + 1];
     else if (k == "--seed") seed = std::atoi(argv[i + 1]);
+    else if (k == "--style") style = argv[i + 1];
   }
   std::vector<Section> secs;
   for (size_t p = 0; p < layout.size();) {
@@ -123,8 +126,16 @@ int main(int argc, char** argv) {
     for (int b = 0; b < s.bars; ++b, ++bar) {
       for (int beat = 0; beat < 4; ++beat) {
         const double at = off + (bar * 4 + beat) * spb;  // absolute, no accumulation
-        const bool kick = s.kind != "breakdown";
-        const bool full = s.kind == "groove";
+        const bool perc = style == "perc";
+        const bool kick = s.kind != "breakdown" && !perc;
+        const bool full = s.kind == "groove" && !perc;
+        if (perc) {  // percussion/texture tool: shaker on odd 16ths, rim on the 3rd 16th, no low end
+          addHat(at, 0.22f, 0.0f);  // on-beat tick: real tools usually carry one (lets the grid lock to quarters)
+          for (int sx = 1; sx < 4; sx += 2) addHat(at + sx * spb / 4, s.kind == "groove" ? 0.10f : 0.06f, sx == 1 ? 0.4f : -0.4f);
+          if (s.kind == "groove" && beat % 2 == 1) addHat(at + spb / 2, 0.12f, 0.0f);
+          if (beat == 0 && bar % 4 == 0) addPad(at, 4 * 4 * spb, 0.07f);
+          continue;
+        }
         if (kick) addKick(at, 0.8f);
         addHat(at + spb / 2, s.kind == "breakdown" ? 0.08f : 0.18f, (beat % 2) ? 0.3f : -0.3f);
         if (full && (beat == 1 || beat == 3)) addClap(at, 0.25f);

@@ -4,9 +4,10 @@ import { listen } from "@tauri-apps/api/event";
 import { api, Brief, Candidate, Crate, errText, fmtTime, PlanView, Preview, ProjectInfo, ProjectView, Proposal, RECIPE_NAMES, TrackSummary } from "../api";
 import { useApp } from "../ctx";
 import { Timeline } from "../components/Timeline";
+import { DevelopmentChart } from "../components/DevelopmentChart";
 import { PreviewPanel } from "./Lab";
 
-const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["open", "Open (no energy goal)"]];
+const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["open", "Open (no energy goal)"]];
 
 export default function SetScreen() {
   const { notify } = useApp();
@@ -173,6 +174,7 @@ function Project({ id }: { id: string }) {
         </div>
         {candidate && <>
           <Timeline label="Proposed set timeline" schedule={candidate.schedule} titles={candTitle} />
+          {candidate.development && <DevelopmentChart dev={candidate.development} titles={candidate.steps.map((s) => s.title)} />}
           <ol style={{ margin: "8px 0", paddingLeft: 20 }}>
             {candidate.steps.map((s, i) => <li key={i}>{fmtTime(s.start_s)} <b>{s.title}</b> {s.junction ? <span className="text2">— {RECIPE_NAMES[s.junction.recipe]} {s.junction.overlap_bars} bars, est. {s.estimate?.score.toFixed(2)}</span> : <span className="text2">— opens</span>} <span className="muted num">({((s.rate - 1) * 100).toFixed(1)}%)</span></li>)}
           </ol>

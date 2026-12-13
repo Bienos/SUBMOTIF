@@ -31,4 +31,4 @@ Explicit taste profile (ADR-049; play length addresses the short-play tendency s
 Phase 09: SBOM/licence review (tools/sbom.py), audits, security tests (host/tests/security.rs), path guard,
 sidecar packaging, .deb install/smoke/uninstall (ADR-050, PHASE09). Release level: qualified local beta.
 Next: owner/hardware-dependent blockers in COMMERCIAL/RELEASE_READINESS.md; package with
-`cd apps/desktop && npx tauri build --bundles deb` (stages the analyser sidecar automatically).
+`cd apps/desktop && npx tauri build --bundles deb` (build.rs stages the analyser sidecar).

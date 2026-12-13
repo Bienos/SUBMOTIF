@@ -34,7 +34,11 @@ export interface Filter { bpm_min?: number; bpm_max?: number; target_bpm?: numbe
 
 export interface Issue { severity: string; code: string; message: string }
 export interface Junction { recipe: Recipe; exit_bar: number; entry_bar: number; overlap_bars: number }
-export interface Estimate { families: [string, number][]; missing: string[]; key_relation: KeyRelation; rate_in: number; pitch_shift_semitones: number; alignment_p95_ms: number | null; low_clash: number | null; energy_step_db: number | null; score: number; worst: number }
+export interface Estimate { families: [string, number][]; missing: string[]; key_relation: KeyRelation; rate_in: number; pitch_shift_semitones: number; alignment_p95_ms: number | null; low_clash: number | null; energy_step_db: number | null; score: number; worst: number;
+  masking: { mutual_masking: number; collision: number; risk: number } | null;
+  groove: { pulse_agreement: number; high_collision: number; combined_density: number; risk: number } | null;
+  anticipation: { phrase_fit: number; build_release: boolean; risk: number } | null }
+export interface Development { novelty: (number | null)[]; familiarity: (number | null)[]; tension: (number | null)[]; notes: string[] }
 export interface Proposal { junction: Junction; rate_out: number; rate_in: number; estimate: Estimate; issues: Issue[] }
 export interface Metrics { peak_dbfs: number; clipped_samples: number; nonfinite_samples: number; bar_rms_db: number[]; bar_low_db: number[]; overlap_bars: [number, number]; max_bar_step_db: number; loudness_change_db: number; low_excess_db: number; dip_db: number; stereo_correlation: number; alignment_p95_ms: number | null; gates: Issue[]; status: string }
 export interface DeckSegment { id: string; deck: number; asset_id: string; source_start: number; source_end: number; source_rate: number; out_start: number; out_end: number; rate: number }
@@ -48,7 +52,7 @@ export interface Brief {
   beam_width: number; alternatives: number; min_play_bars: number; time_budget_ms: number; project_rate: number;
 }
 export interface Step { asset_id: string; title: string; entry_bar: number; junction: Junction | null; estimate: Estimate | null; rate: number; start_s: number }
-export interface Candidate { id: string; status: string; steps: Step[]; duration_s: number; master_bpm: number; transition_mean: number; worst_transition: number; journey_penalty: number; score: number; schedule: Schedule; issues: Issue[] }
+export interface Candidate { id: string; status: string; steps: Step[]; duration_s: number; master_bpm: number; transition_mean: number; worst_transition: number; journey_penalty: number; score: number; schedule: Schedule; issues: Issue[]; development: Development }
 export interface PlanResult { status: string; candidates: Candidate[]; expanded_states: number; elapsed_ms: number; planner: string; diagnostics: string[] }
 export type Leaning = "prefer" | "neutral" | "avoid";
 export interface Profile { version: number; updated_at: string; neutral: boolean; favourites: string[]; avoid: string[]; recipes: [Recipe, Leaning][]; play_length: "short" | "medium" | "long" }
@@ -140,5 +144,9 @@ export const fmtTime = (s: number | null | undefined) => {
   const t = Math.max(0, s);
   const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = Math.floor(t % 60);
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
+};
+export const FAMILY_NAMES: Record<string, string> = {
+  timing: "Beat alignment", bass: "Low-end overlap", tonal: "Key relation", stretch: "Tempo change", energy_step: "Level step",
+  structure: "Section fit", masking: "Masking / frequency clash", groove: "Groove fit", anticipation: "Phrase expectation",
 };
 export const RECIPE_NAMES: Record<Recipe, string> = { blend: "Extended blend", bass_swap: "Bass exchange", percussion_first: "Percussion first", filter_out: "Filter-assisted", breakdown: "Breakdown handover" };

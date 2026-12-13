@@ -56,6 +56,19 @@ fn set_maker_end_to_end() {
     let props = transitions::propose(&a, &b, &transitions::ProposeOptions::default());
     assert!(!props.is_empty());
     assert!(props.iter().all(|p| p.issues.is_empty()));
+    for p in props.iter().take(8) {
+        eprintln!("  {:?} {}+{} ov{} score {:.3} {}", p.junction.recipe, p.junction.exit_bar, p.junction.entry_bar, p.junction.overlap_bars, p.estimate.score,
+            p.estimate.families.iter().map(|(k, v)| format!("{k}={v:.2}")).collect::<Vec<_>>().join(" "));
+    }
+    // analysis v2 models are present for every proposal
+    assert!(props.iter().all(|p| p.estimate.masking.is_some() && p.estimate.groove.is_some() && p.estimate.anticipation.is_some()));
+    // full-groove-on-full-groove overlap: keeping both low ends (blend) must read as more masking than a bass swap
+    let core = |r| transitions::Junction { recipe: r, exit_bar: 24, entry_bar: 16, overlap_bars: 16 };
+    let m = |r| submotif_host::models::overlap_masking(&a, &b, &core(r)).unwrap();
+    for r in [transitions::Recipe::Blend, transitions::Recipe::BassSwap, transitions::Recipe::PercussionFirst, transitions::Recipe::FilterOut, transitions::Recipe::Breakdown] {
+        let x = m(r); eprintln!("  core/core {:?}: masking {:.3} collision {:.3} risk {:.3}", r, x.mutual_masking, x.collision, x.risk);
+    }
+    assert!(m(transitions::Recipe::Blend).collision > m(transitions::Recipe::BassSwap).collision);
     let far = transitions::propose(&a, &by("Far"), &transitions::ProposeOptions::default());
     assert!(far.is_empty(), "19% tempo change must be rejected");
     let p = props.iter().find(|p| p.junction.recipe == transitions::Recipe::BassSwap).unwrap_or(&props[0]);
@@ -77,7 +90,7 @@ fn set_maker_end_to_end() {
     let brief = planner::Brief {
         duration_s: 540.0, tolerance_s: 45.0, pool: None, start: Some(a.id.clone()), end: Some(by("Epsilon").id.clone()), exclude: vec![],
         master_bpm: None, max_rate_change: 0.06, recipes: None, energy_corridor: planner::journey_preset("warm_up"), seed: 42,
-        beam_width: 24, alternatives: 3, min_play_bars: 32, time_budget_ms: 8000, project_rate: 48000, favourites: vec![], preferred_recipes: vec![],
+        beam_width: 24, alternatives: 3, min_play_bars: 32, time_budget_ms: 8000, project_rate: 48000, favourites: vec![], preferred_recipes: vec![], novelty_target: None,
     };
     let t = std::time::Instant::now();
     let r = planner::plan(&models, &brief).unwrap();

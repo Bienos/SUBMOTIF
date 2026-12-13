@@ -81,6 +81,9 @@ pub struct TrackModel {
     pub bars: Bars,
     /// None for tracks analysed before analysis v2 (re-analysis fills it).
     pub groove: Option<Groove>,
+    /// Track-relative tension proxy per bar (models::tension_curve), empty when unavailable.
+    #[serde(skip)]
+    pub tension: Vec<f64>,
     pub segments: Vec<Segment>,
     pub cues: Vec<CuePoint>,
     pub passages: Vec<Passage>,
@@ -123,7 +126,7 @@ impl TrackModel {
             kick_ratio: p["kick_ratio"].as_f64().unwrap_or(f64::NAN), foundation: p["roles"]["foundation"].as_f64().unwrap_or(f64::NAN),
             percussion: p["roles"]["percussion"].as_f64().unwrap_or(f64::NAN), texture: p["roles"]["texture"].as_f64().unwrap_or(f64::NAN),
         })).collect();
-        TrackModel {
+        let mut t = TrackModel {
             id: id.into(), sha256: sha.into(), title: title.into(), artist,
             sample_rate: s["decode"]["sample_rate"].as_f64().unwrap_or(0.0), frames: s["decode"]["frames"].as_f64().unwrap_or(0.0),
             grid_id: grid.map(|g| g.id.clone()), analysis_id: None,
@@ -135,8 +138,10 @@ impl TrackModel {
             key_confidence: s["key"]["confidence"].as_f64(), lufs: s["loudness"]["integrated_lufs"].as_f64(), true_peak_dbtp: s["loudness"]["true_peak_dbtp"].as_f64(),
             lra: s["loudness"]["lra_lu"].as_f64(), centroid_hz: s["spectral"]["centroid_hz"].as_f64(),
             low_share: s["spectral"]["low_share"].as_f64(), stereo_correlation: s["stereo"]["correlation"].as_f64(),
-            bars, groove, segments, cues, passages,
-        }
+            bars, groove, segments, cues, passages, tension: vec![],
+        };
+        t.tension = crate::models::tension_curve(&t).unwrap_or_default();
+        t
     }
 
     pub fn load(db: &Db, asset_id: &str) -> Result<TrackModel> {

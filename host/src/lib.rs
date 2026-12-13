@@ -9,6 +9,7 @@ mod ffi;
 pub mod library;
 pub mod live;
 pub mod midi;
+pub mod models;
 pub mod planner;
 pub mod profile;
 pub mod project;

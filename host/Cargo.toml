@@ -2,6 +2,8 @@
 name = "submotif_host"
 version = "0.1.0"
 edition = "2021"
+# exposes the freshly built analyser path to dependents (DEP_SUBMOTIF_ENGINE_ANALYZER)
+links = "submotif_engine"
 description = "SUBMOTIF host: engine bridge, library, analysis orchestration, planner, persistence"
 license = "UNLICENSED"
 publish = false

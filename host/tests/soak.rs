@@ -25,6 +25,9 @@ fn two_hour_set_soak() {
     let minutes: f64 = std::env::var("SUBMOTIF_SOAK_MINUTES").ok().and_then(|v| v.parse().ok()).unwrap_or(120.0);
     let n_tracks: usize = std::env::var("SUBMOTIF_SOAK_TRACKS").ok().and_then(|v| v.parse().ok()).unwrap_or(64);
     let dir = std::env::temp_dir().join(format!("submotif-soak-{}", submotif_host::util::new_id()));
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup { fn drop(&mut self) { std::fs::remove_dir_all(&self.0).ok(); } }  // also when the test fails
+    let _cleanup = Cleanup(dir.clone());
     let music = dir.join("music");
     std::fs::create_dir_all(&music).unwrap();
     let layouts = ["intro:16,groove:32,breakdown:16,groove:24,outro:16", "intro:16,groove:48,outro:16",
@@ -65,13 +68,16 @@ fn two_hour_set_soak() {
     let brief = planner::Brief {
         duration_s: minutes * 60.0, tolerance_s: 300.0, pool: None, start: None, end: None, exclude: vec![], master_bpm: None,
         max_rate_change: 0.06, recipes: None, energy_corridor: planner::journey_preset("wave"), seed: 7, beam_width: 24,
-        alternatives: 2, min_play_bars: 32, time_budget_ms: 30000, project_rate: 48000, favourites: vec![], preferred_recipes: vec![],
+        alternatives: 2, min_play_bars: 32, time_budget_ms: 30000, project_rate: 48000, favourites: vec![], preferred_recipes: vec![], novelty_target: None,
     };
     if std::env::var("SUBMOTIF_SOAK_PROBE").is_ok() {
-        for m in [10.0, 20.0, 30.0, 45.0, 60.0, 90.0, 120.0] {
+        for m in std::env::var("SUBMOTIF_SOAK_PROBE_MIN").ok().map(|v| v.split(',').filter_map(|x| x.parse().ok()).collect::<Vec<f64>>()).unwrap_or(vec![10.0, 20.0, 30.0, 45.0, 60.0, 90.0, 120.0]) {
             let mut b = brief.clone(); b.duration_s = m * 60.0; b.tolerance_s = (m * 60.0 * 0.05).max(60.0);
             let r = planner::plan(&models, &b).unwrap();
             eprintln!("[probe] {m} min: {} cands {} expanded {} {} ms tracks {:?}", r.status, r.candidates.len(), r.expanded_states, r.elapsed_ms, r.candidates.first().map(|c| c.steps.len()));
+            if let Some(c) = r.candidates.first() {
+                eprintln!("[probe]   steps (entry, exit, overlap, recipe): {:?}", c.steps.iter().map(|s| (s.entry_bar, s.junction.map(|j| (j.exit_bar, j.overlap_bars, j.recipe)))).collect::<Vec<_>>());
+            }
         }
     }
     let t2 = Instant::now();

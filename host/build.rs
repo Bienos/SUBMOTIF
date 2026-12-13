@@ -21,6 +21,8 @@ fn main() {
     }
     let exe = if target.contains("windows") { "submotif-analyze.exe" } else { "submotif-analyze" };
     println!("cargo:rustc-env=SUBMOTIF_ANALYZER_BUILD_PATH={}/bin/{}", dst.display(), exe);
+    // for the desktop crate's build script, which stages it as the Tauri sidecar
+    println!("cargo:analyzer={}/bin/{}", dst.display(), exe);
     println!("cargo:rerun-if-changed=../engine/src");
     println!("cargo:rerun-if-changed=../engine/include");
     println!("cargo:rerun-if-changed=../engine/analysis");

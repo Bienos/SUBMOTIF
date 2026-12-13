@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { api, errText, Preview, Proposal, Recipe, RECIPE_NAMES, TrackSummary } from "../api";
+import { api, errText, Preview, Proposal, Recipe, RECIPE_NAMES, FAMILY_NAMES, TrackSummary } from "../api";
 import { useApp, useTelemetry } from "../ctx";
 
 export default function Lab() {
@@ -58,7 +58,7 @@ export default function Lab() {
               <td>{RECIPE_NAMES[p.junction.recipe]}</td><td className="num">{p.junction.exit_bar + 1}</td><td className="num">{p.junction.entry_bar + 1}</td>
               <td className="num">{p.junction.overlap_bars} bars</td><td className="num">{((p.rate_in - 1) * 100).toFixed(1)}%</td>
               <td>{p.estimate.key_relation}</td><td className="num">{p.estimate.score.toFixed(2)}</td>
-              <td className="text2">{worst ? `${worst[0]} ${worst[1].toFixed(2)}` : "–"}</td>
+              <td className="text2">{worst ? `${FAMILY_NAMES[worst[0]] ?? worst[0]} ${worst[1].toFixed(2)}` : "–"}</td>
               <td>{r ? <StatusBadge s={r.metrics.status} /> : <span className="muted">click to render</span>}</td>
             </tr>;
           })}</tbody></table>}
@@ -114,8 +114,15 @@ export function PreviewPanel({ p, pv, from, to, master, setMaster }: { p: Propos
         <dt>Overlap</dt><dd className="num">{ov0.toFixed(1)}–{ov1.toFixed(1)} s</dd>
         <dt>Pitch change</dt><dd className="num">{p.estimate.pitch_shift_semitones.toFixed(2)} st (varispeed)</dd>
       </dl>
+      <h3>Musical models</h3>
+      <dl className="kv">
+        <dt>Frequency clash</dt><dd className="num">{p.estimate.masking ? `${(p.estimate.masking.collision * 100).toFixed(0)}% of energy in shared critical bands · ${(p.estimate.masking.mutual_masking * 100).toFixed(0)}% masked` : "unknown (re-analyse)"}</dd>
+        <dt>Groove</dt><dd className="num">{p.estimate.groove ? `pulse agreement ${p.estimate.groove.pulse_agreement.toFixed(2)} · hats on same steps ${(p.estimate.groove.high_collision * 100).toFixed(0)}% · ${p.estimate.groove.combined_density.toFixed(1)} onsets/beat` : "unknown (re-analyse)"}</dd>
+        <dt>Expectation</dt><dd className="num">{p.estimate.anticipation ? `phrase fit ${p.estimate.anticipation.phrase_fit.toFixed(2)}${p.estimate.anticipation.build_release ? " · build resolves into the incoming pulse" : ""}` : "unknown"}</dd>
+      </dl>
+      <p className="muted">Computational models from the analysed spectra and onset patterns (critical-band masking, groove, phrase expectation) — guides for listening, not perceptual measurements.</p>
       <h3>Estimated risk families</h3>
-      <dl className="kv">{p.estimate.families.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd className="num">{v.toFixed(2)}</dd></Fragment>)}
+      <dl className="kv">{p.estimate.families.map(([k, v]) => <Fragment key={k}><dt>{FAMILY_NAMES[k] ?? k}</dt><dd className="num">{v.toFixed(2)}</dd></Fragment>)}
         {p.estimate.missing.length > 0 && <><dt>unknown</dt><dd>{p.estimate.missing.join(", ")}</dd></>}</dl>
       <p className="muted">The automation (fader, EQ, filter moves) is generated per bar from the beat grids; musical judgement stays with you.</p>
     </div>

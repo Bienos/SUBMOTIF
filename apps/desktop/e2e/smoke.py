@@ -210,6 +210,11 @@ try:
     check("taste profile: avoided track and technique are not used, and this is reported",
           pv["profile"] and "filter_out" in pv["profile"]["avoided_recipes"] and ids["Zeta"] not in used and "filter_out" not in recs and pv["result"]["candidates"],
           f"profile v{pv['profile']['version']}, {len(pv['result']['candidates'])} options")
+    dev = pv["result"]["candidates"][0]["development"]
+    est = [s["estimate"] for s in pv["result"]["candidates"][0]["steps"] if s.get("estimate")]
+    check("musical models active (analysis v2 in the packaged analyser)",
+          all(x is not None for x in dev["tension"]) and all(e["masking"] and e["groove"] for e in est),
+          f"tension {[round(x, 2) for x in dev['tension']]}, novelty {[round(x, 2) if x is not None else None for x in dev['novelty']]}")
     shot("10-taste-profile")
     click("//section[@aria-label='Taste profile']//button[normalize-space()='Reset…']")
     click("//section[@aria-label='Taste profile']//button[normalize-space()='Delete']")
