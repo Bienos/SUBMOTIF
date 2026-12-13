@@ -94,6 +94,7 @@ pub fn registry() -> Vec<ControlDef> {
         c("key_shift", "Key shift", Channel, -12.0, 12.0, 0.0, "semitones", param::DECK_KEY_SHIFT),
         c("vinyl_start", "Vinyl start time", Channel, 0.0, 6.0, 0.0, "s", param::DECK_START_S),
         c("vinyl_brake", "Vinyl brake time", Channel, 0.0, 6.0, 0.0, "s", param::DECK_BRAKE_S),
+        c("beat_fx_bpm", "Beat FX tempo", Global, 0.0, 300.0, 0.0, "BPM (0 = auto from master deck)", param::BEAT_FX_BPM),
     ]
 }
 

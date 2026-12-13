@@ -77,7 +77,7 @@ export default function Booth() {
   };
   const mixer = mixerModel.startsWith("lic-") && LicMixer ? <Suspense fallback={null}><LicMixer model={mixerModel} n={nDecks} v={v} set={set} t={t} profile={profile} /></Suspense>
     : <MixerFace model={(MIXERS.some((m) => m.id === mixerModel) ? mixerModel : "sm-a4") as MixerModel} n={nDecks} v={v} set={set} t={t} profile={profile} profiles={info?.eq_profiles ?? []} deckColors={colors} />;
-  const deck = (i: number, compact?: boolean) => playerModel.startsWith("lic-") && LicPlayer ? <Suspense fallback={null}><LicPlayer model={playerModel} n={i} d={decks[i]} tr={tr} color={colors[i]} /></Suspense>
+  const deck = (i: number, compact?: boolean) => playerModel.startsWith("lic-") && LicPlayer ? <Suspense fallback={null}><LicPlayer model={playerModel} n={i} d={decks[i]} tr={tr} color={colors[i]} decks={decks} /></Suspense>
     : playerModel === "sm-tt" ? <TurntableFace n={i} d={decks[i]} tr={tr} color={colors[i]} compact={compact} />
     : <PlayerFace n={i} d={decks[i]} tr={tr} color={colors[i]} compact={compact} />;
   // Each unit keeps its natural proportions; the whole rig scales to the window like a photo of a real booth

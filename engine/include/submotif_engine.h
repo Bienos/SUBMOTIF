@@ -74,6 +74,7 @@ enum sm_param {
   SM_P_DECK_KEY_SHIFT, /* per deck key shift in semitones (-12..12) */
   SM_P_DECK_START_S, /* per deck vinyl start time s (0 = instant) */
   SM_P_DECK_BRAKE_S, /* per deck vinyl brake time s (0 = instant) */
+  SM_P_BEAT_FX_BPM, /* beat FX tempo: 0 = AUTO (master deck), > 0 = TAP/manual BPM */
   SM_P_COUNT
 };
 #define SM_FLAG_QUANTIZE 1u

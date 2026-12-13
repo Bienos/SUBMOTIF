@@ -100,6 +100,7 @@ pub mod param {
     pub const DECK_KEY_SHIFT: u16 = 60;
     pub const DECK_START_S: u16 = 61;
     pub const DECK_BRAKE_S: u16 = 62;
+    pub const BEAT_FX_BPM: u16 = 63;
 }
 
 fn err_string(buf: &[c_char]) -> String {

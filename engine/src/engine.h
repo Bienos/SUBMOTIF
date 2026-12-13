@@ -84,6 +84,7 @@ enum class Param : uint16_t {
   DeckKeyShift,  // per deck key shift in semitones (-12..12)
   DeckStartS,  // per deck vinyl start time s (0 = instant)
   DeckBrakeS,  // per deck vinyl brake time s (0 = instant)
+  BeatFxBpm,  // beat FX tempo: 0 = AUTO (master deck), > 0 = TAP/manual BPM
   Count
 };
 
@@ -310,7 +311,7 @@ class Engine {
   dsp::Smoother boothGain_;
   double boothEqDb_[2] = {0, 0}, boothApplied_[2] = {1e9, 1e9};
   dsp::Biquad boothLo_, boothHi_;
-  double fxBpm_ = 120.0;
+  double fxBpm_ = 120.0, fxManualBpm_ = 0.0;
   int previewRoute_ = 0;
 
   PcmBuffer* preview_ = nullptr;

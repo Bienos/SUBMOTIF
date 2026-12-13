@@ -423,6 +423,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::DeckKeyShift: decks_[t].keyShift = std::clamp(std::round(v), -12.0, 12.0); break;
       case Param::DeckStartS: decks_[t].startS = std::clamp(v, 0.0, 6.0); break;
       case Param::DeckBrakeS: decks_[t].brakeS = std::clamp(v, 0.0, 6.0); break;
+      case Param::BeatFxBpm: fxManualBpm_ = v <= 0.0 ? 0.0 : std::clamp(v, 40.0, 300.0); break;
       default: break;
     }
     ack(c.id, okStatus, 0);
@@ -894,8 +895,9 @@ void Engine::controlTick() {
   }
   // beat FX tempo and phase follow the master deck (free-running at the last tempo otherwise)
   {
-    const int mm = resolveMaster();
-    if (mm >= 0 && decks_[mm].grid && decks_[mm].pcm && decks_[mm].state == DeckState::Playing) {
+    const int mm = fxManualBpm_ > 0.0 ? -1 : resolveMaster();
+    if (fxManualBpm_ > 0.0) { fxBpm_ = fxManualBpm_; beatFx_.beatInc = fxBpm_ / (60.0 * fs_); }
+    else if (mm >= 0 && decks_[mm].grid && decks_[mm].pcm && decks_[mm].state == DeckState::Playing) {
       const DeckRt& M = decks_[mm];
       const double bl = M.grid->beatLengthAt(M.pos), sp = deckStep(M);
       if (bl > 0 && sp > 0) {
