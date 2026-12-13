@@ -27,7 +27,7 @@ pub fn registry() -> Vec<ControlDef> {
     use Scope::*;
     let c = |id, label, scope, min, max, default, unit, param| ControlDef { id, label, scope, min, max, default, unit, param };
     vec![
-        c("trim", "Trim", Channel, -80.0, 12.0, 0.0, "dB (-80 = off)", param::CH_TRIM_DB),
+        c("trim", "Trim", Channel, -24.0, 12.0, 0.0, "dB", param::CH_TRIM_DB),
         c("eq_hi", "Hi", Channel, -80.0, 6.0, 0.0, "dB", param::CH_EQ_HI_DB),
         c("eq_himid", "Hi-mid", Channel, -27.0, 10.0, 0.0, "dB", param::CH_EQ_HIMID_DB),
         c("eq_lomid", "Lo-mid / Mid", Channel, -80.0, 10.0, 0.0, "dB", param::CH_EQ_LOMID_DB),
