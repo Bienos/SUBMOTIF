@@ -85,10 +85,10 @@ const dots = (x: number, y: number, R: number, n = 11) => Array.from({ length: n
 
 const DEFS = `<defs>
 <linearGradient id="p4-body" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#1d1d1e"/><stop offset="1" stop-color="#141415"/></linearGradient>
-<linearGradient id="p4-topL" x1="0" y1="0" x2="1" y2="0.3"><stop stop-color="#121212"/><stop offset=".55" stop-color="#262626"/><stop offset="1" stop-color="#3e3e3e"/></linearGradient>
-<linearGradient id="p4-topR" x1="1" y1="0" x2="0" y2="0.3"><stop stop-color="#121212"/><stop offset=".55" stop-color="#262626"/><stop offset="1" stop-color="#3e3e3e"/></linearGradient>
-<linearGradient id="p4-plate" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#363636"/><stop offset=".25" stop-color="#2a2a2a"/><stop offset=".6" stop-color="#202020"/><stop offset="1" stop-color="#1a1a1a"/></linearGradient>
-<pattern id="p4-brush" width="9" height="0.9" patternUnits="userSpaceOnUse"><rect width="9" height="0.9" fill="none"/><path d="M0 0.45H6" stroke="#ffffff" stroke-opacity=".035" stroke-width="0.3"/></pattern>
+<linearGradient id="p4-topL" x1="0" y1="0" x2="1" y2="0.3"><stop stop-color="#1a1a1a"/><stop offset=".5" stop-color="#2f2f2f"/><stop offset="1" stop-color="#505050"/></linearGradient>
+<linearGradient id="p4-topR" x1="1" y1="0" x2="0" y2="0.3"><stop stop-color="#1a1a1a"/><stop offset=".5" stop-color="#2f2f2f"/><stop offset="1" stop-color="#505050"/></linearGradient>
+<linearGradient id="p4-plate" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3e3e3e"/><stop offset=".3" stop-color="#2e2e2e"/><stop offset=".65" stop-color="#262626"/><stop offset="1" stop-color="#1e1e1e"/></linearGradient>
+<pattern id="p4-brush" width="9" height="0.9" patternUnits="userSpaceOnUse"><rect width="9" height="0.9" fill="none"/><path d="M0 0.45H6" stroke="#ffffff" stroke-opacity=".05" stroke-width="0.3"/></pattern>
 <linearGradient id="p4-back" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#9a9a9a"/><stop offset="1" stop-color="#4a4a4a"/></linearGradient>
 <radialGradient id="p4-knob" cx="40%" cy="30%" r="75%"><stop stop-color="#4a4a4b"/><stop offset=".55" stop-color="#1c1c1d"/><stop offset="1" stop-color="#0a0a0b"/></radialGradient>
 <radialGradient id="p4-cap" cx="40%" cy="30%" r="75%"><stop stop-color="#38383a"/><stop offset="1" stop-color="#121213"/></radialGradient>
@@ -98,6 +98,7 @@ const DEFS = `<defs>
 <linearGradient id="p4-fcap" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#8a8a8a"/><stop offset=".45" stop-color="#4a4a4a"/><stop offset=".55" stop-color="#2a2a2a"/><stop offset="1" stop-color="#5a5a5a"/></linearGradient>
 <linearGradient id="p4-xcap" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#7a7a7a"/><stop offset=".5" stop-color="#3a3a3a"/><stop offset="1" stop-color="#6a6a6a"/></linearGradient>
 <radialGradient id="p4-art" cx="40%" cy="35%" r="75%"><stop stop-color="#5fd6e8"/><stop offset=".45" stop-color="#1d6f8c"/><stop offset=".8" stop-color="#c76b28"/><stop offset="1" stop-color="#1a1a2a"/></radialGradient>
+<linearGradient id="p4-chrome" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f0f0f0"/><stop offset=".3" stop-color="#8a8a8a"/><stop offset=".55" stop-color="#e6e6e6"/><stop offset=".8" stop-color="#7a7a7a"/><stop offset="1" stop-color="#dcdcdc"/></linearGradient>
 <filter id="p4-led" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="0.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
 </defs>`;
 
@@ -229,11 +230,11 @@ function JogFace({ cx, cy, d, msg, touch, warn, deckNo, color }: { cx: number; c
   const ticks = 60;
   return (
     <g style={{ pointerEvents: "none" }}>
-      <circle cx={cx} cy={cy} r={L(133)} fill="none" stroke="#c8c8c8" strokeWidth={0.9} opacity={0.75} />
-      <circle cx={cx} cy={cy} r={R.led} fill="none" stroke={warn ? "#ff3048" : "#3c7afc"} strokeWidth={1.6} opacity={touch ? 1 : 0.85} filter="url(#p4-led)">
+      <circle cx={cx} cy={cy} r={L(131.5)} fill="none" stroke="url(#p4-chrome)" strokeWidth={L(5)} />
+      <circle cx={cx} cy={cy} r={R.led} fill="none" stroke={warn ? "#ff3048" : "#3c7afc"} strokeWidth={1.2} opacity={touch ? 1 : 0.9} filter="url(#p4-led)">
         {warn && <animate attributeName="opacity" values="1;0.15;1" dur="0.8s" repeatCount="indefinite" />}
       </circle>
-      <circle cx={cx} cy={cy} r={R.plat} fill="#1b1b1c" stroke="#0a0a0a" strokeWidth={0.6} />
+      <circle cx={cx} cy={cy} r={R.plat} fill="#232324" stroke="#0a0a0a" strokeWidth={0.6} />
       <g transform={`rotate(${rot} ${cx} ${cy})`}>
         {Array.from({ length: 18 }, (_, i) => <circle key={i} cx={cx} cy={cy} r={R.dark + 2 + i * 1.75} fill="none" stroke="#252526" strokeWidth={0.25} />)}
         <path d={`M${cx} ${cy - R.plat + 1}v3`} stroke="#3a3a3b" strokeWidth={1.2} />
@@ -932,7 +933,7 @@ export function Prime4Unit({ n, v, set, t, profile, decks, tr, colors }: Control
           ...(ok ? { onClick: () => { const base = target & 64 ? 0 : target; set("beat_fx_target", 0, base ^ (1 << c)); } } : noUse) })}
         {key(x + 6, 505, x + 27, 519, "2", { size: 2.6, aria: `Channel ${c + 1} to FX 2`, lit: fx2Assign[c], color: "#2a6cff", litText: "#fff",
           ...(ok ? { onClick: () => { const as = fx2Assign.map((a, i) => (i === c ? !a : a)); setFx2Assign(as); applySend(fx2On, as); } } : noUse) })}
-        {knob(x, 553, 14, { aria: `Channel ${c + 1} level (trim)`, value: v("trim", c, 0), min: -24, max: 12, def: 0, format: dbFmt, ...(ok ? { onChange: (y: number) => set("trim", c, y) } : noUse) })}
+        {knob(x, 553, 14, { aria: `Channel ${c + 1} level (trim)`, value: v("trim", c, 0), min: -24, max: 12, def: 0, format: dbFmt, ...(ok ? { onChange: (y: number) => set("trim", c, y) } : noUse) }, true)}
         {bands.map((b, i) => {
           const floor = b.kill ? -26 : b.min;
           return <g key={b.control}>{knob(x, [600, 664, 720][i], 14, { aria: `Channel ${c + 1} ${["high", "mid", "low"][i]} EQ`, value: Math.max(v(b.control, c, 0), b.min), min: b.min, max: b.max, def: 0,
@@ -952,7 +953,7 @@ export function Prime4Unit({ n, v, set, t, profile, decks, tr, colors }: Control
 
   const fxSection = (u: 0 | 1) => {
     const xs = u ? [1110, 1202, 1295, 1387] : [200, 287, 380, 472];
-    const k0 = (i: number, aria: string, p: KnobX & { value: number; min: number; max: number; def: number }) => knob(xs[i], 428, 15, { aria, ...p });
+    const k0 = (i: number, aria: string, p: KnobX & { value: number; min: number; max: number; def: number }) => knob(xs[i], 428, 15, { aria, pointer: "none", ...p }); // rubber encoders: read-out on the OLED
     const bx = (x: number, l: string, extra: KeyX) => key(x - 15, 460, x + 15, 474, l, { size: 2.4, ...extra });
     if (!u) {
       const pv = fx1Kind === "size" ? fx1Time : fx1Kind === "pitch" ? (fx1Time + 1) / 2 : beatIdx1 / (FXBEATS.length - 1);
@@ -998,20 +999,20 @@ export function Prime4Unit({ n, v, set, t, profile, decks, tr, colors }: Control
         {/* microphone section (inputs SUBMOTIF does not have) */}
         {[279, 345].map((y, k) => (
           <g key={y}>
-            {rkey(205, y, 7.5, "", { aria: `Mic ${k + 1} on/off`, ...mic(micWhy) })}
+            {rkey(205, y, 7.5, "", { aria: `Mic ${k + 1} on/off`, ring: "#d8d8d8", ringWidth: 0.5, fill: "#151515", ...mic(micWhy) })}
             {knob(257, y, 16, { aria: `Mic ${k + 1} level`, value: 0.5, min: 0, max: 1, def: 0.5, disabled: true, title: NA(micWhy) }, true)}
             {knob(317, y, 14, { aria: `Mic ${k + 1} low`, value: 0.5, min: 0, max: 1, def: 0.5, disabled: true, title: NA(micWhy) })}
             {knob(378, y, 14, { aria: `Mic ${k + 1} ${k ? "high" : "mid"}`, value: 0.5, min: 0, max: 1, def: 0.5, disabled: true, title: NA(micWhy) })}
             {k === 0 && knob(440, y, 14, { aria: "Mic 1 high", value: 0.5, min: 0, max: 1, def: 0.5, disabled: true, title: NA(micWhy) })}
-            {rkey(490, y, 7.5, "", { aria: `Mic ${k + 1} echo on/off`, ...mic(micWhy) })}
+            {rkey(490, y, 7.5, "", { aria: `Mic ${k + 1} echo on/off`, ring: "#d8d8d8", ringWidth: 0.5, fill: "#151515", ...mic(micWhy) })}
           </g>
         ))}
         {knob(440, 345, 14, { aria: "Mic echo level", value: 0, min: 0, max: 1, def: 0, disabled: true, title: NA(micWhy) })}
         {key(122, 306, 154, 320, "TALKOVER", { size: 2.1, aria: "Talkover", ...mic(micWhy) })}
 
         {/* main / zone / booth, media */}
-        {knob(1068, 314, 19, { aria: "Main level", value: v("master_db", 0, 0), min: -60, max: 6, def: 0, format: dbFmt, onChange: (y) => set("master_db", 0, y) })}
-        {rkey(1128, 285, 7.5, "", { aria: "Zone channel assign (deck 4 to zone)", ...mic(zoneWhy) })}
+        {knob(1068, 314, 19, { aria: "Main level", value: v("master_db", 0, 0), min: -60, max: 6, def: 0, format: dbFmt, onChange: (y) => set("master_db", 0, y) }, true)}
+        {rkey(1128, 285, 7.5, "", { aria: "Zone channel assign (deck 4 to zone)", ring: "#d8d8d8", ringWidth: 0.5, fill: "#151515", ...mic(zoneWhy) })}
         {knob(1175, 280, 16, { aria: "Zone level", value: 0.5, min: 0, max: 1, def: 0.5, disabled: true, title: NA(zoneWhy) }, true)}
         {knob(1236, 280, 14, { aria: "Zone low", value: 0.5, min: 0, max: 1, def: 0.5, disabled: true, title: NA(zoneWhy) })}
         {knob(1287, 280, 14, { aria: "Zone high", value: 0.5, min: 0, max: 1, def: 0.5, disabled: true, title: NA(zoneWhy) })}
@@ -1020,7 +1021,7 @@ export function Prime4Unit({ n, v, set, t, profile, decks, tr, colors }: Control
         {knob(1287, 340, 14, { aria: "Booth high", title: `Booth high: ${dbFmt(v("booth_eq_hi", 0, 0))} — Booth output: interface outputs 5/6`, value: v("booth_eq_hi", 0, 0), min: -12, max: 10, def: 0, format: dbFmt, onChange: (y) => set("booth_eq_hi", 0, y) })}
         <rect x={X(1344)} y={Y(266)} width={L(36)} height={L(88)} fill="transparent"><title>{NA("SD card slot — tracks come from the Library")}</title></rect>
         {[1404, 1440].map((x, i) => <rect key={x} x={X(x - 13)} y={Y(266)} width={L(26)} height={L(43)} fill="transparent"><title>{NA(`USB ${i + 1} port — tracks come from the Library`)}</title></rect>)}
-        {rkey(1419, 347, 10, "⏏", { size: 3.4, aria: "Eject (SHIFT: source menu)", title: "Eject: media slots are hardware SUBMOTIF does not have; SHIFT + Eject opens the Source (Library)",
+        {rkey(1419, 347, 10, "⏏", { size: 3.4, ring: "#d8d8d8", ringWidth: 0.6, fill: "#0e0e0e", aria: "Eject (SHIFT: source menu)", title: "Eject: media slots are hardware SUBMOTIF does not have; SHIFT + Eject opens the Source (Library)",
           onClick: () => { if (anyShift) { clearShift(); go?.("library"); } else notify?.(NA("USB/SD media — tracks come from the Library"), "warn"); } })}
 
         {fxSection(0)}
