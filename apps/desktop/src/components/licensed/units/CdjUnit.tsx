@@ -24,15 +24,16 @@ const BG = `<defs>
 <linearGradient id="cdjx-body" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#262628"/><stop offset=".5" stop-color="#202022"/><stop offset="1" stop-color="#1b1b1c"/></linearGradient>
 <linearGradient id="cdjx-bezel" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#333335"/><stop offset="1" stop-color="#2b2b2d"/></linearGradient>
 <linearGradient id="cdjx-key" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#3b3b3d"/><stop offset="1" stop-color="#2c2c2e"/></linearGradient>
-<linearGradient id="cdjx-pad" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#363638"/><stop offset="1" stop-color="#28282a"/></linearGradient>
+<linearGradient id="cdjx-pad" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#3c3c3e"/><stop offset="1" stop-color="#2c2c2e"/></linearGradient>
+<linearGradient id="cdjx-podkey" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#4a4a4c"/><stop offset=".5" stop-color="#2e2e30"/><stop offset="1" stop-color="#202022"/></linearGradient>
 <radialGradient id="cdjx-chrome" cx="50%" cy="50%" r="50%"><stop stop-color="#8d8d8d"/><stop offset=".55" stop-color="#5c5c5c"/><stop offset="1" stop-color="#2a2a2a"/></radialGradient>
 <linearGradient id="cdjx-cone" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#5a5a5a"/><stop offset=".3" stop-color="#bdbdbd"/><stop offset=".5" stop-color="#6a6a6a"/><stop offset=".7" stop-color="#b5b5b5"/><stop offset="1" stop-color="#4a4a4a"/></linearGradient>
 <radialGradient id="cdjx-dark" cx="40%" cy="35%" r="70%"><stop stop-color="#3a3c3d"/><stop offset="1" stop-color="#151617"/></radialGradient>
 <radialGradient id="cdjx-platter" cx="50%" cy="50%" r="50%"><stop stop-color="#121212"/><stop offset=".25" stop-color="#0b0b0b"/><stop offset=".9" stop-color="#0d0d0d"/><stop offset="1" stop-color="#191919"/></radialGradient>
-<linearGradient id="cdjx-sheen" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffffff" stop-opacity="0"/><stop offset=".45" stop-color="#ffffff" stop-opacity="0"/><stop offset=".5" stop-color="#ffffff" stop-opacity=".07"/><stop offset=".62" stop-color="#ffffff" stop-opacity=".02"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
+<linearGradient id="cdjx-sheen" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffffff" stop-opacity="0"/><stop offset=".45" stop-color="#ffffff" stop-opacity="0"/><stop offset=".5" stop-color="#ffffff" stop-opacity=".1"/><stop offset=".62" stop-color="#ffffff" stop-opacity=".02"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
 <linearGradient id="cdjx-rim" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f2f2f2"/><stop offset=".35" stop-color="#9a9a9a"/><stop offset=".55" stop-color="#e9e9e9"/><stop offset=".8" stop-color="#ffffff"/><stop offset="1" stop-color="#8a8a8a"/></linearGradient>
 <radialGradient id="cdjx-knurl" cx="50%" cy="50%" r="50%"><stop offset=".78" stop-color="#2a2a2a"/><stop offset=".88" stop-color="#3a3a3a"/><stop offset="1" stop-color="#2c2c2c"/></radialGradient>
-<radialGradient id="cdjx-bump" cx="42%" cy="36%" r="65%"><stop stop-color="#6e6e70"/><stop offset=".45" stop-color="#48484a"/><stop offset=".85" stop-color="#2a2a2b"/><stop offset="1" stop-color="#1c1c1d"/></radialGradient>
+<radialGradient id="cdjx-bump" cx="40%" cy="34%" r="70%"><stop stop-color="#646466"/><stop offset=".5" stop-color="#454547"/><stop offset=".9" stop-color="#303032"/><stop offset="1" stop-color="#29292a"/></radialGradient>
 <linearGradient id="cdjx-fcap" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#4a4a4a"/><stop offset=".3" stop-color="#2a2a2a"/><stop offset=".5" stop-color="#3c3c3c"/><stop offset=".7" stop-color="#232323"/><stop offset="1" stop-color="#3a3a3a"/></linearGradient>
 <linearGradient id="cdjx-blue" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2a5d93"/><stop offset=".5" stop-color="#3f86c8"/><stop offset="1" stop-color="#2a5d93"/></linearGradient>
 <radialGradient id="cdjx-art" cx="40%" cy="35%" r="75%"><stop stop-color="#ff4fa8"/><stop offset=".55" stop-color="#c0207a"/><stop offset="1" stop-color="#3a0a2a"/></radialGradient>
@@ -64,8 +65,9 @@ function Panel() {
       <path d={`M40.5 185H285.5`} stroke="#0a0a0a" strokeWidth={1} />
 
       {/* encoder pod (right of the screen) */}
-      <rect x={281} y={65.5} width={37} height={15} rx={1.5} fill="#121214" />
-      <path d="M284.5 92 Q284.5 83 293 83 H306 Q314.5 83 314.5 92 V152 Q314.5 161 306 161 H293 Q284.5 161 284.5 152 Z" fill="#0d0d0f" stroke="#2a2a2c" strokeWidth={0.6} />
+      <rect x={286.5} y={65.6} width={33.5} height={15.4} rx={1.5} fill="#141416" stroke="#0a0a0a" strokeWidth={0.5} />
+      <path d="M282.2 95 Q282.2 85 292 85 H305 Q314.8 85 314.8 95 V150 Q314.8 160 305 160 H292 Q282.2 160 282.2 150 Z" fill="#0c0c0d" stroke="#3a3a3c" strokeWidth={0.6} />
+      <circle cx={297.5} cy={119.5} r={15.2} fill="#121213" stroke="#2c2c2e" strokeWidth={0.6} />
 
       {/* left column housings and printed legends */}
       {[0, 44].map((dy, i) => (
@@ -89,9 +91,9 @@ function Panel() {
       <path d="M57 187.3H155.5M173.6 187.3H272" stroke="#d6d6d6" strokeWidth={0.55} />
       <Label x={164.5} y={188.4} size={2.9} fill={LEG} weight={700}>HOT CUE</Label>
 
-      <Label x={20} y={212.2} size={2.8} fill={LEG} weight={600}>IN/CUE</Label>
-      <Label x={44} y={212.2} size={2.8} fill={LEG} weight={600}>OUT</Label>
-      <Label x={72.5} y={212.2} size={2.8} fill={LEG} weight={600}>RELOOP/EXIT</Label>
+      <Label x={20} y={210} size={2.8} fill={LEG} weight={600}>IN/CUE</Label>
+      <Label x={44} y={210} size={2.8} fill={LEG} weight={600}>OUT</Label>
+      <Label x={72.5} y={210} size={2.8} fill={LEG} weight={600}>RELOOP/EXIT</Label>
       <path d="M28.2 220H35.8M52.2 220H64.5M80.6 220H92.5M24.5 244.5H38.5M48.4 244.5H62" stroke="#9a9a9a" strokeWidth={0.5} />
       <Label x={93.5} y={221} size={2.8} fill={LEG} anchor="start" weight={600}>LOOP</Label>
       <Label x={63.5} y={245.5} size={2.8} fill={LEG} anchor="start" weight={600}>BEAT LOOP</Label>
@@ -124,7 +126,7 @@ function Panel() {
       <Label x={300} y={181.6} size={2.7} fill={LEG} weight={600}>VINYL SPEED</Label>
       <Label x={300} y={185} size={2.7} fill={LEG} weight={600}>ADJUST</Label>
       <path d="M291.5 205.5h1.6v-3.2h2.2M308.5 205.5h-1.6c-1-2-1.6-3.2-2.8-3.2" stroke="#bdbdbd" strokeWidth={0.4} fill="none" />
-      <rect x={285} y={210.5} width={33} height={16} rx={1.6} fill="#111112" stroke="#2c2c2e" strokeWidth={0.5} />
+      <rect x={285} y={212} width={33} height={15.6} rx={1.6} fill="#111112" stroke="#2c2c2e" strokeWidth={0.5} />
       <path d="M288.4 235.4v-1.6h1.4M290.6 235.2h2" stroke="#cfcfcf" strokeWidth={0.5} fill="none" />
       <Label x={304.5} y={236.2} size={2.6} fill={LEG} weight={600} >INST. DOUBLES</Label>
       <rect x={285} y={238.2} width={36} height={30} rx={2} fill="#1c1c1e" stroke="#303032" strokeWidth={0.5} />
@@ -148,7 +150,7 @@ function Panel() {
 
 /** Knurled jog ring and the centre on-jog display, drawn above SJog (pointer-transparent). */
 function JogFace({ d, vinyl, frac }: { d?: DeckView; vinyl: boolean; frac: number }) {
-  const bumps = 30;
+  const bumps = 26;
   const rot = ((d?.position_s ?? 0) * 200) % 360;
   const at = (r: number, a: number) => [JX + r * Math.sin((a * Math.PI) / 180), JY - r * Math.cos((a * Math.PI) / 180)];
   const arc = (r: number, a0: number, a1: number) => { const [x0, y0] = at(r, a0), [x1, y1] = at(r, a1); return `M${x0} ${y0}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1} ${y1}`; };
@@ -161,26 +163,27 @@ function JogFace({ d, vinyl, frac }: { d?: DeckView; vinyl: boolean; frac: numbe
     <g style={{ pointerEvents: "none" }}>
       {/* knurled ring with dimples */}
       <circle cx={JX} cy={JY} r={84} fill="none" stroke="url(#cdjx-knurl)" strokeWidth={18.5} />
-      <circle cx={JX} cy={JY} r={84} fill="none" stroke="#38383a" strokeWidth={18.5} opacity={0.8} />
+      <circle cx={JX} cy={JY} r={84} fill="none" stroke="#353537" strokeWidth={18.5} opacity={0.85} />
       <circle cx={JX} cy={JY} r={93.1} fill="none" stroke="url(#cdjx-rim)" strokeWidth={0.7} opacity={0.55} />
       <circle cx={JX} cy={JY} r={74.8} fill="none" stroke="#151515" strokeWidth={0.9} />
       {Array.from({ length: bumps }, (_, i) => {
         const a = (i * 360) / bumps;
-        const [x, y] = at(85, a);
-        const dots = [at(78, a + 6), at(91.2, a + 6), at(79, a + 3.6), at(79, a + 8.4)];
+        const [x, y] = at(85.4, a);
+        const dots = [at(78, a + 6.9), at(91.4, a + 6.9), at(79.2, a + 4.4), at(79.2, a + 9.4), at(77.6, a + 2), at(77.6, a + 11.8)];
         return (
           <g key={i}>
-            <ellipse cx={x} cy={y} rx={5.3} ry={4.3} transform={`rotate(${a} ${x} ${y})`} fill="url(#cdjx-bump)" stroke="#1c1c1c" strokeWidth={0.4} />
-            {dots.map(([dx, dy], k) => <circle key={k} cx={dx} cy={dy} r={k === 1 ? 0.5 : 0.42} fill="#4c4c4e" stroke="#1a1a1a" strokeWidth={0.15} />)}
+            <ellipse cx={x} cy={y} rx={6.3} ry={4.9} transform={`rotate(${a} ${x} ${y})`} fill="url(#cdjx-bump)" stroke="#2a2a2b" strokeWidth={0.25} />
+            {dots.map(([dx, dy], k) => <circle key={k} cx={dx} cy={dy} r={k === 1 ? 0.62 : 0.55} fill="#5c5c5e" stroke="#161616" strokeWidth={0.22} />)}
           </g>
         );
       })}
       {/* chrome platter edge and platter */}
       <circle cx={JX} cy={JY} r={73.4} fill="none" stroke="#0a0a0a" strokeWidth={1.4} />
-      <circle cx={JX} cy={JY} r={72.4} fill="none" stroke="url(#cdjx-rim)" strokeWidth={1.3} />
+      <circle cx={JX} cy={JY} r={72.3} fill="none" stroke="url(#cdjx-rim)" strokeWidth={1.8} />
       <circle cx={JX} cy={JY} r={71.6} fill="url(#cdjx-platter)" opacity={0.92} />
       {Array.from({ length: 22 }, (_, i) => <circle key={i} cx={JX} cy={JY} r={20 + i * 2.4} fill="none" stroke="#1a1a1a" strokeWidth={0.35} opacity={0.7} />)}
       <circle cx={JX} cy={JY} r={71.6} fill="url(#cdjx-sheen)" />
+      <path d={`M${JX} ${JY}L${at(71.4, 8)[0]} ${at(71.4, 8)[1]}A71.4 71.4 0 0 1 ${at(71.4, 112)[0]} ${at(71.4, 112)[1]}Z`} fill="#ffffff" opacity={0.045} />
       <g transform={`rotate(${rot} ${JX} ${JY})`}><rect x={JX - 0.6} y={JY - 71.4} width={1.2} height={3} fill="#d8d8d8" opacity={0.65} /></g>
 
       {/* on-jog display */}
@@ -297,6 +300,7 @@ export function CdjUnit({ n, d, tr, color }: { n: number; d?: DeckView; tr: Tr; 
     <SPush key={`${cx},${cy}`} cx={cx} cy={cy} r={r} label={label} size={r * 0.62} fill="url(#cdjx-dark)" ring="#0a0a0a" ringWidth={0.6} textColor="#eaeaea" color="#e9f2ff" {...extra} />;
   const two = (x: number, a: string, b: string, dy = 1.4) => <><tspan x={x} dy={-dy}>{a}</tspan><tspan x={x} dy={dy * 2.05}>{b}</tspan></>;
   const zeroLit = Math.abs(pitch) < 0.005;
+  const capY = 337.5 + ((Math.max(-range, Math.min(range, pitch)) + range) / (2 * range)) * 100;
   const lever = slipRev ? 290.6 : d?.reverse ? 301.6 : 296;
 
   return (
@@ -308,44 +312,73 @@ export function CdjUnit({ n, d, tr, color }: { n: number; d?: DeckView; tr: Tr; 
         {([["SOURCE", () => go?.("library"), false], ["BROWSE", () => go?.("library"), true], ["TAG LIST", null, true], ["PLAYLIST", () => go?.("set"), true], ["SEARCH", () => go?.("library"), true], ["MENU", null, false]] as [string, (() => void) | null, boolean][]).map(([l, f, blue], i) =>
           key(62.6 + i * 35.3, 18.8, 27.7, 7.2, l, { size: 2.9, textColor: blue ? BLUE : "#e8e8e8", ...(f ? { onClick: f } : dead(l === "MENU" ? "unit settings menu" : "tag list")) }))}
 
-        <SScreen x={53} y={33} w={223} h={142}>
-          <div className="cdjs">
-            <div className="cdjs-top">
-              <span className="cdjs-deck" style={{ background: color }}>{n + 1}</span>
-              <div className="cdjs-track"><b>{d?.title ?? "No track loaded"}</b><span>{detail?.summary?.artist ?? (has ? "" : "Load a track from the Library")}</span></div>
-              <span className="cdjs-key">{detail?.summary?.camelot ?? "—"}</span>
-              <div className="cdjs-bpm"><b>{d?.bpm ? d.bpm.toFixed(1) : "—"}</b><span>{`${pitch >= 0 ? "+" : ""}${pitch.toFixed(2)}%`} <em>±{range === 50 ? "WIDE" : range}</em>{d?.keylock && <i>MT</i>}</span></div>
-            </div>
-            <div className="cdjs-flags">
-              {d?.is_master && <span className="m">MASTER</span>}{d?.sync && <span className="s">SYNC</span>}{quantize && <span>QUANTIZE</span>}
-              {d?.slip && <span className={d.slip_active ? "s blink" : "s"}>SLIP</span>}{d?.reverse && <span className="w">REV</span>}{d?.loop_active && <span className="l">LOOP</span>}
-              <span className="grow" />{beatNo != null && <span className="beat">{[0, 1, 2, 3].map((b) => <i key={b} className={((beatNo % 4) + 4) % 4 === b ? "on" : ""} />)}</span>}
-              <span role="button" tabIndex={0} style={{ cursor: "pointer" }} title="Beat jump size (click to change)" aria-label={`Beat jump size ${jump}`}
-                onClick={() => setJump((j) => JUMPS[(JUMPS.indexOf(j) + 1) % JUMPS.length])}
-                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setJump((j) => JUMPS[(JUMPS.indexOf(j) + 1) % JUMPS.length]); } }}>BEAT JUMP {jump}</span>
+        <SScreen x={58} y={37} w={213} h={134}>
+          <div className="cdjs" style={{ gap: 1.6, padding: "2px 3px", fontSize: 3.4 }}>
+            {/* header: player/source, artwork, title, time · bpm · key, status keys */}
+            <div style={{ display: "flex", alignItems: "center", gap: 2.4, background: "#15171a", borderRadius: 1, padding: "1.2px 1.6px", height: 11.5 }}>
+              <span style={{ width: 8, height: 8.6, borderRadius: 0.8, background: color, color: "#000", fontWeight: 900, fontSize: 5.2, display: "flex", alignItems: "center", justifyContent: "center" }}>{n + 1}</span>
+              <span style={{ width: 8.6, height: 8.6, borderRadius: 0.6, background: has ? "linear-gradient(135deg,#ff4fa8,#c0207a 55%,#f5a020)" : "#22252a" }} />
+              <div style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: 1 }}>
+                <b style={{ fontSize: 4.6, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{d?.title ?? "No track loaded"}{detail?.summary?.artist ? <span style={{ color: "#9aa0a6", fontWeight: 400 }}>{` — ${detail.summary.artist}`}</span> : null}</b>
+                <span style={{ fontSize: 3.8, color: "#d6d8da", whiteSpace: "nowrap" }}>{has ? `${fmtTime(d?.duration_s)}   ${d?.bpm ? d.bpm.toFixed(1) : "—"}   ${detail?.summary?.camelot ?? ""}` : "Load a track from the Library"}</span>
+              </div>
+              <div className="cdjs-flags">
+                {d?.is_master && <span className="m">MASTER</span>}{d?.sync && <span className="s">SYNC</span>}{quantize && <span>QUANTIZE</span>}
+                {d?.slip && <span className={d.slip_active ? "s blink" : "s"}>SLIP</span>}{d?.reverse && <span className="w">REV</span>}{d?.loop_active && <span className="l">LOOP</span>}
+                {beatNo != null && <span className="beat">{[0, 1, 2, 3].map((b) => <i key={b} className={((beatNo % 4) + 4) % 4 === b ? "on" : ""} />)}</span>}
+                <span role="button" tabIndex={0} style={{ cursor: "pointer" }} title="Beat jump size (click to change)" aria-label={`Beat jump size ${jump}`}
+                  onClick={() => setJump((j) => JUMPS[(JUMPS.indexOf(j) + 1) % JUMPS.length])}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setJump((j) => JUMPS[(JUMPS.indexOf(j) + 1) % JUMPS.length]); } }}>BEAT JUMP {jump}</span>
+              </div>
             </div>
             <Waveform label={`Deck ${n + 1} beat view`} placeholder={has ? undefined : " "} wf={detail?.waveform ?? null} height={66} resolution={4} beats={g?.beats} beatInBar={g?.beat_in_bar}
               cues={detail?.cues} frames={detail?.frames ?? undefined} position={pos} view={[pos - fpb * zoom, pos + fpb * zoom]} />
-            <Waveform label={`Deck ${n + 1} overview`} placeholder={has ? undefined : "No track"} wf={detail?.waveform ?? null} height={20} resolution={4}
-              frames={detail?.frames ?? undefined} position={pos} cues={detail?.cues} onSeek={(f) => tr(n, { action: "seek", frame: f })} />
-            <div className="cdjs-bot">
-              <button type="button" onClick={() => setRemain((r) => !r)} aria-label="Time mode">{remain ? `−${fmtTime((d?.duration_s ?? 0) - (d?.position_s ?? 0))}` : fmtTime(d?.position_s)}<small>{remain ? "REMAIN" : "ELAPSED"}</small></button>
-              <span className="grow" />
-              {hot.map((c, i) => <span key={i} className="hc" style={{ borderColor: PAD[i], background: c ? PAD[i] : "transparent" }}>{"ABCDEFGH"[i]}</span>)}
+            {/* info row: PLAYER, TIME, TEMPO, BPM */}
+            <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 16, padding: "0 1px" }}>
+              <div style={{ border: "0.4px solid #e6e8ea", width: 12, height: 12.5, display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1 }}>
+                <small style={{ fontSize: 2, color: "#bfc3c6", marginTop: 0.6 }}>PLAYER</small><b style={{ fontSize: 8, fontWeight: 400 }}>{n + 1}</b>
+              </div>
+              <button type="button" onClick={() => setRemain((r) => !r)} aria-label="Time mode" style={{ background: "none", border: 0, padding: 0, minHeight: 0, color: "#f4f6f8", fontFamily: "inherit", cursor: "pointer", textAlign: "left", lineHeight: 1 }}>
+                <small style={{ display: "block", fontSize: 2.2, color: "#9aa0a6", letterSpacing: "0.06em" }}>{remain ? "REMAIN" : "ELAPSED"} / TIME</small>
+                <span style={{ fontSize: 10.5, fontWeight: 300 }}>{remain ? `−${fmtTime((d?.duration_s ?? 0) - (d?.position_s ?? 0))}` : fmtTime(d?.position_s)}</span>
+              </button>
+              <span style={{ flex: 1 }} />
+              <div style={{ lineHeight: 1, textAlign: "right" }}>
+                <small style={{ display: "block", fontSize: 2.2, color: "#9aa0a6" }}>TEMPO <span style={{ background: "#f4f6f8", color: "#000", padding: "0 1px", fontWeight: 700 }}>±{range === 50 ? "WIDE" : range}</span></small>
+                <span style={{ fontSize: 8, fontWeight: 300 }}>{`${pitch >= 0 ? "+" : "−"} ${Math.abs(pitch).toFixed(2)}`}<small style={{ fontSize: 3 }}>%</small></span>
+              </div>
+              <div style={{ border: "0.4px solid #e6e8ea", height: 12.5, padding: "0 1.6px", display: "flex", flexDirection: "column", lineHeight: 1, minWidth: 24 }}>
+                <small style={{ fontSize: 2, color: "#bfc3c6", marginTop: 0.6 }}>BPM</small><b style={{ fontSize: 8.6, fontWeight: 400 }}>{d?.bpm ? (d.bpm * (d.rate || 1)).toFixed(1) : "—"}</b>
+              </div>
+            </div>
+            {/* overview with hot-cue markers, key */}
+            <div style={{ display: "flex", gap: 3, alignItems: "flex-end" }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", height: 3.4, marginBottom: 0.4 }}>
+                  {hot.map((c, i) => <span key={i} style={{ width: 3.2, height: 3.2, fontSize: 2.4, fontWeight: 800, lineHeight: "3.2px", textAlign: "center", color: "#000", background: c ? PAD[i] : "transparent", border: `0.3px solid ${PAD[i]}`, boxSizing: "border-box" }}>{"ABCDEFGH"[i]}</span>)}
+                </div>
+                <Waveform label={`Deck ${n + 1} overview`} placeholder={has ? undefined : "No track"} wf={detail?.waveform ?? null} height={18} resolution={4}
+                  frames={detail?.frames ?? undefined} position={pos} cues={detail?.cues} onSeek={(f) => tr(n, { action: "seek", frame: f })} />
+              </div>
+              <div style={{ lineHeight: 1, textAlign: "right", minWidth: 14 }}>
+                {d?.keylock && <b style={{ display: "block", fontSize: 3.2, color: "#ff3b30" }}>MT</b>}
+                <small style={{ display: "block", fontSize: 2, color: "#bfc3c6" }}>KEY</small>
+                <b style={{ fontSize: 7, fontWeight: 600 }}>{detail?.summary?.camelot ?? "—"}</b>
+              </div>
             </div>
           </div>
         </SScreen>
 
         {/* encoder pod: power, BACK, TAG TRACK, rotary, TRACK FILTER, SHORTCUT */}
-        <SPush cx={298.5} cy={73} r={3.2} label="" size={3.6} fill="#121214" ring="#121214" ringWidth={0.3} textColor="#d0d0d0" {...dead("power is managed by the host computer")} aria="Power" />
-        <path d="M296.9 71.4a2.2 2.2 0 1 0 3.2 0M298.5 70v3" stroke="#d0d0d0" strokeWidth={0.45} fill="none" strokeLinecap="round" style={{ pointerEvents: "none" }} />
-        {key(285.6, 85, 12.2, 11.5, "BACK", { size: 2.4, fill: "#1e1e20", textColor: "#d8d8d8", onClick: () => go?.("library") })}
-        {key(299.8, 85, 13.6, 11.5, two(306.6, "TAG TRACK", "/ REMOVE", 1.2), { size: 2, fill: "#1e1e20", textColor: "#d8d8d8", ...dead("tag list") })}
-        <SKnob x={298.5} y={115.5} r={8.2} aria="Rotary selector (waveform zoom)" value={zoom} min={2} max={32} def={8} onChange={(x) => setZoom(Math.round(x))}
+        <SPush cx={299.4} cy={72.8} r={3.2} label="" size={3.6} fill="#121214" ring="#121214" ringWidth={0.3} textColor="#d0d0d0" {...dead("power is managed by the host computer")} aria="Power" />
+        <path d="M297.8 71.2a2.2 2.2 0 1 0 3.2 0M299.4 69.8v3" stroke="#d0d0d0" strokeWidth={0.45} fill="none" strokeLinecap="round" style={{ pointerEvents: "none" }} />
+        {key(283.8, 86.6, 13.2, 11.8, "BACK", { size: 2.5, fill: "url(#cdjx-podkey)", textColor: "#e0e0e0", onClick: () => go?.("library") })}
+        {key(298.2, 86.6, 15, 11.8, two(305.7, "TAG TRACK", "/ REMOVE", 1.2), { size: 2.1, fill: "url(#cdjx-podkey)", textColor: "#e0e0e0", ...dead("tag list") })}
+        <SKnob x={297.5} y={119.5} r={10.4} aria="Rotary selector (waveform zoom)" value={zoom} min={2} max={32} def={8} onChange={(x) => setZoom(Math.round(x))}
           format={(x) => `zoom ${Math.round(x)} beats`} skirt="#0b0b0c" ring="#2a2a2a" tick="none" face="url(#cdjx-cone)" capFill="url(#cdjx-cone)" capScale={1.2} pointer="#f0f0f0" />
-        <circle cx={298.5} cy={115.5} r={7.5} fill="none" stroke="#f2f2f2" strokeWidth={1.3} style={{ pointerEvents: "none" }} />
-        {key(285.6, 136.5, 12.2, 20, two(291.7, "• TRACK", "FILTER", 1.6), { size: 2.1, fill: "#1e1e20", textColor: "#d8d8d8", ...dead("track filter") })}
-        {key(299.8, 136.5, 13.6, 20, two(306.6, "SHORT", "CUT", 1.2), { size: 2.2, fill: "#1e1e20", textColor: "#d8d8d8", ...dead("shortcut menu") })}
+        <circle cx={297.5} cy={119.5} r={9.8} fill="none" stroke="#f4f4f4" strokeWidth={1.6} style={{ pointerEvents: "none" }} />
+        {key(283.8, 139.6, 13.2, 18.6, <><tspan x={290.4} dy={-2.6}>• TRACK</tspan><tspan x={290.4} dy={2.5}>FILTER</tspan><tspan x={290.4} dy={2.5}>━ EDIT</tspan></>, { size: 2.1, fill: "url(#cdjx-podkey)", textColor: "#e0e0e0", ...dead("track filter") })}
+        {key(298.2, 139.6, 15, 18.6, two(305.7, "SHORT", "CUT", 1.2), { size: 2.3, fill: "url(#cdjx-podkey)", textColor: "#e0e0e0", ...dead("shortcut menu") })}
 
         {/* left column */}
         <rect x={9.2} y={77} width={21} height={63.5} fill="transparent"><title>{NA("USB/SD media — tracks come from the Library")}</title></rect>
@@ -395,11 +428,11 @@ export function CdjUnit({ n, d, tr, color }: { n: number; d?: DeckView; tr: Tr; 
         {/* SLIP REV / FWD / REV lever */}
         <rect x={15.6} y={lever} width={12.4} height={5.6} rx={0.8} fill="#3a3a3c" stroke="#0a0a0a" strokeWidth={0.5} style={{ pointerEvents: "none" }} />
         <rect x={16.6} y={lever + 1.6} width={10.4} height={1.2} fill="#58585a" style={{ pointerEvents: "none" }} />
-        <SPush x={31} y={289.4} w={15.6} h={5.6} rx={0.4} label="SLIP REV" size={2.4} aria="Slip reverse (hold)" fill="#050505" ring="#050505" ringWidth={0.1} textColor="#e6e6e6" color="#e6e6e6"
+        <SPush x={31} y={289.4} w={15.6} h={5.6} rx={0.4} label="SLIP REV" size={2.4} aria="Slip reverse (hold)" fill="#050505" ring="#050505" ringWidth={0.1} textColor="#bdbdbd" color="#050505" litText="#ffffff"
           lit={slipRev} disabled={!has} onDown={slipRevDown} onUp={slipRevUp} />
-        <SPush x={31} y={295.6} w={15.6} h={5.6} rx={0.4} label="FWD" size={2.5} aria="Direction forward" fill="#050505" ring="#050505" ringWidth={0.1} textColor="#e6e6e6" color="#e6e6e6"
+        <SPush x={31} y={295.6} w={15.6} h={5.6} rx={0.4} label="FWD" size={2.5} aria="Direction forward" fill="#050505" ring="#050505" ringWidth={0.1} textColor="#9a9a9a" color="#050505" litText="#ffffff"
           lit={has && !d?.reverse} disabled={!has} onClick={() => tr(n, { action: "reverse", on: false })} />
-        <SPush x={31} y={301.8} w={15.6} h={5.6} rx={0.4} label="REV" size={2.5} aria="Direction reverse" fill="#050505" ring="#050505" ringWidth={0.1} textColor="#e0405a" color="#e0405a"
+        <SPush x={31} y={301.8} w={15.6} h={5.6} rx={0.4} label="REV" size={2.5} aria="Direction reverse" fill="#050505" ring="#050505" ringWidth={0.1} textColor="#9a2a3c" color="#050505" litText="#ff4a62"
           lit={d?.reverse && !slipRev} disabled={!has} onClick={() => tr(n, { action: "reverse", on: true })} />
 
         {dot(21.5, 333.5, 5.3, "|◀◀", { aria: "Track search back", disabled: !has, onClick: () => tr(n, { action: "seek", frame: 0 }), fill: "url(#cdjx-cone)", textColor: "#ffffff" })}
@@ -434,26 +467,31 @@ export function CdjUnit({ n, d, tr, color }: { n: number; d?: DeckView; tr: Tr; 
 
         {/* VINYL/CDJ indicator + JOG MODE */}
         <g style={{ pointerEvents: "none" }}>
-          <rect x={286.4} y={212} width={15.4} height={13} rx={0.8} fill="#030303" />
-          <path d="M286.4 225 L301.8 212 V225 Z" fill="#000" opacity={0.6} />
-          <text x={294.1} y={217.2} fontSize={2.7} fontWeight={800} fill={vinyl ? "#3f6fe0" : "#22305a"} textAnchor="middle">VINYL</text>
-          <text x={294.1} y={222.8} fontSize={2.7} fontWeight={800} fill={vinyl ? "#4d5a1f" : "#c7dd5f"} textAnchor="middle">CDJ</text>
+          <rect x={286.4} y={213.3} width={15.4} height={13} rx={0.8} fill="#030303" />
+          <path d="M286.4 226.3 L301.8 213.3 V226.3 Z" fill="#000" opacity={0.6} />
+          <text x={294.1} y={218.5} fontSize={2.7} fontWeight={800} fill={vinyl ? "#3f6fe0" : "#22305a"} textAnchor="middle">VINYL</text>
+          <text x={294.1} y={224.1} fontSize={2.7} fontWeight={800} fill={vinyl ? "#4d5a1f" : "#c7dd5f"} textAnchor="middle">CDJ</text>
         </g>
-        {key(303.6, 212, 13, 13, two(310.1, "JOG", "MODE", 1.4), { size: 2.6, aria: "Jog mode", fill: "#1d1d1f", lit: false, onClick: () => setVinyl((v) => !v), title: "JOG MODE: VINYL / CDJ" })}
+        {key(303.6, 213.3, 13, 13, two(310.1, "JOG", "MODE", 1.4), { size: 2.6, aria: "Jog mode", fill: "#1d1d1f", lit: false, onClick: () => setVinyl((v) => !v), title: "JOG MODE: VINYL / CDJ" })}
 
         {/* sync section */}
-        {key(287.2, 240.6, 12, 11, two(293.2, "BEAT", "SYNC", 1.4), { size: 2.6, aria: "Sync", fill: "#262628", color: "#dfe7ef", disabled: !has, lit: d?.sync, onClick: () => tr(n, { action: "sync", on: !d?.sync }) })}
-        {key(305.4, 240.6, 12, 11, "MASTER", { size: 2.4, aria: "Tempo master", fill: "#262628", textColor: "#d9a531", color: "#f5ac2a", disabled: !has, lit: d?.is_master, onClick: () => tr(n, { action: "master" }) })}
+        {key(287.2, 240.6, 12, 11, two(293.2, "BEAT", "SYNC", 1.4), { size: 2.6, aria: "Sync", fill: "#262628", color: "#1d3a52", litText: "#d8f0ff", disabled: !has, lit: d?.sync, onClick: () => tr(n, { action: "sync", on: !d?.sync }) })}
+        {key(305.4, 240.6, 12, 11, "MASTER", { size: 2.4, aria: "Tempo master", fill: "#262628", textColor: "#9a7a30", color: "#4a3208", litText: "#ffbe3a", disabled: !has, lit: d?.is_master, onClick: () => tr(n, { action: "master" }) })}
         {key(291, 258.4, 19.5, 7.6, "KEY SYNC", { size: 2.4, fill: "#0b1a33", textColor: BLUE, ...dead("key shift independent of tempo") })}
 
         {/* tempo */}
-        {dot(302, 294, 3.4, "", { aria: `Tempo range ${range}`, fill: "url(#cdjx-cone)", onClick: () => setRange((r) => RANGES[(RANGES.indexOf(r) + 1) % RANGES.length]), title: "TEMPO RANGE ±6/10/16/WIDE (WIDE limited to ±50%)" })}
-        {dot(302, 316, 3.4, "●", { aria: "Key lock", size: 2.4, fill: "url(#cdjx-cone)", textColor: "#5a1a18", color: "#ef4b3c", litText: "#ff6a5a", disabled: !has, lit: d?.keylock, onClick: () => tr(n, { action: "keylock", on: !d?.keylock }) })}
-        {dot(269, 387, 3.9, "", { aria: "Tempo reset", fill: "url(#cdjx-dark)", ring: "#3a3a3c", ringWidth: 0.9, disabled: !has || d?.sync, onClick: resetTempo })}
+        {dot(302, 294, 3.4, "", { aria: `Tempo range ${range}`, fill: "url(#cdjx-dark)", ring: "#4a4a4c", onClick: () => setRange((r) => RANGES[(RANGES.indexOf(r) + 1) % RANGES.length]), title: "TEMPO RANGE ±6/10/16/WIDE (WIDE limited to ±50%)" })}
+        {dot(302, 316, 3.4, "●", { aria: "Key lock", size: 2.6, fill: "url(#cdjx-dark)", textColor: "#4a1614", color: "url(#cdjx-dark)", litText: "#ff3b30", ring: "#4a4a4c", disabled: !has, lit: d?.keylock, onClick: () => tr(n, { action: "keylock", on: !d?.keylock }) })}
+        {dot(269, 387, 4.3, "", { aria: "Tempo reset", fill: "url(#cdjx-dark)", ring: "#58585a", ringWidth: 1, disabled: !has || d?.sync, onClick: resetTempo })}
         <rect x={281.4} y={386.6} width={3.8} height={1.6} rx={0.6} fill={zeroLit ? "#f4f4f4" : "#4a4a4a"} style={{ pointerEvents: "none" }} />
         <SFader x={300.8} y={337.5} w={1.8} h={100} aria={`Deck ${n + 1} tempo`} value={Math.max(-range, Math.min(range, pitch))} min={-range} max={range} def={0} invert centerDetent
           onChange={has && !d?.sync ? setPitch : undefined} format={(x) => `${x >= 0 ? "+" : ""}${x.toFixed(2)} percent`} capw={16} caph={17} tickSide="none"
           capFill="url(#cdjx-fcap)" capLine="#e6e6e6" slotFill="#2a2a2a" />
+        <g style={{ pointerEvents: "none" }} transform={`translate(0 ${capY})`}>
+          <rect x={293.7} y={-8} width={16} height={3.4} rx={0.8} fill="#3c3c3e" opacity={0.9} />
+          <rect x={293.7} y={4.6} width={16} height={3.4} rx={0.8} fill="#2e2e30" opacity={0.9} />
+          <path d="M293.9 -4.4H309.5M293.9 4.4H309.5" stroke="#0c0c0c" strokeWidth={0.5} />
+        </g>
       </Unit>
     </div>
   );

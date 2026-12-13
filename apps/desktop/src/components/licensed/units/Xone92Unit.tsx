@@ -38,7 +38,7 @@ const midi = (x: number, y: number) => `<circle cx="${x}" cy="${y}" r="1.7" fill
 const slotEnds = (x: number, y0: number, y1: number) => [y0, y1].map((y) => `<circle cx="${x}" cy="${y}" r="2.1" fill="#0b0c0d" stroke="#3a3f43" stroke-width=".5"/>`).join("");
 
 const BG = `<defs>
-<linearGradient id="x92-pan" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2c3236"/><stop offset=".06" stop-color="#33393f"/><stop offset=".26" stop-color="#363d43"/><stop offset=".42" stop-color="#2c3135"/><stop offset=".86" stop-color="#2a2f32"/><stop offset="1" stop-color="#2f353a"/></linearGradient>
+<linearGradient id="x92-pan" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#292e32"/><stop offset=".07" stop-color="#31373d"/><stop offset=".2" stop-color="#383f46"/><stop offset=".3" stop-color="#393f44"/><stop offset=".44" stop-color="#2c3135"/><stop offset=".86" stop-color="#2a2f32"/><stop offset="1" stop-color="#2b3236"/></linearGradient>
 <linearGradient id="x92-lip" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2d3439"/><stop offset="1" stop-color="#44525b"/></linearGradient>
 <linearGradient id="x92-ink" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#121214"/><stop offset="1" stop-color="#0e0e10"/></linearGradient>
 <radialGradient id="x92-top" cx="42%" cy="32%" r="72%"><stop stop-color="#3a3d41"/><stop offset=".55" stop-color="#1c1d20"/><stop offset="1" stop-color="#111214"/></radialGradient>
@@ -55,21 +55,21 @@ ${[[60, 6.5], [6, 60.5], [6.4, 313.5], [60.8, 352.3], [260.5, 5.6], [315.5, 60.5
 ${[126.6, 196.6].map((x) => vline(x, 13, 61) + vline(x, 65, 188) + vline(x, 211, 240)).join("")}${vline(161.6, 13, 61) + vline(161.6, 65, 240)}
 ${frame(`M63.3 70.6V69.6q0-2 2-2H91.2q2 0 2 2V189q0 2-2 2H88.4`) + frame(`M88.4 205.4H91.2q2 0 2 2V316.6q0 2-2 2H86.6`)}
 ${frame(`M266.5 70.6V69.6q0-2-2-2H236.5q-2 0-2 2V189q0 2 2 2H239.3`) + frame(`M239.3 205.4H236.5q-2 0-2 2V316.6q0 2 2 2H241.1`)}
-${CHX.map((x) => `${ticks(x + 3, 22, 6.4, 7.7)}${ticks(x + 3, 49, 6.4, 7.7)}${ticks(x + 3, 86.5, 6.6, 7.9)}${[105.5, 128.5, 151.3, 174].map((y) => dashRing(x, y, 9)).join("")}
+${CHX.map((x) => `${ticks(x + 3, 22, 6.9, 8.2)}${ticks(x + 3, 49, 6.9, 8.2)}${ticks(x + 3, 86.5, 7.1, 8.4)}${[105.5, 128.5, 151.3, 174].map((y) => dashRing(x, y, 9.8, 1.25)).join("")}
 <path d="M${x - 7.6} 19V35.6H${x - 3.2}M${x - 7.6} 46V62.4H${x - 3.2}" fill="none" stroke="#c9cccd" stroke-width=".45"/>
 <line x1="${x + 9}" y1="240.5" x2="${x + 9}" y2="313" stroke="#5c5947" stroke-width="1.7"/>${slotEnds(x + 9, 238.6, 315.6)}`).join("")}
-${MX.map((x) => `${ticks(x + 0.5, 21.5, 5.9, 7.1)}${ticks(x + 0.5, 48, 5.9, 7.1)}${ticks(x + 0.5, 86.5, 5.9, 7.1)}${[104.7, 124, 142.7, 162.4].map((y) => dashRing(x + 1, y, 7.4, 1)).join("")}
+${MX.map((x) => `${ticks(x + 0.5, 21.5, 6.5, 7.6)}${ticks(x + 0.5, 48, 6.5, 7.6)}${ticks(x + 0.5, 86.5, 6.5, 7.6)}${[104.7, 124, 142.7, 162.4].map((y) => dashRing(x + 1, y, 7.7, 1)).join("")}
 <path d="M${x - 8} 18.6V34.8H${x - 5}M${x - 8} 45.2V61H${x - 5}" fill="none" stroke="#c9cccd" stroke-width=".45"/>
 <line x1="${x + 1}" y1="241" x2="${x + 1}" y2="307" stroke="#2a2a2c" stroke-width="1.6"/>`).join("")}
-${FX.map((x) => `${ticks(x + 3, 87, 7.4, 8.9)}${ticks(x + 3.5, 173.5, 7.4, 8.9)}${freqDots(x + 4.3, 309.7, 9.3)}`).join("")}
-${ticks(252, 23.5, 6.4, 7.7)}${ticks(93, 335, 5.6, 6.8, 5, -135, 135)}
-${[103.4, 127, 164, 252, 277.7].map((y) => ticks(289.3, y, 7.2, 8.4)).join("")}
+${FX.map((x) => `${ticks(x + 3, 87, 7.9, 9.3)}${ticks(x + 3.5, 173.5, 7.9, 9.3)}${freqDots(x + 4.3, 309.7, 9.8)}`).join("")}
+${ticks(252, 23.5, 6.9, 8.2)}${ticks(93, 335, 6.6, 7.8, 3, -135, 135)}
+${[103.4, 127, 164, 252, 277.7].map((y) => ticks(289.3, y, 7.4, 8.6)).join("")}
 ${frame("M304.5 97.5H306.2q1.5 0 1.5 1.5V131.5q0 1.5-1.5 1.5H304.5") + frame("M304.5 143.5H306.2q1.5 0 1.5 1.5V181q0 1.5-1.5 1.5H304.5") + frame("M294 193.5H306.2q1.5 0 1.5 1.5V298q0 1.5-1.5 1.5H304.5")}
 ${frame("M296 310.5H306.2q1.5 0 1.5 1.5V325q0 1.5-1.5 1.5H288")}
 <g transform="translate(288 306.5)"><path d="M5.3 0L2.65 4.6H-2.65L-5.3 0L-2.65-4.6H2.65Z" fill="url(#x92-nut)" stroke="#6c7073" stroke-width=".4"/><circle r="2.7" fill="#050505" stroke="#2c2d2f" stroke-width=".5"/></g>
 <circle cx="283" cy="326.6" r="2.3" fill="#060606" stroke="#e3e5e6" stroke-width=".9"/>
 <path d="M297.6 319.8v-2.2a2.9 2.9 0 0 1 5.8 0v2.2" fill="none" stroke="#e3e5e6" stroke-width=".6"/><rect x="296.8" y="318.2" width="1.6" height="2.8" rx=".5" fill="#e3e5e6"/><rect x="302.6" y="318.2" width="1.6" height="2.8" rx=".5" fill="#e3e5e6"/>
-<rect x="122.4" y="327.8" width="97" height="21.4" rx="1.2" fill="#272b2e" stroke="#3b4145" stroke-width=".5"/>
+<rect x="122.4" y="327.8" width="97" height="21.4" rx="1.2" fill="#22292c" stroke="#3b4145" stroke-width=".5"/>
 ${[117, 127.7, 192.7, 204.5].map((x) => `<circle cx="${x}" cy="341.5" r="2.2" fill="#141618" stroke="#4a4f53" stroke-width=".6"/>`).join("")}
 ${midi(259.2, 14.5)}${midi(259.2, 43)}${midi(259.2, 136.2)}${midi(207.7, 328.6)}`;
 
@@ -79,12 +79,15 @@ type KP = ComponentProps<typeof SKnob>;
 function XKnob(p: KP & { r: number }) {
   return (
     <>
-      <SKnob skirt="#0a0a0b" ring="#000" tick="none" face="url(#x92-top)" capFill="url(#x92-top)" capScale={1.28} pointer="#f3f4f4" {...p} />
+      <SKnob skirt="#0a0a0b" ring="#000" tick="none" face="url(#x92-top)" capFill="url(#x92-top)" capScale={1.33} pointer="#f3f4f4" {...p} />
       <circle cx={p.x} cy={p.y} r={p.r * 0.865} fill="none" stroke="#25272a" strokeWidth={p.r * 0.2} strokeDasharray=".42 .42"
         opacity={p.disabled || !p.onChange ? 0.55 : 1} style={{ pointerEvents: "none" }} />
     </>
   );
 }
+/** Centre-detented pots as printed (min / unity at 12 o'clock / max): knob position 0…1 ↔ dB, piecewise linear. */
+const toDb = (p: number, lo: number, hi: number) => (p < 0.5 ? lo * (1 - p / 0.5) : hi * ((p - 0.5) / 0.5));
+const toPos = (db: number, lo: number, hi: number) => (db <= lo ? 0 : db < 0 ? 0.5 * (1 - db / lo) : 0.5 + 0.5 * Math.min(1, db / hi));
 const Dead = ({ x, y, r, why, aria }: { x: number; y: number; r: number; why: string; aria: string }) =>
   <XKnob x={x} y={y} r={r} aria={aria} value={0.5} min={0} max={1} def={0.5} disabled title={NA(why)} />;
 
@@ -96,17 +99,22 @@ const Led = ({ x, y, on, c = "#ff3b30", r = 0.95 }: { x: number; y: number; on: 
   <circle cx={x} cy={y} r={r} fill={on ? c : "#3a2324"} stroke="#000" strokeWidth={0.25} style={on ? { filter: `drop-shadow(0 0 1.2px ${c})` } : undefined} />;
 
 /** Three-position bat toggle (left / centre / right, or up / centre / down). */
-function Toggle3({ x, y, vertical, names, values, value, onPick, aria, title }: { x: number; y: number; vertical?: boolean; names: string[]; values: number[]; value: number; onPick?: (v: number) => void; aria: string; title?: string }) {
+function Toggle3({ x, y, vertical, dark, names, values, value, onPick, aria, title }: { x: number; y: number; vertical?: boolean; dark?: boolean; names: string[]; values: number[]; value: number; onPick?: (v: number) => void; aria: string; title?: string }) {
   const k = Math.max(0, values.indexOf(value)), live = !!onPick;
-  const off = (k - 1) * 1.15;
+  const off = (k - 1) * 1.15, z = dark ? 1.6 : 1;  // dark = the black rotary-style CH CURVE switch
   return (
     <g role="radiogroup" aria-label={aria} className={live ? "" : "dead"}>
       {title && <title>{title}</title>}
-      <circle cx={x} cy={y} r={2.6} fill="#8d987f" stroke="#cdd5c3" strokeWidth={0.45} />
-      <circle cx={x} cy={y} r={1.6} fill="#2c3127" />
-      <circle cx={x + (vertical ? 0 : off)} cy={y + (vertical ? off : 0)} r={1.25} fill="#e9eee0" stroke="#59604f" strokeWidth={0.3} />
+      {dark ? <>
+        <circle cx={x} cy={y} r={4.4} fill="url(#x92-btn)" stroke="#4a4e52" strokeWidth={0.5} />
+        <path d={`M${x} ${y}l${f(3.4 * Math.sin(((k - 1) * 45 * Math.PI) / 180))} ${f(-3.4 * Math.cos(((k - 1) * 45 * Math.PI) / 180))}`} stroke="#f3f4f4" strokeWidth={1.1} strokeLinecap="round" />
+      </> : <>
+        <circle cx={x} cy={y} r={2.6} fill="#8d987f" stroke="#cdd5c3" strokeWidth={0.45} />
+        <circle cx={x} cy={y} r={1.6} fill="#2c3127" />
+        <circle cx={x + (vertical ? 0 : off)} cy={y + (vertical ? off : 0)} r={1.25} fill="#e9eee0" stroke="#59604f" strokeWidth={0.3} />
+      </>}
       {names.map((nm, i) => (
-        <rect key={i} x={vertical ? x - 3.2 : x - 5.4 + i * 3.6} y={vertical ? y - 5.4 + i * 3.6 : y - 3.2} width={vertical ? 6.4 : 3.6} height={vertical ? 3.6 : 6.4} fill="transparent"
+        <rect key={i} x={vertical ? x - 3.2 * z : x - 5.4 * z + i * 3.6 * z} y={vertical ? y - 5.4 * z + i * 3.6 * z : y - 3.2 * z} width={(vertical ? 6.4 : 3.6) * z} height={(vertical ? 3.6 : 6.4) * z} fill="transparent"
           role="radio" aria-label={`${aria}: ${nm}`} aria-checked={i === k} aria-disabled={!live} tabIndex={live ? 0 : -1} style={{ cursor: live ? "pointer" : "not-allowed" }}
           onClick={live ? () => onPick!(values[i]) : undefined}
           onKeyDown={live ? (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); onPick!(values[i]); } } : undefined} />
@@ -155,7 +163,7 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
     return (
       <g key={fi} role="group" aria-label={`Filter ${fi + 1}`}>
         <Label x={x + 3} y={75.2} size={4.3} weight={800} fill={INK}>LFO</Label>
-        <XKnob x={x + 3} y={87} r={6.4} aria={`LFO ${fi + 1} depth`} value={lfo} min={0} max={1} def={0} format={(y) => `${Math.round(y * 100)}%`} onChange={(y) => set("filter_lfo_depth", fi, y)} />
+        <XKnob x={x + 3} y={87} r={7} aria={`LFO ${fi + 1} depth`} value={lfo} min={0} max={1} def={0} format={(y) => `${Math.round(y * 100)}%`} onChange={(y) => set("filter_lfo_depth", fi, y)} />
         <Label x={x - 3.5} y={99.2} size={2.5} fill={DIM} weight={600}>MIN</Label><Label x={x + 9.5} y={99.2} size={2.5} fill={DIM} weight={600}>MAX</Label>
         <XKey cx={x + 0.5} cy={109} r={3} aria={`LFO ${fi + 1} on`} lit={lfo > 0} onClick={() => set("filter_lfo_depth", fi, lfo > 0 ? 0 : 0.4)} />
         <Led x={x - 5.5} y={109} on={lfo > 0} />
@@ -167,7 +175,7 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
         <XKey cx={x} cy={141.5} r={7.3} aria={`LFO ${fi + 1} tap tempo`} lit={lfo > 0} ring="#8c2a2c" glow="#ff2d2a" onClick={() => tap(fi)} title="Tap twice to set the LFO speed" />
         <Label x={x + 9.2} y={150.4} size={LS} fill={INK} anchor="start" weight={700}>TAP</Label>
         <Label x={x - 3} y={165} size={LS} fill={INK} weight={700}>RES</Label>
-        <XKnob x={x + 3.5} y={173.5} r={6.4} aria={`Filter ${fi + 1} resonance`} value={v("filter_res", fi, 0.5)} min={0} max={1} def={0.5}
+        <XKnob x={x + 3.5} y={173.5} r={7} aria={`Filter ${fi + 1} resonance`} value={v("filter_res", fi, 0.5)} min={0} max={1} def={0.5}
           format={(y) => `${Math.round(y * 100)}%`} onChange={(y) => set("filter_res", fi, y)} />
         <Label x={x - 3} y={185.4} size={2.5} fill={DIM} weight={600}>MILD</Label><Label x={x + 10} y={185.4} size={2.5} fill={DIM} weight={600}>WILD</Label>
         <Label x={x + 3} y={204.6} size={4.3} weight={800} fill={INK}>FILTER {fi + 1}</Label>
@@ -188,7 +196,7 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
           </g>
         ))}
         <Label x={x - 3.5} y={299.4} size={LS} fill={INK} weight={700}>FREQ</Label>
-        <XKnob x={x + 4.3} y={309.7} r={6.8} aria={`Filter ${fi + 1} frequency`} value={Math.log10(v("filter_cutoff", fi, 1000))}
+        <XKnob x={x + 4.3} y={309.7} r={7.5} aria={`Filter ${fi + 1} frequency`} value={Math.log10(v("filter_cutoff", fi, 1000))}
           min={Math.log10(20)} max={Math.log10(20000)} def={3} format={(y) => hzFmt(10 ** y)} onChange={(y) => freq(fi, 10 ** y)} {...(link && fi === 1 ? { disabled: true, title: "Linked to FILTER 1 (LINK 2-1)" } : {})} />
         <Label x={x} y={325.6} size={LS + 0.1} fill={INK} weight={800}>FILTER ON</Label>
         <XKey cx={x} cy={337.8} r={7.6} aria={`Filter ${fi + 1} on`} lit={mask !== 0} glow="#4f6bff" ring="#3c4a8c" onClick={() => { if (mask) keep(mask); set("filter_mode", fi, mask ? 0 : types); }} />
@@ -203,28 +211,28 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
     <Unit w={W} h={H} bg={BG} label="Mixer" className="lic-unit">
       <g style={{ fontFamily: FONT }}>
         {/* model number (plain text, not the maker's artwork) */}
-        <text x={78.5} y={45.5} fontSize={19} fontStyle="italic" fontWeight={300} fill="#eef0f1" textAnchor="middle" letterSpacing={0.6} style={{ pointerEvents: "none", userSelect: "none" }}>92</text>
+        <text x={78.5} y={45.5} fontSize={20} fontStyle="italic" fontWeight={500} fill="#eef0f1" textAnchor="middle" letterSpacing={0.6} style={{ pointerEvents: "none", userSelect: "none" }}>92</text>
         <Label x={34} y={341.5} size={6} fill="#e9ebec" weight={600}>XONE:92</Label>
 
         {/* MIC / RTN inlay — no microphone/return channels in SUBMOTIF */}
         {MX.map((x, i) => (
           <g key={i} role="group" aria-label={`MIC/RTN ${i + 1} (not available)`}>
             <Label x={x - 8} y={15.5} size={2.3} fill={DIM} weight={700}>AUX</Label><Label x={x - 8} y={44.4} size={2.3} fill={DIM} weight={700}>AUX</Label>
-            <Dead x={x + 0.5} y={21.5} r={5.2} aria={`MIC/RTN ${i + 1} aux 1`} why="microphone / return channel" />
+            <Dead x={x + 0.5} y={21.5} r={5.8} aria={`MIC/RTN ${i + 1} aux 1`} why="microphone / return channel" />
             <XKey cx={x - 2} cy={35.8} r={2.4} aria={`MIC/RTN ${i + 1} aux 1 pre`} disabled title={NA("microphone / return channel")} />
             <Label x={x + 3} y={36.8} size={2.3} fill={DIM} anchor="start" weight={700}>PRE</Label>
-            <Dead x={x + 0.5} y={48} r={5.2} aria={`MIC/RTN ${i + 1} aux 2`} why="microphone / return channel" />
+            <Dead x={x + 0.5} y={48} r={5.8} aria={`MIC/RTN ${i + 1} aux 2`} why="microphone / return channel" />
             <XKey cx={x - 2} cy={62} r={2.4} aria={`MIC/RTN ${i + 1} aux 2 pre`} disabled title={NA("microphone / return channel")} />
             <Label x={x + 3} y={63} size={2.3} fill={DIM} anchor="start" weight={700}>PRE</Label>
             <XKey cx={x - 0.5} cy={73.6} r={2.7} aria={`MIC/RTN ${i + 1} input select`} disabled title={NA("microphone / return channel")} />
             <Led x={x - 6.6} y={73.6} on={false} />
             <Label x={x + 3.6} y={72.6} size={2.3} fill={DIM} anchor="start" weight={700}>MIC</Label><Label x={x + 3.6} y={75.7} size={2.3} fill={DIM} anchor="start" weight={700}>RTN</Label>
             <Label x={x - 6.5} y={81} size={2.3} fill={DIM} weight={700}>LEVEL</Label>
-            <Dead x={x + 0.5} y={86.5} r={5.2} aria={`MIC/RTN ${i + 1} level`} why="microphone / return channel" />
+            <Dead x={x + 0.5} y={86.5} r={5.8} aria={`MIC/RTN ${i + 1} level`} why="microphone / return channel" />
             {["HI", "HM", "LM", "LO"].map((l, k) => {
               const y = [104.7, 124, 142.7, 162.4][k];
               return <g key={l}><Label x={x - 7} y={y - 6.4} size={2.4} fill={DIM} weight={700}>{l}</Label>
-                <Dead x={x + 1} y={y} r={5.3} aria={`MIC/RTN ${i + 1} ${l}`} why="microphone / return channel" /></g>;
+                <Dead x={x + 1} y={y} r={6} aria={`MIC/RTN ${i + 1} ${l}`} why="microphone / return channel" /></g>;
             })}
             <XKey cx={x - 1} cy={180} r={2.8} aria={`MIC/RTN ${i + 1} cue`} disabled title={NA("microphone / return channel")} />
             <Led x={x - 7} y={180} on={false} />
@@ -254,7 +262,7 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
                 <g key={k}>
                   <Label x={x - 7.6} y={[15.8, 42.6][k]} size={2.3} fill={DIM} weight={700}>AUX</Label>
                   <Label x={x - 7.6} y={[18.2, 45][k]} size={2.3} fill={DIM} weight={700}>{k + 1}</Label>
-                  <Dead x={x + 3} y={[22, 49][k]} r={5.6} aria={`Channel ${c + 1} aux ${k + 1}`} why="aux sends" />
+                  <Dead x={x + 3} y={[22, 49][k]} r={6.1} aria={`Channel ${c + 1} aux ${k + 1}`} why="aux sends" />
                   <Label x={x - 2} y={[30.8, 57.8][k]} size={2} fill={DIM}>OFF</Label><Label x={x + 9} y={[30.8, 57.8][k]} size={2} fill={DIM}>+6</Label>
                   <XKey cx={x + 0.5} cy={[36.4, 63][k]} r={2.4} aria={`Channel ${c + 1} aux ${k + 1} pre`} disabled title={NA("aux sends")} />
                   <Label x={x + 5.2} y={[37.4, 64][k]} size={2.3} fill={DIM} anchor="start" weight={700}>PRE</Label>
@@ -264,17 +272,17 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
               <Led x={x - 5.8} y={73.5} on={false} />
               <Label x={x + 5.5} y={72.5} size={2.3} fill={DIM} anchor="start" weight={700}>PH</Label><Label x={x + 5.5} y={75.6} size={2.3} fill={DIM} anchor="start" weight={700}>LN</Label>
               <Label x={x - 6.4} y={81} size={2.3} fill={DIM} weight={700}>LEVEL</Label>
-              <XKnob x={x + 3} y={86.5} r={5.9} aria={`Channel ${c + 1} gain`} value={v("trim", c, 0)} min={-24} max={10} def={0} format={dbFmt}
-                {...(live ? { onChange: (y: number) => set("trim", c, y) } : na)} />
+              <XKnob x={x + 3} y={86.5} r={6.3} aria={`Channel ${c + 1} gain`} value={toPos(v("trim", c, 0), -24, 10)} min={0} max={1} def={0.5} format={(p) => dbFmt(toDb(p, -24, 10))}
+                {...(live ? { onChange: (p: number) => set("trim", c, toDb(p, -24, 10)) } : na)} />
               {profile.bands.slice(0, 4).map((b, i) => {
-                const y = [105.5, 128.5, 151.3, 174][i], floor = b.kill ? -26 : b.min;
+                const y = [105.5, 128.5, 151.3, 174][i], lo = b.kill ? -26 : b.min;  // fully anticlockwise on a kill band = kill
                 return (
                   <g key={b.control}>
-                    <Label x={x - 8.2} y={y - 7.6} size={2.6} fill={INK} weight={700}>{profile.bands.length === 4 ? ["HI", "HM", "LM", "LO"][i] : b.label.toUpperCase()}</Label>
-                    <XKnob x={x} y={y} r={7} aria={`Channel ${c + 1} ${b.label}`} value={Math.max(v(b.control, c, 0), b.min)} min={b.min} max={b.max} def={0}
-                      floor={b.kill ? floor : undefined} format={(z) => (b.kill && z <= floor ? "kill" : dbFmt(z))}
-                      {...(live ? { onChange: (z: number) => set(b.control, c, b.kill && z <= floor ? -80 : z) } : na)} />
-                    <Label x={x - 4.6} y={y + 11.6} size={2} fill={DIM}>{b.kill ? "−∞" : `${b.min}`}</Label><Label x={x + 4.8} y={y + 11.6} size={2} fill={DIM}>+{b.max}</Label>
+                    <Label x={x - 9.8} y={y - 8.4} size={2.6} fill={INK} weight={700}>{profile.bands.length === 4 ? ["HI", "HM", "LM", "LO"][i] : b.label.toUpperCase()}</Label>
+                    <XKnob x={x} y={y} r={7.8} aria={`Channel ${c + 1} ${b.label}`} value={toPos(v(b.control, c, 0), lo, b.max)} min={0} max={1} def={0.5}
+                      format={(p) => (b.kill && p <= 0.002 ? "kill" : dbFmt(toDb(p, lo, b.max)))}
+                      {...(live ? { onChange: (p: number) => set(b.control, c, b.kill && p <= 0.002 ? -80 : toDb(p, lo, b.max)) } : na)} />
+                    <Label x={x - 5} y={y + 12} size={2} fill={DIM}>{b.kill ? "−∞" : `${b.min}`}</Label><Label x={x + 5.2} y={y + 12} size={2} fill={DIM}>+{b.max}</Label>
                   </g>
                 );
               })}
@@ -292,7 +300,7 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
               <Label x={x + 0.6} y={238.6} size={5.4} fill={INK} weight={800}>{c + 1}</Label>
               {meterScale(x - 9.4, 284)}
               <XMeter x={x - 6} y={284} peak={live ? t?.decks?.[c]?.peak ?? 0 : 0} label={`Channel ${c + 1} level`} />
-              <SFader x={x + 8.2} y={241} w={1.6} h={71} ticks={12} aria={`Fader ${c + 1}`} value={v("fader", c, 1)} min={0} max={1} def={1} capw={21} caph={8.6}
+              <SFader x={x + 8.2} y={245} w={1.6} h={60} ticks={12} aria={`Fader ${c + 1}`} value={v("fader", c, 1)} min={0} max={1} def={1} capw={21} caph={8.6}
                 capFill="url(#x92-fcap)" capLine="#f4f5f5" slotFill="#5c5947" tick="#d4d6d7"
                 format={(y) => `${Math.round(y * 100)}%`} onChange={live ? (y) => set("fader", c, y) : undefined} />
             </g>
@@ -305,9 +313,9 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
         {filter(1)}
 
         {/* MIDI clock (tempo / start-stop) — no MIDI clock output in SUBMOTIF */}
-        <Label x={252} y={15.6} size={2.6} fill={INK} weight={700}>TEMPO ADJ</Label>
+        <Label x={248} y={15.6} size={2.5} fill={INK} weight={700}>TEMPO ADJ</Label>
         <Label x={239} y={31.4} size={2.4} fill={DIM} weight={700}>MIDI</Label>
-        <Dead x={252} y={23.5} r={5.6} aria="MIDI tempo adjust" why="MIDI clock output" />
+        <Dead x={252} y={23.5} r={6.1} aria="MIDI tempo adjust" why="MIDI clock output" />
         <Label x={248} y={40.6} size={2.6} fill={INK} weight={700}>START/STOP</Label>
         <XKey cx={247.7} cy={50} r={7.3} aria="MIDI start / stop" disabled title={NA("MIDI clock output")} />
 
@@ -321,10 +329,10 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
           capFill="url(#x92-xcap)" capLine="#f4f5f5" slotFill="#050607"
           format={(y) => (Math.abs(y) < 0.01 ? "centre" : y < 0 ? `X ${Math.round(-y * 100)}%` : `Y ${Math.round(y * 100)}%`)} onChange={(y) => set("xf_pos", 0, y)} />
         <Label x={212} y={344} size={5.4} weight={800} fill={INK}>Y</Label>
-        <XKnob x={93} y={335} r={4.9} aria="Crossfader curve" value={Math.max(0, xfIdx.indexOf(v("xf_curve", 0, 0)))} min={0} max={2} def={0}
+        <XKnob x={93} y={335} r={5.8} aria="Crossfader curve" value={Math.max(0, xfIdx.indexOf(v("xf_curve", 0, 0)))} min={0} max={2} def={0}
           format={(y) => xfNames[Math.round(y)]} onChange={(y) => set("xf_curve", 0, xfIdx[Math.round(y)])} />
         <Label x={93} y={345.4} size={2.3} fill={INK} weight={700}>XFADER CURVE</Label>
-        <Toggle3 x={228.5} y={334.6} names={["1", "2", "3"]} values={[0, 1, 2]} value={v("fader_curve", 0, 0)} aria="Channel fader curve"
+        <Toggle3 x={228.5} y={334.6} dark names={["1", "2", "3"]} values={[0, 1, 2]} value={v("fader_curve", 0, 0)} aria="Channel fader curve"
           onPick={(y) => set("fader_curve", 0, y)} title="Channel fader curve: linear · slow start · fast cut" />
         <Label x={228.5} y={345.4} size={2.3} fill={INK} weight={700}>CH CURVE</Label>
 
@@ -335,13 +343,13 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
         <Label x={280.8} y={72} size={2.5} fill={INK} weight={700}>L</Label><Label x={293.6} y={72} size={2.5} fill={INK} weight={700}>R</Label>
         <Label x={280.8} y={75.4} size={2.2} fill={DIM} weight={700}>CUE</Label><Label x={293.6} y={75.4} size={2.2} fill={DIM} weight={700}>PRG</Label>
         <Label x={304.2} y={75.4} size={2.2} fill={DIM} weight={700}>SPLIT</Label>
-        <XKnob x={289.3} y={103.4} r={6.2} aria="Master level" value={v("master_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt} onChange={(x) => set("master_db", 0, x)} />
+        <XKnob x={289.3} y={103.4} r={6.5} aria="Master level" value={v("master_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt} onChange={(x) => set("master_db", 0, x)} />
         <Label x={289.3} y={113.6} size={2.5} fill={INK} weight={700}>MIX 1</Label>
-        <Dead x={289.3} y={127} r={6.2} aria="Mix 2 level" why="second master output (MIX 2)" />
+        <Dead x={289.3} y={127} r={6.5} aria="Mix 2 level" why="second master output (MIX 2)" />
         <Label x={289.3} y={137.2} size={2.5} fill={INK} weight={700}>MIX 2</Label>
         <XKey cx={286.5} cy={146.7} r={2.6} aria="Booth mono" disabled title={NA("booth output")} />
         <Label x={291} y={147.7} size={2.4} fill={INK} anchor="start" weight={700}>MONO</Label>
-        <Dead x={289.3} y={164} r={6.2} aria="Booth level" why="booth output" />
+        <Dead x={289.3} y={164} r={6.5} aria="Booth level" why="booth output" />
         <XKey cx={284.6} cy={181.6} r={2.6} aria="Booth mute" disabled title={NA("booth output")} />
         <Led x={279.8} y={181.6} on={false} r={0.8} />
         <Label x={290} y={182.6} size={2.4} fill={INK} anchor="start" weight={700}>MUTE</Label>
@@ -357,10 +365,10 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
           <XKey cx={287} cy={[224.4, 233.2][k]} r={2.6} aria={`Monitor aux ${k + 1}`} disabled title={NA("aux mix as monitor source")} />
           <Label x={291.4} y={[225.4, 234.2][k]} size={2.3} fill={INK} anchor="start" weight={700}>AUX {k + 1}</Label>
         </g>)}
-        <XKnob x={289.3} y={252} r={6.2} aria="Cue/master mix" value={v("cue_mix", 0, 0)} min={0} max={1} def={0}
+        <XKnob x={289.3} y={252} r={6.5} aria="Cue/master mix" value={v("cue_mix", 0, 0)} min={0} max={1} def={0}
           format={(x) => (x < 0.02 ? "CUE" : x > 0.98 ? "MIX" : `${Math.round(x * 100)}%`)} onChange={(x) => set("cue_mix", 0, x)} />
         <Label x={280.4} y={262.6} size={2.3} fill={INK} weight={700}>CUE</Label><Label x={298.6} y={262.6} size={2.3} fill={INK} weight={700}>ADD MIX</Label>
-        <XKnob x={289.3} y={277.7} r={6.2} aria="Headphone level" value={v("cue_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt} onChange={(x) => set("cue_db", 0, x)} />
+        <XKnob x={289.3} y={277.7} r={6.5} aria="Headphone level" value={v("cue_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt} onChange={(x) => set("cue_db", 0, x)} />
         <Label x={289.3} y={288.2} size={2.5} fill={INK} weight={700}>LEVEL</Label>
         {([["MASTER", 115.2], ["BOOTH", 163], ["MONITOR", 246.5]] as const).map(([l, y]) => (
           <text key={l} x={307.7} y={y} fontSize={2.5} fontWeight={700} fill={INK} textAnchor="middle" transform={`rotate(90 307.7 ${y})`} dy={0.9}
