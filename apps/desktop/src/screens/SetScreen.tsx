@@ -161,6 +161,12 @@ function Project({ id }: { id: string }) {
 
       {plan && <section className="panel" aria-label="Generated alternatives">
         <div className="row"><h2 style={{ margin: 0 }}>Proposals</h2><span className="muted">{plan.result.expanded_states} options evaluated in {plan.result.elapsed_ms} ms · nothing changes until you accept</span></div>
+        {plan.profile && <p className="text2" style={{ margin: "4px 0" }}>{plan.profile.neutral ? "Taste profile: neutral (not applied)." :
+          `Taste profile v${plan.profile.version} applied: ${plan.profile.favourites} favourite(s) preferred on ties` +
+          (plan.profile.excluded ? ` · ${plan.profile.excluded} avoided track(s) excluded` : "") +
+          (plan.profile.avoided_recipes.length ? ` · not using ${plan.profile.avoided_recipes.map((r) => RECIPE_NAMES[r]).join(", ")}` : "") +
+          (plan.profile.preferred_recipes.length ? ` · preferring ${plan.profile.preferred_recipes.map((r) => RECIPE_NAMES[r]).join(", ")}` : "") +
+          ` · at least ${plan.profile.min_play_bars} bars per track` + (plan.profile.notes.length ? ` · ${plan.profile.notes.join("; ")}` : "")}</p>}
         <div className="row" style={{ margin: "8px 0" }}>
           {plan.result.candidates.map((c, i) => <button key={c.id} className="btn" aria-pressed={c.id === cand} onClick={() => setCand(c.id)}>
             Option {i + 1}: {c.steps.length} tracks · {fmtTime(c.duration_s)} · mean {c.transition_mean.toFixed(2)} · weakest {(1 - c.worst_transition).toFixed(2)}</button>)}

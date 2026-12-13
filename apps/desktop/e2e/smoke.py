@@ -192,6 +192,26 @@ try:
     read_lo = lambda: js("const e = document.querySelector('[aria-label=\"Low\"][role=slider]'); return e && e.getAttribute('aria-valuenow')")
     ok_lo = host_lo is not None and wait(lambda: (lambda u: u is not None and abs(float(u) - host_lo) < 0.01)(read_lo()), 2, 0.1)
     check("Booth knobs show host values after navigating away and back", ok_lo, f"host {host_lo} ui {read_lo()}")
+    # taste profile: explicit avoid (track + technique) is honoured by the planner and reported
+    nav("Library")
+    click("//td[normalize-space()='Zeta']")
+    click("//button[contains(., 'Avoid in sets')]")
+    wait(lambda: ids["Zeta"] in invoke("get_profile")["profile"]["avoid"], 5)
+    nav("Settings")
+    set_value("//section[@aria-label='Taste profile']//label[contains(., 'Filter-assisted')]//select", "avoid")
+    wait(lambda: ["filter_out", "avoid"] in invoke("get_profile")["profile"]["recipes"], 5)
+    proj = invoke("get_project", {"project_id": pid})
+    brief = {"duration_s": 600, "tolerance_s": 120, "pool": None, "start": None, "end": None, "master_bpm": None, "recipes": None}
+    pv = invoke("generate_set", {"project_id": pid, "base_rev": proj["revision_id"], "brief": brief, "journey": "warm_up"})
+    used = [s["asset_id"] for c in pv["result"]["candidates"] for s in c["steps"]]
+    recs = [s["junction"]["recipe"] for c in pv["result"]["candidates"] for s in c["steps"] if s.get("junction")]
+    check("taste profile: avoided track and technique are not used, and this is reported",
+          pv["profile"] and "filter_out" in pv["profile"]["avoided_recipes"] and ids["Zeta"] not in used and "filter_out" not in recs and pv["result"]["candidates"],
+          f"profile v{pv['profile']['version']}, {len(pv['result']['candidates'])} options")
+    shot("10-taste-profile")
+    click("//section[@aria-label='Taste profile']//button[normalize-space()='Reset…']")
+    click("//section[@aria-label='Taste profile']//button[normalize-space()='Delete']")
+    check("taste profile reset deletes profile and recorded choices", wait(lambda: (lambda v: v["profile"]["version"] == 0 and v["observations"] == 0)(invoke("get_profile")), 5))
     bk = os.path.join(OUT, "library-backup.sqlite")
     b = invoke("backup", {"dest": bk})
     n_crates = len(invoke("list_crates"))

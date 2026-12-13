@@ -50,7 +50,11 @@ export interface Brief {
 export interface Step { asset_id: string; title: string; entry_bar: number; junction: Junction | null; estimate: Estimate | null; rate: number; start_s: number }
 export interface Candidate { id: string; status: string; steps: Step[]; duration_s: number; master_bpm: number; transition_mean: number; worst_transition: number; journey_penalty: number; score: number; schedule: Schedule; issues: Issue[] }
 export interface PlanResult { status: string; candidates: Candidate[]; expanded_states: number; elapsed_ms: number; planner: string; diagnostics: string[] }
-export interface PlanView { token: string; result: PlanResult }
+export type Leaning = "prefer" | "neutral" | "avoid";
+export interface Profile { version: number; updated_at: string; neutral: boolean; favourites: string[]; avoid: string[]; recipes: [Recipe, Leaning][]; play_length: "short" | "medium" | "long" }
+export interface ProfileView { profile: Profile; observations: number }
+export interface ProfileApplied { version: number; neutral: boolean; excluded: number; favourites: number; avoided_recipes: Recipe[]; preferred_recipes: Recipe[]; min_play_bars: number; notes: string[] }
+export interface PlanView { token: string; result: PlanResult; profile: ProfileApplied | null }
 export interface ProjectInfo { id: string; name: string; head_revision_id: string | null; created_at: string }
 export interface Placement { id: string; asset_id: string; sha256: string; entry_bar: number; junction: Junction | null; rate: number; title: string; start_s: number }
 export interface Lock { id: string; placement_ids: string[]; protected_hash: string }
@@ -120,6 +124,10 @@ export const api = {
   listDevices: () => invoke<DeviceInfo[]>("list_devices"),
   selectDevice: (index: number, channels: number) => invoke<string | null>("select_device", { index, channels }),
   panicStop: () => invoke<void>("panic_stop"),
+  getProfile: () => invoke<ProfileView>("get_profile"),
+  saveProfile: (base_version: number, profile: Profile) => invoke<ProfileView>("save_profile", { base_version, profile }),
+  tasteExport: (dest: string) => invoke<void>("taste_export", { dest }),
+  tasteReset: () => invoke<void>("taste_reset"),
   midiStatus: () => invoke<MidiStatus>("midi_status"),
   midiRescan: () => invoke<MidiStatus>("midi_rescan"),
   midiLearn: (target: MidiTarget, relative: boolean) => invoke<MidiStatus>("midi_learn", { target, relative }),

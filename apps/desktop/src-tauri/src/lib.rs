@@ -12,6 +12,7 @@ use submotif_host::features::TrackModel;
 use submotif_host::live::{self, Live, Transport};
 use submotif_host::midi::{self, Binding, Mapper, MidiEvent, MidiInputs};
 use submotif_host::planner::{self, Brief, PlanResult};
+use submotif_host::profile::{self, Profile};
 use submotif_host::project::{self, Snapshot};
 use submotif_host::transitions::{self, Proposal, ProposeOptions};
 use submotif_host::{library, retrieval, HostError, Result};
@@ -204,14 +205,19 @@ fn get_project(app: State<'_, App>, project_id: String) -> R<ProjectView> {
 }
 
 #[derive(Serialize)]
-struct PlanView { token: String, result: PlanResult }
+struct PlanView { token: String, result: PlanResult, profile: Option<profile::Applied> }
 
-fn store_plan(app: &App, project_id: String, base_rev: String, brief: Brief, result: PlanResult) -> PlanView {
+fn store_plan(app: &App, project_id: String, base_rev: String, brief: Brief, result: PlanResult, applied: Option<profile::Applied>) -> PlanView {
     let token = submotif_host::util::new_id();
+    // exposure record: which alternatives were shown, in which order, under which planner/profile
+    let shown: Vec<serde_json::Value> = result.candidates.iter().map(|c| serde_json::json!({ "id": c.id, "tracks": c.steps.iter().map(|s| s.asset_id.clone()).collect::<Vec<_>>() })).collect();
+    let _ = profile::observe(&app.db.lock().unwrap(), "set_exposure",
+        serde_json::json!({ "project_id": project_id, "token": token, "planner": result.planner, "profile_version": applied.as_ref().map(|a| a.version), "neutral": applied.as_ref().map(|a| a.neutral), "candidates": shown }),
+        serde_json::Value::Null);
     let mut plans = app.plans.lock().unwrap();
     if plans.len() > 16 { plans.clear(); }
     plans.insert(token.clone(), PlanStore { project_id, base_rev, brief, result: result.clone() });
-    PlanView { token, result }
+    PlanView { token, result, profile: applied }
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -222,9 +228,10 @@ async fn generate_set(app: State<'_, App>, project_id: String, base_rev: String,
     brief.beam_width = brief.beam_width.clamp(1, 128);
     brief.alternatives = brief.alternatives.clamp(1, 5);
     brief.time_budget_ms = brief.time_budget_ms.min(30000);
+    let applied = { let d = db.lock().unwrap(); profile::apply(&profile::load(&d), &mut brief) };
     let b2 = brief.clone();
     let result = blocking(move || planner::plan(&models(&db)?, &b2)).await?;
-    Ok(store_plan(&app, project_id, base_rev, brief, result))
+    Ok(store_plan(&app, project_id, base_rev, brief, result, Some(applied)))
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -238,7 +245,7 @@ async fn regenerate_after_locks(app: State<'_, App>, project_id: String, base_re
     if prefix.is_empty() { return Err(HostError::invalid("lock the opening tracks to keep, then regenerate the rest")); }
     let b2 = brief.clone();
     let result = blocking(move || planner::plan_with_prefix(&models(&db)?, &b2, &prefix)).await?;
-    Ok(store_plan(&app, project_id, base_rev, brief, result))
+    Ok(store_plan(&app, project_id, base_rev, brief, result, None))
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -251,8 +258,42 @@ fn accept_candidate(app: State<'_, App>, token: String, candidate_id: String) ->
     let (_, base) = project::head(&d, &p.project_id)?;
     let ms = TrackModel::load_all_ready(&d)?;
     let snap = project::snapshot_from_candidate(&base, c, &ms, &p.brief);
-    project::commit(&d, &p.project_id, Some(&p.base_rev), &snap, "user", "accept generated set")
+    let rev = project::commit(&d, &p.project_id, Some(&p.base_rev), &snap, "user", "accept generated set")?;
+    let order: Vec<&str> = p.result.candidates.iter().map(|c| c.id.as_str()).collect();
+    let _ = profile::observe(&d, "set_accept", serde_json::json!({ "project_id": p.project_id, "token": token, "shown": order }), serde_json::json!({ "chosen": candidate_id, "revision": rev }));
+    Ok(rev)
 }
+
+// ------------------------------------------------------------------ taste profile (explicit only)
+
+#[derive(Serialize)]
+struct ProfileView { profile: Profile, observations: i64 }
+
+#[tauri::command]
+fn get_profile(app: State<'_, App>) -> R<ProfileView> {
+    let d = app.db.lock().unwrap();
+    Ok(ProfileView { profile: profile::load(&d), observations: profile::observation_count(&d)? })
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn save_profile(app: State<'_, App>, base_version: u32, profile: Profile) -> R<ProfileView> {
+    let d = app.db.lock().unwrap();
+    let p = profile::save(&d, base_version, profile)?;
+    Ok(ProfileView { profile: p, observations: profile::observation_count(&d)? })
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn taste_export(app: State<'_, App>, dest: String) -> R<()> {
+    let p = export_path(&dest, &["json"])?;
+    let text = profile::export(&app.db.lock().unwrap())?;
+    let tmp = p.with_extension("part");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, &p)?;
+    Ok(())
+}
+
+#[tauri::command]
+fn taste_reset(app: State<'_, App>) -> R<()> { profile::reset(&app.db.lock().unwrap()) }
 
 #[tauri::command(rename_all = "snake_case")]
 fn lock_placements(app: State<'_, App>, project_id: String, base_rev: String, placement_ids: Vec<String>) -> R<String> {
@@ -523,7 +564,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, get_profile, save_profile, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

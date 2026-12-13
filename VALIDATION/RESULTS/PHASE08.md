@@ -60,5 +60,12 @@ headroom (ADR-045 §9). Probe (`SUBMOTIF_SOAK_PROBE=1`): plans found for 10/20/3
 Limits: the 2 h set uses all 64 tracks (≈1.8 min each) because the planner favours short plays;
 a 6 h soak was not run; synthetic material only.
 
+## Taste profile (F15 slice, ADR-049)
+`cargo test --release --lib` 13/13: `profile::tests` (anchors never excluded, avoided techniques removed,
+all-avoided falls back with a note, neutral applies nothing, play length → min bars, CAS versioning,
+avoid beats favourite, observations validated, export, reset) and `planner::tests::favourite_breaks_a_tie_only`.
+E2E smoke **28/28**: avoid a track in the Library inspector and a technique in Settings → generated
+options use neither and the plan reports profile v2; reset deletes profile and recorded choices.
+
 NOT RUN / BLOCKED: AE08 keylock listening comparison, real-device callback timing (PERF01–05), MIDI ports/latency (no hardware),
 2 h/6 h soak.

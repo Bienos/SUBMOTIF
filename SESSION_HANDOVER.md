@@ -27,4 +27,5 @@ Done in phase 08 so far: set gain staging (ADR-045 §8), deck keylock (ADR-046, 
 MIDI input + learn (ADR-047, midir approved by the user), 4-deck Booth, portable projects (ADR-048).
 Verified backup + guarded restore (DB03 slice).
 2 h soak (tests/soak.rs, ignored by default) and overlap headroom fix.
-Next: preferences/profiles (F15); planner play-length preference (2 h set used all 64 tracks); then phase 09.
+Explicit taste profile (ADR-049; play length addresses the short-play tendency seen in the soak).
+Next: phase 09 — SBOM/licence inventory, security review of IPC and file handling, packaging.

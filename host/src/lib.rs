@@ -10,6 +10,7 @@ pub mod library;
 pub mod live;
 pub mod midi;
 pub mod planner;
+pub mod profile;
 pub mod project;
 pub mod retrieval;
 pub mod schedule;

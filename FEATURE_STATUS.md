@@ -18,6 +18,6 @@ Verification is on Linux with synthetic fixtures and the null audio device unles
 | F12 | Contextual learning | implemented unverified | Learn screen | audible examples link to Lab, no user test |
 | F13 | Keylock, MIDI, 4 decks | in progress: keylock verified (engine + UI); MIDI input/learn implemented, logic verified, ports BLOCKED (no hardware); 4-deck Booth verified in E2E | engine_tests keylock_*, midi::tests, tests/live.rs, ADR-046/047 | AE08 listening not run; no LED feedback/jog |
 | F14 | Long-form 2–6 h reliability | in progress: 2 h verified | `ae05` 6 h drift test; `tests/soak.rs` 115 min / 64 tracks (plan 9 s, render 70 s, 0 clipped, exact length, 525 MB peak RSS) | 6 h export exceeds one WAV (guarded); no 6 h soak run; synthetic tracks only |
-| F15 | Profiles/preferences | not started | — | — |
+| F15 | Profiles/preferences | in progress: explicit profile verified (avoid/favourite/technique/play length, neutral, export, reset); observations logged | profile::tests, planner favourite_breaks_a_tie_only, E2E smoke, ADR-049 | no learned ranking, no evaluation yet |
 | F16 | 3–4 deck layering, partners | not started | — | — |
 | F17 | Neuroscience/learned recipes | not started (research) | — | — |

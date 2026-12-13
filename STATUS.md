@@ -12,7 +12,7 @@ Production build in progress on branch `claude/serene-wright-27agbu`. Verified o
 | 05 Transitions | DONE (2-deck: bass swap, blend, percussion-first, filter, breakdown). Loop-assisted NOT offered (seam validation not implemented) | rendered preview + measured gates in `set_maker.rs` |
 | 06 Set Maker | DONE (slice): beam search, anchors, duration window, journey corridors, independent validator, CAS revisions, locks + regenerate tail, undo, full WAV render | `planner.rs` oracle tests, `set_maker.rs` |
 | 07 UX | DONE (slice): Tauri app with Library/inspector/grid edit, Discover, Transition lab (render + audition), Set (brief, proposals, timeline, locks, regenerate, undo, WAV/cue/M3U export), Booth (2 decks + mixer on control registry), Learn, Settings (device, output routing, backup). Portable project export, relink UI, restore, WCAG audit NOT DONE | `VALIDATION/RESULTS/PHASE07.md`, E2E smoke 16/16, ADR-045 |
-| 08 Professional | IN PROGRESS: set/preview gain staging DONE; deck keylock DONE (time-stretch, latency-compensated, ≤0.02 cents, onsets ≤0.5 ms vs varispeed, RT-allocation-free); MIDI input + learn DONE (logic tested; no ports in VM); 4-deck Booth DONE; portable project export/import DONE (bit-identical re-render); verified backup + guarded restore DONE (DB03 slice); 2 h soak DONE (render 99× realtime, 0 clipped, 525 MB peak RSS); preferences pending | `VALIDATION/RESULTS/PHASE08.md`, ADR-045 §8, ADR-046, ADR-047, ADR-048 |
+| 08 Professional | IN PROGRESS: set/preview gain staging DONE; deck keylock DONE (time-stretch, latency-compensated, ≤0.02 cents, onsets ≤0.5 ms vs varispeed, RT-allocation-free); MIDI input + learn DONE (logic tested; no ports in VM); 4-deck Booth DONE; portable project export/import DONE (bit-identical re-render); verified backup + guarded restore DONE (DB03 slice); 2 h soak DONE (render 99× realtime, 0 clipped, 525 MB peak RSS); explicit taste profile DONE (no learning); hardware qualification BLOCKED | `VALIDATION/RESULTS/PHASE08.md`, ADR-045 §8–11, ADR-046, ADR-047, ADR-048, ADR-049 |
 
 Engine fix this session: denormal flush-to-zero guard in `Engine::process` (offline set render 66 s → 6 s for 8.4 min; also protects live callback from CPU spikes).
 
@@ -29,4 +29,4 @@ Real audio device routing/latency/hotplug and MIDI ports (no hardware), macOS bu
 - Missing-file relink UI not built. Backups cover the database only; waveform blobs missing after a restore on another machine degrade to "re-analyse".
 
 ## Next action
-Phase 08 (`BUILD_PHASES/08_PROFESSIONAL.md`): preferences / artistic profiles (F15), then phase 09 (release: SBOM, licences, security review). See `SESSION_HANDOVER.md`.
+Phase 09 (`BUILD_PHASES/09_RELEASE.md`): SBOM and licence inventory, IPC/security review, packaging; reconcile Signalsmith version. Phase 08 hardware items (device latency, MIDI ports, listening) stay BLOCKED until hardware is available. See `SESSION_HANDOVER.md`.

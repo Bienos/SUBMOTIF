@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, Crate, errText, fmtTime, GridOp, Similar, TrackDetail, TrackSummary } from "../api";
 import { useApp } from "../ctx";
+import { useProfile } from "../components/useProfile";
 import { Waveform } from "../components/Waveform";
 
 type SortKey = "title" | "artist" | "bpm" | "camelot" | "energy_db" | "duration_s" | "status";
@@ -13,6 +14,7 @@ export default function Library() {
   const [sort, setSort] = useState<[SortKey, number]>(["artist", 1]);
   const [sel, setSel] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
+  const { pv } = useProfile();
   const [crates, setCrates] = useState<Crate[]>([]);
   const [crate, setCrate] = useState<string>("");
   const [importing, setImporting] = useState(false);
@@ -85,7 +87,7 @@ export default function Library() {
                 {rows.map((t) => (
                   <tr key={t.id} className={sel === t.id ? "sel" : ""} onClick={() => setSel(t.id)} draggable onDragStart={(e) => e.dataTransfer.setData("text/submotif-asset", t.id)}>
                     <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={checked.has(t.id)} onChange={() => toggle(t.id)} aria-label={`Select ${t.title}`} style={{ minHeight: 0 }} /></td>
-                    <td title={t.title}>{t.title}</td>
+                    <td title={t.title}>{pv?.profile.favourites.includes(t.id) && <span aria-label="favourite" title="Favourite" style={{ color: "var(--accent)" }}>★ </span>}{pv?.profile.avoid.includes(t.id) && <span aria-label="avoided" title="Avoided by Set Maker" className="muted">⊘ </span>}{t.title}</td>
                     <td className="text2">{t.artist ?? "–"}</td>
                     <td className="num">{t.bpm?.toFixed(2) ?? "–"}</td>
                     <td className="num" title={t.key_confidence != null ? `confidence ${t.key_confidence.toFixed(2)}` : ""}>{t.camelot ? `${t.camelot} ${t.key}` : "–"}{t.key_confidence != null && t.key_confidence < 0.15 ? " ?" : ""}</td>
@@ -120,6 +122,15 @@ function StatusBadge({ t }: { t: TrackSummary }) {
 
 function Inspector({ id, onChanged, go }: { id: string; onChanged: () => void; go: (s: any, a?: any) => void }) {
   const { notify } = useApp();
+  const { pv, update } = useProfile();
+  const fav = !!pv?.profile.favourites.includes(id), avoid = !!pv?.profile.avoid.includes(id);
+  const mark = (kind: "fav" | "avoid") => update((p) => {
+    const on = kind === "fav" ? !fav : !avoid;
+    p.favourites = p.favourites.filter((x) => x !== id);
+    p.avoid = p.avoid.filter((x) => x !== id);
+    if (on) (kind === "fav" ? p.favourites : p.avoid).push(id);
+    return p;
+  }).catch((e) => notify(errText(e), "err"));
   const [d, setD] = useState<TrackDetail | null>(null);
   const [marker, setMarker] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -181,6 +192,10 @@ function Inspector({ id, onChanged, go }: { id: string; onChanged: () => void; g
         </tr>)}
       </tbody></table>
       <h3>Use</h3>
+      <div className="row" style={{ marginBottom: 6 }}>
+        <button className="btn small" aria-pressed={fav} onClick={() => mark("fav")} title="Set Maker prefers favourites when options are otherwise equal">★ Favourite</button>
+        <button className="btn small" aria-pressed={avoid} onClick={() => mark("avoid")} title="Set Maker will not use this track unless you make it an anchor">⊘ Avoid in sets</button>
+      </div>
       <div className="row">
         <span className="row" role="group" aria-label="Load to deck" style={{ gap: 4 }}><span className="text2">Load to deck</span>
           {Array.from({ length: localStorage.getItem("booth.decks") === "4" ? 4 : 2 }, (_, k) =>

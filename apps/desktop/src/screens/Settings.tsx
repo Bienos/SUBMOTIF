@@ -3,6 +3,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, DeviceInfo, errText } from "../api";
 import { useApp, useTelemetry } from "../ctx";
 import MidiPanel from "../components/MidiPanel";
+import TastePanel from "../components/TastePanel";
 
 export default function Settings() {
   const { info, notify } = useApp();
@@ -33,6 +34,7 @@ export default function Settings() {
         </div>
         <p className="muted">With a 2-channel device, independent headphone cueing needs “Split mono”. Previews default to the cue bus and only reach the master when you choose so. Device latency and hot-plug behaviour have not been qualified on real hardware yet.</p>
       </section>
+      <TastePanel />
       <MidiPanel />
       <section className="panel">
         <h2 style={{ marginTop: 0 }}>Data</h2>

@@ -42,7 +42,16 @@ pub struct Brief {
     pub time_budget_ms: u64,
     #[serde(default = "d_fs")]
     pub project_rate: u32,
+    /// From the explicit taste profile: tie-break bonus only (see `profile`).
+    #[serde(default)]
+    pub favourites: Vec<String>,
+    #[serde(default)]
+    pub preferred_recipes: Vec<Recipe>,
 }
+
+/// Preference bonus per favourite track / preferred technique. Small on purpose: it reorders
+/// near-equal candidates but cannot beat a materially better estimated transition.
+pub const PREFERENCE_BONUS: f64 = 0.03;
 fn d_tol() -> f64 { 60.0 }
 fn d_rate() -> f64 { 0.06 }
 fn d_beam() -> usize { 24 }
@@ -122,6 +131,8 @@ struct St {
     worst: f64,
     jpen: f64,
     jn: f64,
+    /// explicit-preference bonus accumulated (favourites, preferred techniques)
+    pref: f64,
 }
 
 struct Ctx<'a> {
@@ -182,7 +193,7 @@ impl Ctx<'_> {
 fn q(s: &St) -> f64 {
     let n = (s.steps.len() - 1).max(1) as f64;
     let tm = if s.steps.len() > 1 { s.tsum / n } else { 0.5 };
-    tm - 0.15 * s.worst - (if s.jn > 0.0 { s.jpen / s.jn } else { 0.0 })
+    tm - 0.15 * s.worst - (if s.jn > 0.0 { s.jpen / s.jn } else { 0.0 }) + s.pref / s.steps.len() as f64
 }
 
 /// Deterministic tie-break from the seed.
@@ -244,7 +255,8 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
         let mut used = vec![false; models.len()];
         used[s] = true;
         let entry = prefix.first().map(|p| p.1).unwrap_or_else(|| transitions::entry_bars(&models[s], 16).first().copied().unwrap_or(0));
-        let mut st = St { steps: vec![(s, entry, None)], last_start: 0.0, used, tsum: 0.0, worst: 0.0, jpen: 0.0, jn: 0.0 };
+        let fav0 = if brief.favourites.contains(&models[s].id) { PREFERENCE_BONUS } else { 0.0 };
+        let mut st = St { steps: vec![(s, entry, None)], last_start: 0.0, used, tsum: 0.0, worst: 0.0, jpen: 0.0, jn: 0.0, pref: fav0 };
         // replay locked prefix transitions exactly
         let mut ok = true;
         for p in prefix.iter().skip(1) {
@@ -296,6 +308,8 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
                     n.used[c] = true;
                     n.tsum += est.score;
                     n.worst = n.worst.max(est.worst);
+                    if brief.favourites.contains(&models[c].id) { n.pref += PREFERENCE_BONUS; }
+                    if brief.preferred_recipes.contains(&j.recipe) { n.pref += PREFERENCE_BONUS; }
                     n.jpen += cx.journey(l, le, j.exit_bar + j.overlap_bars as i64, s.last_start, t_exit);
                     n.jn += 1.0;
                     n.steps.push((c, j.entry_bar, Some((j, est))));
@@ -438,9 +452,25 @@ mod tests {
         let brief = Brief {
             duration_s: 300.0, tolerance_s: 10.0, pool: None, start: Some("A".into()), end: Some("Z".into()), exclude: vec![], master_bpm: None,
             max_rate_change: 0.06, recipes: Some(vec![Recipe::BassSwap, Recipe::Blend]), energy_corridor: vec![], seed: 7, beam_width: 1,
-            alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100,
+            alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![],
         };
         (vec![a, b, z], brief)
+    }
+
+    #[test]
+    fn favourite_breaks_a_tie_only() {
+        let segs: &[(i64, i64, &str)] = &[(0, 16, "intro"), (16, 48, "core"), (48, 64, "outro")];
+        let cues: &[(i64, &str, f64)] = &[(0, "entry", 0.9), (48, "exit", 0.9)];
+        let m = vec![synth("A", 64, segs, cues), synth("B1", 64, segs, cues), synth("B2", 64, segs, cues)];
+        let mut brief = counterexample().1;
+        brief.end = None; brief.duration_s = 230.0; brief.tolerance_s = 30.0; brief.beam_width = 8; brief.alternatives = 1;
+        let first = |b: &Brief| plan(&m, b).unwrap().candidates[0].steps[1].asset_id.clone();
+        let plain = first(&brief);
+        let other = if plain == "B1" { "B2" } else { "B1" };
+        brief.favourites = vec![other.to_string()];
+        assert_eq!(first(&brief), other, "an exact tie goes to the favourite");
+        brief.favourites = vec![plain.clone()];
+        assert_eq!(first(&brief), plain);
     }
 
     #[test]
