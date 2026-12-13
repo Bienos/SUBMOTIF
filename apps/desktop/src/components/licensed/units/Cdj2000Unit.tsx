@@ -13,7 +13,6 @@ import { NA, type PlayerProps } from "./common";
 // Hot-cue frame colours as printed around the reference pads (A/E … D/H); both banks share the pad frames.
 const PAD = ["#f21a1a", "#43e0e8", "#f2ea1a", "#2a8cf0"];
 const RANGES = [6, 10, 16, 50];
-const JUMPS = [1, 2, 4, 8, 16, 32, 64];
 
 const W = 320, H = 414.4;
 const JX = 160, JY = 269.6; // jog centre
@@ -270,18 +269,44 @@ function JogFace({ vinyl, rot, frac, cueRot }: { vinyl: boolean; rot: number; fr
   );
 }
 
-export function Cdj2000Unit({ n, d, tr, color }: PlayerProps) {
+type Page = "play" | "info" | "link" | "history" | "shortcut";
+type Adjust = { which: "in" | "out"; origin: number; at: number } | null;
+const BEATSEL = [1 / 4, 1 / 2, 1, 2, 4, 8, 16];
+const beatTxt = (b: number) => (b < 1 ? `1/${Math.round(1 / b)}` : `${b}`);
+/** VINYL SPEED ADJUST: clockwise = faster stop/start. Fully clockwise = instant (engine default 0 s), fully anticlockwise = 6 s. */
+const vinylTime = (v: number) => (v >= 0.995 ? 0 : Math.min(6, 0.05 * Math.pow(120, 1 - v)));
+/** First audible bin of the analysed peak envelope (≈ −36 dB) — AUTO CUE places the cue just before it. */
+const firstSound = (det: TrackDetail | null) => {
+  const w = det?.waveform;
+  if (!w) return 0;
+  try { const b = atob(w.peak); for (let i = 0; i < b.length; i++) if (b.charCodeAt(i) > 4) return Math.max(0, i - 1) * w.frames_per_bin; } catch { /* */ }
+  return 0;
+};
+
+export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const { notify, go } = useApp() as any;
   const [detail, setDetail] = useState<TrackDetail | null>(null);
-  const [shift, setShift] = useState(false); // CALL/DELETE latched: next hot-cue pad deletes
+  const [shift, setShift] = useState(false); // CALL/DELETE latched: next hot-cue pad deletes; stored pads flash
   const [bank, setBank] = useState(0); // hot-cue bank: 0 = A–D, 1 = E–H
   const [quantize, setQuantize] = useState(true);
-  const [range, setRange] = useState(10);
-  const [jump, setJump] = useState(1);
+  const [range, setRange] = useState(10); // ±10 % at power-on (manual)
   const [vinyl, setVinyl] = useState(true);
   const [jogAdj, setJogAdj] = useState(0.5);
   const [zoom, setZoom] = useState(8);
   const [remain, setRemain] = useState(true);
+  const [autoCue, setAutoCue] = useState(false);
+  const [continuous, setContinuous] = useState(false);
+  const [page, setPage] = useState<Page>("play");
+  const [beatSel, setBeatSel] = useState(false);
+  const [adjust, setAdjust] = useState<Adjust>(null);
+  const [lever, setLever] = useState<"fwd" | "rev">("fwd");
+  const [revCancelled, setRevCancelled] = useState(false);
+  const [brake, setBrake] = useState(1);
+  const [start, setStart] = useState(1);
+  const [msg, setMsg] = useState<{ text: string; at: number } | null>(null);
+  const [history, setHistory] = useState<{ id: string; title: string }[]>([]);
+  const [lib, setLib] = useState<string[]>([]);
+  const [tagged, setTagged] = useState(false);
   const [loopIn, setLoopIn] = useState<number | null>(null);
   const [slipRev, setSlipRev] = useState(false);
   const slipRevOwnsSlip = useRef(false);
@@ -289,14 +314,68 @@ export function Cdj2000Unit({ n, d, tr, color }: PlayerProps) {
   // TEMPO RESET (toggle, as on the unit): while on the deck plays at the original speed and the slider position is held.
   const [resetOn, setResetOn] = useState(false);
   const [held, setHeld] = useState(0);
-  const beatDown = useRef(0);
-  const reload = () => { if (d?.asset_id) api.trackDetail(d.asset_id).then(setDetail).catch(() => setDetail(null)); else setDetail(null); };
-  useEffect(() => { reload(); setLoopIn(null); }, [d?.asset_id]);
+  const downAt = useRef<Record<string, number>>({});
+  const pendingPlay = useRef<string | null>(null);
+  const pendingDouble = useRef<{ asset: string; p0: number; t0: number; r: number } | null>(null);
+  const autoDone = useRef<string | null>(null);
+  const prevAsset = useRef<string | null | undefined>(undefined);
+  const lastBack = useRef(0);
+  const scanT = useRef<number | null>(null);
+  const scanning = useRef(false);
+  const endDone = useRef<string | null>(null);
   const has = !!d?.has_track;
   const sr = detail?.sample_rate ?? 44100;
   const pos = d?.position_frames ?? 0;
   const g = detail?.grid;
   const fpb = g?.frames_per_beat ?? sr / 2;
+  const HALF = sr / 150; // ½ CD frame (≈ 6.7 ms), the unit's fine-adjust step
+  const flash = (text: string) => setMsg({ text, at: Date.now() });
+  const fail = (e: unknown) => notify(errText(e), "err");
+  const reload = () => { if (d?.asset_id) api.trackDetail(d.asset_id).then(setDetail).catch(() => setDetail(null)); else setDetail(null); };
+
+  // Track loaded: new detail, loop/beat-select/adjust cleared, slip cancelled (manual), history + tag state + track number.
+  useEffect(() => {
+    reload(); setLoopIn(null); setBeatSel(false); setAdjust(null);
+    const id = d?.asset_id ?? null;
+    if (prevAsset.current !== undefined && prevAsset.current !== id && d?.slip) tr(n, { action: "slip", on: false });
+    prevAsset.current = id;
+    if (!id) { setTagged(false); return; }
+    setHistory((h) => [{ id, title: d?.title ?? id }, ...h.filter((x) => x.id !== id)].slice(0, 8));
+    api.listCrates().then((cs) => setTagged(!!(cs ?? []).find((c) => c.name === "Tag list")?.members.includes(id))).catch(() => setTagged(false));
+    api.listTracks("").then((ts) => setLib((ts ?? []).map((t) => t.id))).catch(() => setLib([]));
+  }, [d?.asset_id]);
+  // After the detail of a newly loaded track arrives: AUTO CUE, INSTANT DOUBLES, continue playing after a track search.
+  useEffect(() => {
+    if (!detail || !d?.asset_id || detail.summary?.id !== d.asset_id || autoDone.current === d.asset_id) return;
+    autoDone.current = d.asset_id;
+    const dbl = pendingDouble.current;
+    if (dbl && dbl.asset === d.asset_id) {
+      pendingDouble.current = null;
+      tr(n, { action: "seek", frame: (dbl.p0 + ((Date.now() - dbl.t0) / 1000) * dbl.r) * sr });
+      tr(n, { action: "sync", on: true });
+      if (dbl.r > 0) tr(n, { action: "play", quantize: false });
+      return;
+    }
+    if (autoCue) { const f = firstSound(detail); tr(n, { action: "set_cue", frame: f }); if (!d.playing) tr(n, { action: "seek", frame: f }); }
+    if (pendingPlay.current === d.asset_id) { pendingPlay.current = null; tr(n, { action: "play", quantize: false }); }
+  }, [detail]);
+  // CONTINUE play mode: at the end of the track the next library track is loaded and played.
+  useEffect(() => {
+    if (continuous && d?.end_reached && d.asset_id && endDone.current !== d.asset_id) { endDone.current = d.asset_id; trackStep(1, true); }
+  }, [d?.end_reached, continuous]);
+  // IN/OUT ADJUST returns to normal loop playback after 10 s without operation (manual).
+  useEffect(() => { if (!adjust) return; const t = window.setTimeout(() => setAdjust(null), 10000 - (Date.now() - adjust.at)); return () => window.clearTimeout(t); }, [adjust]);
+  useEffect(() => { if (adjust && !d?.loop_active) setAdjust(null); }, [d?.loop_active]);
+  useEffect(() => { if (!msg) return; const t = window.setTimeout(() => setMsg(null), 3000); return () => window.clearTimeout(t); }, [msg]);
+  // Lever follows a reverse started elsewhere (keyboard/MIDI).
+  useEffect(() => { if (d?.reverse && !slipRev && lever === "fwd") setLever("rev"); }, [d?.reverse]);
+  // Slip reverse: with SLIP on, reverse play is cancelled 8 beats after the lever went to REV; the REV indicator then flashes.
+  useEffect(() => {
+    if (lever !== "rev" || !d?.slip || !d.reverse || slipRev || !d.bpm) return;
+    const t = window.setTimeout(() => { tr(n, { action: "reverse", on: false }); setRevCancelled(true); }, (8 * 60000) / (d.bpm * (d.rate || 1)));
+    return () => window.clearTimeout(t);
+  }, [lever, d?.slip, d?.reverse, slipRev]);
+
   const snap = (f: number) => {
     if (!quantize || !g?.beats?.length) return f;
     let best = g.beats[0];
@@ -314,21 +393,40 @@ export function Cdj2000Unit({ n, d, tr, color }: PlayerProps) {
     if (!resetOn) { setHeld(engine); setResetOn(true); tr(n, { action: "rate", rate: 1 }); }
     else { setResetOn(false); setLocal({ v: held, at: Date.now() }); tr(n, { action: "rate", rate: 1 + held / 100 }); }
   };
+  /** Press helper: short press vs press-and-hold (default 1 s), as the manual's "press for over 1 second". */
+  const press = (key: string, short: () => void, long?: () => void, ms = 1000) => ({
+    onDown: () => { downAt.current[key] = Date.now(); },
+    onUp: () => { const t = downAt.current[key]; if (!t) return; delete downAt.current[key]; (long && Date.now() - t >= ms ? long : short)(); },
+  });
   const cues = detail?.cues ?? [];
   const hot: (CueInfo | undefined)[] = Array.from({ length: 8 }, (_, i) => cues.find((c) => c.hotcue_slot === i));
-  const hotFrames = hot.filter(Boolean).map((c) => c!.frame).sort((a, b) => a - b);
-  const call = (dir: 1 | -1) => {
-    const t = dir > 0 ? hotFrames.find((f) => f > pos + 10) : [...hotFrames].reverse().find((f) => f < pos - 10);
-    if (t != null) tr(n, { action: "seek", frame: t });
-  };
+  const mems = cues.filter((c) => c.role === "memory" && c.hotcue_slot == null).sort((a, b) => a.frame - b.frame);
   const pad = async (i: number, del: boolean) => {
     if (!d?.asset_id) return;
     const c = hot[i];
     try {
       if (c && (del || shift)) { await api.deleteCue(c.id); setShift(false); reload(); }
       else if (c) tr(n, { action: "seek", frame: c.frame });
-      else { await api.setHotcue(d.asset_id, i, snap(pos)); reload(); }
-    } catch (e) { notify(errText(e), "err"); }
+      else { await api.setHotcue(d.asset_id, i, d.loop_active ? d.loop_start_s * sr : snap(pos)); reload(); }
+    } catch (e) { fail(e); }
+  };
+  // CUE/LOOP CALL: cue to the previous/next stored (memory) point and pause; during loop playback LOOP 1/2X / 2X.
+  const callMem = (dir: 1 | -1) => {
+    const t = dir > 0 ? mems.find((c) => c.frame > pos + HALF) : [...mems].reverse().find((c) => c.frame < pos - HALF);
+    if (!t) return;
+    if (d?.playing) tr(n, { action: "pause" });
+    tr(n, { action: "seek", frame: t.frame });
+    tr(n, { action: "set_cue", frame: t.frame });
+  };
+  const memory = async () => {
+    if (!d?.asset_id) return;
+    const f = d.loop_active ? d.loop_start_s * sr : d.cue_s * sr;
+    try { await api.addMemoryCue(d.asset_id, f); flash(d.loop_active ? "↺ MEMORY" : "◆ MEMORY"); reload(); } catch (e) { fail(e); }
+  };
+  const memAtPos = mems.find((c) => Math.abs(c.frame - pos) <= Math.max(HALF * 2, sr * 0.02));
+  const delMem = async () => {
+    if (!memAtPos) return;
+    try { await api.deleteCue(memAtPos.id); flash("◆ DELETE"); reload(); } catch (e) { fail(e); }
   };
   // Loop length ×½ (cutter / 1/2X) or ×2 (2X) while a loop plays.
   const loopScale = (k: number) => {
@@ -336,16 +434,92 @@ export function Cdj2000Unit({ n, d, tr, color }: PlayerProps) {
     const a = d.loop_start_s * sr, len = (d.loop_end_s - d.loop_start_s) * sr * k;
     if (len > sr * 0.01 && a + len < d.duration_s * sr) tr(n, { action: "loop_set", start: a, end: a + len });
   };
+  // IN/OUT ADJUST: SEARCH steps the selected loop point by ½ frame, within ±30 frames of where it was.
+  const stepAdjust = (dir: 1 | -1) => {
+    if (!adjust || !d) return;
+    const a = d.loop_start_s * sr, b = d.loop_end_s * sr, lim = (30 * sr) / 75;
+    const clampTo = (x: number) => Math.max(adjust.origin - lim, Math.min(adjust.origin + lim, x));
+    if (adjust.which === "in") { const na = clampTo(a + dir * HALF); if (na < b - 16 && na >= 0) tr(n, { action: "loop_set", start: na, end: b }); flash(`LOOP IN ${fmtTime(na / sr)}`); }
+    else { const nb = clampTo(b + dir * HALF); if (nb > a + 16) tr(n, { action: "loop_set", start: a, end: nb }); flash(`LOOP OUT ${fmtTime(nb / sr)}`); }
+    setAdjust({ ...adjust, at: Date.now() });
+  };
+  const inCue = press("in", () => {
+    if (!d) return;
+    if (d.loop_active) { setAdjust((x) => (x?.which === "in" ? null : { which: "in", origin: d.loop_start_s * sr, at: Date.now() })); return; }
+    const f = snap(pos);
+    setLoopIn(f);
+    if (d.playing) tr(n, { action: "set_cue", frame: f }); // Real Time Cue
+  }, () => { if (d?.grid_valid) tr(n, { action: "loop", beats: 4 }); });
+  const loopOut = () => {
+    if (!d) return;
+    if (d.loop_active) { setAdjust((x) => (x?.which === "out" ? null : { which: "out", origin: d.loop_end_s * sr, at: Date.now() })); return; }
+    const end = snap(pos), st = loopIn ?? d.cue_s * sr;
+    if (end > st + 16) tr(n, { action: "loop_set", start: st, end });
+  };
   // 4/8BEAT (LOOP CUTTER): press = 4-beat loop, hold ≥ 1 s = 8-beat loop; while looping it halves the loop.
-  const beatUp = () => {
-    if (!beatDown.current) return;
-    const long = Date.now() - beatDown.current >= 1000;
-    beatDown.current = 0;
-    if (d?.loop_active) loopScale(0.5); else tr(n, { action: "loop", beats: long ? 8 : 4 });
+  const beat48 = press("48", () => (d?.loop_active ? loopScale(0.5) : tr(n, { action: "loop", beats: 4 })), () => (d?.loop_active ? loopScale(0.5) : tr(n, { action: "loop", beats: 8 })));
+  // SEARCH: adjust mode → step the loop point; paused → ½-frame step (cue adjust / frame search), held → scan; playing → scan while held.
+  const searchDown = (dir: 1 | -1) => {
+    if (adjust) { stepAdjust(dir); return; }
+    const scan = () => { scanning.current = true; tr(n, { action: "scratch", touch: true, speed: 4 * dir }); };
+    if (d?.playing) { scan(); return; }
+    tr(n, { action: "seek", frame: Math.max(0, pos + dir * HALF) });
+    scanT.current = window.setTimeout(scan, 450);
+  };
+  const searchUp = () => {
+    if (scanT.current) { window.clearTimeout(scanT.current); scanT.current = null; }
+    if (scanning.current) { scanning.current = false; tr(n, { action: "scratch", touch: false, speed: 0 }); }
+  };
+  // TRACK SEARCH: ▶▶| next track of the Library order; |◀◀ start of this track, twice in a row = previous track.
+  const trackStep = async (dir: 1 | -1, play = !!d?.playing) => {
+    try {
+      const ids = ((await api.listTracks("")) ?? []).map((t) => t.id);
+      setLib(ids);
+      const i = ids.indexOf(d?.asset_id ?? ""), j = i < 0 ? (dir > 0 ? 0 : ids.length - 1) : i + dir;
+      if (j < 0 || j >= ids.length) { flash(dir > 0 ? "LAST TRACK" : "FIRST TRACK"); return; }
+      pendingPlay.current = play ? ids[j] : null;
+      await api.loadDeck(n, ids[j]);
+    } catch (e) { fail(e); }
+  };
+  const trackBack = () => {
+    const now = Date.now(), twice = now - lastBack.current < 1500;
+    lastBack.current = now;
+    if (twice) { lastBack.current = 0; trackStep(-1); } else tr(n, { action: "seek", frame: autoCue ? firstSound(detail) : 0 });
+  };
+  const toggleTag = async () => {
+    const id = d?.asset_id;
+    if (!id) return;
+    try {
+      let c = ((await api.listCrates()) ?? []).find((x) => x.name === "Tag list");
+      if (!c) c = { id: await api.createCrate("Tag list"), name: "Tag list", members: [] };
+      const on = c.members.includes(id);
+      await api.setCrateMembers(c.id, on ? c.members.filter((x) => x !== id) : [...c.members, id]);
+      setTagged(!on); flash(on ? "REMOVED FROM TAG LIST" : "ADDED TO TAG LIST");
+    } catch (e) { fail(e); }
+  };
+  const pushVinyl = (mode: boolean, b: number, s: number) => {
+    api.setControl("vinyl_brake", n, mode ? vinylTime(b) : 0).catch(fail);
+    api.setControl("vinyl_start", n, mode ? vinylTime(s) : 0).catch(fail);
+  };
+  const others = (decks ?? []).map((x, i) => ({ x, i })).filter((o) => o.i !== n && o.x?.has_track);
+  const masterDeck = (decks ?? []).find((x, i) => i !== n && x?.is_master);
+  // INSTANT DOUBLES (BEAT SYNC held ≥ 1 s): start from the sync master's track and position.
+  const instDoubles = async () => {
+    const m = masterDeck;
+    if (!m?.asset_id) { flash("NO SYNC MASTER"); return; }
+    const dbl = { asset: m.asset_id, p0: m.position_s, t0: Date.now(), r: m.playing ? m.rate : 0 };
+    if (m.asset_id === d?.asset_id) {
+      tr(n, { action: "seek", frame: (dbl.p0 + ((Date.now() - dbl.t0) / 1000) * dbl.r) * sr });
+      tr(n, { action: "sync", on: true });
+      if (dbl.r > 0 && !d?.playing) tr(n, { action: "play", quantize: false });
+      return;
+    }
+    pendingDouble.current = dbl;
+    autoDone.current = null;
+    try { await api.loadDeck(n, m.asset_id); } catch (e) { pendingDouble.current = null; fail(e); }
   };
   const atCue = has && Math.abs((d?.position_s ?? 0) - (d?.cue_s ?? -1)) < 0.02;
-  const beatNo = d?.grid_valid ? Math.floor(d.beat) : null;
-  // SLIP REV lever (momentary up position): reverse with slip while held, then return to the slip (shadow) position.
+  // SLIP REV lever (momentary up position): reverse with slip while held, regardless of SLIP, then back to the background position.
   const slipRevDown = () => {
     if (!has) return;
     slipRevOwnsSlip.current = !d?.slip;
@@ -355,11 +529,12 @@ export function Cdj2000Unit({ n, d, tr, color }: PlayerProps) {
   };
   const slipRevUp = () => {
     if (!slipRev) return;
-    tr(n, { action: "reverse", on: false });
+    tr(n, { action: "reverse", on: lever === "rev" && !revCancelled });
     if (slipRevOwnsSlip.current) tr(n, { action: "slip", on: false });
     slipRevOwnsSlip.current = false;
     setSlipRev(false);
   };
+  const setDir = (rev: boolean) => { setLever(rev ? "rev" : "fwd"); setRevCancelled(false); tr(n, { action: "reverse", on: rev }); };
   const dead = (why: string) => ({ disabled: true, title: NA(why) });
   const frac = Math.min(1, (d?.position_s ?? 0) / Math.max(1, d?.duration_s ?? 1));
   const rot = ((d?.position_s ?? 0) * 200) % 360;
@@ -370,90 +545,150 @@ export function Cdj2000Unit({ n, d, tr, color }: PlayerProps) {
   // Chrome round button (track search / search / sync / master …).
   const chrome = (cx: number, cy: number, r: number, label: ReactNode, extra: Record<string, any> = {}) =>
     <SPush key={`${cx},${cy}`} cx={cx} cy={cy} r={r} label={label} size={r * 0.55} fill="url(#nxs2-cone)" ring="#060606" ringWidth={1.3} textColor="#f5a623" color="url(#nxs2-cone)" litText="#f5a623" {...extra} />;
-  // Green-ringed screen key (BROWSE …) and the source keys.
+  // Ringed screen key (BROWSE …) and the source keys; lit = ring colour fills the key.
   const skey = (x: number, y: number, w: number, label: string, ring: string, extra: Record<string, any> = {}) =>
-    <SPush key={label} x={x} y={y} w={w} h={7.1} rx={1} label={label} size={3.5} fill="#030303" ring={ring} ringWidth={0.9} textColor={ring === "#f4f4f4" ? "#f4f4f4" : ring} {...extra} />;
-  const zeroLit = resetOn;
+    <SPush key={label} x={x} y={y} w={w} h={7.1} rx={1} label={label} size={3.5} fill="#030303" ring={ring} ringWidth={0.9} color={ring} litText="#050505" textColor={ring === "#f4f4f4" ? "#f4f4f4" : ring} {...extra} />;
+  const togglePage = (p: Page) => setPage((x) => (x === p ? "play" : p));
   const rangeLabel = range === 50 ? "WIDE" : `±${range}`;
   const loopBeatsNow = d?.loop_active && d.bpm ? ((d.loop_end_s - d.loop_start_s) * d.bpm) / 60 : null;
   const loopTxt = loopBeatsNow == null ? "--" : loopBeatsNow < 0.97 ? `1/${Math.round(1 / loopBeatsNow)}` : `${Math.round(loopBeatsNow)}`;
-  const nextHot = hotFrames.find((f) => f > pos + 10);
-  const countdown = nextHot != null && d?.grid_valid ? (() => { const b = Math.max(0, Math.floor((nextHot - pos) / fpb)); return `${Math.floor(b / 4)}.${(b % 4) + 1}`; })() : "--.-";
-  const lever = slipRev ? 230.6 : d?.reverse ? 241.8 : 236.2;
+  const nextMem = mems.find((c) => c.frame > pos + 10);
+  const countdown = nextMem && d?.grid_valid ? (() => { const b = Math.max(0, Math.floor((nextMem.frame - pos) / fpb)); return `${Math.floor(b / 4)}.${(b % 4) + 1}`; })() : "--.-";
+  const leverY = slipRev ? 230.6 : lever === "rev" ? 241.8 : 236.2;
   const capY = 278.6 + ((Math.max(-range, Math.min(range, pitch)) + range) / (2 * range)) * 100;
+  const trackNo = d?.asset_id ? lib.indexOf(d.asset_id) + 1 : 0;
+  const inBar = (x?: { beat: number; grid_valid: boolean }) => (x?.grid_valid ? ((x.beat % 4) + 4) % 4 : null);
   const screenBtn: CSSProperties = { background: "none", border: 0, padding: 0, minHeight: 0, color: "inherit", fontFamily: "inherit", cursor: "pointer", lineHeight: 1 };
+  const row: CSSProperties = { display: "flex", gap: 2, alignItems: "baseline", borderBottom: "0.25px solid #2a2d31", padding: "0.6px 0", whiteSpace: "nowrap", overflow: "hidden" };
+  const tog = (label: string, on: boolean, f: () => void, val?: string) => (
+    <button type="button" aria-pressed={on} aria-label={label} onClick={f} style={{ ...screenBtn, border: `0.3px solid ${on ? "#c6f03c" : "#4a4e54"}`, color: on ? "#c6f03c" : "#9aa0a6", padding: "1px 1.4px", fontSize: 2.6, fontWeight: 700 }}>{label}{val ? ` ${val}` : ""}</button>
+  );
+  const meter = (b: number | null, col: string, label: string) => (
+    <div style={{ position: "relative", height: 2.6 }} aria-label={label}>
+      <div style={{ position: "absolute", left: 0, right: 0, top: 1.2, height: 0.3, background: col }} />
+      {[0, 1, 2, 3].map((k) => <i key={k} style={{ position: "absolute", left: `${k * 25}%`, top: 0.2, width: 0.3, height: 2.2, background: "#9aa0a6" }} />)}
+      {b != null && <i style={{ position: "absolute", left: `calc(${(b / 4) * 100}% - 0.6px)`, top: 0, width: 1.2, height: 2.6, background: "#ff2d2d" }} />}
+    </div>
+  );
 
   return (
-    <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { const id = e.dataTransfer.getData("text/submotif-asset"); if (id) api.loadDeck(n, id).catch((x) => notify(errText(x), "err")); }}>
+    <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { const id = e.dataTransfer.getData("text/submotif-asset"); if (id) api.loadDeck(n, id).catch(fail); }}>
       <Unit w={W} h={H} bg={BG} label={`Deck ${n + 1}`} className="lic-unit">
         <Panel />
 
-        {/* source keys (left of the screen) */}
-        {skey(55, 17.4, 14.2, "rekordbox", "#f4f4f4", { size: 2.5, ...dead("rekordbox library link — tracks come from the SUBMOTIF Library") })}
-        {skey(55, 32.2, 14.2, "LINK", "#3a78ff", { ...dead("Pro DJ Link media sharing") })}
-        {skey(55, 47.2, 14.2, "USB", LIME, { ...dead("USB media — tracks come from the Library") })}
-        {skey(55, 62.2, 14.2, "SD", LIME, { ...dead("SD card media — tracks come from the Library") })}
-        {skey(55, 77.2, 14.2, "DISC", LIME, { ...dead("disc drive — tracks come from the Library") })}
-        {dot(62.2, 100.4, 3.9, "", { aria: "Time mode (elapsed / remain)", onClick: () => setRemain((r) => !r), title: "TIME MODE: elapsed / remaining time (auto cue not available)" })}
+        {/* source keys (left of the screen): the key of the source the loaded track came from flashes */}
+        {skey(55, 17.4, 14.2, "rekordbox", "#f4f4f4", { size: 2.5, blink: has, aria: "rekordbox (Library)", onClick: () => go?.("library"), title: "rekordbox: browse the SUBMOTIF Library (flashes while a Library track is loaded)" })}
+        {skey(55, 32.2, 14.2, "LINK", "#3a78ff", { ...dead("USB/SD media on other players (PRO DJ LINK)") })}
+        {skey(55, 47.2, 14.2, "USB", LIME, { ...dead("USB media slot") })}
+        {skey(55, 62.2, 14.2, "SD", LIME, { ...dead("SD card slot") })}
+        {skey(55, 77.2, 14.2, "DISC", LIME, { ...dead("disc drive") })}
+        {dot(62.2, 100.4, 3.9, "", { aria: `Time mode (${remain ? "remain" : "elapsed"}); hold for auto cue (${autoCue ? "on" : "off"})`, lit: autoCue, color: "url(#nxs2-dark)",
+          ...press("time", () => setRemain((r) => !r), () => { setAutoCue((a) => !a); flash(autoCue ? "AUTO CUE OFF" : "AUTO CUE ON"); }),
+          title: "TIME MODE: elapsed / remaining time; hold 1 s: AUTO CUE on/off" })}
         {dot(62.4, 118.4, 4, "", { aria: "Quantize", lit: quantize, color: "url(#nxs2-dark)", onClick: () => setQuantize((q) => !q) })}
         <circle cx={62.4} cy={118.4} r={1.3} fill={quantize ? "#ff1a1a" : "#4a0c0c"} filter={quantize ? "url(#glow)" : undefined} style={{ pointerEvents: "none" }} />
 
         {/* screen keys (above the screen) */}
-        {skey(91.9, 17.5, 28.8, "BROWSE", LIME, { onClick: () => go?.("library"), title: "BROWSE: open the Library" })}
-        {skey(127.7, 17.5, 28.8, "TAG LIST", LIME, dead("tag list"))}
-        {skey(163.3, 17.5, 29.2, "INFO", LIME, dead("track info / link info screen"))}
-        {skey(199.4, 17.5, 28.8, "MENU", LIME, dead("unit settings menu / utility"))}
+        {skey(91.9, 17.5, 28.8, "BROWSE", LIME, { aria: "Browse (hold: search)", ...press("browse", () => go?.("library"), () => go?.("library")), title: "BROWSE: open the Library; hold 1 s: SEARCH (Library search)" })}
+        {skey(127.7, 17.5, 28.8, "TAG LIST", LIME, { onClick: () => go?.("library"), title: "TAG LIST: the \"Tag list\" crate in the Library" })}
+        {skey(163.3, 17.5, 29.2, "INFO", LIME, { aria: "Info (hold: link info)", lit: page === "info" || page === "link", ...press("info", () => togglePage("info"), () => togglePage("link")), title: "INFO: loaded track details; hold 1 s: LINK INFO (tracks on the other players)" })}
+        {skey(199.4, 17.5, 28.8, "MENU", LIME, { aria: "Menu (previous tracks; hold: utility)", lit: page === "history", ...press("menu", () => togglePage("history"), () => flash("UTILITY: N/A")), title: `MENU: load previous tracks (last eight); hold 1 s: ${NA("UTILITY unit settings")}` })}
 
         {/* touch display */}
         <SScreen x={82.6} y={36.5} w={151.4} h={83}>
           <div style={{ display: "flex", flexDirection: "column", height: "100%", fontSize: 3, color: "#eef0f2", gap: 0.8, padding: "0.8px 0.6px", boxSizing: "border-box" }}>
-            {/* track title bar */}
+            {/* track title bar (messages such as MEMORY / DELETE appear here for a few seconds) */}
             <div style={{ display: "flex", alignItems: "center", height: 5.6, background: "linear-gradient(90deg,#5a7fd0,#3a5aa8 60%,#1e3a80)", padding: "0 1.4px", gap: 1.4 }}>
               <span style={{ fontSize: 4 }}>♪</span>
-              <b style={{ flex: 1, fontSize: 4.2, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{d?.title ?? "No track loaded"}{detail?.summary?.artist ? <span style={{ color: "#c8d4f0", fontWeight: 400 }}>{` — ${detail.summary.artist}`}</span> : null}</b>
+              <b style={{ flex: 1, fontSize: 4.2, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{msg ? <span style={{ color: "#ffe07a" }}>{msg.text}</span> : <>{d?.title ?? "No track loaded"}{detail?.summary?.artist ? <span style={{ color: "#c8d4f0", fontWeight: 400 }}>{` — ${detail.summary.artist}`}</span> : null}</>}</b>
+              {tagged && <span title="In the Tag list" style={{ fontSize: 3.4, color: "#ffe07a" }}>●</span>}
               <span style={{ background: "#e8ecf4", color: "#1e3a80", fontSize: 2.4, fontWeight: 800, padding: "0 0.6px" }}>KEY</span>
-              <b style={{ fontSize: 4.2, fontWeight: 500 }}>{detail?.summary?.camelot ?? "—"}</b>
+              <b style={{ fontSize: 4.2, fontWeight: 500 }}>{detail?.summary?.key ?? detail?.summary?.camelot ?? "—"}</b>
             </div>
-            {/* loop mode / beat jump / phase / countdown */}
-            <div style={{ display: "flex", alignItems: "center", height: 9.4, gap: 2 }}>
-              <button type="button" style={{ ...screenBtn, width: 13, height: 8.6, background: "#3a3d42", border: "0.3px solid #6a6e74", fontSize: 2.4, fontWeight: 700, color: "#e8e8e8", textAlign: "left", paddingLeft: 1.2, lineHeight: "2.7px" }}
-                aria-label={`Beat jump size ${jump}`} title="Beat jump size (click to change)" onClick={() => setJump((j) => JUMPS[(JUMPS.indexOf(j) + 1) % JUMPS.length])}>JUMP<br />SIZE</button>
-              <button type="button" disabled={!d?.grid_valid} style={{ ...screenBtn, width: 15, height: 8.6, background: "#26292d", border: "0.3px solid #4a4e54", clipPath: "polygon(20% 0,100% 0,100% 100%,20% 100%,0 50%)", fontSize: 2.8, color: "#e8e8e8" }}
-                aria-label={`Jump back ${jump} beats`} onClick={() => tr(n, { action: "beat_jump", beats: -jump })}>{jump} Beat</button>
-              <div style={{ width: 13, fontSize: 2.3, fontWeight: 800, lineHeight: "2.5px", color: d?.is_master ? "#ff9a2a" : "#4a4e54" }}>MASTER<br />CLOCK</div>
-              <div style={{ flex: 1, height: 7, position: "relative" }} title="Beat position in the bar">
-                <div style={{ position: "absolute", left: 0, right: 0, top: 3.4, height: 0.3, background: "#ff9a2a" }} />
-                {[0, 1, 2, 3].map((b) => <i key={b} style={{ position: "absolute", left: `${b * 25 + 2}%`, top: 1.4, width: "21%", height: 4.2, borderLeft: "0.3px solid #9aa0a6", background: beatNo != null && ((beatNo % 4) + 4) % 4 === b ? "#ff2d2d" : "transparent", opacity: 0.85 }} />)}
+            {page === "play" ? <>
+              {/* loop mode / beat jump / phase meter / beat countdown — or the beat select screen */}
+              <div style={{ display: "flex", alignItems: "center", height: 9.4, gap: 2 }}>
+                <button type="button" aria-pressed={beatSel} aria-label="Loop mode (beat select)" onClick={() => setBeatSel((b) => !b)}
+                  style={{ ...screenBtn, width: 13, height: 8.6, background: beatSel ? "#c8c8c8" : "#3a3d42", border: "0.3px solid #6a6e74", fontSize: 2.4, fontWeight: 700, color: beatSel ? "#000" : "#e8e8e8", textAlign: "left", paddingLeft: 1.2, lineHeight: "2.7px" }}>LOOP<br />MODE</button>
+                {beatSel ? BEATSEL.map((b) => (
+                  <button key={b} type="button" disabled={!d?.grid_valid} aria-label={`Beat loop ${beatTxt(b)}`} aria-pressed={!!loopBeatsNow && Math.abs(loopBeatsNow - b) < 0.02}
+                    onPointerDown={() => tr(n, { action: "loop", beats: b })} onPointerUp={() => { if (d?.slip) tr(n, { action: "loop_exit" }); }}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!e.repeat) tr(n, { action: "loop", beats: b }); } }}
+                    onKeyUp={(e) => { if ((e.key === "Enter" || e.key === " ") && d?.slip) tr(n, { action: "loop_exit" }); }}
+                    style={{ ...screenBtn, flex: 1, height: 8.6, background: loopBeatsNow && Math.abs(loopBeatsNow - b) < 0.02 ? "#ff9a2a" : "#26292d", color: loopBeatsNow && Math.abs(loopBeatsNow - b) < 0.02 ? "#000" : "#e8e8e8", border: "0.3px solid #4a4e54", fontSize: 3.4 }}>{beatTxt(b)}</button>
+                )) : <>
+                  <button type="button" disabled={!d?.grid_valid} style={{ ...screenBtn, width: 15, height: 8.6, background: "#26292d", border: "0.3px solid #4a4e54", clipPath: "polygon(20% 0,100% 0,100% 100%,20% 100%,0 50%)", fontSize: 2.8, color: "#e8e8e8" }}
+                    aria-label="Beat jump back 1 beat (moves the loop while looping)" onClick={() => tr(n, { action: "beat_jump", beats: -1 })}>1 Beat</button>
+                  <div style={{ width: 13, fontSize: 2.3, fontWeight: 800, lineHeight: "2.5px", color: masterDeck || d?.is_master ? "#ff9a2a" : "#4a4e54" }}>MASTER<br />CLOCK</div>
+                  <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 0.8 }} title="Phase meter: sync master (top) and this player (bottom), beat in the bar">
+                    {meter(inBar(masterDeck ?? (d?.is_master ? d : undefined)), "#ff9a2a", "Sync master beat position")}
+                    {meter(inBar(d), "#3aa0ff", "This player's beat position")}
+                  </div>
+                  <div style={{ width: 20, lineHeight: 1, color: "#ff9a2a", fontSize: 5.6 }} title="Beat countdown: bars.beats to the next stored (memory) cue">{countdown}<small style={{ fontSize: 2.2, fontWeight: 700 }}> Bars</small></div>
+                  <button type="button" disabled={!d?.grid_valid} style={{ ...screenBtn, width: 15, height: 8.6, background: "#26292d", border: "0.3px solid #4a4e54", clipPath: "polygon(0 0,80% 0,100% 50%,80% 100%,0 100%)", fontSize: 2.8, color: "#e8e8e8" }}
+                    aria-label="Beat jump forward 1 beat (moves the loop while looping)" onClick={() => tr(n, { action: "beat_jump", beats: 1 })}>1 Beat</button>
+                </>}
               </div>
-              <div style={{ width: 20, lineHeight: 1, color: "#ff9a2a", fontSize: 5.6 }} title="Bars.beats to the next hot cue">{countdown}<small style={{ fontSize: 2.2, fontWeight: 700 }}> Bars</small></div>
-              <button type="button" disabled={!d?.grid_valid} style={{ ...screenBtn, width: 15, height: 8.6, background: "#26292d", border: "0.3px solid #4a4e54", clipPath: "polygon(0 0,80% 0,100% 50%,80% 100%,0 100%)", fontSize: 2.8, color: "#e8e8e8" }}
-                aria-label={`Jump forward ${jump} beats`} onClick={() => tr(n, { action: "beat_jump", beats: jump })}>{jump} Beat</button>
-            </div>
-            <div style={{ position: "relative", height: 32, overflow: "hidden" }}>
-              <Waveform label={`Deck ${n + 1} beat view`} placeholder={has ? undefined : " "} wf={detail?.waveform ?? null} height={32} resolution={4} beats={g?.beats} beatInBar={g?.beat_in_bar}
-                cues={detail?.cues} frames={detail?.frames ?? undefined} position={pos} view={[pos - fpb * zoom, pos + fpb * zoom]} />
-              <span style={{ position: "absolute", right: 1, bottom: -0.6, fontSize: 2.1, border: "0.3px solid #9aa0a6", padding: "0 0.8px", color: "#e8e8e8", background: "#000" }}>ZOOM</span>
-            </div>
+              <div style={{ position: "relative", height: 32, overflow: "hidden" }}>
+                <Waveform label={`Deck ${n + 1} beat view`} placeholder={has ? undefined : " "} wf={detail?.waveform ?? null} height={32} resolution={4} beats={g?.beats} beatInBar={g?.beat_in_bar}
+                  cues={detail?.cues} frames={detail?.frames ?? undefined} position={pos} view={[pos - fpb * zoom, pos + fpb * zoom]} />
+                <span style={{ position: "absolute", right: 1, bottom: -0.6, fontSize: 2.1, border: "0.3px solid #9aa0a6", padding: "0 0.8px", color: "#e8e8e8", background: "#000" }}>ZOOM</span>
+              </div>
+            </> : (
+              <div style={{ height: 42.2, overflow: "auto", fontSize: 3, padding: "0 0.8px" }} aria-label={`${page} screen`}>
+                {page === "info" && (detail ? <>
+                  {([["TITLE", detail.summary.title], ["ARTIST", detail.summary.artist ?? "—"], ["BPM", detail.summary.bpm?.toFixed(2) ?? "—"], ["KEY", `${detail.summary.key ?? "—"} ${detail.summary.camelot ? `(${detail.summary.camelot})` : ""}`],
+                    ["TIME", fmtTime(detail.summary.duration_s ?? d?.duration_s)], ["FORMAT", `${detail.summary.format ?? "—"} ${detail.summary.source_rate ? `${(detail.summary.source_rate / 1000).toFixed(1)} kHz` : ""}`],
+                    ["LOUDNESS", detail.summary.lufs != null ? `${detail.summary.lufs.toFixed(1)} LUFS` : "—"], ["CUES", `${hot.filter(Boolean).length} hot · ${mems.length} memory`], ["TAG", tagged ? "in Tag list" : "—"]] as [string, string][]).map(([k, v]) =>
+                    <div key={k} style={row}><small style={{ width: 18, color: "#9aa0a6", fontSize: 2.4 }}>{k}</small><span>{v}</span></div>)}
+                </> : <div style={row}>No track loaded</div>)}
+                {page === "link" && (others.length ? others.map(({ x, i }) =>
+                  <div key={i} style={row}><small style={{ width: 14, color: "#9aa0a6", fontSize: 2.4 }}>PLAYER {i + 1}</small><span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>{x!.title ?? "—"}</span>
+                    <span>{x!.bpm ? (x!.bpm * (x!.rate || 1)).toFixed(1) : "—"}</span><small style={{ color: x!.is_master ? "#ff9a2a" : x!.playing ? "#30d158" : "#9aa0a6", fontSize: 2.4 }}>{x!.is_master ? "MASTER" : x!.playing ? "PLAY" : "PAUSE"}</small></div>)
+                  : <div style={row}>No track on the other players</div>)}
+                {page === "history" && (history.length ? history.map((h, i) =>
+                  <button key={h.id} type="button" aria-label={`Load previous track ${h.title}`} onClick={() => { api.loadDeck(n, h.id).catch(fail); setPage("play"); }}
+                    style={{ ...screenBtn, ...row, width: "100%", textAlign: "left", fontSize: 3 }}><small style={{ width: 5, color: "#9aa0a6" }}>{i + 1}</small>{h.title}</button>)
+                  : <div style={row}>No previous tracks</div>)}
+                {page === "shortcut" && <div style={{ display: "flex", flexWrap: "wrap", gap: 1.4, paddingTop: 1 }}>
+                  {tog("QUANTIZE", quantize, () => setQuantize((q) => !q))}
+                  {tog("AUTO CUE", autoCue, () => setAutoCue((a) => !a))}
+                  {tog(continuous ? "CONTINUE" : "SINGLE", continuous, () => setContinuous((c) => !c))}
+                  {tog("JOG MODE", vinyl, () => { const v = !vinyl; setVinyl(v); pushVinyl(v, brake, start); }, vinyl ? "VINYL" : "CDJ")}
+                  {tog("TEMPO RANGE", true, () => setRange((r) => RANGES[(RANGES.indexOf(r) + 1) % RANGES.length]), rangeLabel)}
+                  {tog("MASTER TEMPO", !!d?.keylock, () => has && tr(n, { action: "keylock", on: !d?.keylock }))}
+                  {tog("TRACK / PLAYLIST / SEARCH", false, () => go?.("library"))}
+                </div>}
+              </div>
+            )}
             {/* info row */}
-            <div style={{ display: "flex", alignItems: "flex-end", gap: 2.6, height: 12, padding: "0 0.4px" }}>
-              <div style={{ border: "0.35px solid #e6e8ea", width: 11.5, height: 10.4, display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1 }}>
-                <small style={{ fontSize: 2.1, fontWeight: 700, marginTop: 0.5 }}>PLAYER</small><b style={{ fontSize: 7.2, fontWeight: 300 }}>{n + 1}</b>
+            <div style={{ display: "flex", alignItems: "flex-end", gap: 2.2, height: 12, padding: "0 0.4px" }}>
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 0.4 }}>
+                <div style={{ border: "0.35px solid #e6e8ea", width: 11.5, height: 8.2, display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1 }}>
+                  <small style={{ fontSize: 2.1, fontWeight: 700, marginTop: 0.3 }}>PLAYER</small><b style={{ fontSize: 5.6, fontWeight: 300 }}>{n + 1}</b>
+                </div>
+                <button type="button" aria-label={`Play mode ${continuous ? "continue" : "single"}`} aria-pressed={continuous} onClick={() => setContinuous((c) => !c)} style={{ ...screenBtn, fontSize: 2.1, fontWeight: 700 }}>{continuous ? "CONTINUE" : "SINGLE"}</button>
               </div>
+              <div style={{ lineHeight: 1, width: 9 }}>
+                <small style={{ display: "block", fontSize: 2.1, fontWeight: 700 }}>TRACK</small>
+                <span style={{ fontSize: 6, fontWeight: 300 }}>{trackNo > 0 ? String(trackNo).padStart(2, "0") : "--"}</span>
+              </div>
+              <span style={{ fontSize: 2.2, fontWeight: 700, border: `0.3px solid ${autoCue ? "#ff2a2a" : "#3a1010"}`, color: autoCue ? "#ff2a2a" : "#3a1010", padding: "0 0.6px", marginBottom: 6 }}>A.CUE</span>
               <button type="button" onClick={() => setRemain((r) => !r)} aria-label="Time mode" style={{ ...screenBtn, textAlign: "left", flex: 1 }}>
                 <small style={{ display: "block", fontSize: 2.2, fontWeight: 700, color: "#d6d8da" }}>{remain ? "REMAIN" : "ELAPSED"}</small>
-                <span style={{ fontSize: 9, fontWeight: 300 }}>{remain ? fmtTime(Math.max(0, (d?.duration_s ?? 0) - (d?.position_s ?? 0))) : fmtTime(d?.position_s)}</span>
+                <span style={{ fontSize: 8.4, fontWeight: 300 }}>{remain ? fmtTime(Math.max(0, (d?.duration_s ?? 0) - (d?.position_s ?? 0))) : fmtTime(d?.position_s)}</span>
               </button>
               <div style={{ lineHeight: 1, textAlign: "right" }}>
                 <small style={{ display: "flex", gap: 1.2, justifyContent: "flex-end", fontSize: 2.2, fontWeight: 700, color: "#d6d8da", alignItems: "center" }}>TEMPO
-                  <span style={{ border: "0.3px solid #ff2a2a", color: d?.keylock ? "#ff2a2a" : "#3a1010", padding: "0 0.8px", background: d?.keylock ? "transparent" : "transparent" }}>MT</span>
+                  <span style={{ border: "0.3px solid #ff2a2a", color: d?.keylock ? "#ff2a2a" : "#3a1010", padding: "0 0.8px" }}>MT</span>
                   <span style={{ background: d?.sync ? "#e8e8e8" : "#2a2c30", color: "#000", padding: "0 0.8px" }}>SYNC</span></small>
-                <span style={{ fontSize: 7.6, fontWeight: 300 }}>{`${pitch >= 0 ? "+" : "−"}${Math.abs(pitch).toFixed(2)}`}<small style={{ fontSize: 2.8 }}>%</small></span>
+                <span style={{ fontSize: 7.2, fontWeight: 300, color: d?.sync ? "#9aa0a6" : undefined }}>{`${pitch >= 0 ? "+" : "−"}${Math.abs(pitch).toFixed(2)}`}<small style={{ fontSize: 2.8 }}>%</small></span>
               </div>
-              <div style={{ border: "0.35px solid #e6e8ea", height: 10.4, padding: "0 1px", display: "flex", flexDirection: "column", lineHeight: 1, minWidth: 19, alignItems: "flex-end", justifyContent: "center" }}>
+              <div style={{ border: "0.35px solid #e6e8ea", height: 10.4, padding: "0 1px", display: "flex", flexDirection: "column", lineHeight: 1, minWidth: 19, alignItems: "flex-end", justifyContent: "center", color: d?.is_master ? "#ff9a2a" : undefined }}>
                 <b style={{ fontSize: 7, fontWeight: 300 }}>{d?.bpm ? (d.bpm * (d.rate || 1)).toFixed(1) : "—"}</b><small style={{ fontSize: 2, fontWeight: 700 }}>BPM</small>
               </div>
             </div>
-            {/* quantize, overview (needle search), range and loop */}
+            {/* quantize, overview (needle search in pause), range and loop */}
             <div style={{ display: "flex", gap: 2.2, alignItems: "flex-end", flex: 1 }}>
               <div style={{ width: 13, lineHeight: 1, textAlign: "center", color: quantize ? "#ff2a2a" : "#4a4e54" }}>
                 <small style={{ display: "block", fontSize: 2.2, fontWeight: 700, marginBottom: 0.6 }}>QUANTIZE</small>
@@ -463,9 +698,9 @@ export function Cdj2000Unit({ n, d, tr, color }: PlayerProps) {
                 <div style={{ display: "flex", justifyContent: "space-between", height: 2.8, marginBottom: 0.3 }}>
                   {hot.map((c, i) => <span key={i} style={{ width: 2.6, height: 2.6, fontSize: 2, fontWeight: 800, lineHeight: "2.6px", textAlign: "center", color: "#000", background: c ? PAD[i % 4] : "transparent" }}>{c ? "ABCDEFGH"[i] : ""}</span>)}
                 </div>
-                <div style={{ height: 8, overflow: "hidden" }}><Waveform label={`Deck ${n + 1} overview (needle search)`} placeholder={has ? undefined : "No track"} wf={detail?.waveform ?? null} height={8} resolution={4}
-                  frames={detail?.frames ?? undefined} position={pos} cues={detail?.cues} onSeek={(f) => tr(n, { action: "seek", frame: f })} /></div>
-                <div style={{ height: 2.6, marginTop: 0.4, borderRadius: 1.3, border: "0.3px solid #3a3d42", fontSize: 1.9, fontWeight: 700, color: "#9aa0a6", textAlign: "center", lineHeight: "2.6px" }}>NEEDLE SEARCH</div>
+                <div style={{ height: 8, overflow: "hidden" }} title="Needle search: touch the overall waveform while paused"><Waveform label={`Deck ${n + 1} overview (needle search while paused)`} placeholder={has ? undefined : "No track"} wf={detail?.waveform ?? null} height={8} resolution={4}
+                  frames={detail?.frames ?? undefined} position={pos} cues={detail?.cues} onSeek={(f) => { if (!d?.playing) tr(n, { action: "seek", frame: f }); else flash("NEEDLE SEARCH: PAUSE FIRST"); }} /></div>
+                <div style={{ height: 2.6, marginTop: 0.4, borderRadius: 1.3, border: "0.3px solid #3a3d42", fontSize: 1.9, fontWeight: 700, color: "#9aa0a6", textAlign: "center", lineHeight: "2.6px" }}>NEEDLE COUNT DOWN</div>
               </div>
               <div style={{ width: 13, lineHeight: 1, textAlign: "center" }}>
                 <b style={{ display: "block", background: "#ff2a2a", color: "#fff", fontSize: 3.6, fontWeight: 500, marginBottom: 1.2 }}>{rangeLabel}</b>
@@ -477,34 +712,40 @@ export function Cdj2000Unit({ n, d, tr, color }: PlayerProps) {
         </SScreen>
 
         {/* rotary pod: BACK, TAG TRACK, rotary selector, TRACK FILTER, SHORTCUT */}
-        <SPush x={244.6} y={33.4} w={12.2} h={14.6} rx={1} label="" aria="Back" fill="url(#nxs2-podkey)" ring="#0a0a0a" ringWidth={0.5} onClick={() => go?.("library")} title="BACK: return to the Library" />
+        <SPush x={244.6} y={33.4} w={12.2} h={14.6} rx={1} label="" aria="Back" fill="url(#nxs2-podkey)" ring="#0a0a0a" ringWidth={0.5}
+          onClick={() => { if (page !== "play" || beatSel) { setPage("play"); setBeatSel(false); } else go?.("library"); }} title="BACK: close the current screen (from the playback screen: the Library browser)" />
         <rect x={246.4} y={35.2} width={8.6} height={0.7} rx={0.3} fill="#6a6a6a" style={{ pointerEvents: "none" }} />
-        <SPush x={259} y={33.4} w={13} h={14.6} rx={1} label="" aria="Tag track / remove" fill="url(#nxs2-podkey)" ring="#0a0a0a" ringWidth={0.5} {...dead("tag list")} />
+        <SPush x={259} y={33.4} w={13} h={14.6} rx={1} label="" aria={tagged ? "Tag track / remove (tagged)" : "Tag track / remove"} lit={tagged} color="url(#nxs2-podkey)" fill="url(#nxs2-podkey)" ring="#0a0a0a" ringWidth={0.5}
+          disabled={!has} onClick={toggleTag} title="TAG TRACK / REMOVE: add the loaded track to the “Tag list” crate, or remove it" />
         <SKnob x={258.5} y={63.7} r={10.6} aria="Rotary selector (waveform zoom)" value={zoom} min={2} max={32} def={8} onChange={(x) => setZoom(Math.round(x))}
           format={(x) => `zoom ${Math.round(x)} beats`} skirt="#0a0a0a" ring="#0a0a0a" tick="none" face="url(#nxs2-dark)" capFill="url(#nxs2-cone)" capScale={1.25} pointer="#9a9a9a" />
         <circle cx={258.5} cy={63.7} r={11.2} fill="none" stroke="#f0f0f0" strokeWidth={1.6} style={{ pointerEvents: "none" }} />
-        <SPush x={244.6} y={79.6} w={12.2} h={16.2} rx={1} label="" aria="Track filter / edit" fill="url(#nxs2-podkey)" ring="#0a0a0a" ringWidth={0.5} {...dead("track filter")} />
-        <SPush x={259} y={79.6} w={13} h={16.2} rx={1} label="" aria="Shortcut" fill="url(#nxs2-podkey)" ring="#0a0a0a" ringWidth={0.5} {...dead("shortcut menu")} />
+        <SPush x={244.6} y={79.6} w={12.2} h={16.2} rx={1} label="" aria="Track filter / edit" fill="url(#nxs2-podkey)" ring="#0a0a0a" ringWidth={0.5}
+          onClick={() => go?.("library")} title="TRACK FILTER / EDIT: filter tracks (BPM, key …) in the Library browser" />
+        <SPush x={259} y={79.6} w={13} h={16.2} rx={1} label="" aria="Shortcut" lit={page === "shortcut"} color="url(#nxs2-podkey)" fill="url(#nxs2-podkey)" ring="#0a0a0a" ringWidth={0.5}
+          onClick={() => togglePage("shortcut")} title="SHORTCUT: player settings screen (quantize, auto cue, single/continue, jog mode, tempo range, master tempo, Library categories)" />
 
         {/* right column top: standby, disc eject, vinyl speed adjust */}
-        <circle cx={296.8} cy={33.2} r={0.65} fill="#5a1010" style={{ pointerEvents: "none" }} />
-        <SPush cx={296.8} cy={53.8} r={8.4} label="" aria="Disc eject" fill="url(#nxs2-dark)" ring="#3a3a3a" ringWidth={1.6} {...dead("disc drive — tracks come from the Library")} />
+        <circle cx={296.8} cy={33.2} r={0.65} fill="#5a1010" style={{ pointerEvents: "none" }}><title>STANDBY indicator (lights only in auto standby; never in SUBMOTIF)</title></circle>
+        <SPush cx={296.8} cy={53.8} r={8.4} label="" aria="Disc eject" fill="url(#nxs2-dark)" ring="#3a3a3a" ringWidth={1.6} {...dead("disc drive")} />
         <path d="M294.3 54.6h5l-2.5-3.4ZM294.3 55.6h5v.8h-5Z" fill="#c8f000" style={{ pointerEvents: "none" }} />
-        {[119.8, 147.4].map((y, i) => (
-          <SKnob key={y} x={296.8} y={y} r={6.4} aria={i ? "Vinyl speed adjust release / start" : "Vinyl speed adjust touch / brake"} value={0.5} min={0} max={1} def={0.5} disabled
-            title={NA("vinyl start/brake time")} skirt="#151515" ring="#2a2a2a" tick="none" face="url(#nxs2-dark)" capFill="#1a1a1a" pointer="#f2f2f2" />
+        {([[119.8, "Vinyl speed adjust touch / brake", brake, (x: number) => { setBrake(x); if (vinyl) api.setControl("vinyl_brake", n, vinylTime(x)).catch(fail); }],
+          [147.4, "Vinyl speed adjust release / start", start, (x: number) => { setStart(x); if (vinyl) api.setControl("vinyl_start", n, vinylTime(x)).catch(fail); }]] as [number, string, number, (x: number) => void][]).map(([y, aria, val, on]) => (
+          <SKnob key={y} x={296.8} y={y} r={6.4} aria={aria} value={val} min={0} max={1} def={1} onChange={on} disabled={!vinyl}
+            title={vinyl ? undefined : "VINYL SPEED ADJUST works in VINYL jog mode only"} format={(x) => { const t = vinylTime(x); return t === 0 ? "instant" : `${t.toFixed(2)} s`; }}
+            skirt="#151515" ring="#2a2a2a" tick="none" face="url(#nxs2-dark)" capFill="#1a1a1a" pointer="#f2f2f2" />
         ))}
 
         {/* left column: USB stop, hot cues, bank, call/delete */}
-        <rect x={5.3} y={23.3} width={20.5} height={18.7} fill="transparent"><title>{NA("USB media — tracks come from the Library")}</title></rect>
-        <rect x={5.5} y={61} width={35} height={20} fill="transparent"><title>{NA("SD card media — tracks come from the Library")}</title></rect>
-        {chrome(34.1, 46.4, 4.4, "", { aria: "USB stop", ...dead("USB eject — tracks come from the Library") })}
+        <rect x={5.3} y={23.3} width={20.5} height={18.7} fill="transparent"><title>{NA("USB media slot")}</title></rect>
+        <rect x={5.5} y={61} width={35} height={20} fill="transparent"><title>{NA("SD card slot")}</title></rect>
+        {chrome(34.1, 46.4, 4.4, "", { aria: "USB stop", ...dead("USB media slot") })}
         {[0, 1, 2, 3].map((i) => {
           const y = 103 + i * 25, slot = bank * 4 + i, c = hot[slot], col = PAD[i], letter = "ABCDEFGH"[slot];
           return (
             <g key={i}>
-              <SPush x={11.6} y={y} w={22.9} h={12.8} rx={1.4} label="" color="#4a4a4a" fill="url(#nxs2-pad)" ring="#141414" ringWidth={0.8} lit={false} disabled={!has}
-                aria={c ? `Hot cue ${letter} (shift deletes)` : `Set hot cue ${letter}`} onClick={(e) => pad(slot, e.shiftKey)} />
+              <SPush x={11.6} y={y} w={22.9} h={12.8} rx={1.4} label="" color="#4a4a4a" fill="url(#nxs2-pad)" ring="#141414" ringWidth={0.8} lit={!!c} blink={shift && !!c} disabled={!has}
+                aria={c ? `Hot cue ${letter}${shift ? " (delete)" : " (shift deletes)"}` : `Set hot cue ${letter}`} onClick={(e) => pad(slot, e.shiftKey)} />
               <rect x={13.8} y={y + 2.2} width={18.3} height={8.4} rx={0.3} fill="none" stroke={col} strokeWidth={0.8} opacity={c ? 1 : 0.5} filter={c ? "url(#glow)" : undefined} style={{ pointerEvents: "none" }} />
               {T(8.8, y + 7.6, "ABCD"[i], 3.6, bank ? "#bdbdbd" : "#f4f4f4")}
               {T(37.6, y + 7.6, "EFGH"[i], 3.6, bank ? "#f4f4f4" : "#bdbdbd")}
@@ -515,29 +756,27 @@ export function Cdj2000Unit({ n, d, tr, color }: PlayerProps) {
         {dot(36.2, 209.1, 4.3, "", { aria: "Hot cue bank E–H", fill: "url(#nxs2-cone)", ring: "#060606", ringWidth: 1, lit: bank === 1, color: "url(#nxs2-cone)", onClick: () => setBank(1) })}
         {[10, 36.2].map((x, i) => <circle key={x} cx={x} cy={209.1} r={1.3} fill={bank === i ? "#2a6aff" : "#0c1a3a"} filter={bank === i ? "url(#glow)" : undefined} style={{ pointerEvents: "none" }} />)}
         <SPush x={19.4} y={204.6} w={7.4} h={9} rx={0.8} label="" aria="Call / delete (next hot cue pad deletes)" lit={shift} color="#d8d8d8" fill="url(#nxs2-dark)" ring="#060606" ringWidth={0.6}
-          title="CALL / DELETE: latch, then press a hot cue pad to delete it" onClick={() => setShift((s) => !s)} />
+          title="CALL / DELETE: latch (stored hot cues flash), then press a hot cue pad to delete it; press again to cancel" onClick={() => setShift((s) => !s)} />
 
         {/* DIRECTION lever: SLIP REV (momentary) / FWD / REV */}
-        <rect x={10.3} y={lever} width={13} height={6} rx={0.6} fill="url(#nxs2-lever)" stroke="#0a0a0a" strokeWidth={0.4} style={{ pointerEvents: "none" }} />
-        <rect x={11.2} y={lever + 1.2} width={11.2} height={3.4} rx={0.4} fill="none" stroke="#7a7a7a" strokeWidth={0.3} style={{ pointerEvents: "none" }} />
+        <rect x={10.3} y={leverY} width={13} height={6} rx={0.6} fill="url(#nxs2-lever)" stroke="#0a0a0a" strokeWidth={0.4} style={{ pointerEvents: "none" }} />
+        <rect x={11.2} y={leverY + 1.2} width={11.2} height={3.4} rx={0.4} fill="none" stroke="#7a7a7a" strokeWidth={0.3} style={{ pointerEvents: "none" }} />
         <SPush x={9.2} y={229.8} w={16.8} h={5.4} rx={0.3} label="" aria="Slip reverse (hold)" fill="transparent" ring="transparent" ringWidth={0} color="transparent"
-          lit={slipRev} disabled={!has} onDown={slipRevDown} onUp={slipRevUp} title="DIRECTION: SLIP REV (hold)" />
+          lit={slipRev} disabled={!has} onDown={slipRevDown} onUp={slipRevUp} title="DIRECTION: SLIP REV (hold) — slip reverse while held, regardless of SLIP" />
         <SPush x={9.2} y={235.4} w={16.8} h={6.2} rx={0.3} label="" aria="Direction forward" fill="transparent" ring="transparent" ringWidth={0} color="transparent"
-          lit={has && !d?.reverse} disabled={!has} onClick={() => tr(n, { action: "reverse", on: false })} title="DIRECTION: FWD" />
+          lit={lever === "fwd" && !slipRev} disabled={!has} onClick={() => setDir(false)} title="DIRECTION: FWD" />
         <SPush x={9.2} y={241.8} w={16.8} h={6.6} rx={0.3} label="" aria="Direction reverse" fill="transparent" ring="transparent" ringWidth={0} color="transparent"
-          lit={d?.reverse && !slipRev} disabled={!has} onClick={() => tr(n, { action: "reverse", on: true })} title="DIRECTION: REV" />
-        <g style={{ pointerEvents: "none" }}>
-          <rect x={30.8} y={243.6} width={10.8} height={5} rx={0.6} fill={d?.reverse ? "#e81c1c" : "#3a0c0c"} filter={d?.reverse ? "url(#glow)" : undefined} />
-          {T(36.2, 247.2, "REV", 3.4, d?.reverse ? "#2a0000" : "#a02a2a", 600)}
+          lit={lever === "rev" && !slipRev} disabled={!has} onClick={() => setDir(true)} title="DIRECTION: REV (with SLIP on: slip reverse, cancelled after 8 beats)" />
+        <g style={{ pointerEvents: "none" }} className={revCancelled && lever === "rev" && !d?.reverse ? "blink" : undefined} aria-label={`REV indicator ${d?.reverse ? "lit" : revCancelled && lever === "rev" ? "flashing" : "off"}`}>
+          <rect x={30.8} y={243.6} width={10.8} height={5} rx={0.6} fill={d?.reverse || (revCancelled && lever === "rev") ? "#e81c1c" : "#3a0c0c"} filter={d?.reverse ? "url(#glow)" : undefined} />
+          {T(36.2, 247.2, "REV", 3.4, d?.reverse || (revCancelled && lever === "rev") ? "#2a0000" : "#a02a2a", 600)}
         </g>
 
         {/* track search / search */}
-        {chrome(12.9, 276.3, 6.2, "|◀◀", { aria: "Track search back", disabled: !has, onClick: () => tr(n, { action: "seek", frame: 0 }) })}
-        {chrome(33, 276.3, 6.2, "▶▶|", { aria: "Track search forward", ...dead("next track — load from the Library") })}
-        {chrome(12.9, 302.8, 6.2, "◀◀", { aria: "Search back", disabled: !has,
-          onDown: () => tr(n, { action: "scratch", touch: true, speed: -4 }), onUp: () => tr(n, { action: "scratch", touch: false, speed: 0 }) })}
-        {chrome(33, 302.8, 6.2, "▶▶", { aria: "Search forward", disabled: !has,
-          onDown: () => tr(n, { action: "scratch", touch: true, speed: 4 }), onUp: () => tr(n, { action: "scratch", touch: false, speed: 0 }) })}
+        {chrome(12.9, 276.3, 6.2, "|◀◀", { aria: "Track search back (twice: previous track)", disabled: !has, onClick: trackBack })}
+        {chrome(33, 276.3, 6.2, "▶▶|", { aria: "Track search forward (next track)", onClick: () => trackStep(1) })}
+        {chrome(12.9, 302.8, 6.2, "◀◀", { aria: adjust ? `Search back (${adjust.which} adjust)` : "Search back", disabled: !has, onDown: () => searchDown(-1), onUp: searchUp })}
+        {chrome(33, 302.8, 6.2, "▶▶", { aria: adjust ? `Search forward (${adjust.which} adjust)` : "Search forward", disabled: !has, onDown: () => searchDown(1), onUp: searchUp })}
 
         {/* CUE and PLAY/PAUSE */}
         <SPush cx={22.8} cy={341.3} r={16.1} label="CUE" color="url(#nxs2-bigcone)" ring={atCue || (has && !d?.playing) ? ORANGE : "#5a3018"} ringWidth={3.3} fill="url(#nxs2-bigcone)" textColor="#151515" litText="#151515" size={3.6} aria="Cue"
@@ -549,30 +788,29 @@ export function Cdj2000Unit({ n, d, tr, color }: PlayerProps) {
         {[[22.8, 341.3], [23, 387.5]].map(([cx, cy]) => <circle key={cy} cx={cx} cy={cy} r={14.3} fill="none" stroke="#1a1a1a" strokeWidth={0.6} style={{ pointerEvents: "none" }} />)}
 
         {/* loop section */}
-        <SPush cx={59} cy={154.7} r={8.1} label="" aria="Loop in / cue (in adjust)" fill="url(#nxs2-orangedim)" ring="#0c0c0c" ringWidth={2} color="url(#nxs2-orange)"
-          disabled={!has} lit={d?.loop_active || loopIn != null} onClick={() => setLoopIn(snap(pos))} />
-        <SPush cx={84.6} cy={154.7} r={8.1} label="" aria="Loop out (out adjust)" fill="url(#nxs2-orangedim)" ring="#0c0c0c" ringWidth={2} color="url(#nxs2-orange)"
-          disabled={!has || (loopIn == null && !d?.loop_active)} lit={d?.loop_active} onClick={() => {
-            if (!d) return;
-            const end = snap(pos), start = loopIn ?? d.loop_start_s * sr;
-            if (end > start + 16) tr(n, { action: "loop_set", start, end });
-          }} />
+        <SPush cx={59} cy={154.7} r={8.1} label="" aria={adjust?.which === "in" ? "Loop in (adjusting)" : "Loop in / cue (in adjust; hold: 4-beat loop)"} fill="url(#nxs2-orangedim)" ring="#0c0c0c" ringWidth={2} color="url(#nxs2-orange)"
+          disabled={!has} lit={adjust?.which === "out" ? false : !!(d?.loop_active || loopIn != null)} blink={adjust?.which === "in"} {...inCue}
+          title="IN/CUE: loop in + real-time cue; hold 1 s: 4-beat loop; during a loop: IN ADJUST (SEARCH ◀◀ ▶▶ move the point ½ frame)" />
+        <SPush cx={84.6} cy={154.7} r={8.1} label="" aria={adjust?.which === "out" ? "Loop out (adjusting)" : "Loop out (out adjust)"} fill="url(#nxs2-orangedim)" ring="#0c0c0c" ringWidth={2} color="url(#nxs2-orange)"
+          disabled={!has} lit={adjust?.which === "in" ? false : d?.loop_active} blink={adjust?.which === "out"} onClick={loopOut}
+          title="LOOP OUT: set the loop out point and start the loop (loop in = IN/CUE point or the cue point); during a loop: OUT ADJUST" />
         {dot(114.8, 154.7, 6.3, "", { aria: "Reloop / exit", ring: "#050505", ringWidth: 1.4, lit: d?.loop_active, color: "url(#nxs2-dark)", disabled: !has || !(d && d.loop_end_s > d.loop_start_s),
-          onClick: () => { tr(n, d?.loop_active ? { action: "loop_exit" } : { action: "reloop" }); setLoopIn(null); } })}
+          onClick: () => { tr(n, d?.loop_active ? { action: "loop_exit" } : { action: "reloop" }); setLoopIn(null); setAdjust(null); } })}
         <circle cx={114.8} cy={154.7} r={1.3} fill={d?.loop_active ? "#ff8a1c" : "#5a3010"} filter={d?.loop_active ? "url(#glow)" : undefined} style={{ pointerEvents: "none" }} />
-        {dot(59, 179.5, 4.5, "", { aria: "4 / 8 beat loop (loop cutter)", ring: "#d4d4d4", ringWidth: 1.1, disabled: !d?.grid_valid,
-          onDown: () => { beatDown.current = Date.now(); }, onUp: beatUp, title: "4/8BEAT: press = 4-beat loop, hold 1 s = 8-beat loop; while looping: LOOP CUTTER (halve)" })}
+        {dot(59, 179.5, 4.5, "", { aria: "4 / 8 beat loop (loop cutter)", ring: "#d4d4d4", ringWidth: 1.1, disabled: !d?.grid_valid, ...beat48,
+          title: "4/8BEAT: press = 4-beat loop, hold 1 s = 8-beat loop; while looping: LOOP CUTTER (halve)" })}
         {dot(59, 199.2, 4.4, "", { aria: "Slip", ring: "#050505", ringWidth: 1, lit: d?.slip, color: "url(#nxs2-dark)", disabled: !has, onClick: () => tr(n, { action: "slip", on: !d?.slip }) })}
         <circle cx={59} cy={199.2} r={1.4} fill={d?.slip ? "#ff1a1a" : "#4a0c0c"} filter={d?.slip ? "url(#glow)" : undefined} className={d?.slip_active ? "blink" : undefined} style={{ pointerEvents: "none" }} />
 
         {/* cue/loop call, delete, memory */}
-        {dot(207.6, 154.7, 3.9, "◀", { aria: "Cue/loop call previous (1/2X while looping)", textColor: ORANGE, size: 2.3,
-          disabled: !(d?.loop_active || hotFrames.length), onClick: () => (d?.loop_active ? loopScale(0.5) : call(-1)) })}
-        {dot(225.4, 154.7, 3.9, "▶", { aria: "Cue/loop call next (2X while looping)", textColor: ORANGE, size: 2.3,
-          disabled: !(d?.loop_active || hotFrames.length), onClick: () => (d?.loop_active ? loopScale(2) : call(1)) })}
-        {dot(246.7, 154.7, 6.4, "", { aria: "Delete memory point", ring: "#3a3a3a", ringWidth: 1.2, ...dead("memory cue store") })}
+        {dot(207.6, 154.7, 3.9, "◀", { aria: d?.loop_active ? "Loop 1/2X" : "Cue/loop call previous", textColor: ORANGE, size: 2.3,
+          disabled: !(d?.loop_active || mems.some((c) => c.frame < pos - HALF)), onClick: () => (d?.loop_active ? loopScale(0.5) : callMem(-1)) })}
+        {dot(225.4, 154.7, 3.9, "▶", { aria: d?.loop_active ? "Loop 2X" : "Cue/loop call next", textColor: ORANGE, size: 2.3,
+          disabled: !(d?.loop_active || mems.some((c) => c.frame > pos + HALF)), onClick: () => (d?.loop_active ? loopScale(2) : callMem(1)) })}
+        {dot(246.7, 154.7, 6.4, "", { aria: "Delete memory point", ring: "#3a3a3a", ringWidth: 1.2, disabled: !memAtPos, onClick: delMem,
+          title: "DELETE: delete the stored point called out with CUE/LOOP CALL (the memory point at the current position)" })}
         <circle cx={246.7} cy={154.7} r={4.6} fill="none" stroke="#0a0a0a" strokeWidth={0.6} style={{ pointerEvents: "none" }} />
-        {dot(264.8, 154.7, 4.2, "", { aria: "Memory", ...dead("memory cue store") })}
+        {dot(264.8, 154.7, 4.2, "", { aria: "Memory", disabled: !has, onClick: memory, title: "MEMORY: store the cue point (during loop playback: the loop in point) as a memory point" })}
 
         {/* jog: SJog handles touch (platter = scratch in VINYL, ring = bend); ring and on-jog display drawn above */}
         <SJog cx={JX} cy={JY} r={104} innerR={40} n={n} d={d} tr={tr} vinyl={vinyl} sensitivity={0.5 + jogAdj} color={color} />
@@ -591,10 +829,12 @@ export function Cdj2000Unit({ n, d, tr, color }: PlayerProps) {
           {T(286.5, 179.2, "CDJ", 3.3, !vinyl ? "#102000" : "#8ac42a", 700)}
         </g>
         <SPush x={298.4} y={168.6} w={13.4} h={11.6} rx={0.8} label={<><tspan x={305.1} dy={-1.5}>JOG</tspan><tspan x={305.1} dy={3.1}>MODE</tspan></>} size={2.7}
-          aria="Jog mode (vinyl / CDJ)" fill="url(#nxs2-podkey)" ring="#3a3a3a" ringWidth={0.5} textColor="#e6e6e6" onClick={() => setVinyl((v) => !v)} title="JOG MODE: VINYL / CDJ" />
+          aria={`Jog mode (${vinyl ? "vinyl" : "CDJ"})`} fill="url(#nxs2-podkey)" ring="#3a3a3a" ringWidth={0.5} textColor="#e6e6e6"
+          onClick={() => { const v = !vinyl; setVinyl(v); pushVinyl(v, brake, start); }} title="JOG MODE: VINYL (scratch, vinyl speed adjust) / CDJ" />
 
         {/* beat sync section */}
-        {chrome(287, 206.8, 6.6, "", { aria: "Beat sync (inst. doubles)", disabled: !has, lit: d?.sync, onClick: () => tr(n, { action: "sync", on: !d?.sync }) })}
+        {chrome(287, 206.8, 6.6, "", { aria: "Beat sync (hold: instant doubles)", disabled: !has, lit: d?.sync, ...press("sync", () => tr(n, { action: "sync", on: !d?.sync }), instDoubles),
+          title: "BEAT SYNC: sync to the master player; hold 1 s: INST. DOUBLES (play the master's track from the same position)" })}
         {chrome(307, 206.8, 6.6, "", { aria: "Beat sync master", disabled: !has, lit: d?.is_master, onClick: () => tr(n, { action: "master" }) })}
         <g style={{ pointerEvents: "none" }}>
           <rect x={281} y={204.6} width={12} height={4.4} rx={0.6} fill={d?.sync ? "#f6f6f6" : "#9a9a9a"} filter={d?.sync ? "url(#glow)" : undefined} />
@@ -604,10 +844,10 @@ export function Cdj2000Unit({ n, d, tr, color }: PlayerProps) {
         </g>
 
         {/* tempo */}
-        {chrome(296.7, 230.6, 3.7, "", { aria: `Tempo range ${rangeLabel}`, onClick: () => setRange((r) => RANGES[(RANGES.indexOf(r) + 1) % RANGES.length]), title: "TEMPO ±6/±10/±16/WIDE (WIDE limited to ±50%)" })}
+        {chrome(296.7, 230.6, 3.7, "", { aria: `Tempo range ${rangeLabel}`, onClick: () => setRange((r) => RANGES[(RANGES.indexOf(r) + 1) % RANGES.length]), title: "TEMPO ±6/±10/±16/WIDE (WIDE limited to ±50% by the engine)" })}
         {chrome(296.8, 254.6, 4, "", { aria: "Master tempo", disabled: !has, lit: d?.keylock, onClick: () => tr(n, { action: "keylock", on: !d?.keylock }) })}
         <circle cx={296.8} cy={254.6} r={1.5} fill={d?.keylock ? "#ff1a1a" : "#4a0c0c"} filter={d?.keylock ? "url(#glow)" : undefined} style={{ pointerEvents: "none" }} />
-        <rect x={276.8} y={327.9} width={3.7} height={1.5} rx={0.4} fill={zeroLit ? "#d8f000" : "#3a4010"} filter={zeroLit ? "url(#glow)" : undefined} style={{ pointerEvents: "none" }} />
+        <rect x={276.8} y={327.9} width={3.7} height={1.5} rx={0.4} fill={resetOn ? "#d8f000" : "#3a4010"} filter={resetOn ? "url(#glow)" : undefined} style={{ pointerEvents: "none" }} />
         <SFader x={295.8} y={278.6} w={1.8} h={100} aria={`Deck ${n + 1} tempo`} value={Math.max(-range, Math.min(range, pitch))} min={-range} max={range} def={0} invert centerDetent
           onChange={has && !d?.sync ? setPitch : undefined} format={(x) => `${x >= 0 ? "+" : ""}${x.toFixed(2)} percent`} capw={17.8} caph={19.4} tickSide="none"
           capFill="url(#nxs2-fcap)" capLine="#f6f6f6" slotFill="#000" />

@@ -3,7 +3,7 @@
 // 1000 × 1137 top-down product image (panel spans x 50…950, y 138…1075) and converted with X()/Y()/L().
 // Enabled controls drive the engine; mic, CUE B / headphones B, booth, beat FX, multi I/O and the delay-based
 // colour FX are drawn but disabled with the reason.
-import type { KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { EqProfile, Telemetry } from "../../../api";
 import { Label, SFader, SKnob, SMeter, SPush, Unit } from "../../rig/Svg";
 
@@ -150,8 +150,7 @@ function buildBg(): string {
 
   // ---- SOUND COLOR FX
   s.push(tx(215.5, 487, "SOUND COLOR FX", 4.6, { w: 700 }));
-  s.push(box(176, 499, 258, 511.5, "none", "#e6e6e6", 0.5, 0.45), tx(206, 505.3, "CENTER LOCK", 3.0, { w: 700 }), box(240, 500, 257, 510.5, "#ededed", "none", 0.3),
-    box(243.5, 502.3, 253.5, 508.2, "#111", "none", 0.9));
+  s.push(box(176, 499, 258, 511.5, "none", "#e6e6e6", 0.5, 0.45), tx(206, 505.3, "CENTER LOCK", 3.0, { w: 700 }), box(240, 500, 257, 510.5, "#ededed", "none", 0.3));
   s.push(tx(202, 517, "OFF", 2.6, { w: 700 }), `<circle cx="${f(X(210.5))}" cy="${f(Y(519))}" r=".42" fill="${INK}"/><circle cx="${f(X(218.5))}" cy="${f(Y(517))}" r=".42" fill="${INK}"/>`, tx(228, 517, "ON", 2.6, { w: 700 }));
   s.push(tx(215.5, 700, "PARAMETER", 3.4, { w: 700 }), shade(215, 725, 16.7), dots(215, 725, 22.5, { top: "line" }), tx(196, 751, "MIN", 3.0, { w: 700 }), tx(236, 751, "MAX", 3.0, { w: 700 }));
 
@@ -272,7 +271,7 @@ function buildBg(): string {
   for (const [t, x, y] of [["FLANGER", 849, 655], ["REVERB", 836, 663], ["HELIX", 834, 671.5], ["SPIRAL", 826, 680], ["PING PONG", 826, 689], ["ECHO", 829, 698], ["DELAY", 836, 707]] as [string, number, number][]) s.push(tx(x, y, t, 2.5, { w: 700, a: "end" }));
   for (const [t, x, y] of [["PHASER", 854, 655], ["FILTER", 866, 663], ["TRIPLET FILTER", 873, 671.5], ["TRANS", 875, 680], ["ROLL", 875, 689], ["TRIPLET ROLL", 873, 698], ["MOBIUS", 866, 707]] as [string, number, number][]) s.push(tx(x, y, t, 2.5, { w: 700, a: "start" }));
   for (let i = 0; i < 14; i++) {
-    const a = -150 + i * (300 / 13), c0 = Math.cos(rad(a)), q0 = Math.sin(rad(a));
+    const a = -135 + i * (270 / 13), c0 = Math.cos(rad(a)), q0 = Math.sin(rad(a));
     s.push(`<path d="M${f(X(850) + c0 * L(18))} ${f(Y(684) + q0 * L(18))}l${f(c0 * 1.1)} ${f(q0 * 1.1)}" stroke="${INK}" stroke-width=".4"/>`);
   }
   s.push(tx(850, 769, "CH SELECT", 3.4, { w: 700 }));
@@ -362,8 +361,12 @@ function Slide({ x0, y0, x1, y1, labels, values, value, onPick, aria, title, ver
   );
 }
 /** Small status LED (indicator only). */
-const Led = ({ x0, y0, x1, y1, on, color = "#2f8bff", title }: { x0: number; y0: number; x1: number; y1: number; on?: boolean; color?: string; title: string }) => (
-  <rect x={X(x0)} y={Y(y0)} width={L(x1 - x0)} height={L(y1 - y0)} rx={0.5} fill={on ? color : "#0d2246"} stroke="#000" strokeWidth={0.3}><title>{title}</title></rect>
+const Led = ({ x0, y0, x1, y1, on, blink, color = "#2f8bff", title }: { x0: number; y0: number; x1: number; y1: number; on?: boolean; blink?: boolean; color?: string; title: string }) => (
+  <rect x={X(x0)} y={Y(y0)} width={L(x1 - x0)} height={L(y1 - y0)} rx={0.5} fill={on ? color : "#0d2246"} stroke="#000" strokeWidth={0.3}
+    role="img" aria-label={`${title}: ${on ? (blink ? "blinking" : "lit") : "off"}`}>
+    <title>{title}</title>
+    {on && blink && <animate attributeName="opacity" values="1;1;0.15;0.15" keyTimes="0;0.5;0.5;1" dur="1s" repeatCount="indefinite" />}
+  </rect>
 );
 /** Black separators over an SMeter so its segments read like the A9's spaced LEDs. */
 const MeterGaps = ({ x0, x1 }: { x0: number; x1: number }) => {
@@ -371,8 +374,26 @@ const MeterGaps = ({ x0, x1 }: { x0: number; x1: number }) => {
   return <g style={{ pointerEvents: "none" }}>{Array.from({ length: 14 }, (_, i) => <rect key={i} x={X(x0) - 0.1} y={y + (i + 1) * seg - 0.75} width={L(x1 - x0) + 0.2} height={1.5} fill="#050505" />)}</g>;
 };
 
+
 const DEAD = (why: string) => ({ disabled: true, title: NA(why) });
-const FX: [string, number | null, number, number][] = [["SPACE", null, 0, 0], ["DUB ECHO", null, 1, 0], ["CRUSH", 1, 0, 1], ["SWEEP", 3, 1, 1], ["NOISE", 2, 0, 2], ["FILTER", 0, 1, 2]];
+const FX: [string, number, number, number][] = [["SPACE", 4, 0, 0], ["DUB ECHO", 5, 1, 0], ["CRUSH", 1, 0, 1], ["SWEEP", 3, 1, 1], ["NOISE", 2, 0, 2], ["FILTER", 0, 1, 2]];
+
+// --- BEAT FX model (manual "Beat FX types and settings"; engine time unit = beats, REVERB = size 0…1) ----------------
+/** Selector positions clockwise from DELAY to MOBIUS: [engine type id, name, TIME range ms, beat list]. */
+const B_STD = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16];
+const B_TRI = [1 / 12, 1 / 6, 1 / 3, 2 / 3, 1, 4 / 3, 2, 8 / 3, 4];
+const B_REV = [0.01, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
+const SEL: [number, string, number, number, number[]][] = [
+  [0, "DELAY", 1, 4000, B_STD], [1, "ECHO", 1, 4000, B_STD], [2, "PING PONG", 10, 4000, B_STD], [3, "SPIRAL", 10, 4000, B_STD],
+  [15, "HELIX", 10, 4000, B_STD], [4, "REVERB", 0, 0, B_REV], [6, "FLANGER", 10, 32000, B_STD], [7, "PHASER", 10, 32000, B_STD],
+  [8, "FILTER", 10, 32000, B_STD], [9, "TRIPLET FILTER", 10, 32000, B_TRI], [10, "TRANS", 10, 16000, B_STD], [11, "ROLL", 10, 4000, B_STD],
+  [12, "TRIPLET ROLL", 10, 4000, B_TRI], [16, "MOBIUS", 10, 32000, B_STD],
+];
+const REVERB = 4;
+const FRAC: Record<string, string> = { "0.0625": "1/16", "0.125": "1/8", "0.25": "1/4", "0.5": "1/2", "0.75": "3/4", "0.0833": "1/12", "0.1667": "1/6", "0.3333": "1/3", "0.6667": "2/3", "1.3333": "4/3", "2.6667": "8/3" };
+const beatLabel = (b: number, type: number) => (type === REVERB ? `${Math.round(b * 100)}` : FRAC[b.toFixed(4).replace(/0+$/, "").replace(/\.$/, "")] ?? FRAC[b.toFixed(4)] ?? `${+b.toFixed(2)}`);
+const CHSEL: [string, number | null][] = [["1", 1], ["2", 2], ["3", 4], ["4", 8], ["MIC", null], ["CF.A", 16], ["CF.B", 32], ["MST", 64]];
+const BOOTH = "Booth output: interface outputs 5/6";
 
 export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?: Telemetry | null; profile: EqProfile }) {
   const fx = v("color_fx", 0, 0);
@@ -380,10 +401,134 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
   const iso = profile.id === 1;
   const clip = Math.max(...(t?.master_peak ?? [0])) >= 0.999;
   const mic = DEAD("microphone input");
-  const beat = DEAD("beat FX (not built yet)");
-  const hpB = DEAD("second headphone output");
-  const booth = DEAD("booth output");
-  const mio = DEAD("multi I/O send/return");
+  const hpB = DEAD("second headphone output (HEADPHONES B)");
+  const mio = DEAD("multi I/O send/return needs external effect hardware");
+
+  // ---- Sound Color FX: pressing the selected key again turns the effect off (COLOR knobs then do nothing)
+  const [scOn, setScOn] = useState(true);
+  const [stash, setStash] = useState([0, 0, 0, 0]);
+  const [centerLock, setCenterLock] = useState(false);
+  const locked = useRef([false, false, false, false]);
+  const colorOf = (c: number) => (scOn ? v("color", c, 0) : stash[c]);
+  const pickColorFx = (id: number) => {
+    if (scOn && fx === id) {
+      setStash([0, 1, 2, 3].map((c) => v("color", c, 0)));
+      [0, 1, 2, 3].forEach((c) => set("color", c, 0));
+      setScOn(false);
+      return;
+    }
+    set("color_fx", 0, id);
+    if (!scOn) { stash.forEach((x, c) => set("color", c, x)); setScOn(true); }
+  };
+  const turnColor = (c: number, x: number) => {
+    const prev = colorOf(c);
+    if (centerLock) {
+      if (locked.current[c]) return;  // held at centre until the knob is released
+      if ((prev < 0 && x >= 0) || (prev > 0 && x <= 0)) { x = 0; locked.current[c] = true; }
+    }
+    if (scOn) set("color", c, x); else setStash((s) => s.map((y, k) => (k === c ? x : y)));
+  };
+  const releaseColor = (c: number) => { locked.current[c] = false; };
+
+  // ---- Beat FX
+  const bOn = v("beat_fx_on", 0, 0) > 0.5;
+  const bType = v("beat_fx_type", 0, 1);
+  const bTime = v("beat_fx_time", 0, 0.5);
+  const bTarget = v("beat_fx_target", 0, 64);
+  const bBands = v("beat_fx_bands", 0, 7);
+  const bBpmSet = v("beat_fx_bpm", 0, 0);
+  const selIdx = Math.max(0, SEL.findIndex((e) => e[0] === bType));
+  const [, name, msMin, msMax, beats] = SEL[selIdx];
+  const isRev = bType === REVERB;
+  const master = t?.decks?.find((d) => d.is_master && d.playing && d.grid_valid && d.bpm > 0);
+  const lastBpm = useRef(120);
+  if (master) lastBpm.current = master.bpm;
+  const tap = bBpmSet > 0;
+  const bpm = tap ? bBpmSet : lastBpm.current;
+  const bpmOk = tap || !!master;
+  const beatMs = 60000 / bpm;
+  const tRef = useRef(t); tRef.current = t;
+  const [quant, setQuant] = useState(false);
+  const pending = useRef<number | null>(null);
+  useEffect(() => () => { if (pending.current) window.clearTimeout(pending.current); }, []);
+  const cancelPending = () => { if (pending.current) { window.clearTimeout(pending.current); pending.current = null; } };
+  /** ON (with QUANTIZE: on the next beat of the master deck's grid). */
+  const engage = () => {
+    cancelPending();
+    const m = tRef.current?.decks?.find((d) => d.is_master && d.playing && d.grid_valid && d.bpm > 0);
+    if (quant && m) {
+      const wait = (Math.ceil(m.beat) - m.beat) * (60000 / m.bpm);
+      pending.current = window.setTimeout(() => { pending.current = null; set("beat_fx_on", 0, 1); }, wait);
+    } else set("beat_fx_on", 0, 1);
+  };
+  const disengage = () => { cancelPending(); set("beat_fx_on", 0, 0); };
+  const timeMem = useRef<Record<number, number>>({});
+  const pickType = (k: number) => {
+    const idx = Math.min(SEL.length - 1, Math.max(0, k));
+    const id = SEL[idx][0];
+    if (id === bType) return;
+    timeMem.current[bType] = bTime;
+    set("beat_fx_type", 0, id);
+    set("beat_fx_time", 0, timeMem.current[id] ?? (id === REVERB ? 0.5 : 1));
+  };
+  const [selPos, setSelPos] = useState<number | null>(null);
+  const [tapHeld, setTapHeld] = useState(false);
+  const taps = useRef<number[]>([]);
+  const setBpm = (x: number) => set("beat_fx_bpm", 0, Math.round(Math.min(300, Math.max(40, x)) * 10) / 10);
+  const onTap = () => {
+    setTapHeld(true);
+    const now = performance.now();
+    const last = taps.current[taps.current.length - 1];
+    taps.current = (last != null && now - last < 2000 ? [...taps.current, now] : [now]).slice(-8);  // a pause > 2 s starts a new count
+    if (taps.current.length >= 3) {
+      const d = taps.current.slice(1).map((p, i) => p - taps.current[i]);
+      setBpm(60000 / (d.reduce((a, b) => a + b, 0) / d.length));
+      if (!isRev) set("beat_fx_time", 0, 1);  // the beat fraction becomes 1/1
+    }
+  };
+  const step = (dir: 1 | -1) => {
+    if (tapHeld) { setBpm(bpm + dir * 0.1); return; }
+    const next = dir > 0 ? beats.find((b) => b > bTime + 1e-6) : [...beats].reverse().find((b) => b < bTime - 1e-6);
+    if (next != null) set("beat_fx_time", 0, next);
+  };
+  const curBeat = beats.findIndex((b) => Math.abs(b - bTime) < 1e-4);
+  const nearBeat = curBeat >= 0 ? curBeat : beats.reduce((bi, b, i) => (Math.abs(b - bTime) < Math.abs(beats[bi] - bTime) ? i : bi), 0);
+  // TIME knob: a rotary encoder; ms on a log scale (REVERB: 1…100 %); with TAP held it sets the BPM
+  const lo = Math.max(msMin, 1), hi = Math.min(msMax, 16 * beatMs);
+  const msNow = bTime * beatMs;
+  const timeU = tapHeld ? (bpm - 40) / 260 : isRev ? bTime : Math.log(Math.min(hi, Math.max(lo, msNow)) / lo) / Math.log(hi / lo);
+  const onTime = (u: number) => {
+    if (tapHeld) { setBpm(40 + u * 260); return; }
+    if (isRev) { set("beat_fx_time", 0, Math.max(0.01, u)); return; }
+    set("beat_fx_time", 0, (lo * (hi / lo) ** u) / beatMs);
+  };
+  // X-PAD: touch engages the effect at the touched beat value; release restores
+  const [pad, setPad] = useState<number | null>(null);
+  const padHold = useRef<{ time: number; wasOn: boolean } | null>(null);
+  const padRef = useRef<SVGRectElement>(null);
+  const padParam = !isRev && bType !== 16;
+  const padAt = (frac: number) => {
+    const f0 = Math.min(0.999, Math.max(0, frac));
+    setPad(f0);
+    if (padParam) set("beat_fx_time", 0, beats[Math.floor(f0 * beats.length)]);
+  };
+  const padDown = (frac: number) => {
+    padHold.current = { time: bTime, wasOn: bOn };
+    padAt(frac);
+    if (!bOn) engage();
+  };
+  const padUp = () => {
+    const h = padHold.current;
+    if (!h) return;
+    padHold.current = null;
+    setPad(null);
+    if (padParam) set("beat_fx_time", 0, h.time);
+    if (!h.wasOn) disengage();
+  };
+  const padFrac = (e: React.PointerEvent) => { const r = padRef.current!.getBoundingClientRect(); return (e.clientX - r.left) / r.width; };
+  const fmtMs = (ms: number) => (ms >= 1000 ? Math.round(ms).toString() : ms >= 100 ? Math.round(ms).toString() : ms.toFixed(1));
+  const chLed = (bit: number) => ({ on: bTarget === bit, blink: bOn });
+
   return (
     <Unit w={W} h={H} bg={BG} label="Mixer" className="lic-unit">
       {/* ---- left: USB indicators, mic, phantom / Bluetooth / MIDI */}
@@ -401,7 +546,7 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
       <Kn x={110} y={726.7} r={18} aria="Mic FX parameter" value={0.5} min={0} max={1} def={0.5} {...mic} />
       <SPush {...key(94.3, 794, 125.5, 814.5)} {...BLUE} label="ON" size={3} aria="Mic reverb on" {...mic} />
       <Kn x={110} y={856.7} r={18} aria="Mic reverb parameter" value={0} min={0} max={1} def={0} {...mic} />
-      <Led x0={105} y0={924} x1={115} y1={931} title={NA("beat FX on the mic channel")} />
+      <Led x0={105} y0={924} x1={115} y1={931} title={`Mic beat FX indicator — ${NA("microphone input")}`} />
       <SPush cx={X(110)} cy={Y(986)} r={L(13)} label="ON" size={3.2} fill="#0b1322" ring="#2a68ee" ringWidth={1.2} textColor="#4aa8ff" aria="Mic on" {...mic} />
 
       <SPush {...key(199.5, 287, 231.5, 308)} label="+48V" size={3} fill="#1b0f0f" ring="#e23a3a" ringWidth={0.85} textColor="#ff4b4b" aria="Mic 1 phantom power" {...DEAD("microphone input / phantom power")} />
@@ -409,23 +554,31 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
       <SPush {...key(200, 400, 231, 421)} {...PLAIN} label="—" size={4} aria="MIDI on/off" {...DEAD("mixer MIDI output (controller mapping lives in Settings › MIDI)")} />
       <SPush {...key(200, 445, 231, 466)} {...PLAIN} label="►/■" size={2.8} aria="MIDI start/stop" {...DEAD("mixer MIDI clock output")} />
 
-      {/* ---- SOUND COLOR FX */}
-      <Slide x0={200} y0={523} x1={230} y1={540} labels={["OFF", "ON"]} values={[0, 1]} value={0} aria="Colour FX centre lock" title={NA("colour FX centre lock")} />
-      {FX.map(([name, id, col, row]) => {
+      {/* ---- SOUND COLOR FX: the selected key blinks; pressing it again turns the effect off */}
+      <rect x={X(243.5)} y={Y(502.3)} width={L(10)} height={L(5.9)} rx={0.9} fill={centerLock ? "#fafafa" : "#111"} stroke="#000" strokeWidth={0.2}
+        role="img" aria-label={`Centre lock indicator: ${centerLock ? "lit" : "off"}`} />
+      <Slide x0={200} y0={523} x1={230} y1={540} labels={["OFF", "ON"]} values={[0, 1]} value={centerLock ? 1 : 0} aria="Colour FX centre lock"
+        onPick={(x) => setCenterLock(x === 1)} />
+      {FX.map(([nm, id, col, row]) => {
         const x0 = col ? 222.3 : 176, y0 = 565 + row * 45.3;
+        const sel = scOn && fx === id;
         return (
-          <SPush key={name} {...key(x0, y0, x0 + 31.5, y0 + 21.5)} {...WHITE} size={2.6} lit={id != null && fx === id} aria={`Sound colour ${name}`}
-            label={name === "DUB ECHO" ? two(x0, x0 + 31.5, "DUB", "ECHO", 2.5) : name}
-            {...(id == null ? DEAD("delay-based colour FX (not built yet)") : { onClick: () => set("color_fx", 0, id) })} />
+          <SPush key={nm} {...key(x0, y0, x0 + 31.5, y0 + 21.5)} {...WHITE} size={2.6} lit={sel} blink={sel} aria={`Sound colour ${nm}`}
+            label={nm === "DUB ECHO" ? two(x0, x0 + 31.5, "DUB", "ECHO", 2.5) : nm} onClick={() => pickColorFx(id)}
+            title={sel ? `${nm} selected (press again to turn Sound Color FX off)` : `Select ${nm}`} />
         );
       })}
       <Kn x={215} y={725} r={16.7} aria="PARAMETER" value={v("color_res", 0, 0.3)} min={0} max={1} def={0.3}
         format={(x) => (fx === 3 ? `${Math.round(100 * 100 ** x)} Hz` : `${Math.round(x * 100)}%`)} onChange={(x) => set("color_res", 0, x)} />
 
-      {/* ---- HEADPHONES A */}
-      <SPush {...key(176, 793, 207.5, 814)} {...AMBER} size={2.5} label={two(176, 207.5, "LINK", "CUE", 2.5)} aria="Headphones A link cue" {...DEAD("link monitor")} />
+      {/* ---- HEADPHONES A (LINK CUE = the Library's track preview, which plays into the cue bus) */}
+      {(() => {
+        const link = v("preview_db", 0, 0) > -59.5;
+        return <SPush {...key(176, 793, 207.5, 814)} {...AMBER} size={2.5} label={two(176, 207.5, "LINK", "CUE", 2.5)} lit={link} aria="Headphones A link cue"
+          onClick={() => set("preview_db", 0, link ? -60 : 0)} title="LINK CUE: monitor the Library track preview in the headphones" />;
+      })()}
       <SPush {...key(222.3, 793, 254, 814)} {...AMBER} size={2.5} label={two(222.3, 254, "MONO", "SPLIT", 2.5)} lit={split} aria="Mono split"
-        onClick={() => set("output_mode", 0, split ? 0 : 3)} title="MONO SPLIT: cue left, master right" />
+        onClick={() => set("output_mode", 0, split ? 0 : 3)} title="MONO SPLIT: cue left, master right (unlit = stereo cue)" />
       <Kn x={215} y={856.7} r={16.7} aria="MIX" value={v("cue_mix", 0, 0)} min={0} max={1} def={0}
         format={(x) => (x < 0.02 ? "CUE" : x > 0.98 ? "MASTER" : `${Math.round(x * 100)}%`)} onChange={(x) => set("cue_mix", 0, x)} />
       <Kn x={215} y={920} r={16.7} aria="Headphone level" value={v("cue_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt} onChange={(x) => set("cue_db", 0, x)} />
@@ -446,12 +599,15 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
                 value={Math.max(v(b.control, c, 0), b.min)} min={b.min} max={b.max} def={0} floor={b.kill ? floor : undefined}
                 format={(x) => (b.kill && x <= floor ? "kill" : dbFmt(x))} {...(live ? { onChange: (x: number) => set(b.control, c, b.kill && x <= floor ? -80 : x) } : off)} />;
             })}
-            <Kn x={cx - 0.3} y={596} r={21.5} fin="color" aria={`Channel ${c + 1} colour`} value={v("color", c, 0)} min={-1} max={1} def={0}
-              format={(x) => (Math.abs(x) < 0.03 ? "off" : `${x < 0 ? "◀" : "▶"} ${Math.round(Math.abs(x) * 100)}`)} {...(live ? { onChange: (x: number) => set("color", c, x) } : off)} />
+            <g onPointerUp={() => releaseColor(c)} onPointerCancel={() => releaseColor(c)} onKeyUp={() => releaseColor(c)}>
+              <Kn x={cx - 0.3} y={596} r={21.5} fin="color" aria={`Channel ${c + 1} colour`} value={colorOf(c)} min={-1} max={1} def={0}
+                format={(x) => (!scOn ? "Sound Color FX off" : Math.abs(x) < 0.03 ? "centre" : `${x < 0 ? "◀" : "▶"} ${Math.round(Math.abs(x) * 100)}`)}
+                {...(live ? { onChange: (x: number) => turnColor(c, x) } : off)} />
+            </g>
             <SPush {...key(cx - 37.8, 669, cx + 2.2, 688.5)} {...ORANGE} label="CUE" size={3.2} lit={v("cue", c, 0) > 0.5} aria={`Channel ${c + 1} cue`}
               {...(live ? { onClick: () => set("cue", c, v("cue", c, 0) > 0.5 ? 0 : 1) } : off)} />
             <SPush {...key(cx + 12.2, 669, cx + 37.2, 688.5)} {...ORANGE} label="CUE" size={3.2} aria={`Channel ${c + 1} cue B`} {...hpB} />
-            <Led x0={cx - 22.8} y0={709.5} x1={cx - 11.8} y1={715} title={`Beat FX indicator — ${NA("beat FX")}`} />
+            <Led x0={cx - 22.8} y0={709.5} x1={cx - 11.8} y1={715} {...chLed(1 << c)} title={`Channel ${c + 1} beat FX indicator`} />
             <SMeter x={X(cx - 46.1)} y={Y(272)} w={L(6)} h={L(214)} n={15} peak={live ? t?.decks?.[c]?.peak ?? 0 : 0} label={`Channel ${c + 1} level`} off="#2a2c2c" colors={MET} />
             <MeterGaps x0={cx - 46.8} x1={cx - 39.4} />
             <SFader x={X(fx0 - 2)} y={Y(777.5)} w={L(4)} h={L(97.5)} aria={`Fader ${c + 1}`} value={v("fader", c, 1)} min={0} max={1} def={1} capw={L(46)} caph={L(18)}
@@ -475,47 +631,102 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
       <SMeter x={X(685.7)} y={Y(272)} w={L(6)} h={L(214)} n={15} peak={t?.master_peak?.[0] ?? 0} label="Master level" off="#2a2c2c" colors={MET} />
       <SMeter x={X(732.7)} y={Y(272)} w={L(6)} h={L(214)} n={15} peak={t?.master_peak?.[1] ?? 0} label="Master level right" off="#2a2c2c" colors={MET} />
       <MeterGaps x0={685} x1={692.4} /><MeterGaps x0={732} x1={739.4} />
-      <Kn x={712} y={526} r={12} aria="Booth EQ hi" value={0.5} min={0} max={1} def={0.5} {...booth} />
-      <Kn x={712} y={569} r={12} aria="Booth EQ low" value={0.5} min={0} max={1} def={0.5} {...booth} />
-      <Kn x={712} y={622} r={17} aria="Booth level" value={0} min={0} max={1} def={0} {...booth} />
-      <SPush {...key(675, 669, 713, 689)} {...ORANGE} label="CUE" size={3.2} aria="Master cue A" {...DEAD("master cue")} />
+      <Kn x={712} y={526} r={12} centre={0} aria="Booth EQ hi" value={v("booth_eq_hi", 0, 0)} min={-12} max={6} def={0} format={(x) => `${dbFmt(x)} — ${BOOTH}`} onChange={(x) => set("booth_eq_hi", 0, x)} />
+      <Kn x={712} y={569} r={12} centre={0} aria="Booth EQ low" value={v("booth_eq_lo", 0, 0)} min={-12} max={6} def={0} format={(x) => `${dbFmt(x)} — ${BOOTH}`} onChange={(x) => set("booth_eq_lo", 0, x)} />
+      <Kn x={712} y={622} r={17} aria="Booth level" value={v("booth_db", 0, 0)} min={-60} max={6} def={0} format={(x) => `${dbFmt(x)} — ${BOOTH}`} onChange={(x) => set("booth_db", 0, x)} />
+      <SPush {...key(675, 669, 713, 689)} {...ORANGE} label="CUE" size={3.2} aria="Master cue A" {...DEAD("master cue (the engine has no master-to-cue send)")} />
       <SPush {...key(724, 669, 749, 689)} {...ORANGE} label="CUE" size={3.2} aria="Master cue B" {...hpB} />
-      <Led x0={689} y0={709.5} x1={700} y1={715} title={`Beat FX indicator — ${NA("beat FX")}`} />
+      <Led x0={689} y0={709.5} x1={700} y1={715} {...chLed(64)} title="Master beat FX indicator" />
       <SPush {...key(675, 749, 700, 769.5)} {...AMBER} size={2.4} label={two(675, 700, "LINK", "CUE", 2.4)} aria="Headphones B link cue" {...hpB} />
       <SPush {...key(724, 749, 749, 769.5)} {...AMBER} size={2.4} label={two(724, 749, "MONO", "SPLIT", 2.4)} aria="Headphones B mono split" {...hpB} />
       <Kn x={712} y={806} r={15.6} aria="Headphones B mix" value={0} min={0} max={1} def={0} {...hpB} />
       <Kn x={712} y={858} r={15.6} aria="Headphones B level" value={0} min={0} max={1} def={0} {...hpB} />
       <Slide x0={696} y0={903} x1={728} y1={920} labels={["ISO", "EQ"]} values={[1, 2]} value={iso ? 1 : 2} aria="EQ curve" onPick={(x) => set("eq_profile", 0, x)} />
-      <Slide x0={696} y0={946} x1={728} y1={963.5} labels={["1", "2", "3"]} values={[1, 0, 2]} value={v("fader_curve", 0, 0)} aria="Channel fader curve" onPick={(x) => set("fader_curve", 0, x)} />
+      <Slide x0={696} y0={946} x1={728} y1={963.5} labels={["slow start", "linear", "fast cut"]} values={[1, 0, 2]} value={v("fader_curve", 0, 0)} aria="Channel fader curve" onPick={(x) => set("fader_curve", 0, x)} />
       <Slide x0={696} y0={990} x1={728} y1={1008} labels={["CUT", "MID", "SMOOTH"]} values={[1, 2, 0]} value={v("xf_curve", 0, 0)} aria="Crossfader curve" onPick={(x) => set("xf_curve", 0, x)} />
 
-      {/* ---- MULTI I/O */}
+      {/* ---- MULTI I/O (external effect hardware) */}
       <Kn x={788} y={216} r={13} aria="Multi I/O send channel" value={0.5} min={0} max={1} def={0.5} {...mio} />
-      <Slide x0={843} y0={202} x1={858} y1={224} labels={["RETURN", "USB"]} values={[0, 1]} value={0} aria="Insert source" title={NA("multi I/O send/return")} vertical />
+      <Slide x0={843} y0={202} x1={858} y1={224} labels={["RETURN", "USB"]} values={[0, 1]} value={0} aria="Insert source" title={NA("multi I/O send/return needs external effect hardware")} vertical />
       <Kn x={792} y={280} r={16} aria="Multi I/O send level" value={0} min={0} max={1} def={0} {...mio} />
       <SPush cx={X(850)} cy={Y(282)} r={L(13)} label="●" size={5} fill="#141414" ring="#3a3a3a" ringWidth={0.7} textColor="#1f6bff" aria="Multi I/O insert" {...mio} />
       <Led x0={896} y0={278} x1={906} y1={283} title={NA("USB charging port indicator")} />
 
-      {/* ---- BEAT FX */}
-      <rect x={X(788)} y={Y(338)} width={L(128)} height={L(98)} fill="transparent"><title>{NA("beat FX (not built yet)")}</title></rect>
-      <rect x={X(778)} y={Y(470)} width={L(147)} height={L(31)} fill="transparent"><title>X-PAD — {NA("beat FX (not built yet)")}</title></rect>
-      <SPush {...key(795, 525, 832, 542)} fill="#141414" ring="#4a4a4a" ringWidth={0.6} textColor="#eeeeee" label="◀" size={3.4} aria="Beat FX beat left" {...beat} />
-      <SPush {...key(870, 525, 906, 542)} fill="#141414" ring="#4a4a4a" ringWidth={0.6} textColor="#eeeeee" label="▶" size={3.4} aria="Beat FX beat right" {...beat} />
-      <SPush cx={X(807)} cy={Y(578)} r={L(8.5)} label="" fill="#121212" ring="#3c3c3c" ringWidth={0.7} aria="Beat FX auto/tap" {...beat} />
-      <SPush cx={X(850)} cy={Y(573)} r={L(14)} label="TAP" size={3.4} fill="#1a1518" ring="#22e322" ringWidth={1.1} textColor="#22e322" aria="Beat FX tap" {...beat} />
-      <SPush cx={X(892)} cy={Y(578)} r={L(8.5)} label="●" size={3.2} fill="#121212" ring="#3c3c3c" ringWidth={0.7} textColor="#ff4a4a" aria="Beat FX quantize" {...beat} />
-      {["LOW", "MID", "HI"].map((l, i) => (
-        <SPush key={l} {...key(792 + i * 43, 617, 823 + i * 43, 637.5)} {...BLUE} label={l} size={3} aria={`FX frequency ${l}`} {...beat} />
-      ))}
-      <Kn x={850} y={684} r={15.6} aria="Beat FX select" value={0.92} min={0} max={1} def={0.5} {...beat} />
-      {["1", "2", "3", "4", "MIC", "CF.A", "CF.B", "MST"].map((l, i) => {
-        const x0 = 785.5 + (i % 4) * 35.4, y0 = i < 4 ? 742 : 782;
-        return <SPush key={l} {...key(x0, y0, x0 + 23, y0 + 14.5)} {...BLUE} label={l} size={2.6} aria={`Beat FX channel select ${l}`} {...beat} />;
+      {/* ---- BEAT FX screen: QUANTIZE / AUTO-TAP / BPM / effect / beat row / time / X-PAD status */}
+      <g role="status" aria-label={`Beat FX ${name}, ${tap ? "TAP" : "AUTO"} ${bpm.toFixed(1)} BPM, ${isRev ? `${Math.round(bTime * 100)} %` : `${fmtMs(msNow)} ms`}, ${bOn ? "on" : "off"}`} style={{ pointerEvents: "none" }}>
+        {quant && <><rect x={X(791)} y={Y(346)} width={L(25)} height={L(8.5)} fill="none" stroke={master ? "#ff4a2a" : "#8a8a8a"} strokeWidth={0.3} />
+          <Label x={X(803.5)} y={Y(350.3) + 0.7} size={2.0} weight={700} fill={master ? "#ff4a2a" : "#8a8a8a"}>QUANTIZE</Label></>}
+        <rect x={X(819)} y={Y(346)} width={L(16)} height={L(8.5)} fill="#f2f2f2" />
+        <Label x={X(827)} y={Y(350.3) + 0.7} size={2.0} weight={800} fill="#111">{tap ? "TAP" : "AUTO"}</Label>
+        <Label x={X(897)} y={Y(355)} size={5.4} weight={600} fill="#f4f4f4" anchor="end">{bpm.toFixed(1)}
+          {!bpmOk && <animate attributeName="opacity" values="1;1;0.2;0.2" keyTimes="0;0.5;0.5;1" dur="1s" repeatCount="indefinite" />}</Label>
+        <Label x={X(899)} y={Y(355)} size={1.9} weight={600} fill="#9a9a9a" anchor="start">BPM</Label>
+        <Label x={X(852)} y={Y(372)} size={4.8} weight={700} fill="#f4f4f4">{name}</Label>
+        <rect x={X(798)} y={Y(377)} width={L(105)} height={L(18)} fill="none" stroke="#5a5a5a" strokeWidth={0.3} />
+        {[-1, 0, 1].map((d) => {
+          const i = nearBeat + d, b = beats[i], x = X(850 + d * 35);
+          if (b == null) return null;
+          const hl = d === 0 && curBeat >= 0;
+          return <g key={d}>{hl && <rect x={x - L(16)} y={Y(378)} width={L(32)} height={L(16)} fill="#f4f4f4" />}
+            <Label x={x} y={Y(386) + 1.4} size={3.6} weight={600} fill={hl ? "#111" : "#e8e8e8"}>{beatLabel(b, bType)}</Label></g>;
+        })}
+        <Label x={X(836)} y={Y(403) + 0.8} size={2.0} weight={600} fill="#9a9a9a" anchor="end">{isRev ? "LEVEL" : "TIME"}</Label>
+        <Label x={X(838)} y={Y(403) + 1.2} size={3.4} weight={700} fill="#f4f4f4" anchor="start">{isRev ? `${Math.round(bTime * 100)}` : fmtMs(msNow)}
+          <tspan fontSize={2.0} fill="#9a9a9a" fontWeight={600}>{isRev ? " %" : " msec"}</tspan></Label>
+        <rect x={X(791)} y={Y(408)} width={L(120)} height={L(7)} fill={pad != null ? "#7a2cff" : "#4a16b8"} />
+        <Label x={X(851)} y={Y(411.5) + 0.7} size={2.0} weight={700} fill="#fff">X-PAD</Label>
+        {beats.map((_, i) => i > 0 && <rect key={i} x={X(791) + (i * L(120)) / beats.length - 0.1} y={Y(419)} width={0.2} height={L(12)} fill="#3a3a3a" />)}
+        {pad != null
+          ? <rect x={X(791) + pad * L(120) - 0.6} y={Y(418)} width={1.2} height={L(14)} fill="#ffffff" />
+          : padParam && curBeat >= 0 && <rect x={X(791) + (curBeat * L(120)) / beats.length + 0.3} y={Y(424)} width={L(120) / beats.length - 0.6} height={L(3)} fill="#6a6a6a" />}
+      </g>
+      <rect ref={padRef} x={X(778)} y={Y(470)} width={L(147)} height={L(31)} fill="transparent" role="slider" tabIndex={0} aria-label="X-PAD"
+        aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((pad ?? 0) * 100)} aria-valuetext={pad != null ? (padParam ? `touched: ${beatLabel(beats[Math.floor(pad * beats.length)], bType)}` : "touched") : "released"}
+        style={{ cursor: "pointer", touchAction: "none", outline: "none" }}
+        onPointerDown={(e) => { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* */ } padDown(padFrac(e)); }}
+        onPointerMove={(e) => { if (padHold.current) padAt(padFrac(e)); }}
+        onPointerUp={padUp} onPointerCancel={padUp}
+        onKeyDown={(e) => {
+          if ((e.key === " " || e.key === "Enter") && !e.repeat && !padHold.current) { padDown((nearBeat + 0.5) / beats.length); e.preventDefault(); }
+          if (padHold.current && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { padAt((pad ?? 0) + (e.key === "ArrowRight" ? 1 : -1) / beats.length); e.preventDefault(); }
+        }}
+        onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") padUp(); }}>
+        <title>X-PAD: touch to turn the effect on at that beat value, release to turn it off{padParam ? "" : ` (${name}: the pad's own parameter is not in the engine; touching engages only)`}</title>
+      </rect>
+      <SPush {...key(795, 525, 832, 542)} fill="#141414" ring="#4a4a4a" ringWidth={0.6} textColor="#eeeeee" label="◀" size={3.4} aria="Beat FX beat left" onClick={() => step(-1)}
+        title={tapHeld ? "BPM −0.1" : "Shorter beat value"} />
+      <SPush {...key(870, 525, 906, 542)} fill="#141414" ring="#4a4a4a" ringWidth={0.6} textColor="#eeeeee" label="▶" size={3.4} aria="Beat FX beat right" onClick={() => step(1)}
+        title={tapHeld ? "BPM +0.1" : "Longer beat value"} />
+      <SPush cx={X(807)} cy={Y(578)} r={L(8.5)} label="" fill="#121212" ring="#3c3c3c" ringWidth={0.7} aria="Beat FX auto/tap"
+        onClick={() => (tap ? set("beat_fx_bpm", 0, 0) : setBpm(bpm))} title={`BPM mode: ${tap ? "TAP (press for AUTO)" : "AUTO from the master deck (press for TAP)"}`} />
+      <SPush cx={X(850)} cy={Y(573)} r={L(14)} label="TAP" size={3.4} fill="#1a1518" ring="#22e322" ringWidth={1.1} textColor="#22e322" color="#22e322" lit={tapHeld} aria="Beat FX tap"
+        onDown={onTap} onUp={() => setTapHeld(false)} title="TAP: tap 3+ times in time to set the BPM (beat → 1/1); hold and turn TIME or press BEAT ◀ ▶ to adjust" />
+      <SPush cx={X(892)} cy={Y(578)} r={L(8.5)} label="●" size={3.2} fill="#121212" ring="#3c3c3c" ringWidth={0.7} textColor="#4a1a1a" color="#141414" litText="#ff3a3a" aria="Beat FX quantize"
+        lit={quant} onClick={() => setQuant((q) => !q)} title={`QUANTIZE ${quant ? "on" : "off"}: ON / X-PAD engage on the next beat of the master deck's grid (UTILITY menu: ${NA("unit settings")})`} />
+      {["LOW", "MID", "HI"].map((l, i) => {
+        const bit = 1 << i, onB = (bBands & bit) !== 0;
+        return <SPush key={l} {...key(792 + i * 43, 617, 823 + i * 43, 637.5)} {...BLUE} label={l} size={3} lit={onB} aria={`FX frequency ${l}`}
+          onClick={() => { const nb = bBands ^ bit; if (nb) set("beat_fx_bands", 0, nb); }} title={`FX FREQUENCY ${l}: ${onB ? "on" : "off"} (at least one band stays on)`} />;
       })}
-      <Kn x={850} y={852} r={17.5} fin="enc" aria="Beat FX time" value={0.5} min={0} max={1} def={0.5} {...beat} />
-      <Kn x={850} y={929} r={17} aria="Beat FX level/depth" value={0.5} min={0} max={1} def={0.5} {...beat} />
-      <SPush cx={X(850)} cy={Y(1006)} r={L(20)} label="" fill="url(#a9-onoff)" ring="#101010" ringWidth={1.2} aria="Beat FX on/off" {...beat} />
+      <g onPointerUp={() => setSelPos(null)} onPointerCancel={() => setSelPos(null)}
+        onKeyDownCapture={(e) => {
+          const d = e.key === "ArrowUp" || e.key === "ArrowRight" ? 1 : e.key === "ArrowDown" || e.key === "ArrowLeft" ? -1 : 0;
+          if (d) { pickType(selIdx + d); e.stopPropagation(); e.preventDefault(); }
+        }}>
+        <Kn x={850} y={684} r={15.6} aria="Beat FX select" value={selPos ?? selIdx} min={0} max={SEL.length - 1} def={selIdx}
+          format={(x) => SEL[Math.round(x)][1]} onChange={(x) => { setSelPos(x); pickType(Math.round(x)); }} />
+      </g>
+      {CHSEL.map(([l, bit], i) => {
+        const x0 = 785.5 + (i % 4) * 35.4, y0 = i < 4 ? 742 : 782;
+        return <SPush key={l} {...key(x0, y0, x0 + 23, y0 + 14.5)} {...BLUE} label={l} size={2.6} aria={`Beat FX channel select ${l}`} lit={bit != null && bTarget === bit}
+          {...(bit == null ? DEAD("microphone input") : { onClick: () => set("beat_fx_target", 0, bit) })} />;
+      })}
+      <Kn x={850} y={852} r={17.5} fin="enc" aria="Beat FX time" value={Math.min(1, Math.max(0, timeU))} min={0} max={1} def={Math.min(1, Math.max(0, timeU))}
+        format={() => (tapHeld ? `${bpm.toFixed(1)} BPM` : isRev ? `${Math.round(bTime * 100)} %` : `${fmtMs(msNow)} ms`)} onChange={onTime} />
+      <Kn x={850} y={929} r={17} aria="Beat FX level/depth" value={v("beat_fx_depth", 0, 0.5)} min={0} max={1} def={0.5}
+        format={(x) => (x < 0.01 ? "original sound" : `${Math.round(x * 100)}%`)} onChange={(x) => set("beat_fx_depth", 0, x)} />
+      <SPush cx={X(850)} cy={Y(1006)} r={L(20)} label="" fill="#1b2c55" color="url(#a9-onoff)" ring="#101010" ringWidth={1.2} lit={bOn} blink={bOn} aria="Beat FX on/off"
+        onClick={() => (bOn ? disengage() : engage())} title={`Beat FX ${bOn ? "on (blinking) — press to turn off" : "off — press to turn on"}`} />
     </Unit>
   );
 }
-

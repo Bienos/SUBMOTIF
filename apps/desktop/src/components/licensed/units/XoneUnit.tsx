@@ -4,9 +4,9 @@
 // Bound to the engine where SUBMOTIF has the function (channels 1–4, both VCF filters, crossfader, curves, MASTER 1,
 // MONITOR); everything else (stereo channels A/B, returns C/D, sends, input select, MIDI/USB, booth, MASTER 2,
 // PHONES 2, POST EQ) is drawn but disabled with the reason. No manufacturer logo artwork is reproduced.
-import { ReactNode } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { EqProfile, Telemetry } from "../../../api";
-import { SFader, SKnob, SMeter, SPush, Unit } from "../../rig/Svg";
+import { SFader, SKnob, SPush, Unit } from "../../rig/Svg";
 
 type V = (id: string, target: number, def: number) => number;
 type S = (id: string, target: number, value: number) => void;
@@ -274,15 +274,16 @@ const DK = ({ x, y, b, aria, why, at = 0.5 }: { x: number; y: number; b?: number
 
 const RING = { red: ["#ff5a5a", "#3a0505"], amber: ["#ffd51a", "#6a1a06"], blue: ["#5ec7ff", "#0a2266"], green: ["#2fe02a", "#053a05"] } as const;
 /** Big round push button with an illuminated ring (cap stays black, the ring lights). */
-function RB({ cx, cy, R = 8.4, lit, hue = "red", aria, onClick, title, disabled, inner, children }: { cx: number; cy: number; R?: number; lit?: boolean; hue?: keyof typeof RING; aria: string; onClick?: () => void; title?: string; disabled?: boolean; inner?: string; children?: ReactNode }) {
+function RB({ cx, cy, R = 8.4, lit, hue = "red", aria, onClick, onDown, onUp, title, disabled, inner, innerBlink, children }: { cx: number; cy: number; R?: number; lit?: boolean; hue?: keyof typeof RING; aria: string; onClick?: () => void; onDown?: () => void; onUp?: () => void; title?: string; disabled?: boolean; inner?: string; innerBlink?: boolean; children?: ReactNode }) {
   const [hi, lo] = RING[hue];
   return <>
     <SPush cx={cx} cy={cy} r={R - 0.75} label="" aria={aria} lit={lit} fill="url(#x96-btn)" color="url(#x96-btn)" ring={lit ? hi : "#060606"} ringWidth={1.5}
-      onClick={onClick} title={title} disabled={disabled ?? !onClick} />
+      onClick={onClick} onDown={onDown} onUp={onUp} title={title} disabled={disabled ?? !(onClick || onDown)} />
     <g style={{ pointerEvents: "none" }}>
       {lit && <circle cx={cx} cy={cy} r={R - 1.75} fill="none" stroke={lo} strokeWidth={0.6} />}
       {lit && <circle cx={cx} cy={cy} r={R - 0.75} fill="none" stroke="#fff" strokeOpacity={0.45} strokeWidth={0.35} />}
       {inner && <circle cx={cx} cy={cy} r={R * 0.38} fill="none" stroke={inner} strokeWidth={0.9} />}
+      {innerBlink && <circle className="x96-blink" cx={cx} cy={cy} r={R * 0.38} fill="none" stroke="#2fe02a" strokeWidth={1.1} filter="url(#glow)" />}
       {children}
     </g>
   </>;
@@ -327,6 +328,28 @@ const Selector = ({ x, y, rot, aria, why }: { x: number; y: number; rot: number;
   </g>
 );
 
+/** LED meter with the printed legend: one dot per LED, lit when the level reaches that LED's threshold (dBFS).
+ *  Alignment model: printed 0 = −18 dBFS (0 dBu ↔ −18 dBFS); PK! = −1 dBFS. */
+const REF = -18;
+function LedMeter({ x, y0, step, th, col, peak, label }: { x: number; y0: number; step: number; th: number[]; col: string[]; peak: number; label: string }) {
+  const db = 20 * Math.log10(Math.max(peak, 1e-6));
+  return (
+    <g role="meter" aria-label={label} aria-valuemin={-60} aria-valuemax={0} aria-valuenow={Math.round(Math.max(db, -60))} style={{ pointerEvents: "none" }}>
+      {th.map((t, i) => { const on = db >= t; return <circle key={i} cx={x} cy={y0 + i * step} r={1.75} fill={on ? col[i] : "#111"} filter={on ? "url(#glow)" : undefined} />; })}
+    </g>
+  );
+}
+const CH_LEDS = [10, 6, 3, 0, -3, -6, -10, -15, -20];
+const CH_TH = CH_LEDS.map((d) => d + REF), CH_COL = CH_LEDS.map((d) => (d >= 6 ? "#ff3b30" : d >= 0 ? "#14b0ff" : "#9cff9f"));
+const MS_LEDS = [6, 3, 0, -3, -6, -10, -15, -20, -25, -35];
+const MS_TH = [-1, ...MS_LEDS.map((d) => d + REF)], MS_COL = ["#ff3b30", ...MS_LEDS.map((d) => (d >= 6 ? "#ff3b30" : d >= 0 ? "#14b0ff" : "#b4ffbf"))];
+const PK_LIN = 10 ** (-1 / 20);
+const gain = (db: number) => (db <= -59.5 ? 0 : 10 ** (db / 20));
+const LS_LATCH = "submotif.x96.latchingCue", LS_TYPE = "submotif.x96.vcfType";
+const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, val: string) => { try { localStorage.setItem(k, val); } catch { /* private mode */ } } };
+const BOOTH = "Booth output: interface outputs 5/6";
+const SEND_WHY = "SEND 1/2 feed external FX hardware via the rear SND 1/2 outputs and USB 9–12 (hardware the app does not have)";
+
 // ---------------------------------------------------------------- the unit
 export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?: Telemetry | null; profile: EqProfile }) {
   const band = (ctl: string) => profile.bands.find((b) => b.control === ctl);
@@ -334,12 +357,58 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
   const add = (e: ReactNode) => els.push(e);
   const anyCue = CH.some((_, ch) => ch < n && v("cue", ch, 0) > 0.5);
 
+  // CUE mode: AUTO-CUE (default, selecting a CUE releases the others) or LATCHING-CUE. Toggled like the hardware:
+  // hold a filter type key on FILTER 1 and FILTER 2 together for 3 s (MIDI 1/2 blink), then press any channel CUE.
+  // The setting persists (the unit stores it at power-off).
+  const [latch, setLatch] = useState(() => store.get(LS_LATCH) === "1");
+  const [setup, setSetup] = useState(false);
+  const held = useRef<[Set<number>, Set<number>]>([new Set(), new Set()]);
+  const holdT = useRef<number | null>(null);
+  useEffect(() => { if (!setup) return; const id = window.setTimeout(() => setSetup(false), 3000); return () => window.clearTimeout(id); }, [setup]);
+  useEffect(() => {
+    // a key release lands on whichever element has focus: release keyboard-held type keys globally (and on blur)
+    const clear = (e?: KeyboardEvent) => { if (e && e.key !== " " && e.key !== "Enter") return; held.current[0].clear(); held.current[1].clear(); checkHold(); };
+    const ku = (e: KeyboardEvent) => clear(e), bl = () => clear();
+    window.addEventListener("keyup", ku); window.addEventListener("blur", bl);
+    return () => { window.removeEventListener("keyup", ku); window.removeEventListener("blur", bl); if (holdT.current != null) window.clearTimeout(holdT.current); };
+  }, []);
+  const checkHold = () => {
+    const both = held.current[0].size > 0 && held.current[1].size > 0;
+    if (both && holdT.current == null) holdT.current = window.setTimeout(() => { holdT.current = null; setSetup(true); }, 3000);
+    if (!both && holdT.current != null) { window.clearTimeout(holdT.current); holdT.current = null; }
+  };
+  const pressCue = (ch: number) => {
+    if (setup) { const l = !latch; setLatch(l); store.set(LS_LATCH, l ? "1" : "0"); setSetup(false); return; }
+    const on = v("cue", ch, 0) > 0.5;
+    if (on) return set("cue", ch, 0);
+    if (!latch) CH.forEach((_, o) => { if (o !== ch && o < n && v("cue", o, 0) > 0.5) set("cue", o, 0); });
+    set("cue", ch, 1);
+  };
+
+  // VCF: the type selection (HPF/BPF/LPF, combinable by pressing together) is remembered independently of FILTER ON.
+  const [ftype, setFtype] = useState<[number, number]>(() => {
+    const saved = (store.get(LS_TYPE) ?? "4,4").split(",").map(Number);
+    return [0, 1].map((f) => v("filter_mode", f, 0) || (saved[f] > 0 && saved[f] < 8 ? saved[f] : 4)) as [number, number];
+  });
+  const effType = (f: number) => v("filter_mode", f, 0) || ftype[f];
+  const setType = (f: number, m: number) => {
+    const nt: [number, number] = [...ftype] as [number, number]; nt[f] = m; setFtype(nt); store.set(LS_TYPE, nt.join(","));
+    if (v("filter_mode", f, 0) !== 0) set("filter_mode", f, m);
+  };
+  const pressType = (f: number, bit: number) => { const h = held.current[f]; setType(f, h.size ? effType(f) | bit : bit); h.add(bit); checkHold(); };
+  const releaseType = (f: number, bit: number) => { held.current[f].delete(bit); checkHold(); };
+
+  // BOOTH MUTE: the engine has a booth level only, so MUTE parks booth_db at −∞ and restores the set level.
+  const [boothMute, setBoothMute] = useState(false);
+  const boothLvl = useRef(v("booth_db", 0, 0));
+  if (!boothMute) boothLvl.current = v("booth_db", 0, 0);
+
   // ---- stereo channels A / B: drawn, not mapped to a SUBMOTIF deck
   AB.forEach((c, i) => {
     const ch = "AB"[i], why = `stereo channel ${ch} (SUBMOTIF maps its decks to channels 1–4)`;
-    add(<DK key={`s1${ch}`} x={c + 3.8} y={25.7} aria={`Channel ${ch} send 1`} why="FX sends (SEND 1/2)" at={0.15} />);
-    add(<SB key={`pre${ch}`} cx={c} cy={37.9} aria={`Channel ${ch} send 1 pre`} title={NA("FX sends (SEND 1 PRE)")} />);
-    add(<DK key={`s2${ch}`} x={c + 3.8} y={51.2} aria={`Channel ${ch} send 2`} why="FX sends (SEND 1/2)" at={0.15} />);
+    add(<DK key={`s1${ch}`} x={c + 3.8} y={25.7} aria={`Channel ${ch} send 1`} why={SEND_WHY} at={0.15} />);
+    add(<SB key={`pre${ch}`} cx={c} cy={37.9} aria={`Channel ${ch} send 1 pre`} title={NA(SEND_WHY)} />);
+    add(<DK key={`s2${ch}`} x={c + 3.8} y={51.2} aria={`Channel ${ch} send 2`} why={SEND_WHY} at={0.15} />);
     add(<Selector key={`in${ch}`} x={c + 0.6} y={72.2} rot={24} aria={`Channel ${ch} input select`} why="input source select — SUBMOTIF channels play their decks" />);
     add(<DK key={`g${ch}`} x={c} y={96.3} aria={`Channel ${ch} gain`} why={why} at={0.35} />);
     add(<DK key={`hi${ch}`} x={c} y={118.6} b={RK} aria={`Channel ${ch} HI`} why={why} />);
@@ -350,13 +419,13 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
     add(<RB key={`cue${ch}`} cx={c + 1.5} cy={234.3} aria={`Channel ${ch} cue`} title={NA(why)} disabled />);
     add(<SFader key={`f${ch}`} x={c + 1.6} y={268.7} w={3.2} h={45} capw={12.4} caph={24} aria={`Channel ${ch} fader`} value={0} min={0} max={1} def={0} tickSide="none"
       capFill="url(#x96-fcapv)" capLine="#f2f2f2" slotFill="#0a0a0a" />);
-    add(<SMeter key={`m${ch}`} x={c - 13.85} y={259.5} w={4.1} h={9 * 5.58} n={9} peak={0} label={`Channel ${ch} level`} dots off="#111" colors={["#9cff9f", "#14b0ff", "#ff3b30"]} />);
+    add(<LedMeter key={`m${ch}`} x={c - 11.8} y0={262.3} step={5.58} th={CH_TH} col={CH_COL} peak={0} label={`Channel ${ch} level`} />);
     add(<circle key={`pk${ch}`} cx={c - 11.8} cy={87.4} r={1.75} fill="#111" />);
   });
 
   // ---- returns C / D
   (["C", "D"] as const).forEach((ch, i) => {
-    const y0 = i ? 92.6 : 20.2, why = `return channel ${ch} (external returns)`;
+    const y0 = i ? 92.6 : 20.2, why = `return channel ${ch}: RTN ${ch} input (hardware input the app does not have)`;
     add(<RB key={`on${ch}`} cx={97.2} cy={y0 + 10.0} R={7.6} aria={`Return ${ch} on`} title={NA(why)} disabled inner="#3a3a3a" />);
     add(<DK key={`lv${ch}`} x={97.2} y={y0 + 32.4} aria={`Return ${ch} level`} why={why} at={0.3} />);
     add(<RB key={`rc${ch}`} cx={98.6} cy={y0 + 57} aria={`Return ${ch} cue`} title={NA(why)} disabled />);
@@ -365,14 +434,14 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
   // ---- channels 1–4
   CH.forEach((c, ch) => {
     const live = ch < n, off = NA("channel not in use");
-    add(<DK key={`s1${ch}`} x={c + 3.4} y={25.7} aria={`Channel ${ch + 1} send 1`} why="FX sends (SEND 1/2)" at={0.15} />);
-    add(<SB key={`pre${ch}`} cx={c + 0.2} cy={37.9} aria={`Channel ${ch + 1} send 1 pre`} title={NA("FX sends (SEND 1 PRE)")} />);
-    add(<DK key={`s2${ch}`} x={c + 3.4} y={51.2} aria={`Channel ${ch + 1} send 2`} why="FX sends (SEND 1/2)" at={0.15} />);
+    add(<DK key={`s1${ch}`} x={c + 3.4} y={25.7} aria={`Channel ${ch + 1} send 1`} why={SEND_WHY} at={0.15} />);
+    add(<SB key={`pre${ch}`} cx={c + 0.2} cy={37.9} aria={`Channel ${ch + 1} send 1 pre`} title={NA(SEND_WHY)} />);
+    add(<DK key={`s2${ch}`} x={c + 3.4} y={51.2} aria={`Channel ${ch + 1} send 2`} why={SEND_WHY} at={0.15} />);
     add(<Selector key={`in${ch}`} x={c + 1.1} y={73.2} rot={24} aria={`Channel ${ch + 1} input select`} why="input select — the channel plays its deck" />);
-    const pk = live && (t?.decks?.[ch]?.peak ?? 0) >= 0.98;
-    add(<circle key={`pk${ch}`} cx={c - 11.6} cy={87.4} r={1.75} fill={pk ? "#ff2a1a" : "#111"} filter={pk ? "url(#glow)" : undefined}><title>{`Channel ${ch + 1} PK! (peak ≥ −0.2 dBFS)`}</title></circle>);
+    const pk = live && (t?.decks?.[ch]?.peak ?? 0) >= PK_LIN;
+    add(<circle key={`pk${ch}`} cx={c - 11.6} cy={87.4} r={1.75} fill={pk ? "#ff2a1a" : "#111"} filter={pk ? "url(#glow)" : undefined}><title>{`Channel ${ch + 1} PK! (lights at −1 dBFS post-GAIN/EQ: turn GAIN down)`}</title></circle>);
     add(live
-      ? <K key={`g${ch}`} x={c} y={96.3} aria={`Channel ${ch + 1} gain`} value={v("trim", ch, 0)} min={-24} max={10} def={0} format={dbFmt} onChange={(x) => set("trim", ch, x)} />
+      ? <K key={`g${ch}`} x={c} y={96.3} aria={`Channel ${ch + 1} gain`} value={v("trim", ch, 0)} min={-24} max={10} def={0} format={dbFmt} onChange={(x) => set("trim", ch, x)} title={`GAIN ${dbFmt(v("trim", ch, 0))} (−24 … +10 dB; the engine trim floor is −24 dB, not −∞)`} />
       : <K key={`g${ch}`} x={c} y={96.3} aria={`Channel ${ch + 1} gain`} value={0} min={-24} max={10} def={0} disabled title={off} />);
     EQY.forEach((y, k) => {
       const b = band(EQ_CTL[k]), aria = k === 3 ? "Low" : `Channel ${ch + 1} ${EQ_LBL[k]}`;
@@ -389,53 +458,77 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
     add(<Lever key={`xa${ch}`} x={c - 0.5} y={222.9} value={v("xf_assign", ch, 0)} values={[1, 0, 2]} names={["X", "THRU", "Y"]} aria={`Channel ${ch + 1} crossfader assign`}
       onPick={live ? (x) => set("xf_assign", ch, x) : undefined} title={live ? "Crossfader side X, OFF (thru) or Y" : off} />);
     const cue = v("cue", ch, 0) > 0.5;
-    add(<RB key={`cue${ch}`} cx={c + 1.7} cy={244.4} aria={`Channel ${ch + 1} cue`} lit={live && cue} onClick={live ? () => set("cue", ch, cue ? 0 : 1) : undefined} title={live ? undefined : off} />);
+    add(<RB key={`cue${ch}`} cx={c + 1.7} cy={244.4} aria={`Channel ${ch + 1} cue`} lit={live && cue} onClick={live ? () => pressCue(ch) : undefined}
+      title={live ? (setup ? "CUE setup: press to toggle AUTO-CUE / LATCHING-CUE" : `CUE (${latch ? "LATCHING-CUE" : "AUTO-CUE"}): pre-fader listen, lights red`) : off} />);
     add(live
       ? <SFader key={`f${ch}`} x={c + 1.6} y={271.2} w={3.6} h={60} capw={20.2} caph={8.2} aria={`Fader ${ch + 1}`} value={v("fader", ch, 1)} min={0} max={1} def={1} format={(x) => `${Math.round(x * 100)}%`}
         onChange={(x) => set("fader", ch, x)} tickSide="none" capFill="url(#x96-fcap)" capLine="#f2f2f2" slotFill="#0a0a0a" />
       : <SFader key={`f${ch}`} x={c + 1.6} y={271.2} w={3.6} h={60} capw={20.2} caph={8.2} aria={`Fader ${ch + 1}`} value={0} min={0} max={1} def={0} tickSide="none" capFill="url(#x96-fcap)" capLine="#f2f2f2" slotFill="#0a0a0a" />);
-    add(<SMeter key={`m${ch}`} x={c - 13.65} y={269.9} w={4.1} h={9 * 5.5} n={9} peak={live ? t?.decks?.[ch]?.peak ?? 0 : 0} label={`Channel ${ch + 1} level`} dots off="#111" colors={["#9cff9f", "#14b0ff", "#ff3b30"]} />);
+    add(<LedMeter key={`m${ch}`} x={c - 11.6} y0={272.65} step={5.5} th={CH_TH} col={CH_COL} peak={live ? t?.decks?.[ch]?.peak ?? 0 : 0} label={`Channel ${ch + 1} level`} />);
   });
 
   // ---- VCF filters 1 / 2
   F.forEach((c, f) => {
-    const mask = v("filter_mode", f, 0), crunch = v("filter_crunch", f, 0);
-    add(<circle key={`cl${f}`} cx={(f ? 259.2 : 81) + 4.3} cy={169.2} r={1.75} fill={crunch > 0.01 ? "#ff1a10" : "#2a1010"} filter={crunch > 0.01 ? "url(#glow)" : undefined}><title>CRUNCH active</title></circle>);
+    const mask = v("filter_mode", f, 0), crunch = v("filter_crunch", f, 0), type = effType(f), lx = (f ? 259.2 : 81) + 4.3;
+    // CRUNCH LED: unlit at 0, brightening to full red at 10.
+    add(<g key={`cl${f}`}><circle cx={lx} cy={169.2} r={1.75} fill="#2a1010" />
+      {crunch > 0.005 && <circle cx={lx} cy={169.2} r={1.75} fill="#ff1a10" opacity={0.2 + 0.8 * crunch} filter={crunch > 0.5 ? "url(#glow)" : undefined} />}
+      <title>{`CRUNCH ${(crunch * 10).toFixed(1)}`}</title></g>);
     add(<K key={`cr${f}`} x={c - 1.8 - f * 0.8} y={183.4} b={5.0} aria={`Filter ${f + 1} crunch`} value={crunch} min={0} max={1} def={0} format={(x) => `${Math.round(x * 100)}%`} onChange={(x) => set("filter_crunch", f, x)} />);
     add(<K key={`rs${f}`} x={c - 1.4} y={209.8} b={RK} aria={`Filter ${f + 1} resonance`} value={v("filter_res", f, 0.2)} min={0} max={1} def={0.2}
       format={(x) => (x < 0.15 ? "MILD" : x > 0.85 ? "WILD" : `${Math.round(x * 100)}%`)} onChange={(x) => set("filter_res", f, x)} />);
     ([["HPF", 4], ["BPF", 2], ["LPF", 1]] as const).forEach(([l, m], k) =>
-      add(<RB key={`ft${f}${l}`} cx={c} cy={BTN.y[k]} hue="amber" aria={`Filter ${f + 1} ${l}`} lit={mask === m} onClick={() => set("filter_mode", f, m)} />));
+      add(<RB key={`ft${f}${l}`} cx={c} cy={BTN.y[k]} hue="amber" aria={`Filter ${f + 1} ${l}`} lit={(type & m) !== 0} onDown={() => pressType(f, m)} onUp={() => releaseType(f, m)}
+        title={`${l}: press to select (deselects the others); press with another type key held to combine (notch / all-pass)`} />));
     add(<K key={`fq${f}`} x={c - 1.4} y={317.3} b={RK} aria={`Filter ${f + 1} frequency`} value={Math.log10(v("filter_cutoff", f, 1000))} min={Math.log10(20)} max={Math.log10(20000)} def={3}
       format={(x) => hzFmt(10 ** x)} onChange={(x) => set("filter_cutoff", f, 10 ** x)} />);
-    add(<RB key={`fo${f}`} cx={c} cy={BTN.on} hue="blue" aria={`Filter ${f + 1} on`} lit={mask !== 0} onClick={() => set("filter_mode", f, mask ? 0 : 4)} title={`FILTER ${f + 1} on/off`} />);
+    add(<RB key={`fo${f}`} cx={c} cy={BTN.on} hue="blue" aria={`Filter ${f + 1} on`} lit={mask !== 0} onClick={() => set("filter_mode", f, mask ? 0 : type)} title={`FILTER ${f + 1} ON/OFF (lights blue when ON; OFF = signal unaffected)`} />);
   });
 
   // ---- USB / MIDI and master meters
   ([263.8, 283.8] as const).forEach((x, k) => add(
-    <RB key={`midi${k}`} cx={x} cy={42.8} R={7.6} aria={`MIDI ${k + 1}`} title={NA("MIDI over USB")} disabled inner="#2c2c2c">
+    <RB key={`midi${k}`} cx={x} cy={42.8} R={7.6} aria={`MIDI ${k + 1}`} title={setup ? "CUE setup mode: press a channel CUE to toggle AUTO-CUE / LATCHING-CUE" : NA("MIDI output to USB 1/2")} disabled inner="#2c2c2c" innerBlink={setup}>
       <text x={x} y={44.1} fontSize={3.6} fontWeight={800} fill="#7fd07c" textAnchor="middle">{k + 1}</text>
     </RB>));
-  [0, 1].forEach((side) => add(<SMeter key={`mm${side}`} x={(side ? 283.8 : 264.1) - 2.05} y={87.4 - 2.775} w={4.1} h={11 * 5.55} n={11} peak={t?.master_peak?.[side] ?? 0}
-    label={side ? "Master level right" : "Master level"} dots off="#111" colors={["#b4ffbf", "#14b0ff", "#ff3b30"]} />));
+  // MIX/MONITOR meters: LR MIX at pre-MASTER 1 level; summed CUE level when any CUE is on; SPLIT CUE: L = CUE, R = PRG.
+  const split = v("output_mode", 0, 0) === 3;
+  const mg = gain(v("master_db", 0, 0)), cg = gain(v("cue_db", 0, 0));
+  const pre = (side: number) => (mg > 0 ? (t?.master_peak?.[side] ?? 0) / mg : 0);
+  const cueSum = CH.reduce((a, _, ch) => a + (ch < n && v("cue", ch, 0) > 0.5 ? t?.decks?.[ch]?.peak ?? 0 : 0), 0);
+  const cueLvl = (side: number) => (!split && v("cue_mix", 0, 0) < 0.02 && cg > 0 && t?.cue_peak ? t.cue_peak[side] / cg : cueSum);
+  const meterL = split ? cueLvl(0) : anyCue ? cueLvl(0) : pre(0), meterR = split ? Math.max(pre(0), pre(1)) : anyCue ? cueLvl(1) : pre(1);
+  [meterL, meterR].forEach((pk, side) => add(<LedMeter key={`mm${side}`} x={side ? 283.8 : 264.1} y0={87.4} step={5.55} th={MS_TH} col={MS_COL} peak={pk}
+    label={side ? "Master level right" : "Master level"} />));
 
   // ---- master column
   add(<K key="mst1" x={314.4} y={28.0} b={5.0} aria="Master level" value={v("master_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt} onChange={(x) => set("master_db", 0, x)} />);
-  add(<DK key="mst2" x={314.4} y={53.4} b={5.0} aria="Master 2 level" why="second master output (MST 2)" at={0.8} />);
-  add(<SB key="usb1112" cx={310.9} cy={77.5} aria="USB 11/12 source" title={NA("USB soundcard routing (MST / SEND 2)")} />);
-  add(<SB key="mono" cx={310.9} cy={93.7} aria="Booth stereo/mono" title={NA("booth output")} />);
-  ([["HI", 112.2], ["MID", 131.0], ["LO", 148.6]] as const).forEach(([l, y]) => add(<DK key={`b${l}`} x={MC} y={y} b={5.6} aria={`Booth ${l}`} why="booth output and booth EQ" />));
-  add(<DK key="blvl" x={MC} y={173.0} aria="Booth level" why="booth output" at={0.7} />);
-  add(<RB key="mute" cx={311.2} cy={193.2} R={7.8} aria="Booth mute" title={NA("booth output")} disabled inner="#e6e6e6" />);
+  add(<DK key="mst2" x={314.4} y={53.4} b={5.0} aria="Master 2 level" why="second master output MST 2 (¼″ jack output the app does not have)" at={0.8} />);
+  add(<SB key="usb1112" cx={310.9} cy={77.5} aria="USB 11/12 source" title={NA("USB audio interface routing (USB 11/12 = MST or SEND 2)")} />);
+  const mono = v("booth_mono", 0, 0) > 0.5;
+  add(<SB key="mono" cx={310.9} cy={93.7} aria="Booth stereo/mono" lit={mono} onClick={() => set("booth_mono", 0, mono ? 0 : 1)}
+    title={`STEREO/MONO: booth output ${mono ? "MONO (L+R summed)" : "STEREO"}; MST, MONITOR and PHONES 2 unaffected — ${BOOTH}`} />);
+  ([["HI", 112.2, "booth_eq_hi"], ["MID", 131.0, ""], ["LO", 148.6, "booth_eq_lo"]] as const).forEach(([l, y, id]) => {
+    if (!id) return add(<DK key={`b${l}`} x={MC} y={y} b={5.6} aria={`Booth ${l}`} why="booth MID band — the engine's booth EQ has HI and LO bands only" />);
+    // printed −8 / centre / +8; engine range −12 … +6 dB, so the knob runs −8 … 0 … +6 dB with 0 dB at 12 o'clock
+    const toD = (x: number) => (x >= 0 ? x / 6 : x / 8), fromD = (d: number) => (d >= 0 ? d * 6 : d * 8);
+    add(<K key={`b${l}`} x={MC} y={y} b={5.6} aria={`Booth ${l}`} value={toD(Math.max(-8, Math.min(6, v(id, 0, 0))))} min={-1} max={1} def={0} format={(d) => dbFmt(fromD(d))}
+      onChange={(d) => set(id, 0, fromD(d))} title={`BOOTH ${l} EQ ${dbFmt(v(id, 0, 0))} — ${BOOTH}`} />);
+  });
+  add(<K key="blvl" x={MC} y={173.0} aria="Booth level" value={boothLvl.current} min={-60} max={6} def={0} format={dbFmt}
+    onChange={(x) => { boothLvl.current = x; if (!boothMute) set("booth_db", 0, x); else set("booth_db", 0, -60); }} title={`BOOTH level ${dbFmt(boothLvl.current)}${boothMute ? " (muted)" : ""} — ${BOOTH}`} />);
+  add(<RB key="mute" cx={311.2} cy={193.2} R={7.8} aria="Booth mute" lit={boothMute} hue="red" inner={boothMute ? undefined : "#e6e6e6"}
+    onClick={() => { if (boothMute) { setBoothMute(false); set("booth_db", 0, boothLvl.current); } else { boothLvl.current = v("booth_db", 0, 0); setBoothMute(true); set("booth_db", 0, -60); } }}
+    title={`BOOTH MUTE (lights red when active; MST and MONITOR unaffected) — ${BOOTH}`} />);
   add(<Lever key="cfc" x={311.2} y={212.4} value={v("fader_curve", 0, 0)} values={[0, 1, 2]} names={["1", "2", "3"]} aria="Channel fader curve" onPick={(x) => set("fader_curve", 0, x)}
     title="CHANNEL FADER curve: constant power / dipped / fast-cut" />);
-  add(<Lever key="xfc" x={311.2} y={225.7} value={v("xf_curve", 0, 0)} values={[0, 2, 1]} names={["1", "2", "3"]} aria="Crossfader curve" onPick={(x) => set("xf_curve", 0, x)}
+  add(<Lever key="xfc" x={311.2} y={225.7} value={v("xf_curve", 0, 0)} values={[2, 0, 1]} names={["1", "2", "3"]} aria="Crossfader curve" onPick={(x) => set("xf_curve", 0, x)}
     title="XFADER curve: constant power / transition / fast-cut" />);
-  add(<circle key="act" cx={305.2} cy={240.1} r={1.9} fill={anyCue ? "#ff2a1a" : "#3a1414"} stroke="#5a2020" strokeWidth={0.5} filter={anyCue ? "url(#glow)" : undefined}><title>Cue ACTIVE</title></circle>);
-  add(<SB key="posteq" cx={310.9} cy={252.8} aria="Cue post EQ" title={NA("pre/post-EQ cue source")} />);
-  const split = v("output_mode", 0, 0) === 3;
-  add(<SB key="split" cx={310.9} cy={266.1} aria="Split cue" lit={split} onClick={() => set("output_mode", 0, split ? 0 : 3)} title="SPLIT CUE: cue left, mix right" />);
-  add(<K key="cmix" x={MC} y={283.4} aria="Cue/master mix" value={v("cue_mix", 0, 0)} min={0} max={1} def={0} format={(x) => (x < 0.02 ? "CUE" : x > 0.98 ? "MST" : `${Math.round(x * 100)}%`)} onChange={(x) => set("cue_mix", 0, x)} />);
+  add(<circle key="act" cx={305.2} cy={240.1} r={1.9} fill={anyCue ? "#ff2a1a" : "#3a1414"} stroke="#5a2020" strokeWidth={0.5} filter={anyCue ? "url(#glow)" : undefined}><title>Cue ACTIVE: lights red when one or more CUE is on</title></circle>);
+  const postEq = v("cue_pre_eq", 0, 0) < 0.5;
+  add(<SB key="posteq" cx={310.9} cy={252.8} aria="Cue post EQ" lit={postEq} onClick={() => set("cue_pre_eq", 0, postEq ? 1 : 0)} title={`POST EQ: channel CUE source is ${postEq ? "post-EQ" : "pre-EQ"}`} />);
+  add(<SB key="split" cx={310.9} cy={266.1} aria="Split cue" lit={split} onClick={() => set("output_mode", 0, split ? 0 : 3)} title="SPLIT CUE: CUE to the left headphone side, LR MIX to the right; overrides CUE/MST" />);
+  add(<K key="cmix" x={MC} y={283.4} aria="Cue/master mix" value={v("cue_mix", 0, 0)} min={0} max={1} def={0} format={(x) => (split ? "SPLIT CUE" : x < 0.02 ? "CUE" : x > 0.98 ? "MST" : `${Math.round(x * 100)}%`)} onChange={(x) => set("cue_mix", 0, x)}
+    title={split ? "CUE/MST mix (overridden while SPLIT CUE is on)" : undefined} />);
   add(<K key="clvl" x={MC} y={311.4} aria="Headphone level" value={v("cue_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt} onChange={(x) => set("cue_db", 0, x)} />);
 
   // ---- crossfader
@@ -450,7 +543,7 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
 
   return (
     <Unit w={W} h={H} bg={ART} label="Mixer" className="lic-unit x96u">
-      <style>{".x96u .dead{opacity:.82}.x96u .x96-lever [role=radio]:focus-visible{stroke:#c9fa36;stroke-width:.5}"}</style>
+      <style>{".x96u .dead{opacity:.82}.x96u .x96-lever [role=radio]:focus-visible{stroke:#c9fa36;stroke-width:.5}@keyframes x96b{50%{opacity:.1}}.x96u .x96-blink{animation:x96b .3s steps(2,start) infinite}"}</style>
       {els}
     </Unit>
   );

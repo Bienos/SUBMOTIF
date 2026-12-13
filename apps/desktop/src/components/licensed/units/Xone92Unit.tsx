@@ -163,7 +163,7 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
   // the mix into the cue. The engine's cue_mix is driven from the knob only while a cue is active.
   const [addMix, setAddMix] = useState(() => (anyCue ? v("cue_mix", 0, 0) : 0));
   useEffect(() => { set("cue_mix", 0, anyCue ? addMix : 1); }, [anyCue, addMix]);  // eslint-disable-line react-hooks/exhaustive-deps
-  // Booth MUTE keeps the BOOTH level and drops the output to the engine's −60 dB floor while lit.
+  // Booth MUTE keeps the BOOTH level and sets booth_db to −60 (true silence in the engine) while lit.
   const [boothMute, setBoothMute] = useState(false);
   const [boothLvl, setBoothLvl] = useState(() => v("booth_db", 0, 0));
   // CUE keys: a new cue cancels the previous one; keys pressed together (one held while pressing another) add up.
@@ -381,11 +381,12 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
         <Label x={289.3} y={113.6} size={2.5} fill={INK} weight={700}>MIX 1</Label>
         <Dead x={289.3} y={127} r={6.5} aria="Mix 2 level" why="second master output (MIX 2 hardware)" />
         <Label x={289.3} y={137.2} size={2.5} fill={INK} weight={700}>MIX 2</Label>
-        <XKey cx={286.5} cy={146.7} r={2.6} aria="Booth mono" disabled title={NA("mono summing of the booth output (no engine mono control)")} />
+        <XKey cx={286.5} cy={146.7} r={2.6} aria="Booth mono" lit={v("booth_mono", 0, 0) > 0.5} title="Booth output: interface outputs 5/6 — MONO sums the booth left and right (headphones unaffected)"
+          onClick={() => set("booth_mono", 0, v("booth_mono", 0, 0) > 0.5 ? 0 : 1)} />
         <Label x={291} y={147.7} size={2.4} fill={INK} anchor="start" weight={700}>MONO</Label>
         <XKnob x={289.3} y={164} r={6.5} aria="Booth level" value={boothLvl} min={-60} max={6} def={0} title={`Booth output: interface outputs 5/6 — ${dbFmt(boothLvl)}${boothMute ? " (muted)" : ""}`}
           format={(x) => `${dbFmt(x)}${boothMute ? " (muted)" : ""}`} onChange={(x) => { setBoothLvl(x); if (!boothMute) set("booth_db", 0, x); }} />
-        <XKey cx={284.6} cy={181.6} r={2.6} aria="Booth mute" lit={boothMute} title="Booth output: interface outputs 5/6 — MUTE (headphones and main outputs unaffected)"
+        <XKey cx={284.6} cy={181.6} r={2.6} aria="Booth mute" lit={boothMute} title="Booth output: interface outputs 5/6 — MUTE silences the booth (headphones and main outputs unaffected)"
           onClick={() => { set("booth_db", 0, boothMute ? boothLvl : -60); setBoothMute(!boothMute); }} />
         <Led x={279.8} y={181.6} on={boothMute} r={0.8} />
         <Label x={290} y={182.6} size={2.4} fill={INK} anchor="start" weight={700}>MUTE</Label>

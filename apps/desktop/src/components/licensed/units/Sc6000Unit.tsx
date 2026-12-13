@@ -1,10 +1,11 @@
 // LICENSED SKIN (compiled only with SUBMOTIF_LICENSED_SKINS=1). True-scale (mm) SC6000 PRIME media player top panel.
 // Geometry: measured from the user guide's "Top Panel" drawing (scaled to the 320 × 462 mm W × D from its technical
 // specifications); colours and finishes sampled from the official top-down product image. No manufacturer logos or
-// wordmarks are drawn (only the printed model name). Enabled controls drive the engine; controls SUBMOTIF cannot honour
-// (layers, Engine OS menus, media bays, streaming, slicer/sampler, stop time) stay drawn but disabled with the reason.
+// wordmarks are drawn (only the printed model name). Controls behave as the user guide (v3.3) describes: pad modes (hot
+// cue, manual/auto loop, roll, slicer/slicer loop), LAYER A/B, STOP TIME, KEY LOCK + key change/key sync, track skip,
+// SHIFT functions and the platter display. Media slots and the sampler (no sample player) stay drawn but disabled.
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { api, CueInfo, errText, TrackDetail } from "../../../api";
+import { api, CueInfo, errText, GridOp, TrackDetail, TransportCmd } from "../../../api";
 import { useApp } from "../../../ctx";
 import { Waveform } from "../../Waveform";
 import { Label, SFader, SJog, SKnob, SPush, SScreen, Unit } from "../../rig/Svg";
@@ -16,7 +17,7 @@ const LEG = "#d6d6d8", GREEN = "#22d873", BLUE = "#7d93ff";
 // Pad LED colours (as shown lit on the reference image, left to right).
 const PAD = ["#3a9be8", "#5f78f5", "#1fd3cf", "#f0465a", "#f7862a", "#f2d22a", "#a5e04a", "#22d47a"];
 const RANGES = [4, 8, 10, 20, 50]; // ±100 % is not offered: the host limits tempo to ±50 %
-const JUMPS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64];
+const JUMPS = [1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32, 64]; // beat jump sizes (up to 64 beats)
 const SIZES = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32, 64]; // auto-loop sizes (beats)
 const PADSIZES = [1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16];
 const beatsTxt = (b: number) => (b >= 1 ? `${b}` : `1/${Math.round(1 / b)}`);
@@ -177,9 +178,12 @@ function Panel() {
   );
 }
 
-/** Platter, LED ring and the centre platter display, drawn above SJog (pointer-transparent). */
-function JogFace({ rot, art, loop, touch }: { rot: number; art: boolean; loop: string | null; touch: boolean }) {
+/** Platter, LED ring and the centre platter display, drawn above SJog (pointer-transparent). The display shows the
+ *  playhead position (the gap in the white tick ring), the artwork, the slip playhead while slip is active (red tick)
+ *  and, temporarily, the auto-loop size / beat-jump size / layer (`msg`). */
+function JogFace({ rot, slipRot, art, msg, touch }: { rot: number; slipRot: number | null; art: boolean; msg: string | null; touch: boolean }) {
   const ticks = 60, gap = Math.round(((rot % 360) + 360) % 360 / 6), fins = 44;
+  const sg = slipRot == null ? null : Math.round(((slipRot % 360) + 360) % 360 / 6);
   return (
     <g style={{ pointerEvents: "none" }}>
       {/* turbine skirt (static) */}
@@ -208,10 +212,10 @@ function JogFace({ rot, art, loop, touch }: { rot: number; art: boolean; loop: s
       {Array.from({ length: ticks }, (_, i) => {
         if (Math.abs(i - gap) <= 1 || Math.abs(i - gap) >= ticks - 1) return null;
         const a = (i * 360) / ticks, [x0, y0] = at(14.8, a), [x1, y1] = at(19.6, a);
-        return <path key={i} d={`M${x0} ${y0}L${x1} ${y1}`} stroke="#f2f2f2" strokeWidth={1.25} />;
+        return <path key={i} d={`M${x0} ${y0}L${x1} ${y1}`} stroke={sg === i ? "#ff3b4a" : "#f2f2f2"} strokeWidth={sg === i ? 1.8 : 1.25} />;
       })}
       <circle cx={JX} cy={JY} r={14.1} fill={art ? "url(#sc6-art)" : "#050506"} />
-      {loop && <><circle cx={JX} cy={JY} r={6.4} fill="#000" opacity={0.7} /><text x={JX} y={JY + 1.6} fontSize={4.6} fontWeight={800} fill="#ffffff" textAnchor="middle">{loop}</text></>}
+      {msg && <><circle cx={JX} cy={JY} r={11.5} fill="#000" opacity={0.78} /><text x={JX} y={JY + 1.7} fontSize={msg.length > 4 ? 3.4 : 4.8} fontWeight={800} fill="#ffffff" textAnchor="middle">{msg}</text></>}
     </g>
   );
 }
@@ -226,9 +230,32 @@ const Knurl = ({ cx, cy, r0, r1 }: { cx: number; cy: number; r0: number; r1: num
 );
 
 const rem = (s: number) => { const t = Math.max(0, s); const m = Math.floor(t / 60), x = t - m * 60; return `${String(m).padStart(2, "0")}:${x.toFixed(1).padStart(4, "0")}`; };
+/** Camelot key moved by `semis` semitones (one semitone = 7 steps round the wheel). */
+const camShift = (c: string | null | undefined, semis: number) => {
+  const m = /^(\d{1,2})([AB])$/.exec(c ?? "");
+  if (!m) return c ?? null;
+  return `${((((Number(m[1]) - 1 + 7 * semis) % 12) + 12) % 12) + 1}${m[2]}`;
+};
+/** Semitone shift (−6…+5) that brings Camelot key `from` onto the number of `to` (relative major/minor match). */
+const keySyncSemis = (from: string | null | undefined, to: string | null | undefined) => {
+  const a = /^(\d{1,2})[AB]$/.exec(from ?? ""), b = /^(\d{1,2})[AB]$/.exec(to ?? "");
+  if (!a || !b) return null;
+  let s = (((7 * (Number(b[1]) - Number(a[1]))) % 12) + 12) % 12;
+  if (s > 6) s -= 12;
+  return s;
+};
+type Mode = "hotcue" | "mloop" | "aloop" | "roll" | "slicer" | "sliceloop" | "sampler";
+type Saved = { start: number; end: number; active: boolean };
+const MODE_NAME: Record<Mode, string> = { hotcue: "HOT CUE", mloop: "MANUAL LOOP", aloop: "AUTO LOOP", roll: "ROLL", slicer: "SLICER", sliceloop: "SLICER LOOP", sampler: "SAMPLER" };
+const ROLLS = [1 / 8, 1 / 6, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 1, 2]; // 1/8, 1/4T, 1/4, 1/2T, 1/2, 1T, 1, 2 (user guide)
+const rollTxt = (b: number, i: number) => (i % 2 === 1 && i < 6 ? `${["1/4", "1/2", "1"][(i - 1) / 2]}T` : beatsTxt(b));
 
-export function Sc6000Unit({ n, d, tr, color }: PlayerProps) {
+export function Sc6000Unit({ n, d: dProp, tr, color, decks }: PlayerProps) {
   const { notify, go } = useApp() as any;
+  const [layerB, setLayerB] = useState(false);
+  const dn = layerB ? (n + 2) % 4 : n; // LAYER: layer A = this deck, layer B = the deck two places on (1↔3, 2↔4)
+  const d = layerB ? decks?.[dn] : dProp ?? decks?.[n];
+  const T = (c: TransportCmd) => tr(dn, c);
   const [detail, setDetail] = useState<TrackDetail | null>(null);
   const [shift, setShift] = useState(false); // SHIFT latched: the next press uses its shifted (boxed) function
   const [quantize, setQuantize] = useState(true);
@@ -237,110 +264,244 @@ export function Sc6000Unit({ n, d, tr, color }: PlayerProps) {
   const [vinyl, setVinyl] = useState(true);
   const [wheel, setWheel] = useState(0.5);
   const [zoom, setZoom] = useState(8);
-  const [mode, setMode] = useState<"hotcue" | "loop" | "roll">("hotcue");
+  const [mode, setModeRaw] = useState<Mode>("hotcue");
   const [bank, setBank] = useState(0); // pad-size bank (PARAMETER ◀ / ▶) for AUTO LOOP and ROLL
+  const [sliceRep, setSliceRep] = useState(1); // slicer repeat length (beats), PARAMETER ◀ / ▶
+  const [phrase, setPhrase] = useState<number | null>(null); // slicer-loop phrase (first beat index)
   const [auto, setAuto] = useState(SIZES.indexOf(16));
   const [loopIn, setLoopIn] = useState<number | null>(null);
+  const [edit, setEdit] = useState<"in" | "out" | null>(null);
   const [roll, setRoll] = useState<number | null>(null);
+  const [slice, setSlice] = useState<number | null>(null);
   const [censor, setCensor] = useState(false);
   const [touch, setTouch] = useState(false);
-  const owns = useRef({ censor: false, roll: false });
+  const [keyShift, setKeyShift] = useState<Record<number, number>>({});
+  const [brake, setBrake] = useState<Record<number, number>>({});
+  const [saved, setSaved] = useState<Record<string, (Saved | null)[]>>({});
+  const [pendIn, setPendIn] = useState<{ pad: number; start: number } | null>(null);
+  const [arm, setArm] = useState(false); // PARAMETER ◀ held (latched) in Manual Loop mode: next pad toggles "active loop"
+  const [page, setPage] = useState<"perf" | "key" | "grid" | "cc">("perf");
+  const [masterKey, setMasterKey] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const msgT = useRef<number | null>(null);
+  const flash = (m: string) => { setMsg(m); if (msgT.current) window.clearTimeout(msgT.current); msgT.current = window.setTimeout(() => setMsg(null), 1600); };
+  useEffect(() => () => { if (msgT.current) window.clearTimeout(msgT.current); }, []);
+  const owns = useRef({ censor: false, roll: false, slice: false });
   const search = useRef(false);
   const [local, setLocal] = useState<{ v: number; at: number } | null>(null);
   const reload = () => { if (d?.asset_id) api.trackDetail(d.asset_id).then(setDetail).catch(() => setDetail(null)); else setDetail(null); };
-  useEffect(() => { reload(); setLoopIn(null); }, [d?.asset_id]);
+  useEffect(() => { reload(); setLoopIn(null); setEdit(null); setPendIn(null); }, [d?.asset_id]);
   const has = !!d?.has_track;
   const sr = detail?.sample_rate ?? 44100;
   const pos = d?.position_frames ?? 0;
   const g = detail?.grid;
   const fpb = g?.frames_per_beat ?? (d?.bpm ? (sr * 60) / d.bpm : sr / 2);
+  const beats = g?.beats ?? [];
+  const beatIdx = (f: number) => { let lo = 0, hi = beats.length - 1; if (hi < 0 || f < beats[0]) return 0; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (beats[m] <= f) lo = m; else hi = m - 1; } return lo; };
+  const beatAt = (i: number) => (i < beats.length ? beats[i] : (beats[beats.length - 1] ?? 0) + (i - beats.length + 1) * fpb);
   const snap = (f: number) => {
-    if (!quantize || !g?.beats?.length) return f;
-    let best = g.beats[0];
-    for (const b of g.beats) if (Math.abs(b - f) < Math.abs(best - f)) best = b;
+    if (!quantize || !beats.length) return f;
+    let best = beats[0];
+    for (const b of beats) if (Math.abs(b - f) < Math.abs(best - f)) best = b;
     return best;
   };
   const pitch = local && Date.now() - local.at < 500 ? local.v : d ? (d.rate - 1) * 100 : 0;
-  const setPitch = (x: number) => { setLocal({ v: x, at: Date.now() }); tr(n, { action: "rate", rate: 1 + x / 100 }); };
+  const setPitch = (x: number) => { setLocal({ v: x, at: Date.now() }); T({ action: "rate", rate: 1 + x / 100 }); };
   const cues = detail?.cues ?? [];
   const hot: (CueInfo | undefined)[] = Array.from({ length: 8 }, (_, i) => cues.find((c) => c.hotcue_slot === i));
   const sh = (e?: { shiftKey?: boolean }) => shift || !!e?.shiftKey;
   const used = () => setShift(false);
   const dead = (why: string) => ({ disabled: true, title: NA(why) });
-
-  const hotPad = async (i: number, del: boolean) => {
-    if (!d?.asset_id) return;
-    const c = hot[i];
-    try {
-      if (c && del) { await api.deleteCue(c.id); used(); reload(); }
-      else if (c) tr(n, { action: "seek", frame: c.frame });
-      else { await api.setHotcue(d.asset_id, i, snap(pos)); reload(); }
-    } catch (e) { notify(errText(e), "err"); }
+  const fail = (e: unknown) => notify?.(errText(e), "err");
+  const ks = keyShift[dn] ?? 0;
+  const camelot = detail?.summary?.camelot ?? null;
+  const keyNow = camShift(camelot, ks);
+  const setKey = (s: number) => {
+    const v = Math.max(-12, Math.min(12, Math.round(s)));
+    setKeyShift((k) => ({ ...k, [dn]: v }));
+    api.setControl("key_shift", dn, v).catch(fail);
   };
-  const padSize = (i: number) => PADSIZES[i] * Math.pow(2, bank);
+  const masterDeck = (decks ?? []).findIndex((x, i) => i !== dn && !!x?.is_master && !!x?.has_track);
+  const masterAsset = masterDeck >= 0 ? decks?.[masterDeck]?.asset_id ?? null : null;
+  useEffect(() => { if (masterAsset) api.trackDetail(masterAsset).then((t) => setMasterKey(t?.summary?.camelot ?? null)).catch(() => setMasterKey(null)); else setMasterKey(null); }, [masterAsset]);
+  const syncSemis = keySyncSemis(camelot, masterKey);
+
+  // ---- loops ----
   const loopLen = d && d.loop_end_s > d.loop_start_s ? (d.loop_end_s - d.loop_start_s) * sr : 0;
   const loopBeats = loopLen ? loopLen / fpb : 0;
-  const autoLoop = (beats: number) => {
+  const mySaved = (d?.asset_id && saved[d.asset_id]) || Array(8).fill(null);
+  const putSaved = (i: number, s: Saved | null) => { if (!d?.asset_id) return; const id = d.asset_id; setSaved((all) => { const l = [...(all[id] ?? Array(8).fill(null))]; l[i] = s; return { ...all, [id]: l }; }); };
+  const activeIs = (s: Saved | null) => !!s && !!d?.loop_active && Math.abs(d.loop_start_s * sr - s.start) < 2 && Math.abs(d.loop_end_s * sr - s.end) < 2;
+  // "Active loops" begin looping as soon as the playhead reaches them.
+  const lastPos = useRef(pos);
+  useEffect(() => {
+    const prev = lastPos.current; lastPos.current = pos;
+    if (!d?.playing || d.loop_active || pos < prev || pos - prev > sr) return;
+    const hit = mySaved.find((s: Saved | null) => s?.active && prev < s.start && pos >= s.start);
+    if (hit) T({ action: "loop_set", start: hit.start, end: hit.end });
+  }, [pos]);
+  const autoLoop = (beatsN: number) => {
     if (!d) return;
-    if (d.loop_active && Math.abs(loopBeats - beats) < 0.01) { tr(n, { action: "loop_exit" }); return; }
-    tr(n, { action: "loop", beats });
+    if (d.loop_active && Math.abs(loopBeats - beatsN) < 0.01) { T({ action: "loop_exit" }); return; }
+    T({ action: "loop", beats: beatsN });
   };
-  const rollDown = (i: number) => {
-    if (!has || !d) return;
-    owns.current.roll = !d.slip;
-    if (!d.slip) tr(n, { action: "slip", on: true });
-    tr(n, { action: "loop", beats: padSize(i) });
-    setRoll(i);
-  };
-  const rollUp = () => {
-    if (roll == null) return;
-    tr(n, { action: "loop_exit" });
-    if (owns.current.roll) tr(n, { action: "slip", on: false });
-    owns.current.roll = false;
-    setRoll(null);
-  };
-  // AUTO LOOP encoder: turn = loop size (resizes an active loop); SHIFT + turn = LOOP MOVE by one beat per step.
+  // AUTO LOOP encoder: turn = loop size (doubles/halves an active loop); SHIFT + turn = move the active loop.
   const turnAuto = (x: number) => {
     const k = Math.max(0, Math.min(SIZES.length - 1, Math.round(x)));
     const step = k - auto;
     if (!step) return;
     if (sh() && d?.loop_active && loopLen) {
       const a = d.loop_start_s * sr + step * fpb;
-      if (a >= 0 && a + loopLen < d.duration_s * sr) tr(n, { action: "loop_set", start: a, end: a + loopLen });
+      if (a >= 0 && a + loopLen < d.duration_s * sr) T({ action: "loop_set", start: a, end: a + loopLen });
+      flash(step > 0 ? "▶" : "◀");
       return;
     }
     setAuto(k);
+    flash(beatsTxt(SIZES[k]));
     if (d?.loop_active && loopLen) {
       const a = d.loop_start_s * sr, len = loopLen * Math.pow(2, step);
-      if (len > sr * 0.005 && a + len < d.duration_s * sr) tr(n, { action: "loop_set", start: a, end: a + len });
+      if (len > sr * 0.005 && a + len < d.duration_s * sr) T({ action: "loop_set", start: a, end: a + len });
     }
   };
-  // CENSOR: hold = reverse while the timeline continues (slip); SHIFT + CENSOR = latched REVERSE.
+  // Loop edit with the platter (after LOOP IN / LOOP OUT on an active loop): a quarter turn = one beat.
+  const editDrag = useRef<{ a: number; s: number; e: number; sent: number } | null>(null);
+  const editRef = useRef<SVGCircleElement>(null);
+  const angle = (ev: React.PointerEvent) => { const b = editRef.current!.getBoundingClientRect(); return (Math.atan2(ev.clientY - (b.top + b.height / 2), ev.clientX - (b.left + b.width / 2)) * 180) / Math.PI; };
+  const applyEdit = (s: number, e: number) => { if (e > s + 16 && s >= 0) T({ action: "loop_set", start: s, end: e }); };
+  const nudgeEdit = (frames: number) => {
+    if (!d || !loopLen) return;
+    const s = d.loop_start_s * sr, e = d.loop_end_s * sr;
+    applyEdit(edit === "in" ? s + frames : s, edit === "out" ? e + frames : e);
+  };
+
+  // ---- pads ----
+  const setMode = (m: Mode) => {
+    if (mode === "sliceloop" && m !== "sliceloop") T({ action: "loop_exit" });
+    if (m === "sliceloop" && d?.grid_valid && beats.length) {
+      const ps = Math.floor(beatIdx(pos) / 8) * 8;
+      setPhrase(ps);
+      T({ action: "loop_set", start: beatAt(ps), end: beatAt(ps + 8) });
+    }
+    setModeRaw(m); setBank(0); setArm(false); setPendIn(null);
+  };
+  const padSize = (i: number) => PADSIZES[i] * Math.pow(2, bank);
+  const rollSize = (i: number) => ROLLS[i] * Math.pow(2, bank);
+  const curIdx = beats.length ? beatIdx(pos) : 0;
+  const ps = mode === "sliceloop" && phrase != null ? phrase : Math.floor(curIdx / 8) * 8;
+  const playingSlice = d?.grid_valid && beats.length && curIdx >= ps && curIdx < ps + 8 ? curIdx - ps : null;
+  const hotPad = async (i: number, del: boolean) => {
+    if (!d?.asset_id) return;
+    const c = hot[i];
+    try {
+      if (del) { if (c) { await api.deleteCue(c.id); reload(); } used(); }
+      else if (c) T({ action: "seek", frame: c.frame });
+      else { await api.setHotcue(d.asset_id, i, snap(pos)); reload(); }
+    } catch (e) { fail(e); }
+  };
+  const loopPad = (i: number, del: boolean) => {
+    if (!d) return;
+    const s = mySaved[i] as Saved | null;
+    if (del) { putSaved(i, null); if (pendIn?.pad === i) setPendIn(null); used(); return; }
+    if (arm) { if (s) putSaved(i, { ...s, active: !s.active }); setArm(false); return; }
+    if (s) {
+      if (activeIs(s)) T({ action: "loop_exit" });
+      else { T({ action: "loop_set", start: s.start, end: s.end }); T({ action: "seek", frame: s.start }); }
+      return;
+    }
+    if (d.loop_active && loopLen) { putSaved(i, { start: d.loop_start_s * sr, end: d.loop_end_s * sr, active: false }); return; }
+    if (pendIn?.pad === i) {
+      const end = snap(pos);
+      if (end > pendIn.start + 16) { putSaved(i, { start: pendIn.start, end, active: false }); T({ action: "loop_set", start: pendIn.start, end }); }
+      setPendIn(null);
+      return;
+    }
+    setPendIn({ pad: i, start: snap(pos) });
+  };
+  const rollDown = (i: number) => {
+    if (!has || !d) return;
+    owns.current.roll = !d.slip;
+    if (!d.slip) T({ action: "slip", on: true });
+    T({ action: "loop", beats: rollSize(i) });
+    setRoll(i);
+  };
+  const rollUp = () => {
+    if (roll == null) return;
+    T({ action: "loop_exit" });
+    if (owns.current.roll) T({ action: "slip", on: false });
+    owns.current.roll = false;
+    setRoll(null);
+  };
+  const sliceDown = (i: number) => {
+    if (!has || !d || !beats.length) return;
+    owns.current.slice = !d.slip;
+    if (!d.slip) T({ action: "slip", on: true });
+    const a = beatAt(ps + i), len = (beatAt(ps + i + 1) - a) * sliceRep;
+    T({ action: "loop_set", start: a, end: a + len });
+    setSlice(i);
+  };
+  const sliceUp = () => {
+    if (slice == null || !d) return;
+    if (mode === "sliceloop" && phrase != null) {
+      // resume where the looping phrase would have been
+      const a = beatAt(phrase), L = beatAt(phrase + 8) - a;
+      const sp = (d.slip_active ? d.slip_position_s : d.position_s) * sr;
+      const p = a + ((((sp - a) % L) + L) % L);
+      T({ action: "slip", on: false });
+      T({ action: "loop_set", start: a, end: a + L });
+      T({ action: "seek", frame: p });
+      if (!owns.current.slice) T({ action: "slip", on: true });
+    } else {
+      T({ action: "loop_exit" });
+      if (owns.current.slice) T({ action: "slip", on: false });
+    }
+    owns.current.slice = false;
+    setSlice(null);
+  };
+
+  // ---- transport helpers ----
   const censorDown = () => {
     if (!has || !d) return;
-    if (sh()) { tr(n, { action: "reverse", on: !d.reverse }); used(); return; }
+    if (sh()) { T({ action: "reverse", on: !d.reverse }); used(); return; }
+    if (d.reverse) { T({ action: "reverse", on: false }); return; } // "To return to normal playback, press Censor/Reverse."
     owns.current.censor = !d.slip;
-    if (!d.slip) tr(n, { action: "slip", on: true });
-    tr(n, { action: "reverse", on: true });
+    if (!d.slip) T({ action: "slip", on: true });
+    T({ action: "reverse", on: true });
     setCensor(true);
   };
   const censorUp = () => {
     if (!censor) return;
-    tr(n, { action: "reverse", on: false });
-    if (owns.current.censor) tr(n, { action: "slip", on: false });
+    T({ action: "reverse", on: false });
+    if (owns.current.censor) T({ action: "slip", on: false });
     owns.current.censor = false;
     setCensor(false);
   };
-  const searchDown = (dir: 1 | -1) => { search.current = true; tr(n, { action: "scratch", touch: true, speed: 4 * dir }); used(); };
-  const searchUp = () => { if (search.current) { search.current = false; tr(n, { action: "scratch", touch: false, speed: 0 }); } };
+  const searchDown = (dir: 1 | -1) => { search.current = true; T({ action: "scratch", touch: true, speed: 4 * dir }); used(); };
+  const searchUp = () => { if (search.current) { search.current = false; T({ action: "scratch", touch: false, speed: 0 }); } };
+  // TRACK SKIP: previous/next track of the Library order; |◀◀ in the middle of a paused track returns to its start.
+  const skip = async (dir: 1 | -1) => {
+    try {
+      if (dir < 0 && d?.has_track && !d.playing && d.position_s > 0.5) { T({ action: "seek", frame: 0 }); return; }
+      const list = await api.listTracks("");
+      const ids = (list ?? []).filter((t) => !t.stem_of).map((t) => t.id);
+      if (!ids.length) { notify?.("The Library is empty", "warn"); return; }
+      const at0 = d?.asset_id ? ids.indexOf(d.asset_id) : -1;
+      const k = at0 < 0 ? (dir > 0 ? 0 : ids.length - 1) : at0 + dir;
+      if (k < 0 || k >= ids.length) { if (dir < 0) T({ action: "seek", frame: 0 }); return; }
+      await api.loadDeck(dn, ids[k]);
+    } catch (e) { fail(e); }
+  };
   const atCue = has && Math.abs((d?.position_s ?? 0) - (d?.cue_s ?? -1)) < 0.02;
   const cueSkip = useRef(false);
   const zeroLit = Math.abs(pitch) < 0.005;
   const rot = ((d?.position_s ?? 0) * 200) % 360;
+  const slipRot = d?.slip_active ? ((d.slip_position_s ?? 0) * 200) % 360 : null;
   const beatNo = d?.grid_valid ? ((Math.floor(d.beat) % 4) + 4) % 4 : null;
   const barsLeft = d?.grid_valid && d.bpm ? Math.ceil((((d.duration_s - d.position_s) * d.bpm) / 60 / 4)) : null;
   const bpmNow = d?.bpm ? (d.bpm * (d.rate || 1)).toFixed(1) : "—";
   const loopTxt = d?.loop_active && loopBeats ? beatsTxt(Math.round(loopBeats * 32) / 32) : null;
+  const vselHold = useRef<number | null>(null);
+  const taps = useRef<number[]>([]);
+  const grid = (op: GridOp) => { if (d?.asset_id && g?.id) api.correctGrid(d.asset_id, g.id, op).then(reload).catch(fail); };
 
   // Rectangular rubber key in the reference finish.
   const key = (x: number, y: number, w: number, h: number, label: ReactNode, extra: Record<string, any> = {}) =>
@@ -348,23 +509,106 @@ export function Sc6000Unit({ n, d, tr, color }: PlayerProps) {
   // Round rubber key.
   const rk = (cx: number, cy: number, r: number, label: ReactNode, extra: Record<string, any> = {}) =>
     <SPush key={`${cx},${cy}`} cx={cx} cy={cy} r={r} label={label} size={2.3} fill="url(#sc6-rkey)" ring="#060607" ringWidth={0.6} textColor="#e2e2e4" color="#4a4a4e" litText="#ffffff" {...extra} />;
-  const modeKey = (x: number, l: string, m: "hotcue" | "loop" | "roll", extra: Record<string, any> = {}) =>
-    key(x, 415, 22.4, 10, l, { size: 2.5, aria: `${l} pad mode`, lit: mode === m, color: "#2e3140", litText: "#8fd0ff", textColor: "#cfcfd1", onClick: () => { setMode(m); setBank(0); }, ...extra });
+  const modeKey = (x: number, l: string, on: boolean, onClick: () => void, extra: Record<string, any> = {}) =>
+    key(x, 415, 22.4, 10, l, { size: 2.5, aria: `${l} pad mode`, lit: on, color: "#2e3140", litText: "#8fd0ff", textColor: "#cfcfd1", onClick, ...extra });
+  const scrBtn = (label: ReactNode, onClick: () => void, aria: string, extra: React.CSSProperties = {}) =>
+    <button type="button" onClick={onClick} aria-label={aria} style={{ ...sbtn, border: "0.3px solid #4a4e53", borderRadius: 0.8, padding: "1px 2px", background: "#1b1e22", ...extra }}>{label}</button>;
+
+  // Pad behaviour for the current mode.
+  const pad = (i: number): { p: Record<string, any>; led: string; on: boolean; blink?: boolean; dim: number } => {
+    switch (mode) {
+      case "hotcue": {
+        const c = hot[i];
+        return { led: PAD[i], on: !!c, dim: 0.4, p: { aria: c ? `Hot cue ${i + 1} (SHIFT: clear)` : `Set hot cue ${i + 1}`, disabled: !has, onClick: (e: React.MouseEvent) => hotPad(i, sh(e)) } };
+      }
+      case "mloop": {
+        const s = mySaved[i] as Saved | null;
+        return { led: s?.active ? "#f2d22a" : "#3a7bf0", on: !!s, blink: pendIn?.pad === i || (arm && !!s), dim: 0.35,
+          p: { aria: s ? `Saved loop ${i + 1}${s.active ? " (active)" : ""} (SHIFT: delete)` : `Save loop ${i + 1}`, disabled: !has,
+            title: "Manual loop pad: press to set loop in, again for loop out (or press while a loop plays to save it). Saved loops are kept for this session.",
+            onClick: (e: React.MouseEvent) => loopPad(i, sh(e)) } };
+      }
+      case "aloop": {
+        const k = padSize(i);
+        return { led: "#3a7bf0", on: !!d?.loop_active && Math.abs(loopBeats - k) < 0.01, dim: 0.45, p: { aria: `Auto loop ${beatsTxt(k)} beats`, disabled: !d?.grid_valid, onClick: () => autoLoop(k) } };
+      }
+      case "roll": {
+        const k = rollSize(i), trip = i % 2 === 1 && i < 6;
+        return { led: trip ? "#a050f0" : "#3a7bf0", on: roll === i, dim: 0.45, p: { aria: `Roll ${rollTxt(k, i)} beats (hold)`, disabled: !d?.grid_valid, onDown: () => rollDown(i), onUp: rollUp } };
+      }
+      case "slicer": case "sliceloop":
+        return { led: mode === "slicer" ? "#22d47a" : "#1fd3cf", on: slice === i || playingSlice === i, dim: 0.3,
+          p: { aria: `Slice ${i + 1} (hold)`, disabled: !d?.grid_valid || !beats.length, onDown: () => sliceDown(i), onUp: sliceUp } };
+      default:
+        return { led: "#f7862a", on: false, dim: 0.2, p: { aria: `Sample ${i + 1}`, ...dead("sampler — SUBMOTIF has no sample player") } };
+    }
+  };
+  const stripText = (i: number) => mode === "hotcue" ? (hot[i]?.label ?? `Cue ${i + 1}`)
+    : mode === "mloop" ? `Loop ${i + 1}${(mySaved[i] as Saved | null)?.active ? " ▶" : ""}`
+    : mode === "aloop" ? `${beatsTxt(padSize(i))}`
+    : mode === "roll" ? `${rollTxt(rollSize(i), i)}`
+    : mode === "sampler" ? "—" : `Slice ${i + 1}`;
+  const stripCol = (i: number) => mode === "hotcue" ? (hot[i] ? PAD[i] : "#2c3034") : mode === "mloop" ? ((mySaved[i] as Saved | null) ? "#3a7bf0" : "#2c3034") : pad(i).led;
+
+  const keyPage = (
+    <div style={{ display: "flex", alignItems: "center", gap: 2.4, height: 12, background: "#16181b", padding: "0 2px", borderRadius: 0.6, fontSize: 4 }}>
+      {scrBtn(masterKey ? `${masterKey}` : "—", () => syncSemis != null && setKey(syncSemis), "Key sync to the sync lead deck", { minWidth: 12, opacity: syncSemis == null ? 0.4 : 1 })}
+      {scrBtn("−", () => setKey(ks - 1), "Key down one semitone", { width: 8 })}
+      <span style={{ minWidth: 18, textAlign: "center", color: "#f59a2a" }}>{keyNow ?? "—"}<small style={{ display: "block", fontSize: 2.6, color: "#c3c6ca" }}>{ks > 0 ? `+${ks}` : ks}</small></span>
+      {scrBtn("+", () => setKey(ks + 1), "Key up one semitone", { width: 8 })}
+      {scrBtn(camelot ?? "—", () => setKey(0), "Original key", { minWidth: 12 })}
+      <span style={{ flex: 1 }} />
+      {scrBtn("DONE", () => setPage("perf"), "Done")}
+    </div>
+  );
+  const gridPage = (
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1.4, minHeight: 12, background: "#16181b", padding: "1px 2px", borderRadius: 0.6, fontSize: 3 }}>
+      <b style={{ fontSize: 3.2, marginRight: 1 }}>BEAT GRID EDIT</b>
+      {scrBtn("DOWNBEAT ◀", () => grid({ op: "shift", frames: -Math.round(fpb) }), "Downbeat left")}
+      {scrBtn("▶", () => grid({ op: "shift", frames: Math.round(fpb) }), "Downbeat right")}
+      {scrBtn("SHIFT ◀", () => grid({ op: "shift", frames: -Math.round(sr * 0.005) }), "Shift grid left")}
+      {scrBtn("▶", () => grid({ op: "shift", frames: Math.round(sr * 0.005) }), "Shift grid right")}
+      {scrBtn("ANCHOR", () => { if (beats.length) grid({ op: "shift", frames: Math.round(pos - beatAt(beatIdx(pos + fpb / 2))) }); }, "Insert anchor at the playhead")}
+      {scrBtn("BPM −", () => g?.bpm && grid({ op: "set_bpm", bpm: Math.round((g.bpm - 0.05) * 100) / 100 }), "Decrease BPM")}
+      <span style={{ fontSize: 3.6 }}>{g?.bpm ? g.bpm.toFixed(2) : "—"}</span>
+      {scrBtn("BPM +", () => g?.bpm && grid({ op: "set_bpm", bpm: Math.round((g.bpm + 0.05) * 100) / 100 }), "Increase BPM")}
+      {scrBtn("/2", () => grid({ op: "halve" }), "Halve BPM")}
+      {scrBtn("2X", () => grid({ op: "double" }), "Double BPM")}
+      {scrBtn("TAP", () => {
+        const now = performance.now(); taps.current = [...taps.current.filter((t) => now - t < 3000), now];
+        if (taps.current.length >= 4) { const iv = (taps.current[taps.current.length - 1] - taps.current[0]) / (taps.current.length - 1); grid({ op: "set_bpm", bpm: Math.round((60000 / iv) * 100) / 100 }); }
+      }, "Tap tempo")}
+      {scrBtn(g?.status === "confirmed" ? "🔒 LOCKED" : "LOCK", () => grid({ op: "confirm" }), "Lock beat grid")}
+      {scrBtn("✕", () => setPage("perf"), "Close beat grid edit")}
+    </div>
+  );
+  const ccPage = (
+    <div style={{ display: "flex", alignItems: "center", gap: 2, height: 12, background: "#16181b", padding: "0 2px", borderRadius: 0.6, fontSize: 3.2 }}>
+      <b style={{ fontSize: 3.2 }}>CONTROL CENTER</b>
+      {scrBtn(`QUANTIZE ${quantize ? "ON" : "OFF"}`, () => setQuantize((q) => !q), "Quantize", { background: quantize ? "#14532d" : "#1b1e22" })}
+      {scrBtn("BEAT GRID EDIT", () => setPage("grid"), "Beat grid edit")}
+      {scrBtn("KEY", () => d?.keylock ? setPage("key") : notify?.("Turn on KEY LOCK to change the key", "warn"), "Key change")}
+      {scrBtn("SOURCE", () => go?.("library"), "Source (Library)")}
+      <span style={{ flex: 1 }} />
+      {scrBtn("✕", () => setPage("perf"), "Close control center")}
+    </div>
+  );
 
   return (
-    <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { const id = e.dataTransfer.getData("text/submotif-asset"); if (id) api.loadDeck(n, id).catch((x) => notify(errText(x), "err")); }}>
+    <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { const id = e.dataTransfer.getData("text/submotif-asset"); if (id) api.loadDeck(dn, id).catch(fail); }}>
       <Unit w={W} h={H} bg={BG} label={`Deck ${n + 1}`} className="lic-unit">
         <Panel />
 
         {/* screen-module controls (left) */}
-        {rk(21, 32, 6.2, "⏏", { size: 4, aria: "Media eject", ...dead("USB/SD media — tracks come from the Library") })}
-        {rk(21, 65.5, 6.2, "VIEW", { size: 2.2, aria: "View (Library view)", onClick: () => go?.("library") })}
-        {key(11.8, 86.4, 21.6, 13.1, "SOURCE", { size: 2.6, textColor: GREEN, aria: "Source", ...dead("media sources, network players and streaming services (Engine OS) — tracks come from the Library") })}
-        {key(11.8, 114.5, 21.6, 13.1, "SHORTCUTS", { size: 2.4, textColor: GREEN, aria: "Shortcuts", ...dead("Engine OS Control Center and settings menus") })}
-        {rk(21, 149.3, 6.2, "LAYER", { size: 2.1, textColor: BLUE, aria: "Layer", ...dead("dual-layer playback — each SUBMOTIF deck is one unit") })}
+        {rk(21, 32, 6.2, "⏏", { size: 4, aria: "Media eject", ...dead("USB/SD media slots — tracks come from the Library") })}
+        {rk(21, 65.5, 6.2, "VIEW", { size: 2.2, aria: "View (Library view)", title: "VIEW: switch to Library view (Engine Lighting / Profile menus: device menus not in SUBMOTIF)", onClick: () => go?.("library") })}
+        {key(11.8, 86.4, 21.6, 13.1, "SOURCE", { size: 2.6, textColor: GREEN, aria: "Source (Library)", title: "SOURCE: the SUBMOTIF Library (USB/SD/network sources are hardware SUBMOTIF does not have)", onClick: () => go?.("library") })}
+        {key(11.8, 114.5, 21.6, 13.1, "SHORTCUTS", { size: 2.4, textColor: GREEN, aria: "Shortcuts (Control Center)", lit: page === "cc", color: "#1d2a22", litText: GREEN, onClick: () => setPage((p) => (p === "cc" ? "perf" : "cc")) })}
+        {rk(21, 149.3, 6.2, "LAYER", { size: 2.1, textColor: BLUE, aria: `Layer (${layerB ? "B" : "A"}: deck ${dn + 1})`, lit: layerB, color: "#1e2650", litText: BLUE,
+          title: `LAYER: A = deck ${n + 1}, B = deck ${((n + 2) % 4) + 1}`, ...(decks ? { onClick: () => { setLayerB((b) => !b); flash(layerB ? "A" : "B"); } } : dead("layer B needs the four-deck state")) })}
         {/* media bays on the front edge */}
-        <rect x={122} y={455.6} width={20} height={2.6} fill="transparent"><title>{NA("SD card bay — tracks come from the Library")}</title></rect>
-        <rect x={177} y={455.6} width={20} height={2.6} fill="transparent"><title>{NA("USB bay — tracks come from the Library")}</title></rect>
+        <rect x={122} y={455.6} width={20} height={2.6} fill="transparent"><title>{NA("SD card slot — tracks come from the Library")}</title></rect>
+        <rect x={177} y={455.6} width={20} height={2.6} fill="transparent"><title>{NA("USB slot — tracks come from the Library")}</title></rect>
 
         {/* touch screen (performance view) */}
         <SScreen x={51.2} y={24.2} w={219.1} h={136.6}>
@@ -374,20 +618,25 @@ export function Sc6000Unit({ n, d, tr, color }: PlayerProps) {
               <button type="button" onClick={() => go?.("library")} aria-label="Browse library" style={sbtn}>▮ Browse</button>
               <button type="button" onClick={() => go?.("library")} aria-label="Search library" style={sbtn}>⌕ Search</button>
               <span style={{ flex: 1, display: "flex", justifyContent: "center" }}><i style={{ width: 12, height: 0.8, background: "#3a3d41", borderRadius: 0.4 }} /></span>
+              <span style={{ fontSize: 2.8, color: "#8fd0ff" }}>{MODE_NAME[mode]}</span>
               <button type="button" onClick={() => setQuantize((q) => !q)} aria-label="Quantize" aria-pressed={quantize}
                 style={{ ...sbtn, padding: "0 1.4px", borderRadius: 0.6, background: quantize ? "#22c55e" : "#2a2d31", color: quantize ? "#000" : "#c3c6ca", fontWeight: 700 }}>QUANTIZE</button>
             </div>
-            {/* deck header */}
-            <div style={{ display: "flex", alignItems: "center", gap: 2.4, height: 12, background: "#16181b", padding: "0 1.6px", borderRadius: 0.6 }}>
-              <span style={{ width: 9, height: 8.4, border: `0.5px solid ${color}`, color, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 4.4, fontWeight: 600, boxSizing: "border-box" }}>{n + 1}A</span>
-              <span style={{ fontSize: 4.6, color: "#c3c6ca" }}>♫</span>
-              <div style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: 1, lineHeight: 1.15 }}>
-                <b style={{ fontSize: 4.4, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{d?.title ?? "No track loaded"}</b>
-                <span style={{ fontSize: 3.4, color: "#9aa0a6", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{has ? detail?.summary?.artist ?? "" : "Drag a track here or load one from the Library"}</span>
+            {/* deck header, or the key / grid / control-center pages */}
+            {page === "key" ? keyPage : page === "grid" ? gridPage : page === "cc" ? ccPage : (
+              <div style={{ display: "flex", alignItems: "center", gap: 2.4, height: 12, background: "#16181b", padding: "0 1.6px", borderRadius: 0.6 }}>
+                <span title={`Layer ${layerB ? "B" : "A"} — deck ${dn + 1}`} style={{ width: 9, height: 8.4, border: `0.5px solid ${color}`, color, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 4.4, fontWeight: 600, boxSizing: "border-box" }}>{n + 1}{layerB ? "B" : "A"}</span>
+                <span style={{ fontSize: 4.6, color: "#c3c6ca" }}>♫</span>
+                <div style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: 1, lineHeight: 1.15 }}>
+                  <b style={{ fontSize: 4.4, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{d?.title ?? "No track loaded"}</b>
+                  <span style={{ fontSize: 3.4, color: "#9aa0a6", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{has ? detail?.summary?.artist ?? "" : "Drag a track here or load one from the Library"}</span>
+                </div>
+                <span style={{ fontSize: 4.6 }}>{d?.bpm ? Math.round(d.bpm) : ""}</span>
+                <button type="button" aria-label={`Key ${keyNow ?? "unknown"} (tap to change; needs key lock)`} title={d?.keylock ? "Tap to change the key" : "Turn on KEY LOCK to change the key"}
+                  onClick={() => (d?.keylock ? setPage("key") : notify?.("Turn on KEY LOCK to change the key", "warn"))}
+                  style={{ ...sbtn, fontSize: 4.6, color: ks ? "#ffd166" : "#f59a2a", textDecoration: "underline" }}>{keyNow ?? ""}{ks ? <small style={{ fontSize: 2.8 }}>{ks > 0 ? ` +${ks}` : ` ${ks}`}</small> : null}</button>
               </div>
-              <span style={{ fontSize: 4.6 }}>{d?.bpm ? Math.round(d.bpm) : ""}</span>
-              <span style={{ fontSize: 4.6, color: "#f59a2a", textDecoration: "underline" }}>{detail?.summary?.camelot ?? ""}</span>
-            </div>
+            )}
             {/* info row: loop size, bars, remaining time, sync, BPM, pitch */}
             <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 17, padding: "0 1px" }}>
               <span style={{ fontSize: 4, color: "#c3c6ca", alignSelf: "center", marginTop: 6 }} title="Auto loop size">⟲ {beatsTxt(SIZES[auto])}</span>
@@ -399,8 +648,8 @@ export function Sc6000Unit({ n, d, tr, color }: PlayerProps) {
                 </span>
                 <span style={{ fontSize: 9.4, fontWeight: 300, marginTop: 0.6 }}>{has ? `-${rem((d?.duration_s ?? 0) - (d?.position_s ?? 0))}` : "--:--.-"}</span>
               </div>
-              <span style={{ width: 6, height: 6, borderRadius: "50%", border: `0.6px solid ${d?.sync ? "#22c55e" : "#5a5e63"}`, color: d?.sync ? "#22c55e" : "#5a5e63", fontSize: 3.2, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 2 }}
-                title={d?.is_master ? "Sync lead" : d?.sync ? "Synced" : "Sync off"}>{d?.is_master ? "★" : "⟳"}</span>
+              <button type="button" onClick={() => has && T({ action: "master" })} aria-label="Sync lead" title={d?.is_master ? "Sync lead" : "Tap to make this the sync lead"}
+                style={{ ...sbtn, width: 6, height: 6, borderRadius: "50%", border: `0.6px solid ${d?.sync || d?.is_master ? "#22c55e" : "#5a5e63"}`, color: d?.sync || d?.is_master ? "#22c55e" : "#5a5e63", fontSize: 3.2, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 2 }}>{d?.is_master ? "★" : "⟳"}</button>
               <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", lineHeight: 1, minWidth: 30 }}>
                 <span style={{ fontSize: 9.4, fontWeight: 300 }}>{bpmNow}</span>
                 <span style={{ fontSize: 3.4, color: "#c3c6ca", marginTop: 0.6 }}>{`${pitch >= 0 ? "+" : "−"}${Math.abs(pitch).toFixed(2)}%`}<span style={{ marginLeft: 3 }}>±{range}</span>{d?.keylock && <b style={{ marginLeft: 2, color: "#22c55e" }}>♪</b>}</span>
@@ -410,37 +659,40 @@ export function Sc6000Unit({ n, d, tr, color }: PlayerProps) {
             <div style={{ display: "flex", gap: 1.6, height: 3.4, fontSize: 2.6, fontWeight: 700 }}>
               {d?.is_master && <span style={{ ...flag, background: "#3a5ad8" }}>SYNC LEAD</span>}
               {d?.slip && <span style={{ ...flag, background: d.slip_active ? "#f0465a" : "#5a2028" }}>SLIP</span>}
-              {d?.reverse && <span style={{ ...flag, background: "#f7862a" }}>REVERSE</span>}
+              {d?.reverse && <span style={{ ...flag, background: "#f7862a" }}>{censor ? "CENSOR" : "REVERSE"}</span>}
               {d?.loop_active && <span style={{ ...flag, background: "#22c55e", color: "#000" }}>LOOP {loopTxt}</span>}
+              {edit && <span style={{ ...flag, background: "#f2d22a", color: "#000" }}>EDIT LOOP {edit.toUpperCase()} — TURN THE PLATTER</span>}
+              {loopIn != null && !d?.loop_active && <span style={{ ...flag, background: "#2a2d31" }}>LOOP IN SET</span>}
+              {shift && <span style={{ ...flag, background: "#d6d6d8", color: "#000" }}>SHIFT</span>}
               {!vinyl && <span style={{ ...flag, background: "#2a2d31" }}>VINYL OFF</span>}
               <span style={{ flex: 1 }} />
-              <span role="button" tabIndex={0} style={{ ...flag, background: "#2a2d31", cursor: "pointer" }} aria-label={`Beat jump size ${beatsTxt(jump)}`} title="Beat jump size (click to change)"
-                onClick={() => setJump((j) => JUMPS[(JUMPS.indexOf(j) + 1) % JUMPS.length])}
-                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setJump((j) => JUMPS[(JUMPS.indexOf(j) + 1) % JUMPS.length]); } }}>BEAT JUMP {beatsTxt(jump)}</span>
+              <span style={{ ...flag, background: "#2a2d31" }}>BEAT JUMP {beatsTxt(jump)}</span>
             </div>
-            <Waveform label={`Deck ${n + 1} waveform`} placeholder={has ? undefined : " "} wf={detail?.waveform ?? null} height={56} resolution={4} beats={g?.beats} beatInBar={g?.beat_in_bar}
+            <Waveform label={`Deck ${dn + 1} waveform`} placeholder={has ? undefined : " "} wf={detail?.waveform ?? null} height={56} resolution={4} beats={g?.beats} beatInBar={g?.beat_in_bar}
               cues={detail?.cues} frames={detail?.frames ?? undefined} position={pos} view={[pos - fpb * zoom, pos + fpb * zoom]} />
-            {/* pad strip: hot cues, or the loop/roll sizes of the pads */}
+            {/* pad strip: hot cues, saved loops, loop/roll sizes, slices */}
             <div style={{ display: "flex", gap: 1, height: 4.8, fontSize: 2.6, color: "#c3c6ca" }}>
               {Array.from({ length: 8 }, (_, i) => (
-                <span key={i} style={{ flex: 1, textAlign: "center", borderBottom: `0.6px solid ${mode === "hotcue" ? (hot[i] ? PAD[i] : "#2c3034") : "#3a5ad8"}`, lineHeight: "4px", whiteSpace: "nowrap", overflow: "hidden" }}>
-                  {mode === "hotcue" ? (hot[i]?.label ?? `Cue ${i + 1}`) : `${mode === "roll" ? "Roll" : "Loop"} ${beatsTxt(padSize(i))}`}
-                </span>
+                <span key={i} style={{ flex: 1, textAlign: "center", borderBottom: `0.6px solid ${stripCol(i)}`, lineHeight: "4px", whiteSpace: "nowrap", overflow: "hidden" }}>{stripText(i)}</span>
               ))}
             </div>
-            <Waveform label={`Deck ${n + 1} overview`} placeholder={has ? undefined : "No track"} wf={detail?.waveform ?? null} height={15} resolution={4}
-              frames={detail?.frames ?? undefined} position={pos} cues={detail?.cues} onSeek={(f) => tr(n, { action: "seek", frame: f })} />
+            <Waveform label={`Deck ${dn + 1} overview`} placeholder={has ? undefined : "No track"} wf={detail?.waveform ?? null} height={15} resolution={4}
+              frames={detail?.frames ?? undefined} position={pos} cues={detail?.cues} onSeek={(f) => T({ action: "seek", frame: f })} />
           </div>
         </SScreen>
 
         {/* screen-module controls (right): BACK, FWD, SELECT/ZOOM */}
-        {key(287.5, 65.6, 10, 15, "", { aria: "Back (Library view)", onClick: () => go?.("library") })}
+        {key(287.5, 65.6, 10, 15, "", { aria: "Back (Library view)", onClick: () => (page !== "perf" ? setPage("perf") : go?.("library")) })}
         {key(299, 65.6, 10, 15, "", { aria: "Forward (Library view)", onClick: () => go?.("library") })}
         <circle cx={299.8} cy={96.9} r={12.4} fill="#0d0d0e" stroke="#2a2a2c" strokeWidth={0.5} style={{ pointerEvents: "none" }} />
         <circle cx={299.8} cy={96.9} r={10.8} fill="none" stroke="#e8e8ea" strokeWidth={2.2} style={{ pointerEvents: "none" }} />
         <SKnob x={299.8} y={96.9} r={9.4} aria="Select / zoom (waveform zoom)" value={zoom} min={2} max={32} def={8} onChange={(x) => setZoom(Math.round(x))}
           format={(x) => `zoom ${Math.round(x)} beats`} skirt="#1a1a1c" ring="#0a0a0b" tick="none" face="url(#sc6-knob)" capFill="url(#sc6-cap)" capScale={1.05} pointer="#d0d0d2" />
         <Knurl cx={299.8} cy={96.9} r0={7} r1={9.1} />
+        {rk(299.8, 96.9, 4.6, "", { aria: "Select / zoom push (hold: beat grid edit)", fill: "url(#sc6-cap)", ring: "#1a1a1c", disabled: !has, lit: page === "grid", color: "#3a3a4a",
+          title: "Press and hold for beat grid edit (in Library view the knob loads tracks: use the Library)",
+          onDown: () => { vselHold.current = window.setTimeout(() => { vselHold.current = null; setPage("grid"); }, 600); },
+          onUp: () => { if (vselHold.current) { window.clearTimeout(vselHold.current); vselHold.current = null; if (page === "grid") setPage("perf"); } } })}
 
         {/* AUTO LOOP encoder (turn: size / SHIFT: loop move) with push (loop on/off) */}
         <circle cx={27.9} cy={208.4} r={11.3} fill="none" stroke="#e8e8ea" strokeWidth={2} style={{ pointerEvents: "none" }} />
@@ -448,103 +700,118 @@ export function Sc6000Unit({ n, d, tr, color }: PlayerProps) {
           format={(x) => `${beatsTxt(SIZES[Math.round(x)])} beats`} skirt="#121214" ring="#0a0a0b" tick="none" face="url(#sc6-knob)" capFill="url(#sc6-cap)" capScale={1.05} pointer="none" />
         <Knurl cx={27.9} cy={208.4} r0={7.4} r1={9.7} />
         {rk(27.9, 208.4, 5.4, "", { aria: "Auto loop on/off", fill: "url(#sc6-cap)", ring: "#1a1a1c", disabled: !d?.grid_valid, lit: d?.loop_active, color: "#3a4a3a",
-          onClick: () => (d?.loop_active ? tr(n, { action: "loop_exit" }) : tr(n, { action: "loop", beats: SIZES[auto] })) })}
-        {key(13, 233, 12.5, 10, "IN", { aria: "Loop in", disabled: !has, lit: loopIn != null && !d?.loop_active, color: "#3a3d4a", onClick: () => setLoopIn(snap(pos)) })}
-        {key(29, 233, 12.5, 10, "OUT", { aria: "Loop out", disabled: !has || (loopIn == null && !d?.loop_active), lit: d?.loop_active, color: "#3a3d4a", onClick: () => {
+          onClick: () => { if (d?.loop_active) T({ action: "loop_exit" }); else { T({ action: "loop", beats: SIZES[auto] }); flash(beatsTxt(SIZES[auto])); } } })}
+        {key(13, 233, 12.5, 10, "IN", { aria: edit === "in" ? "Loop in (commit edit)" : "Loop in", disabled: !has, lit: (loopIn != null && !d?.loop_active) || edit === "in", blink: edit === "in", color: "#3a3d4a",
+          onClick: () => { if (edit === "in") setEdit(null); else if (d?.loop_active && loopLen) setEdit("in"); else setLoopIn(snap(pos)); } })}
+        {key(29, 233, 12.5, 10, "OUT", { aria: edit === "out" ? "Loop out (commit edit)" : "Loop out", disabled: !has || (loopIn == null && !d?.loop_active), lit: d?.loop_active || edit === "out", blink: edit === "out", color: "#3a3d4a", onClick: () => {
           if (!d) return;
-          const end = snap(pos), start = loopIn ?? d.loop_start_s * sr;
-          if (end > start + 16) tr(n, { action: "loop_set", start, end });
-          setLoopIn(null);
+          if (edit === "out") { setEdit(null); return; }
+          if (loopIn != null) { const end = snap(pos); if (end > loopIn + 16) T({ action: "loop_set", start: loopIn, end }); setLoopIn(null); return; }
+          if (d.loop_active && loopLen) setEdit("out");
         } })}
 
-        {key(16, 273.7, 22, 13.5, "CENSOR", { size: 2.5, textColor: GREEN, aria: "Censor (hold; SHIFT: reverse)", disabled: !has, lit: censor || d?.reverse, color: "#1d4a30", litText: "#9cffc6", onDown: censorDown, onUp: censorUp })}
+        {key(16, 273.7, 22, 13.5, "CENSOR", { size: 2.5, textColor: GREEN, aria: "Censor (hold; SHIFT: reverse)", disabled: !has, lit: censor || d?.reverse, blink: !!d?.reverse && !censor, color: "#1d4a30", litText: "#9cffc6", onDown: censorDown, onUp: censorUp })}
 
         {/* TRACK SKIP and BEAT JUMP pairs */}
-        {rk(19.6, 328.8, 7, "|◀◀", { size: 3.2, textColor: "#ffffff", aria: "Previous track (restart; SHIFT: search back)", disabled: !has,
-          onDown: () => (sh() ? searchDown(-1) : tr(n, { action: "seek", frame: 0 })), onUp: searchUp })}
-        {rk(37.4, 328.8, 7, "▶▶|", { size: 3.2, textColor: "#ffffff", aria: "Next track (SHIFT: search forward)", ...(has && shift ? { onDown: () => searchDown(1), onUp: searchUp } : dead("next track — load tracks from the Library (SHIFT + ▶▶| searches)")) })}
-        {rk(19.6, 360.8, 7, "↶", { size: 5, textColor: "#ffffff", aria: `Beat jump back ${beatsTxt(jump)} (SHIFT: search back)`, disabled: !d?.grid_valid && !shift,
-          onDown: () => (sh() ? searchDown(-1) : tr(n, { action: "beat_jump", beats: -jump })), onUp: searchUp })}
-        {rk(37.4, 360.8, 7, "↷", { size: 5, textColor: "#ffffff", aria: `Beat jump forward ${beatsTxt(jump)} (SHIFT: search forward)`, disabled: !d?.grid_valid && !shift,
-          onDown: () => (sh() ? searchDown(1) : tr(n, { action: "beat_jump", beats: jump })), onUp: searchUp })}
+        {rk(19.6, 328.8, 7, "|◀◀", { size: 3.2, textColor: "#ffffff", aria: "Previous track (SHIFT: search back)",
+          onDown: () => (sh() ? (has && searchDown(-1)) : skip(-1)), onUp: searchUp })}
+        {rk(37.4, 328.8, 7, "▶▶|", { size: 3.2, textColor: "#ffffff", aria: "Next track (SHIFT: search forward)",
+          onDown: () => (sh() ? (has && searchDown(1)) : skip(1)), onUp: searchUp })}
+        {rk(19.6, 360.8, 7, "↶", { size: 5, textColor: "#ffffff", aria: `Beat jump back ${beatsTxt(jump)} (SHIFT: smaller jump)`, disabled: !d?.grid_valid && !shift,
+          onClick: () => { if (sh()) { const j = JUMPS[Math.max(0, JUMPS.indexOf(jump) - 1)]; setJump(j); flash(beatsTxt(j)); used(); } else T({ action: "beat_jump", beats: -jump }); } })}
+        {rk(37.4, 360.8, 7, "↷", { size: 5, textColor: "#ffffff", aria: `Beat jump forward ${beatsTxt(jump)} (SHIFT: larger jump)`, disabled: !d?.grid_valid && !shift,
+          onClick: () => { if (sh()) { const j = JUMPS[Math.min(JUMPS.length - 1, JUMPS.indexOf(jump) + 1)]; setJump(j); flash(beatsTxt(j)); used(); } else T({ action: "beat_jump", beats: jump }); } })}
 
         {/* CUE and PLAY/PAUSE with their LED frames */}
         {key(13, 389, 26.5, 21.5, "CUE", { size: 3.6, aria: "Cue (SHIFT: set cue)", disabled: !has, fill: "#29292b", color: "#3a3a3d",
-          onDown: () => { if (sh()) { cueSkip.current = true; tr(n, { action: "set_cue", frame: snap(pos) }); used(); } else tr(n, { action: "cue_down" }); },
-          onUp: () => { if (cueSkip.current) cueSkip.current = false; else tr(n, { action: "cue_up" }); } })}
-        <rect x={14.4} y={390.4} width={23.7} height={18.7} rx={0.8} fill="none" stroke={atCue && !d?.playing ? "#f2f2f2" : "#8a8a8c"} strokeWidth={0.55} style={{ pointerEvents: "none" }} />
+          onDown: () => { if (sh()) { cueSkip.current = true; T({ action: "set_cue", frame: snap(pos) }); used(); } else T({ action: "cue_down" }); },
+          onUp: () => { if (cueSkip.current) cueSkip.current = false; else T({ action: "cue_up" }); } })}
+        <rect x={14.4} y={390.4} width={23.7} height={18.7} rx={0.8} fill="none" stroke={(atCue && !d?.playing) || (atCue && d?.playing) ? "#f2f2f2" : "#8a8a8c"} strokeWidth={0.55}
+          style={{ pointerEvents: "none", animation: atCue && !d?.playing ? "hw-blink-flag 1s steps(2, start) infinite" : undefined }} />
         {key(13, 426, 26.5, 21.5, "▶/❚❚", { size: 3.6, textColor: GREEN, aria: d?.playing ? "Pause" : "Play (SHIFT: stutter from cue)", disabled: !has, fill: "#29292b", color: "#22392c", litText: "#a8ffcc",
           lit: d?.playing, onClick: (e: React.MouseEvent) => {
             if (!d) return;
-            if (sh(e)) { tr(n, { action: "seek", frame: d.cue_s * sr }); tr(n, { action: "play", quantize: false }); used(); return; }
-            tr(n, d.playing ? { action: "pause" } : { action: "play", quantize });
+            if (sh(e)) { T({ action: "seek", frame: d.cue_s * sr }); T({ action: "play", quantize: false }); used(); return; }
+            T(d.playing ? { action: "pause" } : { action: "play", quantize });
           } })}
         <rect x={14.4} y={427.4} width={23.7} height={18.7} rx={0.8} fill="none" stroke={d?.playing ? "#2bf08a" : "#1d6a3e"} strokeWidth={0.6} filter={d?.playing ? "url(#sc6-led)" : undefined}
           style={{ pointerEvents: "none", animation: has && !d?.playing ? "hw-blink-flag 1s steps(2, start) infinite" : undefined }} />
 
         {/* jog: SJog handles touch (platter top = scratch in VINYL, edge = bend); platter and display drawn above */}
         <g onPointerDown={() => has && setTouch(true)} onPointerUp={() => setTouch(false)} onPointerCancel={() => setTouch(false)}>
-          <SJog cx={JX} cy={JY} r={108.5} innerR={39} n={n} d={d} tr={tr} vinyl={vinyl} sensitivity={1.5 - wheel} color={color} />
+          <SJog cx={JX} cy={JY} r={108.5} innerR={39} n={dn} d={d} tr={tr} vinyl={vinyl} sensitivity={1.5 - wheel} color={color} />
         </g>
-        <JogFace rot={rot} art={has} loop={loopTxt} touch={touch} />
+        <JogFace rot={rot} slipRot={slipRot} art={has} msg={msg ?? (edit ? `EDIT ${edit.toUpperCase()}` : null)} touch={touch} />
+        {edit && (
+          <circle ref={editRef} cx={JX} cy={JY} r={108.5} fill="transparent" role="slider" tabIndex={0} aria-label={`Loop ${edit} edit (turn the platter)`} aria-valuenow={Number(((edit === "in" ? d?.loop_start_s : d?.loop_end_s) ?? 0).toFixed(3))}
+            style={{ cursor: "grab", touchAction: "none" }}
+            onPointerDown={(e) => { if (!d) return; try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* */ } editDrag.current = { a: angle(e), s: d.loop_start_s * sr, e: d.loop_end_s * sr, sent: 0 }; }}
+            onPointerMove={(e) => {
+              const st = editDrag.current; if (!st) return;
+              let da = angle(e) - st.a; if (da > 180) da -= 360; if (da < -180) da += 360;
+              st.a += da; const df = (da / 90) * fpb;
+              if (edit === "in") st.s += df; else st.e += df;
+              const now = performance.now(); if (now - st.sent > 30) { st.sent = now; applyEdit(st.s, st.e); }
+            }}
+            onPointerUp={() => { const st = editDrag.current; if (st) applyEdit(st.s, st.e); editDrag.current = null; }}
+            onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { nudgeEdit((e.key === "ArrowRight" ? 1 : -1) * fpb / 16); e.preventDefault(); } if (e.key === "Enter") setEdit(null); }} />
+        )}
 
         {/* WHEEL ADJUST, STOP TIME */}
         <SKnob x={253} y={196} r={5.6} aria="Wheel adjust (jog sensitivity)" value={wheel} min={0} max={1} def={0.5} onChange={setWheel} format={(x) => (x < 0.33 ? "light" : x > 0.66 ? "heavy" : "normal")}
           skirt="#141416" ring="#0a0a0b" tick="none" face="url(#sc6-knob)" capFill="#2a2a2c" pointer="#e8e8ea" />
-        <SKnob x={292.6} y={199} r={5.8} aria="Stop time" value={0.5} min={0} max={1} def={0.5} disabled title={NA("stop (brake) time — playback stops immediately")}
+        <SKnob x={292.6} y={199} r={5.8} aria="Stop time (brake)" value={brake[dn] ?? 0} min={0} max={6} def={0} format={(x) => (x < 0.05 ? "instant" : `${x.toFixed(1)} s`)}
+          onChange={(x) => { setBrake((b) => ({ ...b, [dn]: x })); api.setControl("vinyl_brake", dn, x).catch(fail); }}
           skirt="#141416" ring="#0a0a0b" tick="none" face="url(#sc6-knob)" capFill="#2a2a2c" pointer="#e8e8ea" />
 
         {key(281.5, 218, 26, 15, "VINYL", { size: 2.6, textColor: "#5a6cc8", aria: "Vinyl (platter scratch mode)", lit: vinyl, color: "#1e2650", litText: BLUE, onClick: () => setVinyl((v) => !v) })}
         {key(280.5, 248.6, 13, 8.8, "SYNC", { size: 2.3, aria: "Sync (SHIFT: sync off)", disabled: !has, lit: d?.sync, color: "#1d4a30", litText: "#9cffc6",
-          onClick: (e: React.MouseEvent) => { if (sh(e)) { tr(n, { action: "sync", on: false }); used(); } else tr(n, { action: "sync", on: !d?.sync }); } })}
-        {key(297, 248.6, 13.5, 8.8, "MASTER", { size: 2.1, aria: "Master (tempo lead)", disabled: !has, lit: d?.is_master, color: "#4a3208", litText: "#ffbe3a", onClick: () => tr(n, { action: "master" }) })}
-        {key(288.4, 274, 12.6, 9.2, "♪", { size: 4.2, textColor: "#5a8a6c", aria: "Key lock", disabled: !has, lit: d?.keylock, color: "#173a26", litText: GREEN,
-          title: "KEY LOCK (SHIFT + RESET resets key shift: not available in SUBMOTIF)", onClick: () => tr(n, { action: "keylock", on: !d?.keylock }) })}
+          onClick: (e: React.MouseEvent) => { if (sh(e)) { T({ action: "sync", on: false }); used(); } else T({ action: "sync", on: !d?.sync }); } })}
+        {key(297, 248.6, 13.5, 8.8, "MASTER", { size: 2.1, aria: "Master (sync lead)", disabled: !has, lit: d?.is_master, color: "#4a3208", litText: "#ffbe3a", onClick: () => T({ action: "master" }) })}
+        {key(288.4, 274, 12.6, 9.2, "♪", { size: 4.2, textColor: "#5a8a6c", aria: "Key lock (SHIFT: reset key)", disabled: !has, lit: d?.keylock, blink: !!d?.keylock && ks !== 0, color: "#173a26", litText: GREEN,
+          onClick: (e: React.MouseEvent) => { if (sh(e)) { setKey(0); used(); flash(camelot ?? "KEY"); } else T({ action: "keylock", on: !d?.keylock }); } })}
 
         {/* pitch fader */}
         <rect x={274} y={356.2} width={6} height={2.5} rx={0.4} fill={zeroLit ? "#f4f4f6" : "#141416"} stroke="#8c8c8f" strokeWidth={0.35} style={{ pointerEvents: "none" }} />
-        <SFader x={293.7} y={307} w={2.6} h={101} aria={`Deck ${n + 1} pitch`} value={Math.max(-range, Math.min(range, pitch))} min={-range} max={range} def={0} invert centerDetent
-          onChange={has && !d?.sync ? setPitch : undefined} format={(x) => `${x >= 0 ? "+" : ""}${x.toFixed(2)} percent`} capw={19.6} caph={22} tickSide="none"
+        <SFader x={293.7} y={307} w={2.6} h={101} aria={`Deck ${dn + 1} pitch`} value={Math.max(-range, Math.min(range, pitch))} min={-range} max={range} def={0} invert centerDetent
+          onChange={has && (!d?.sync || d?.is_master) ? setPitch : undefined} format={(x) => `${x >= 0 ? "+" : ""}${x.toFixed(2)} percent`} capw={19.6} caph={22} tickSide="none"
           capFill="url(#sc6-fcap)" capLine="#f2f2f4" slotFill="#020202" />
         <g style={{ pointerEvents: "none" }} transform={`translate(0 ${307 + ((Math.max(-range, Math.min(range, pitch)) + range) / (2 * range)) * 101})`}>
           {[-9.6, -8.2, -6.8, -5.4, -4, 4, 5.4, 6.8, 8.2, 9.6].map((y) => <path key={y} d={`M286.4 ${y}H303.6`} stroke="#0c0c0d" strokeWidth={0.55} />)}
         </g>
-        {key(280, 435, 12, 11.2, "−", { size: 4.2, aria: "Pitch bend down (SHIFT: range)", disabled: !has,
-          onDown: () => { if (sh()) { setRange((r) => RANGES[Math.max(0, RANGES.indexOf(r) - 1)]); used(); } else tr(n, { action: "nudge", amount: -0.03 }); },
-          onUp: () => tr(n, { action: "nudge", amount: 0 }) })}
-        {key(295.5, 435, 12, 11.2, "+", { size: 4.2, aria: "Pitch bend up (SHIFT: range)", disabled: !has,
-          onDown: () => { if (sh()) { setRange((r) => RANGES[Math.min(RANGES.length - 1, RANGES.indexOf(r) + 1)]); used(); } else tr(n, { action: "nudge", amount: 0.03 }); },
-          onUp: () => tr(n, { action: "nudge", amount: 0 }) })}
+        {key(280, 435, 12, 11.2, "−", { size: 4.2, aria: `Pitch bend down (SHIFT: range, now ±${range} %)`, disabled: !has && !shift,
+          onDown: () => { if (sh()) { const r = RANGES[Math.max(0, RANGES.indexOf(range) - 1)]; setRange(r); flash(`±${r}`); used(); } else T({ action: "nudge", amount: -0.03 }); },
+          onUp: () => has && T({ action: "nudge", amount: 0 }) })}
+        {key(295.5, 435, 12, 11.2, "+", { size: 4.2, aria: `Pitch bend up (SHIFT: range, now ±${range} %)`, disabled: !has && !shift,
+          onDown: () => { if (sh()) { const r = RANGES[Math.min(RANGES.length - 1, RANGES.indexOf(range) + 1)]; setRange(r); flash(`±${r}`); used(); } else T({ action: "nudge", amount: 0.03 }); },
+          onUp: () => has && T({ action: "nudge", amount: 0 }) })}
 
-        {rk(253, 392.4, 4.8, "SLIP", { size: 2, aria: "Slip", disabled: !has, lit: d?.slip, blink: d?.slip_active, color: "#5a2028", litText: "#ffd0d6", onClick: () => tr(n, { action: "slip", on: !d?.slip }) })}
+        {rk(253, 392.4, 4.8, "SLIP", { size: 2, aria: "Slip", disabled: !has, lit: d?.slip, blink: d?.slip_active, color: "#5a2028", litText: "#ffd0d6", onClick: () => T({ action: "slip", on: !d?.slip }) })}
 
         {/* SHIFT, pad modes, parameter */}
         {key(54, 415, 49.2, 10, "SHIFT", { size: 2.8, aria: "Shift (latching)", fill: "#1a1a1c", ring: "#d6d6d8", ringWidth: 0.5, lit: shift, color: "#d6d6d8", litText: "#111",
           title: "SHIFT (latching: press, then the shifted function; Shift on the keyboard also works)", onClick: () => setShift((s) => !s) })}
-        {modeKey(108, "HOT CUE", "hotcue")}
-        {modeKey(135, "LOOP", "loop", { aria: "Loop pad mode (auto loops)", title: "LOOP: auto-loop pads (manual saved-loop pads are not available in SUBMOTIF)" })}
-        {modeKey(162, "ROLL", "roll", { aria: "Roll pad mode", title: "ROLL (SHIFT + ROLL sampler: not available in SUBMOTIF)" })}
-        {key(189, 415, 22.4, 10, "SLICER", { size: 2.5, aria: "Slicer pad mode", textColor: "#cfcfd1", ...dead("slicer pad mode") })}
-        {key(216, 415, 22.8, 10, "◀", { size: 3.2, aria: "Parameter left (halve pad sizes)", ...(mode === "hotcue" ? dead("no parameter in Hot Cue mode") : { disabled: bank <= -2, onClick: () => setBank((b) => b - 1) }) })}
-        {key(243, 415, 22.8, 10, "▶", { size: 3.2, aria: "Parameter right (double pad sizes)", ...(mode === "hotcue" ? dead("no parameter in Hot Cue mode") : { disabled: bank >= 2, onClick: () => setBank((b) => b + 1) }) })}
+        {modeKey(108, "HOT CUE", mode === "hotcue", () => setMode("hotcue"))}
+        {modeKey(135, "LOOP", mode === "mloop" || mode === "aloop", () => setMode(mode === "mloop" ? "aloop" : "mloop"), { aria: `Loop pad mode (${mode === "aloop" ? "auto" : "manual"})`, blink: mode === "aloop" })}
+        {modeKey(162, "ROLL", mode === "roll" || mode === "sampler", () => { if (sh() || mode === "roll") { setMode("sampler"); used(); } else setMode("roll"); }, { aria: "Roll pad mode (again or SHIFT: sampler)", blink: mode === "sampler" })}
+        {modeKey(189, "SLICER", mode === "slicer" || mode === "sliceloop", () => setMode(mode === "slicer" ? "sliceloop" : "slicer"), { aria: `Slicer pad mode${mode === "sliceloop" ? " (loop)" : ""}`, blink: mode === "sliceloop" })}
+        {key(216, 415, 22.8, 10, "◀", { size: 3.2, ...(mode === "mloop" ? { aria: "Parameter left (then a saved-loop pad: active loop on/off)", lit: arm, color: "#4a4a20", onClick: () => setArm((a) => !a) }
+          : mode === "aloop" || mode === "roll" ? { aria: "Parameter left (halve pad sizes)", disabled: bank <= -2, onClick: () => setBank((b) => b - 1) }
+          : mode === "slicer" || mode === "sliceloop" ? { aria: `Parameter left (shorter slice repeat, now ${beatsTxt(sliceRep)})`, disabled: sliceRep <= 1 / 8, onClick: () => setSliceRep((r) => r / 2) }
+          : { aria: "Parameter left", disabled: true, title: "PARAMETER ◀ has no function in this pad mode (user guide)" }) })}
+        {key(243, 415, 22.8, 10, "▶", { size: 3.2, ...(mode === "aloop" || mode === "roll" ? { aria: "Parameter right (double pad sizes)", disabled: bank >= 2, onClick: () => setBank((b) => b + 1) }
+          : mode === "slicer" || mode === "sliceloop" ? { aria: `Parameter right (longer slice repeat, now ${beatsTxt(sliceRep)})`, disabled: sliceRep >= 1, onClick: () => setSliceRep((r) => r * 2) }
+          : { aria: "Parameter right", disabled: true, title: "PARAMETER ▶ has no function in this pad mode (user guide)" }) })}
 
         {/* performance pads */}
         {Array.from({ length: 8 }, (_, i) => {
           const x = 54 + i * 27;
-          const c = hot[i];
-          const k = padSize(i);
-          const loopOn = mode === "loop" && d?.loop_active && Math.abs(loopBeats - k) < 0.01;
-          const on = mode === "hotcue" ? !!c : mode === "loop" ? loopOn : roll === i;
-          const led = mode === "hotcue" ? PAD[i] : mode === "loop" ? "#3a7bf0" : "#7a5cf0";
-          const p = mode === "hotcue"
-            ? { aria: c ? `Hot cue ${i + 1} (SHIFT: delete)` : `Set hot cue ${i + 1}`, disabled: !has, onClick: (e: React.MouseEvent) => hotPad(i, sh(e)) }
-            : mode === "loop"
-              ? { aria: `Auto loop ${beatsTxt(k)} beats`, disabled: !d?.grid_valid, onClick: () => autoLoop(k) }
-              : { aria: `Roll ${beatsTxt(k)} beats (hold)`, disabled: !d?.grid_valid, onDown: () => rollDown(i), onUp: rollUp };
+          const { p, led, on, blink, dim } = pad(i);
           return (
             <g key={i}>
               <SPush x={x} y={431} w={22.4} h={17} rx={1.4} label="" fill="url(#sc6-pad)" ring="#060607" ringWidth={0.6} color="#2c2c2f" lit={false} {...p} />
-              <rect x={x + 3.6} y={433.4} width={15.2} height={1.2} rx={0.5} fill={led} opacity={on ? 1 : mode === "hotcue" ? 0.4 : 0.5} filter={on ? "url(#sc6-led)" : undefined} style={{ pointerEvents: "none" }} />
+              <rect x={x + 3.6} y={433.4} width={15.2} height={1.2} rx={0.5} fill={led} opacity={on ? 1 : dim} filter={on ? "url(#sc6-led)" : undefined}
+                style={{ pointerEvents: "none", animation: blink ? "hw-blink-flag 0.8s steps(2, start) infinite" : undefined }} />
             </g>
           );
         })}
