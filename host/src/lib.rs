@@ -7,6 +7,7 @@ pub mod error;
 pub mod features;
 mod ffi;
 pub mod library;
+pub mod live;
 pub mod planner;
 pub mod project;
 pub mod retrieval;

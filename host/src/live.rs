@@ -1,0 +1,254 @@
+//! Live engine + audio device ownership, the control registry shared by UI,
+//! MIDI and automation, deck transport and telemetry snapshots.
+use crate::engine::{cmd, param, Command, Device, DeviceInfo, Engine, EngineConfig, Grid, Pcm};
+use crate::error::{HostError, Result};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Scope { Channel, Filter, Global }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ControlDef {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub scope: Scope,
+    pub min: f64,
+    pub max: f64,
+    pub default: f64,
+    pub unit: &'static str,
+    #[serde(skip)]
+    pub param: u16,
+}
+
+/// Every on-screen mixer control maps to exactly one entry; unknown ids are rejected.
+pub fn registry() -> Vec<ControlDef> {
+    use Scope::*;
+    let c = |id, label, scope, min, max, default, unit, param| ControlDef { id, label, scope, min, max, default, unit, param };
+    vec![
+        c("trim", "Trim", Channel, -24.0, 12.0, 0.0, "dB", param::CH_TRIM_DB),
+        c("eq_hi", "Hi", Channel, -80.0, 6.0, 0.0, "dB", param::CH_EQ_HI_DB),
+        c("eq_himid", "Hi-mid", Channel, -27.0, 10.0, 0.0, "dB", param::CH_EQ_HIMID_DB),
+        c("eq_lomid", "Lo-mid", Channel, -27.0, 10.0, 0.0, "dB", param::CH_EQ_LOMID_DB),
+        c("eq_lo", "Low", Channel, -80.0, 6.0, 0.0, "dB", param::CH_EQ_LO_DB),
+        c("fader", "Channel fader", Channel, 0.0, 1.0, 1.0, "", param::CH_FADER),
+        c("cue", "Cue", Channel, 0.0, 1.0, 0.0, "on/off", param::CH_CUE),
+        c("filter_assign", "Filter assign", Channel, 0.0, 2.0, 0.0, "filter", param::CH_FILTER_ASSIGN),
+        c("xf_assign", "Crossfader assign", Channel, 0.0, 2.0, 0.0, "thru/A/B", param::CH_XF_ASSIGN),
+        c("filter_mode", "Filter mode", Filter, 0.0, 7.0, 0.0, "off/LP/BP/HP", param::FILTER_MASK),
+        c("filter_cutoff", "Filter cutoff", Filter, 20.0, 20000.0, 1000.0, "Hz", param::FILTER_CUTOFF_HZ),
+        c("filter_res", "Filter resonance", Filter, 0.0, 1.0, 0.2, "", param::FILTER_RESONANCE),
+        c("xf_pos", "Crossfader", Global, -1.0, 1.0, 0.0, "", param::XF_POS),
+        c("xf_curve", "Crossfader curve", Global, 0.0, 2.0, 0.0, "", param::XF_CURVE),
+        c("master_db", "Master level", Global, -60.0, 6.0, 0.0, "dB", param::MASTER_DB),
+        c("cue_db", "Headphone level", Global, -60.0, 6.0, 0.0, "dB", param::CUE_DB),
+        c("cue_mix", "Cue/master mix", Global, 0.0, 1.0, 0.0, "", param::CUE_MIX),
+        c("output_mode", "Output mode", Global, 0.0, 3.0, 0.0, "auto/master/cue/split", param::OUTPUT_MODE),
+        c("preview_db", "Preview level", Global, -60.0, 6.0, 0.0, "dB", param::PREVIEW_DB),
+    ]
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum Transport {
+    Play { quantize: bool },
+    Pause,
+    CueDown,
+    CueUp,
+    SetCue { frame: f64 },
+    Seek { frame: f64 },
+    Rate { rate: f64 },
+    Nudge { amount: f64 },
+    Sync { on: bool },
+    Master,
+    Loop { beats: f64 },
+    LoopExit,
+    Reloop,
+    BeatJump { beats: f64 },
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct DeckView {
+    pub asset_id: Option<String>,
+    pub title: Option<String>,
+    pub playing: bool,
+    pub has_track: bool,
+    pub sync: bool,
+    pub is_master: bool,
+    pub loop_active: bool,
+    pub end_reached: bool,
+    pub grid_valid: bool,
+    pub position_s: f64,
+    pub duration_s: f64,
+    pub position_frames: f64,
+    pub rate: f64,
+    pub bpm: f64,
+    pub beat: f64,
+    pub cue_s: f64,
+    pub loop_start_s: f64,
+    pub loop_end_s: f64,
+    pub peak: f32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TelemetryView {
+    pub frame: u64,
+    pub sample_rate: u32,
+    pub output_channels: u32,
+    pub output_mode: i32,
+    pub master_peak: [f32; 2],
+    pub cue_peak: [f32; 2],
+    pub preview_playing: bool,
+    pub preview_position_s: f64,
+    pub preview_duration_s: f64,
+    pub command_overflows: u64,
+    pub late_commands: u64,
+    pub nonfinite_samples: u64,
+    pub decks: Vec<DeckView>,
+    pub device: Option<DeviceInfo>,
+    pub device_is_null: bool,
+    pub over_deadline: u64,
+    pub callbacks: u64,
+}
+
+pub struct Live {
+    pub engine: Arc<Engine>,
+    device: Option<Device>,
+    null_device: bool,
+    decks: Vec<(Option<String>, Option<String>)>,
+    values: std::collections::HashMap<(String, u16), f64>,
+    preview: Option<(f64, f64)>,
+}
+
+impl Live {
+    /// Opens the requested (or default) device; falls back to the silent null backend
+    /// so the app stays usable without hardware (reported explicitly in telemetry).
+    pub fn start(device_index: i32, channels: u32, buffer: u32) -> (Live, Option<String>) {
+        let mut warn = None;
+        let (dev, null) = match Device::open(device_index, channels, buffer, false) {
+            Ok(d) => (Some(d), false),
+            Err(e) => {
+                warn = Some(format!("audio device unavailable ({e}); using silent null output"));
+                (Device::open(-1, channels, buffer, true).ok(), true)
+            }
+        };
+        let (rate, ch) = dev.as_ref().map(|d| (d.info.native_rate.max(8000), channels)).unwrap_or((48000, channels));
+        let engine = Arc::new(Engine::new(EngineConfig { sample_rate: rate, output_channels: ch, active_decks: 4 }));
+        if let Some(d) = &dev {
+            if let Err(e) = d.start(&engine) { warn = Some(format!("device start failed: {e}")); }
+        }
+        (Live { engine, device: dev, null_device: null, decks: vec![(None, None); 4], values: Default::default(), preview: None }, warn)
+    }
+
+    pub fn stop(&mut self) { if let Some(d) = &self.device { d.stop(); } self.device = None; }
+
+    pub fn set_control(&mut self, id: &str, target: u16, value: f64) -> Result<f64> {
+        let reg = registry();
+        let def = reg.iter().find(|c| c.id == id).ok_or_else(|| HostError::invalid(format!("unknown control '{id}'")))?;
+        if !value.is_finite() { return Err(HostError::invalid("non-finite control value")); }
+        let lim = match def.scope { Scope::Channel => 4, Scope::Filter => 2, Scope::Global => 1 };
+        if target >= lim { return Err(HostError::invalid("control target out of range")); }
+        let v = value.clamp(def.min, def.max);
+        self.engine.send(Command::param(def.param, target, v)).map_err(HostError::unavailable)?;
+        self.values.insert((id.to_string(), target), v);
+        Ok(v)
+    }
+
+    pub fn control_values(&self) -> Vec<(String, u16, f64)> {
+        self.values.iter().map(|((k, t), v)| (k.clone(), *t, *v)).collect()
+    }
+
+    pub fn load(&mut self, deck: u16, pcm: Pcm, grid: Option<Grid>, asset_id: &str, title: &str, cue_frame: f64) -> Result<()> {
+        if deck >= 4 { return Err(HostError::invalid("deck")); }
+        if let Some(t) = self.engine.telemetry() {
+            if t.decks[deck as usize].state == 2 { return Err(HostError::conflict("deck is playing; pause it before loading")); }
+        }
+        let mut c = Command::new(cmd::LOAD, deck, cue_frame.max(0.0));
+        c.pcm = Some(pcm);
+        c.grid = grid;
+        self.engine.send(c).map_err(HostError::unavailable)?;
+        self.decks[deck as usize] = (Some(asset_id.to_string()), Some(title.to_string()));
+        Ok(())
+    }
+
+    pub fn transport(&self, deck: u16, t: Transport) -> Result<()> {
+        if deck >= 4 { return Err(HostError::invalid("deck")); }
+        let fin = |x: f64| if x.is_finite() { Ok(x) } else { Err(HostError::invalid("non-finite value")) };
+        let c = match t {
+            Transport::Play { quantize } => Command::new(cmd::PLAY, deck, 0.0).quantized(quantize),
+            Transport::Pause => Command::new(cmd::PAUSE, deck, 0.0),
+            Transport::CueDown => Command::new(cmd::CUE_DOWN, deck, 0.0),
+            Transport::CueUp => Command::new(cmd::CUE_UP, deck, 0.0),
+            Transport::SetCue { frame } => Command::new(cmd::SET_CUE_POINT, deck, fin(frame)?),
+            Transport::Seek { frame } => Command::new(cmd::SEEK, deck, fin(frame)?),
+            Transport::Rate { rate } => Command::new(cmd::SET_RATE, deck, fin(rate)?.clamp(0.5, 1.5)),
+            Transport::Nudge { amount } => Command::new(cmd::NUDGE, deck, fin(amount)?.clamp(-0.1, 0.1)),
+            Transport::Sync { on } => Command::new(cmd::SET_SYNC, deck, on as i32 as f64),
+            Transport::Master => Command::new(cmd::SET_MASTER, deck, 1.0),
+            Transport::Loop { beats } => Command::new(cmd::LOOP_BEATS, deck, fin(beats)?.clamp(1.0 / 32.0, 64.0)).quantized(true),
+            Transport::LoopExit => Command::new(cmd::LOOP_EXIT, deck, 0.0),
+            Transport::Reloop => Command::new(cmd::RELOOP, deck, 0.0),
+            Transport::BeatJump { beats } => Command::new(cmd::BEAT_JUMP, deck, fin(beats)?.clamp(-64.0, 64.0)).quantized(true),
+        };
+        self.engine.send(c).map_err(HostError::unavailable)?;
+        Ok(())
+    }
+
+    /// Rejection reasons from the engine since the last call (shown to the user).
+    pub fn rejections(&self) -> Vec<String> {
+        self.engine.acks().into_iter().filter(|a| a.status == 1).map(|a| match a.reason {
+            1 => "no track loaded".to_string(),
+            2 => "needs a qualified beat grid".to_string(),
+            3 => "command queue full".to_string(),
+            _ => "invalid command".to_string(),
+        }).collect()
+    }
+
+    /// Loads a rendered preview; routed to cue by default, never master implicitly.
+    pub fn preview_load(&mut self, pcm: Pcm, to_master: bool) -> Result<()> {
+        let frames = pcm.frames() as f64;
+        let rate = pcm.sample_rate() as f64;
+        let mut c = Command::new(cmd::PREVIEW_LOAD, 0, 0.0);
+        c.pcm = Some(pcm);
+        self.engine.send(c).map_err(HostError::unavailable)?;
+        self.engine.send(Command::param(param::PREVIEW_ROUTE, 0, to_master as i32 as f64)).map_err(HostError::unavailable)?;
+        self.preview = Some((frames, rate));
+        Ok(())
+    }
+    pub fn preview_play(&self, from_s: f64) -> Result<()> {
+        let rate = self.preview.map(|p| p.1).ok_or_else(|| HostError::invalid("no preview loaded"))?;
+        self.engine.send(Command::new(cmd::PREVIEW_PLAY, 0, (from_s.max(0.0)) * rate)).map_err(HostError::unavailable)?;
+        Ok(())
+    }
+    pub fn preview_stop(&self) -> Result<()> { self.engine.send(Command::new(cmd::PREVIEW_STOP, 0, 0.0)).map_err(HostError::unavailable)?; Ok(()) }
+    pub fn panic(&self) -> Result<()> { self.engine.send(Command::new(cmd::PANIC, 0, 0.0)).map_err(HostError::unavailable)?; Ok(()) }
+
+    pub fn telemetry(&self) -> Option<TelemetryView> {
+        self.engine.collect();
+        let t = self.engine.telemetry()?;
+        let stats = self.device.as_ref().map(|d| d.stats());
+        let decks = (0..4).map(|i| {
+            let d = &t.decks[i];
+            let sr = if d.track_rate > 0.0 { d.track_rate } else { 1.0 };
+            DeckView {
+                asset_id: self.decks[i].0.clone(), title: self.decks[i].1.clone(),
+                playing: d.state == 2, has_track: d.has_track != 0, sync: d.sync != 0, is_master: d.is_master != 0,
+                loop_active: d.loop_active != 0, end_reached: d.end_reached != 0, grid_valid: d.grid_valid != 0,
+                position_s: d.position / sr, duration_s: d.track_frames / sr, position_frames: d.position, rate: d.rate, bpm: d.bpm, beat: d.beat,
+                cue_s: d.cue_point / sr, loop_start_s: d.loop_start / sr, loop_end_s: d.loop_end / sr, peak: d.peak_l.max(d.peak_r),
+            }
+        }).collect();
+        let pr = self.preview.map(|p| p.1).unwrap_or(1.0);
+        Some(TelemetryView {
+            frame: t.engine_frame, sample_rate: t.sample_rate, output_channels: t.output_channels, output_mode: t.output_mode,
+            master_peak: [t.master_peak_l, t.master_peak_r], cue_peak: [t.cue_peak_l, t.cue_peak_r],
+            preview_playing: t.preview_playing != 0, preview_position_s: t.preview_position / pr, preview_duration_s: t.preview_frames / pr,
+            command_overflows: t.command_overflows, late_commands: t.late_commands, nonfinite_samples: t.nonfinite_samples,
+            decks, device: self.device.as_ref().map(|d| d.info.clone()), device_is_null: self.null_device,
+            over_deadline: stats.map(|s| s.over_deadline).unwrap_or(0), callbacks: stats.map(|s| s.callbacks).unwrap_or(0),
+        })
+    }
+}
+
+impl Drop for Live { fn drop(&mut self) { self.stop(); } }

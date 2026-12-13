@@ -1,0 +1,201 @@
+import { useEffect, useMemo, useState } from "react";
+import { save } from "@tauri-apps/plugin-dialog";
+import { listen } from "@tauri-apps/api/event";
+import { api, Brief, Candidate, Crate, errText, fmtTime, PlanView, Preview, ProjectInfo, ProjectView, Proposal, RECIPE_NAMES, TrackSummary } from "../api";
+import { useApp } from "../ctx";
+import { Timeline } from "../components/Timeline";
+import { PreviewPanel } from "./Lab";
+
+const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["open", "Open (no energy goal)"]];
+
+export default function SetScreen() {
+  const { notify } = useApp();
+  const [projects, setProjects] = useState<ProjectInfo[]>([]);
+  const [pid, setPid] = useState<string | null>(null);
+  const [newName, setNewName] = useState("");
+  const refresh = () => api.listProjects().then((p) => { setProjects(p); if (!pid && p[0]) setPid(p[0].id); }).catch((e) => notify(errText(e), "err"));
+  useEffect(() => { refresh(); }, []);
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "220px minmax(0,1fr)", gap: 16 }}>
+      <aside aria-label="Projects">
+        <h3 style={{ marginTop: 0 }}>Projects</h3>
+        <form className="row" style={{ marginBottom: 8, flexWrap: "nowrap" }} onSubmit={async (e) => {
+          e.preventDefault();
+          const name = newName.trim();
+          if (!name) return;
+          try { const id = await api.createProject(name); setNewName(""); await refresh(); setPid(id); } catch (x) { notify(errText(x), "err"); }
+        }}>
+          <input aria-label="New project name" placeholder="New project name" value={newName} onChange={(e) => setNewName(e.target.value)} style={{ minWidth: 0, flex: 1 }} />
+          <button className="btn primary" type="submit" disabled={!newName.trim()}>Create</button>
+        </form>
+        {projects.map((p) => <button key={p.id} className="btn" aria-pressed={p.id === pid} style={{ width: "100%", textAlign: "left", marginBottom: 4 }} onClick={() => setPid(p.id)}>{p.name}</button>)}
+        {projects.length === 0 && <p className="muted">Create a project to plan a set.</p>}
+      </aside>
+      {pid ? <Project key={pid} id={pid} /> : <div className="empty">No project selected.</div>}
+    </div>
+  );
+}
+
+function Project({ id }: { id: string }) {
+  const { notify } = useApp();
+  const [pv, setPv] = useState<ProjectView | null>(null);
+  const [tracks, setTracks] = useState<TrackSummary[]>([]);
+  const [crates, setCrates] = useState<Crate[]>([]);
+  const [plan, setPlan] = useState<PlanView | null>(null);
+  const [cand, setCand] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [sel, setSel] = useState<string | null>(null);
+  const [lockSel, setLockSel] = useState<Set<string>>(new Set());
+  const [preview, setPreview] = useState<{ p: Proposal; pv: Preview; from: string; to: string } | null>(null);
+  const [master, setMaster] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [brief, setBrief] = useState<Brief>({ duration_s: 3600, tolerance_s: 120, exclude: [], max_rate_change: 0.06, energy_corridor: [], seed: 1, beam_width: 24, alternatives: 3, min_play_bars: 32, time_budget_ms: 10000, project_rate: 48000, start: null, end: null, pool: null });
+  const [journey, setJourney] = useState("warm_up");
+  const [crate, setCrate] = useState("");
+
+  const load = () => api.getProject(id).then(setPv).catch((e) => notify(errText(e), "err"));
+  useEffect(() => { load(); api.listTracks("").then((t) => setTracks(t.filter((x) => x.status === "ready"))); api.listCrates().then(setCrates); }, [id]);
+  useEffect(() => { const un = listen<number>("render-progress", (e) => setProgress(e.payload)); return () => { un.then((f) => f()); }; }, []);
+  useEffect(() => { if (pv?.snapshot.brief) setBrief(pv.snapshot.brief); }, [pv?.snapshot.brief]);
+
+  const snap = pv?.snapshot;
+  const title = (aid: string) => tracks.find((t) => t.id === aid)?.title ?? aid.slice(0, 8);
+  const locked = useMemo(() => new Set(snap?.locks.flatMap((l) => l.placement_ids) ?? []), [snap]);
+  const candidate: Candidate | undefined = plan?.result.candidates.find((c) => c.id === cand);
+
+  const generate = async (regen: boolean) => {
+    if (!pv) return;
+    setBusy(regen ? "Regenerating after locked tracks…" : "Planning set…"); setPlan(null); setCand(null);
+    try {
+      const b = { ...brief, pool: crate ? crates.find((c) => c.id === crate)?.members ?? null : null };
+      const r = regen ? await api.regenerateAfterLocks(id, pv.revision_id, brief.seed + 1) : await api.generateSet(id, pv.revision_id, b, journey);
+      setPlan(r); setCand(r.result.candidates[0]?.id ?? null);
+      if (r.result.candidates.length === 0) notify(r.result.diagnostics.join(" ") || "No set found within the constraints", "warn");
+    } catch (e) { notify(errText(e), "err"); }
+    setBusy(null);
+  };
+  const accept = async () => {
+    if (!plan || !cand) return;
+    try { await api.acceptCandidate(plan.token, cand); setPlan(null); notify("Accepted as a new project revision"); load(); }
+    catch (e) { notify(errText(e), "err"); }
+  };
+  const previewTransition = async (i: number) => {
+    if (!snap) return;
+    const p = snap.placements[i], prev = snap.placements[i - 1];
+    if (!p?.junction || !prev) return;
+    setBusy("Rendering transition preview…");
+    try {
+      const props = await api.proposeTransitions(prev.asset_id, p.asset_id, { master_bpm: snap.master_bpm ?? undefined, max_rate_change: 0.16, limit: 50 });
+      const match = props.find((x) => JSON.stringify(x.junction) === JSON.stringify(p.junction));
+      const proposal: Proposal = match ?? { junction: p.junction, rate_out: prev.rate, rate_in: p.rate, estimate: props[0]?.estimate, issues: [] } as Proposal;
+      proposal.rate_out = prev.rate; proposal.rate_in = p.rate;
+      const r = await api.renderTransition(prev.asset_id, p.asset_id, proposal);
+      setPreview({ p: proposal, pv: r, from: prev.title, to: p.title });
+    } catch (e) { notify(errText(e), "err"); }
+    setBusy(null);
+  };
+  const exportFile = async (kind: "wav" | "cue_sheet" | "m3u") => {
+    if (!snap) return;
+    const ext = kind === "wav" ? "wav" : kind === "m3u" ? "m3u" : "txt";
+    const dest = await save({ defaultPath: `${snap.name}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+    if (!dest) return;
+    try {
+      if (kind === "wav") {
+        setProgress(0);
+        const r = await api.renderSet(id, dest);
+        notify(`Rendered ${fmtTime(r.frames / snap.project_rate_hz)} · peak ${r.peak_dbfs.toFixed(2)} dBFS · ${r.status === "full_render_verified" ? "passed gates" : "FAILED gates: " + r.issues.map((i) => i.message).join("; ")}`, r.status === "full_render_verified" ? "ok" : "err");
+      } else { await api.exportText(id, kind, dest); notify("Exported"); }
+    } catch (e) { notify(errText(e), "err"); }
+    setProgress(null);
+  };
+
+  if (!pv || !snap) return <div className="empty">Loading project…</div>;
+  const segTitle: Record<string, string> = {};
+  snap.schedule.segments.forEach((s, i) => (segTitle[s.id] = snap.placements[i]?.title ?? title(s.asset_id)));
+  const candTitle: Record<string, string> = {};
+  candidate?.schedule.segments.forEach((s, i) => (candTitle[s.id] = candidate.steps[i]?.title ?? title(s.asset_id)));
+  const selIdx = sel ? snap.schedule.segments.findIndex((s) => s.id === sel) : -1;
+  const selP = selIdx >= 0 ? snap.placements[selIdx] : null;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
+      <div className="row">
+        <h1 style={{ margin: 0 }}>{snap.name}</h1>
+        <span className="badge" title={pv.revision_id}>rev {pv.revision_id.slice(0, 8)} · {pv.revisions.length} in history</span>
+        <span className={`badge ${snap.placements.length ? "info" : ""}`}>{snap.placements.length ? `${snap.placements.length} tracks · ${fmtTime(snap.duration_frames / snap.project_rate_hz)} · ${snap.master_bpm?.toFixed(1)} BPM · estimated` : "empty"}</span>
+        <span className="grow" />
+        <button className="btn" disabled={!pv.revisions.find((r) => r.id === pv.revision_id)?.parent_id} onClick={() => api.undo(id, pv.revision_id).then(load).catch((e) => notify(errText(e), "err"))}>Undo</button>
+        <button className="btn" disabled={!snap.placements.length} onClick={() => exportFile("cue_sheet")}>Cue sheet…</button>
+        <button className="btn" disabled={!snap.placements.length} onClick={() => exportFile("m3u")}>Playlist…</button>
+        <button className="btn primary" disabled={!snap.placements.length || progress != null} onClick={() => exportFile("wav")}>Render WAV…</button>
+        {progress != null && <><div className="progress" style={{ width: 120 }}><span style={{ width: `${progress * 100}%` }} /></div><button className="btn small" onClick={() => api.cancelRender()}>Cancel</button></>}
+      </div>
+
+      <details open={!snap.placements.length} className="panel">
+        <summary style={{ cursor: "pointer", fontWeight: 600 }}>Set brief</summary>
+        <div className="row end" style={{ marginTop: 8 }}>
+          <label className="field">Length (min)<input type="number" min={5} max={360} value={Math.round(brief.duration_s / 60)} onChange={(e) => setBrief({ ...brief, duration_s: Number(e.target.value) * 60 })} /></label>
+          <label className="field">± tolerance (min)<input type="number" min={1} max={30} value={Math.round(brief.tolerance_s / 60)} onChange={(e) => setBrief({ ...brief, tolerance_s: Number(e.target.value) * 60 })} /></label>
+          <label className="field">Crate<select value={crate} onChange={(e) => setCrate(e.target.value)}><option value="">Whole library</option>{crates.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          <label className="field">Opening track<select value={brief.start ?? ""} onChange={(e) => setBrief({ ...brief, start: e.target.value || null })}><option value="">Any</option>{tracks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select></label>
+          <label className="field">Closing track<select value={brief.end ?? ""} onChange={(e) => setBrief({ ...brief, end: e.target.value || null })}><option value="">Any</option>{tracks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select></label>
+          <label className="field">Journey<select value={journey} onChange={(e) => setJourney(e.target.value)}>{JOURNEYS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+          <label className="field">Tempo range<select value={brief.max_rate_change} onChange={(e) => setBrief({ ...brief, max_rate_change: Number(e.target.value) })}>{[0.03, 0.06, 0.08, 0.1].map((x) => <option key={x} value={x}>±{x * 100}%</option>)}</select></label>
+          <label className="field">Seed<input type="number" value={brief.seed} onChange={(e) => setBrief({ ...brief, seed: Number(e.target.value) })} /></label>
+          <button className="btn primary" disabled={!!busy || tracks.length < 2} onClick={() => generate(false)}>Generate</button>
+        </div>
+        <p className="muted" style={{ marginTop: 6 }}>Energy journeys are engineering presets over each track's relative level, not emotion science. All tracks play at one master tempo; tracks outside the tempo range are excluded.</p>
+      </details>
+
+      {busy && <div className="notice" role="status">{busy}</div>}
+
+      {plan && <section className="panel" aria-label="Generated alternatives">
+        <div className="row"><h2 style={{ margin: 0 }}>Proposals</h2><span className="muted">{plan.result.expanded_states} options evaluated in {plan.result.elapsed_ms} ms · nothing changes until you accept</span></div>
+        <div className="row" style={{ margin: "8px 0" }}>
+          {plan.result.candidates.map((c, i) => <button key={c.id} className="btn" aria-pressed={c.id === cand} onClick={() => setCand(c.id)}>
+            Option {i + 1}: {c.steps.length} tracks · {fmtTime(c.duration_s)} · mean {c.transition_mean.toFixed(2)} · weakest {(1 - c.worst_transition).toFixed(2)}</button>)}
+        </div>
+        {candidate && <>
+          <Timeline label="Proposed set timeline" schedule={candidate.schedule} titles={candTitle} />
+          <ol style={{ margin: "8px 0", paddingLeft: 20 }}>
+            {candidate.steps.map((s, i) => <li key={i}>{fmtTime(s.start_s)} <b>{s.title}</b> {s.junction ? <span className="text2">— {RECIPE_NAMES[s.junction.recipe]} {s.junction.overlap_bars} bars, est. {s.estimate?.score.toFixed(2)}</span> : <span className="text2">— opens</span>} <span className="muted num">({((s.rate - 1) * 100).toFixed(1)}%)</span></li>)}
+          </ol>
+          {candidate.issues.length > 0 && <div className="notice err">Validator: {candidate.issues.map((x) => x.message).join("; ")}</div>}
+          <div className="row"><button className="btn primary" disabled={candidate.issues.length > 0} onClick={accept}>Accept this option</button><button className="btn" onClick={() => setPlan(null)}>Discard proposals</button></div>
+        </>}
+      </section>}
+
+      {snap.placements.length > 0 && <section className="split" style={{ height: "auto" }}>
+        <div style={{ minWidth: 0 }}>
+          <Timeline label="Accepted set timeline" schedule={snap.schedule} titles={segTitle} locked={new Set([...locked].map((p) => snap.schedule.segments[snap.placements.findIndex((x) => x.id === p)]?.id))} selected={sel} onSelect={setSel} />
+          <table className="data" style={{ marginTop: 8 }}>
+            <thead><tr><th>Lock</th><th>#</th><th>Start</th><th>Track</th><th>Transition in</th><th>Tempo</th><th /></tr></thead>
+            <tbody>{snap.placements.map((p, i) => <tr key={p.id} className={snap.schedule.segments[i]?.id === sel ? "sel" : ""} onClick={() => setSel(snap.schedule.segments[i]?.id)}>
+              <td onClick={(e) => e.stopPropagation()}>{locked.has(p.id) ? "🔒" : <input type="checkbox" aria-label={`Select ${p.title} to lock`} checked={lockSel.has(p.id)} style={{ minHeight: 0 }} onChange={() => setLockSel((s) => { const n = new Set(s); n.has(p.id) ? n.delete(p.id) : n.add(p.id); return n; })} />}</td>
+              <td className="num">{i + 1}</td><td className="num">{fmtTime(p.start_s)}</td><td>{p.title}</td>
+              <td className="text2">{p.junction ? `${RECIPE_NAMES[p.junction.recipe]} · ${p.junction.overlap_bars} bars` : "opening"}</td>
+              <td className="num">{((p.rate - 1) * 100).toFixed(1)}%</td>
+              <td>{p.junction && <button className="btn small" onClick={(e) => { e.stopPropagation(); previewTransition(i); }}>Preview</button>}</td>
+            </tr>)}</tbody>
+          </table>
+          <div className="row" style={{ marginTop: 8 }}>
+            <button className="btn" disabled={lockSel.size === 0} onClick={() => api.lockPlacements(id, pv.revision_id, [...lockSel]).then(() => { setLockSel(new Set()); load(); notify("Locked: future regeneration keeps these exactly"); }).catch((e) => notify(errText(e), "err"))}>Lock selected</button>
+            <button className="btn" disabled={locked.size === 0} onClick={() => { if (confirm("Remove all locks? Locked tracks may then be changed by regeneration.")) api.unlockAll(id, pv.revision_id).then(load).catch((e) => notify(errText(e), "err")); }}>Unlock all</button>
+            <button className="btn primary" disabled={locked.size === 0 || !!busy} onClick={() => generate(true)}>Regenerate after locks</button>
+            <span className="muted">Lock the opening tracks you like, then regenerate: only the unlocked rest is replaced.</span>
+          </div>
+        </div>
+        <aside>
+          {preview ? <PreviewPanel p={preview.p} pv={preview.pv} from={preview.from} to={preview.to} master={master} setMaster={setMaster} /> :
+            selP ? <div className="panel"><div style={{ fontWeight: 600 }}>{selP.title}</div><dl className="kv">
+              <dt>Starts</dt><dd className="num">{fmtTime(selP.start_s)}</dd><dt>Entry bar</dt><dd className="num">{selP.entry_bar + 1}</dd>
+              <dt>Tempo change</dt><dd className="num">{((selP.rate - 1) * 100).toFixed(2)}%</dd>
+              <dt>In via</dt><dd>{selP.junction ? `${RECIPE_NAMES[selP.junction.recipe]}, out of bar ${selP.junction.exit_bar + 1}, ${selP.junction.overlap_bars} bars` : "opening"}</dd>
+              <dt>Locked</dt><dd>{locked.has(selP.id) ? "yes" : "no"}</dd></dl>
+              {selP.junction && <button className="btn" style={{ marginTop: 8 }} onClick={() => previewTransition(selIdx)}>Render & audition transition</button>}</div>
+              : <div className="empty">Select a track or press Preview on a transition.</div>}
+        </aside>
+      </section>}
+    </div>
+  );
+}

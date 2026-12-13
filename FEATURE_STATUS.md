@@ -1,2 +1,23 @@
-# Feature completion matrix
-All F01–F17 in MASTER_SPEC.md are **NOT IMPLEMENTED in the new production repository**. Legacy browser functionality is historical and not counted as production completion. For each feature track status (not started/in progress/implemented unverified/verified/blocked), build commit, test IDs, result artifact and limitations. Start updating during phase 00. Candidate architecture research is complete enough to begin qualification, not all empirical gates passed.
+# Feature completion matrix (13 Dec 2026)
+Status words: not started / in progress / implemented unverified / verified (with evidence) / blocked.
+Verification is on Linux with synthetic fixtures and the null audio device unless stated; no listening or hardware evidence exists yet.
+
+| ID | Feature | Status | Evidence | Limitations |
+|---|---|---|---|---|
+| F01 | Decode + exact asset identity | verified | `host/tests/library_analysis.rs` (sha256, relink, stale-hash refusal) | WAV/AIFF/FLAC/MP3 only |
+| F02 | Two decks, trim/EQ/fader, master+cue, transport | verified (engine, null device) | engine_tests 19/19, `host/tests/live.rs`, E2E smoke | device routing/latency blocked |
+| F03 | Shared RT/offline DSP + control registry | verified | `ae09_offline_reproducible_across_block_sizes`, `live::registry` used by UI | MIDI not mapped yet |
+| F04 | Grid proposals, confidence, manual correction | verified (fixtures) | analyzer_fixtures.py 5/5, grid ops in E2E | no held-out real-music accuracy |
+| F05 | Structure, cues, passages, features | implemented unverified on real music | fixtures only | groove features heuristic |
+| F06 | Local retrieval/discovery | verified (slice) | `set_maker.rs` | no embeddings |
+| F07 | Transition recipes + rendered preview | verified (slice) | `set_maker.rs`, E2E smoke | 5 recipes, no loop-assisted |
+| F08 | Set generation, duration, anchors, alternatives | verified (slice) | planner oracle tests, E2E | constant master tempo (ADR-045) |
+| F09 | Lock, regenerate, undo, immutable revisions | verified | `set_maker.rs`, E2E | — |
+| F10 | Library/timeline/lab/booth shared state | implemented, smoke-verified | E2E 16/16 | no focus views; WCAG audit not run |
+| F11 | Projects, backup, exports | in progress | WAV/cue sheet/M3U/backup | portable project + restore missing |
+| F12 | Contextual learning | implemented unverified | Learn screen | audible examples link to Lab, no user test |
+| F13 | Keylock, MIDI, 4 decks | not started (engine supports 4 decks; keylock qualified only) | ADR-044 | phase 08 |
+| F14 | Long-form 2–6 h reliability | in progress | `ae05` 6 h drift test | no long set E2E |
+| F15 | Profiles/preferences | not started | — | — |
+| F16 | 3–4 deck layering, partners | not started | — | — |
+| F17 | Neuroscience/learned recipes | not started (research) | — | — |

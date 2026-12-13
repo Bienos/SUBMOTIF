@@ -1,0 +1,389 @@
+//! Tauri shell: validated commands over `submotif_host`. The UI never receives
+//! raw filesystem or shell access; long work runs off the UI thread.
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use submotif_host::analysis::{self, AnalysisEvent, AnalysisQueue, GridOp};
+use submotif_host::db::Db;
+use submotif_host::engine::{self, Grid, Pcm};
+use submotif_host::features::TrackModel;
+use submotif_host::live::{self, Live, Transport};
+use submotif_host::planner::{self, Brief, PlanResult};
+use submotif_host::project::{self, Snapshot};
+use submotif_host::transitions::{self, Proposal, ProposeOptions};
+use submotif_host::{library, retrieval, HostError, Result};
+use tauri::{Emitter, Manager, State};
+
+struct PlanStore { project_id: String, base_rev: String, brief: Brief, result: PlanResult }
+
+pub struct App {
+    db: Arc<Mutex<Db>>,
+    data_dir: PathBuf,
+    queue: AnalysisQueue,
+    live: Mutex<Live>,
+    live_warning: Mutex<Option<String>>,
+    plans: Mutex<HashMap<String, PlanStore>>,
+    previews: Mutex<HashMap<String, String>>,
+    render_cancel: Arc<AtomicBool>,
+}
+
+type R<T> = std::result::Result<T, HostError>;
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> R<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| HostError::new("internal", e.to_string()))?
+}
+
+fn models(db: &Mutex<Db>) -> Result<Vec<TrackModel>> { TrackModel::load_all_ready(&db.lock().unwrap()) }
+
+fn export_path(dest: &str, exts: &[&str]) -> Result<PathBuf> {
+    let p = PathBuf::from(dest);
+    if !p.is_absolute() { return Err(HostError::invalid("choose a destination with the save dialog")); }
+    let ext = p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
+    if !exts.contains(&ext.as_str()) { return Err(HostError::invalid(format!("file must end with .{}", exts[0]))); }
+    if !p.parent().is_some_and(Path::is_dir) { return Err(HostError::invalid("destination folder does not exist")); }
+    Ok(p)
+}
+
+// ------------------------------------------------------------------ app / library
+
+#[derive(Serialize)]
+struct AppInfo { engine: String, sqlite: String, data_dir: String, analyzer_found: bool, planner: &'static str, audio_warning: Option<String>, controls: Vec<live::ControlDef>, recipes: Vec<transitions::RecipeInfo> }
+
+#[tauri::command]
+fn app_info(app: State<'_, App>) -> AppInfo {
+    AppInfo {
+        engine: engine::engine_version(), sqlite: app.db.lock().unwrap().sqlite_version(), data_dir: app.data_dir.to_string_lossy().into(),
+        analyzer_found: analysis::analyzer_path().exists(), planner: planner::PLANNER_VERSION, audio_warning: app.live_warning.lock().unwrap().clone(),
+        controls: live::registry(), recipes: transitions::ALL.iter().map(|r| transitions::info(*r)).collect(),
+    }
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn import_folder(app: State<'_, App>, path: String) -> R<library::ImportReport> {
+    let p = PathBuf::from(&path);
+    if !p.is_absolute() || !p.is_dir() { return Err(HostError::invalid("choose a folder with the dialog")); }
+    let db = app.db.clone();
+    let rep = blocking(move || library::import_path(&db.lock().unwrap(), &p)).await?;
+    for id in &rep.added { app.queue.enqueue(id); }
+    Ok(rep)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn list_tracks(app: State<'_, App>, search: String) -> R<Vec<library::TrackSummary>> {
+    if search.len() > 200 { return Err(HostError::invalid("search too long")); }
+    library::list_tracks(&app.db.lock().unwrap(), &search)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn track_detail(app: State<'_, App>, id: String) -> R<analysis::TrackDetail> {
+    let db = app.db.clone();
+    blocking(move || analysis::track_detail(&db.lock().unwrap(), &id)).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn reanalyze(app: State<'_, App>, id: String) -> R<()> { app.queue.enqueue(&id); Ok(()) }
+
+#[tauri::command(rename_all = "snake_case")]
+async fn correct_grid(app: State<'_, App>, id: String, base_grid_id: String, op: GridOp) -> R<analysis::GridInfo> {
+    let db = app.db.clone();
+    blocking(move || analysis::correct_grid(&db, &id, &base_grid_id, op)).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn set_hotcue(app: State<'_, App>, id: String, slot: i64, frame: f64) -> R<analysis::CueInfo> { analysis::set_hotcue(&app.db.lock().unwrap(), &id, slot, frame) }
+
+#[tauri::command(rename_all = "snake_case")]
+fn delete_cue(app: State<'_, App>, cue_id: String) -> R<()> { analysis::delete_user_cue(&app.db.lock().unwrap(), &cue_id) }
+
+#[tauri::command]
+fn list_crates(app: State<'_, App>) -> R<Vec<library::Crate>> { library::list_crates(&app.db.lock().unwrap()) }
+
+#[tauri::command(rename_all = "snake_case")]
+fn create_crate(app: State<'_, App>, name: String) -> R<String> {
+    if name.trim().is_empty() || name.len() > 100 { return Err(HostError::invalid("crate name")); }
+    library::create_crate(&app.db.lock().unwrap(), name.trim())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn set_crate_members(app: State<'_, App>, crate_id: String, asset_ids: Vec<String>) -> R<()> {
+    if asset_ids.len() > 20000 { return Err(HostError::invalid("too many tracks")); }
+    library::set_crate_members(&app.db.lock().unwrap(), &crate_id, &asset_ids)
+}
+
+// ------------------------------------------------------------------ discover / transitions
+
+#[tauri::command(rename_all = "snake_case")]
+async fn discover(app: State<'_, App>, filter: retrieval::Filter) -> R<Vec<retrieval::Match>> {
+    let db = app.db.clone();
+    blocking(move || Ok(retrieval::filter(&models(&db)?, &filter))).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn similar(app: State<'_, App>, id: String, k: usize) -> R<Vec<retrieval::Similar>> {
+    let db = app.db.clone();
+    blocking(move || Ok(retrieval::similar(&models(&db)?, &id, k.min(100)))).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn propose_transitions(app: State<'_, App>, from_id: String, to_id: String, options: Option<ProposeOptions>) -> R<Vec<Proposal>> {
+    let db = app.db.clone();
+    blocking(move || {
+        let d = db.lock().unwrap();
+        let (a, b) = (TrackModel::load(&d, &from_id)?, TrackModel::load(&d, &to_id)?);
+        let opt = options.unwrap_or_default();
+        if !(0.0..=0.16).contains(&opt.max_rate_change) { return Err(HostError::invalid("tempo range")); }
+        let mut v = transitions::propose(&a, &b, &opt);
+        if v.is_empty() {
+            // explain instead of inventing compatibility
+            let j = transitions::Junction { recipe: transitions::Recipe::Blend, exit_bar: 16, entry_bar: 0, overlap_bars: 16 };
+            let rate = match (a.bpm, b.bpm) { (Some(x), Some(y)) => opt.master_bpm.unwrap_or(x) / y, _ => 1.0 };
+            let issues = transitions::feasibility(&a, &b, &j, rate, opt.max_rate_change);
+            if !issues.is_empty() { return Err(HostError::new("infeasible", issues.iter().map(|i| i.message.clone()).collect::<Vec<_>>().join("; "))); }
+        }
+        v.truncate(12);
+        Ok(v)
+    }).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn render_transition(app: State<'_, App>, from_id: String, to_id: String, proposal: serde_json::Value) -> R<transitions::Preview> {
+    let db = app.db.clone();
+    let dir = app.data_dir.join("renders");
+    let pv = blocking(move || {
+        let (a, b) = { let d = db.lock().unwrap(); (TrackModel::load(&d, &from_id)?, TrackModel::load(&d, &to_id)?) };
+        let j: transitions::Junction = serde_json::from_value(proposal["junction"].clone())?;
+        let ra = proposal["rate_out"].as_f64().ok_or_else(|| HostError::invalid("rate_out"))?;
+        let rb = proposal["rate_in"].as_f64().ok_or_else(|| HostError::invalid("rate_in"))?;
+        // recompute feasibility and estimate on the host: never trust the UI copy
+        let issues = transitions::feasibility(&a, &b, &j, rb, 0.16);
+        if submotif_host::schedule::has_errors(&issues) { return Err(HostError::invalid(issues[0].message.clone())); }
+        let est = transitions::estimate(&a, &b, &j, ra, rb, 0.16);
+        let p = Proposal { junction: j, rate_out: ra, rate_in: rb, estimate: est, issues };
+        transitions::render_preview(&db, &dir, &a, &b, &p, 48000)
+    }).await?;
+    app.previews.lock().unwrap().insert(pv.cache_key.clone(), pv.path.clone());
+    Ok(pv)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn audition(app: State<'_, App>, cache_key: String, to_master: bool, from_s: f64) -> R<()> {
+    let path = app.previews.lock().unwrap().get(&cache_key).cloned().ok_or_else(|| HostError::not_found("preview"))?;
+    let pcm = blocking(move || Pcm::decode(&path, 0.0).map_err(|e| HostError::new("decode", e))).await?;
+    let mut l = app.live.lock().unwrap();
+    l.preview_load(pcm, to_master)?;
+    l.preview_play(from_s)
+}
+
+#[tauri::command]
+fn audition_stop(app: State<'_, App>) -> R<()> { app.live.lock().unwrap().preview_stop() }
+
+// ------------------------------------------------------------------ projects / set maker
+
+#[tauri::command]
+fn list_projects(app: State<'_, App>) -> R<Vec<project::ProjectInfo>> { project::list(&app.db.lock().unwrap()) }
+
+#[tauri::command(rename_all = "snake_case")]
+fn create_project(app: State<'_, App>, name: String) -> R<String> { Ok(project::create(&app.db.lock().unwrap(), &name, 48000)?.0) }
+
+#[derive(Serialize)]
+struct ProjectView { revision_id: String, snapshot: Snapshot, revisions: Vec<project::Revision> }
+
+#[tauri::command(rename_all = "snake_case")]
+fn get_project(app: State<'_, App>, project_id: String) -> R<ProjectView> {
+    let d = app.db.lock().unwrap();
+    let (revision_id, snapshot) = project::head(&d, &project_id)?;
+    Ok(ProjectView { revision_id, snapshot, revisions: project::revisions(&d, &project_id)? })
+}
+
+#[derive(Serialize)]
+struct PlanView { token: String, result: PlanResult }
+
+fn store_plan(app: &App, project_id: String, base_rev: String, brief: Brief, result: PlanResult) -> PlanView {
+    let token = submotif_host::util::new_id();
+    let mut plans = app.plans.lock().unwrap();
+    if plans.len() > 16 { plans.clear(); }
+    plans.insert(token.clone(), PlanStore { project_id, base_rev, brief, result: result.clone() });
+    PlanView { token, result }
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn generate_set(app: State<'_, App>, project_id: String, base_rev: String, brief: Brief, journey: Option<String>) -> R<PlanView> {
+    let db = app.db.clone();
+    let mut brief = brief;
+    if let Some(j) = journey { brief.energy_corridor = planner::journey_preset(&j); }
+    brief.beam_width = brief.beam_width.clamp(1, 128);
+    brief.alternatives = brief.alternatives.clamp(1, 5);
+    brief.time_budget_ms = brief.time_budget_ms.min(30000);
+    let b2 = brief.clone();
+    let result = blocking(move || planner::plan(&models(&db)?, &b2)).await?;
+    Ok(store_plan(&app, project_id, base_rev, brief, result))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn regenerate_after_locks(app: State<'_, App>, project_id: String, base_rev: String, seed: u64) -> R<PlanView> {
+    let db = app.db.clone();
+    let (rev, snap) = project::head(&db.lock().unwrap(), &project_id)?;
+    if rev != base_rev { return Err(HostError::conflict("project changed; reload")); }
+    let mut brief = snap.brief.clone().ok_or_else(|| HostError::invalid("generate a set first"))?;
+    brief.seed = seed;
+    let prefix = project::locked_prefix(&snap);
+    if prefix.is_empty() { return Err(HostError::invalid("lock the opening tracks to keep, then regenerate the rest")); }
+    let b2 = brief.clone();
+    let result = blocking(move || planner::plan_with_prefix(&models(&db)?, &b2, &prefix)).await?;
+    Ok(store_plan(&app, project_id, base_rev, brief, result))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn accept_candidate(app: State<'_, App>, token: String, candidate_id: String) -> R<String> {
+    let plans = app.plans.lock().unwrap();
+    let p = plans.get(&token).ok_or_else(|| HostError::not_found("plan (regenerate)"))?;
+    let c = p.result.candidates.iter().find(|c| c.id == candidate_id).ok_or_else(|| HostError::not_found("candidate"))?;
+    if !c.issues.is_empty() { return Err(HostError::invalid("candidate failed validation")); }
+    let d = app.db.lock().unwrap();
+    let (_, base) = project::head(&d, &p.project_id)?;
+    let ms = TrackModel::load_all_ready(&d)?;
+    let snap = project::snapshot_from_candidate(&base, c, &ms, &p.brief);
+    project::commit(&d, &p.project_id, Some(&p.base_rev), &snap, "user", "accept generated set")
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn lock_placements(app: State<'_, App>, project_id: String, base_rev: String, placement_ids: Vec<String>) -> R<String> {
+    let d = app.db.lock().unwrap();
+    let (rev, mut snap) = project::head(&d, &project_id)?;
+    if rev != base_rev { return Err(HostError::conflict("project changed; reload")); }
+    project::add_lock(&mut snap, placement_ids)?;
+    project::commit(&d, &project_id, Some(&base_rev), &snap, "user", "lock")
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn unlock_all(app: State<'_, App>, project_id: String, base_rev: String) -> R<String> {
+    let d = app.db.lock().unwrap();
+    let (_, mut snap) = project::head(&d, &project_id)?;
+    snap.locks.clear();
+    project::commit(&d, &project_id, Some(&base_rev), &snap, "user", "unlock")
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn undo(app: State<'_, App>, project_id: String, base_rev: String) -> R<String> { project::undo(&app.db.lock().unwrap(), &project_id, &base_rev) }
+
+#[tauri::command(rename_all = "snake_case")]
+async fn render_set(window: tauri::Window, app: State<'_, App>, project_id: String, dest: String) -> R<project::RenderReport> {
+    let dest = export_path(&dest, &["wav"])?;
+    let db = app.db.clone();
+    let (_, snap) = project::head(&db.lock().unwrap(), &project_id)?;
+    if snap.placements.is_empty() { return Err(HostError::invalid("project has no set yet")); }
+    app.render_cancel.store(false, Ordering::SeqCst);
+    let cancel = app.render_cancel.clone();
+    let win = window.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        project::render_wav(&db, &snap, &ms, &dest, &|p| { let _ = win.emit("render-progress", p); }, &|| cancel.load(Ordering::Relaxed))
+    }).await
+}
+
+#[tauri::command]
+fn cancel_render(app: State<'_, App>) { app.render_cancel.store(true, Ordering::SeqCst); }
+
+#[tauri::command(rename_all = "snake_case")]
+fn export_text(app: State<'_, App>, project_id: String, kind: String, dest: String) -> R<()> {
+    let d = app.db.lock().unwrap();
+    let (_, snap) = project::head(&d, &project_id)?;
+    let (text, exts): (String, &[&str]) = match kind.as_str() {
+        "cue_sheet" => (project::cue_sheet(&snap), &["txt"]),
+        "m3u" => (project::m3u(&d, &snap)?, &["m3u", "m3u8"]),
+        _ => return Err(HostError::invalid("export kind")),
+    };
+    let p = export_path(&dest, exts)?;
+    let tmp = p.with_extension("part");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, &p)?;
+    Ok(())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn backup(app: State<'_, App>, dest: String) -> R<()> {
+    let p = export_path(&dest, &["sqlite"])?;
+    app.db.lock().unwrap().backup_to(&p)
+}
+
+// ------------------------------------------------------------------ booth / audio
+
+#[derive(Serialize)]
+struct Telemetry { #[serde(flatten)] view: Option<live::TelemetryView>, rejections: Vec<String>, analysis_pending: usize }
+
+#[tauri::command]
+fn telemetry(app: State<'_, App>) -> Telemetry {
+    let l = app.live.lock().unwrap();
+    Telemetry { view: l.telemetry(), rejections: l.rejections(), analysis_pending: app.queue.pending() }
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn set_control(app: State<'_, App>, id: String, target: u16, value: f64) -> R<f64> { app.live.lock().unwrap().set_control(&id, target, value) }
+
+#[tauri::command(rename_all = "snake_case")]
+fn transport(app: State<'_, App>, deck: u16, command: Transport) -> R<()> { app.live.lock().unwrap().transport(deck, command) }
+
+#[tauri::command(rename_all = "snake_case")]
+async fn load_deck(app: State<'_, App>, deck: u16, id: String) -> R<()> {
+    let db = app.db.clone();
+    let (pcm, grid, title, cue) = blocking(move || {
+        let (path, m) = { let d = db.lock().unwrap(); (library::verified_path(&d, &id)?, TrackModel::load(&d, &id)?) };
+        let pcm = Pcm::decode(&path.to_string_lossy(), 0.0).map_err(|e| HostError::new("decode", e))?;
+        let grid: Option<Grid> = if m.beats.len() >= 2 { Grid::new(&m.beats, &m.beat_in_bar, 4, m.grid_confidence) } else { None };
+        let cue = m.cues.iter().filter(|c| c.role == "entry").map(|c| c.frame).fold(f64::NAN, f64::min);
+        Ok((pcm, grid, (m.id.clone(), m.title.clone()), if cue.is_finite() { cue } else { m.beats.first().copied().unwrap_or(0.0) }))
+    }).await?;
+    app.live.lock().unwrap().load(deck, pcm, grid, &title.0, &title.1, cue)
+}
+
+#[tauri::command]
+fn list_devices() -> Vec<engine::DeviceInfo> { engine::list_devices(false) }
+
+#[tauri::command(rename_all = "snake_case")]
+fn select_device(app: State<'_, App>, index: i32, channels: u32) -> R<Option<String>> {
+    if ![2, 4].contains(&channels) { return Err(HostError::invalid("channels must be 2 or 4")); }
+    let mut l = app.live.lock().unwrap();
+    if l.telemetry().is_some_and(|t| t.decks.iter().any(|d| d.playing)) { return Err(HostError::conflict("stop all decks before changing the audio device")); }
+    l.stop();
+    let (nl, warn) = Live::start(index, channels, 256);
+    *l = nl;
+    *app.live_warning.lock().unwrap() = warn.clone();
+    Ok(warn)
+}
+
+#[tauri::command]
+fn panic_stop(app: State<'_, App>) -> R<()> { app.live.lock().unwrap().panic() }
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|tapp| {
+            let data_dir = tapp.path().app_data_dir().map_err(|e| e.to_string())?;
+            let db = Db::open(&data_dir).map_err(|e| e.to_string())?;
+            // resume interrupted / pending analysis
+            let pending: Vec<String> = db.conn.prepare("SELECT id FROM assets WHERE status IN ('imported','analyzing')")
+                .and_then(|mut s| s.query_map([], |r| r.get(0)).map(|r| r.flatten().collect())).unwrap_or_default();
+            let db = Arc::new(Mutex::new(db));
+            let handle = tapp.handle().clone();
+            let workers = std::thread::available_parallelism().map(|n| (n.get() / 2).clamp(1, 4)).unwrap_or(1);
+            let queue = AnalysisQueue::start(db.clone(), workers, Arc::new(move |e: AnalysisEvent| { let _ = handle.emit("analysis", e); }));
+            for id in pending { queue.enqueue(&id); }
+            let (live, warn) = Live::start(-1, 2, 256);
+            tapp.manage(App {
+                db, data_dir, queue, live: Mutex::new(live), live_warning: Mutex::new(warn), plans: Mutex::new(HashMap::new()),
+                previews: Mutex::new(HashMap::new()), render_cancel: Arc::new(AtomicBool::new(false)),
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            app_info, import_folder, list_tracks, track_detail, reanalyze, correct_grid, set_hotcue, delete_cue, list_crates, create_crate,
+            set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
+            get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
+            export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running SUBMOTIF");
+}

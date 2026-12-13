@@ -1,0 +1,121 @@
+// Typed wrappers over the native host commands. The UI holds no authority over
+// audio state: everything here is a request validated by the host.
+import { invoke } from "@tauri-apps/api/core";
+
+export interface HostError { code: string; message: string; retryable: boolean }
+export function errText(e: unknown): string {
+  if (e && typeof e === "object" && "message" in e) return String((e as HostError).message);
+  return String(e);
+}
+
+export interface ControlDef { id: string; label: string; scope: "channel" | "filter" | "global"; min: number; max: number; default: number; unit: string }
+export interface RecipeInfo { id: Recipe; name: string; summary: string; overlaps: number[] }
+export type Recipe = "blend" | "bass_swap" | "percussion_first" | "filter_out" | "breakdown";
+export interface AppInfo { engine: string; sqlite: string; data_dir: string; analyzer_found: boolean; planner: string; audio_warning: string | null; controls: ControlDef[]; recipes: RecipeInfo[] }
+
+export interface TrackSummary {
+  id: string; title: string; artist: string | null; format: string | null; status: string; error: string | null;
+  duration_s: number | null; source_rate: number | null; bpm: number | null; grid_status: string | null; grid_confidence: number | null;
+  key: string | null; camelot: string | null; key_confidence: number | null; lufs: number | null; energy_db: number | null; kick_ratio: number | null; labels: string[];
+}
+export interface ImportReport { scanned: number; added: string[]; duplicates: string[]; relinked: number; unsupported: number; errors: string[] }
+export interface GridInfo { id: string; status: string; bpm: number | null; frames_per_beat: number | null; first_beat_frame: number | null; bar_phase: number | null; confidence: number; beats: number[]; beat_in_bar: number[] }
+export interface CueInfo { id: string; frame: number; role: string; label: string | null; score: number | null; origin: string; protected: boolean; hotcue_slot: number | null }
+export interface Waveform { frames_per_bin: number; bins: number; peak: string; low: string; mid: string; high: string }
+export interface Segment { start_bar: number; end_bar: number; start_frame: number; end_frame: number; label: string; energy_db: number }
+export interface TrackDetail { summary: TrackSummary; sample_rate: number | null; frames: number | null; grid: GridInfo | null; cues: CueInfo[]; analysis: any; waveform: Waveform | null }
+export type GridOp = { op: "shift"; frames: number } | { op: "set_bpm"; bpm: number } | { op: "double" } | { op: "halve" } | { op: "set_downbeat"; frame: number } | { op: "confirm" };
+export interface Crate { id: string; name: string; members: string[] }
+
+export type KeyRelation = "same" | "adjacent" | "relative" | "diagonal" | "distant" | "unknown";
+export interface Match { id: string; title: string; artist: string | null; bpm: number | null; rate: number | null; key_relation: KeyRelation; energy_db: number | null }
+export interface Similar { id: string; title: string; distance: number; contributions: [string, number][]; missing: string[]; key_relation: KeyRelation }
+export interface Filter { bpm_min?: number; bpm_max?: number; target_bpm?: number; max_rate_change?: number; harmonic_with?: string; energy_min_db?: number; energy_max_db?: number; label?: string; grid_qualified_only?: boolean; members?: string[] }
+
+export interface Issue { severity: string; code: string; message: string }
+export interface Junction { recipe: Recipe; exit_bar: number; entry_bar: number; overlap_bars: number }
+export interface Estimate { families: [string, number][]; missing: string[]; key_relation: KeyRelation; rate_in: number; pitch_shift_semitones: number; alignment_p95_ms: number | null; low_clash: number | null; energy_step_db: number | null; score: number; worst: number }
+export interface Proposal { junction: Junction; rate_out: number; rate_in: number; estimate: Estimate; issues: Issue[] }
+export interface Metrics { peak_dbfs: number; clipped_samples: number; nonfinite_samples: number; bar_rms_db: number[]; bar_low_db: number[]; overlap_bars: [number, number]; max_bar_step_db: number; loudness_change_db: number; low_excess_db: number; dip_db: number; stereo_correlation: number; alignment_p95_ms: number | null; gates: Issue[]; status: string }
+export interface DeckSegment { id: string; deck: number; asset_id: string; source_start: number; source_end: number; source_rate: number; out_start: number; out_end: number; rate: number }
+export interface Automation { frame: number; target: number; control: string; value: number; owner: string }
+export interface Schedule { rate_hz: number; total_frames: number; segments: DeckSegment[]; automation: Automation[] }
+export interface Preview { path: string; schedule: Schedule; overlap: [number, number]; metrics: Metrics; cache_key: string; cached: boolean }
+
+export interface Brief {
+  duration_s: number; tolerance_s: number; pool?: string[] | null; start?: string | null; end?: string | null; exclude: string[];
+  master_bpm?: number | null; max_rate_change: number; recipes?: Recipe[] | null; energy_corridor: [number, number, number][]; seed: number;
+  beam_width: number; alternatives: number; min_play_bars: number; time_budget_ms: number; project_rate: number;
+}
+export interface Step { asset_id: string; title: string; entry_bar: number; junction: Junction | null; estimate: Estimate | null; rate: number; start_s: number }
+export interface Candidate { id: string; status: string; steps: Step[]; duration_s: number; master_bpm: number; transition_mean: number; worst_transition: number; journey_penalty: number; score: number; schedule: Schedule; issues: Issue[] }
+export interface PlanResult { status: string; candidates: Candidate[]; expanded_states: number; elapsed_ms: number; planner: string; diagnostics: string[] }
+export interface PlanView { token: string; result: PlanResult }
+export interface ProjectInfo { id: string; name: string; head_revision_id: string | null; created_at: string }
+export interface Placement { id: string; asset_id: string; sha256: string; entry_bar: number; junction: Junction | null; rate: number; title: string; start_s: number }
+export interface Lock { id: string; placement_ids: string[]; protected_hash: string }
+export interface Snapshot { schema_version: number; project_id: string; name: string; project_rate_hz: number; master_bpm: number | null; brief: Brief | null; placements: Placement[]; locks: Lock[]; schedule: Schedule; duration_frames: number; generator: any; render_status: string }
+export interface Revision { id: string; parent_id: string | null; hash: string; author: string; reason: string; created_at: string }
+export interface ProjectView { revision_id: string; snapshot: Snapshot; revisions: Revision[] }
+export interface RenderReport { path: string; frames: number; peak_dbfs: number; clipped_samples: number; nonfinite_samples: number; status: string; issues: Issue[] }
+
+export interface DeviceInfo { index: number; name: string; is_default: boolean; max_channels: number; native_rate: number; backend: string }
+export interface DeckView { asset_id: string | null; title: string | null; playing: boolean; has_track: boolean; sync: boolean; is_master: boolean; loop_active: boolean; end_reached: boolean; grid_valid: boolean; position_s: number; duration_s: number; position_frames: number; rate: number; bpm: number; beat: number; cue_s: number; loop_start_s: number; loop_end_s: number; peak: number }
+export interface Telemetry {
+  frame?: number; sample_rate?: number; output_channels?: number; output_mode?: number; master_peak?: [number, number]; cue_peak?: [number, number];
+  preview_playing?: boolean; preview_position_s?: number; preview_duration_s?: number; command_overflows?: number; late_commands?: number; nonfinite_samples?: number;
+  decks?: DeckView[]; device?: DeviceInfo | null; device_is_null?: boolean; over_deadline?: number; callbacks?: number; rejections: string[]; analysis_pending: number;
+}
+export type TransportCmd =
+  | { action: "play"; quantize: boolean } | { action: "pause" } | { action: "cue_down" } | { action: "cue_up" } | { action: "set_cue"; frame: number }
+  | { action: "seek"; frame: number } | { action: "rate"; rate: number } | { action: "nudge"; amount: number } | { action: "sync"; on: boolean } | { action: "master" }
+  | { action: "loop"; beats: number } | { action: "loop_exit" } | { action: "reloop" } | { action: "beat_jump"; beats: number };
+
+export const api = {
+  appInfo: () => invoke<AppInfo>("app_info"),
+  importFolder: (path: string) => invoke<ImportReport>("import_folder", { path }),
+  listTracks: (search: string) => invoke<TrackSummary[]>("list_tracks", { search }),
+  trackDetail: (id: string) => invoke<TrackDetail>("track_detail", { id }),
+  reanalyze: (id: string) => invoke<void>("reanalyze", { id }),
+  correctGrid: (id: string, base_grid_id: string, op: GridOp) => invoke<GridInfo>("correct_grid", { id, base_grid_id, op }),
+  setHotcue: (id: string, slot: number, frame: number) => invoke<CueInfo>("set_hotcue", { id, slot, frame }),
+  deleteCue: (cue_id: string) => invoke<void>("delete_cue", { cue_id }),
+  listCrates: () => invoke<Crate[]>("list_crates"),
+  createCrate: (name: string) => invoke<string>("create_crate", { name }),
+  setCrateMembers: (crate_id: string, asset_ids: string[]) => invoke<void>("set_crate_members", { crate_id, asset_ids }),
+  discover: (filter: Filter) => invoke<Match[]>("discover", { filter }),
+  similar: (id: string, k: number) => invoke<Similar[]>("similar", { id, k }),
+  proposeTransitions: (from_id: string, to_id: string, options?: { master_bpm?: number; max_rate_change: number; recipes?: Recipe[]; limit: number }) =>
+    invoke<Proposal[]>("propose_transitions", { from_id, to_id, options }),
+  renderTransition: (from_id: string, to_id: string, proposal: Proposal) => invoke<Preview>("render_transition", { from_id, to_id, proposal }),
+  audition: (cache_key: string, to_master: boolean, from_s: number) => invoke<void>("audition", { cache_key, to_master, from_s }),
+  auditionStop: () => invoke<void>("audition_stop"),
+  listProjects: () => invoke<ProjectInfo[]>("list_projects"),
+  createProject: (name: string) => invoke<string>("create_project", { name }),
+  getProject: (project_id: string) => invoke<ProjectView>("get_project", { project_id }),
+  generateSet: (project_id: string, base_rev: string, brief: Brief, journey: string) => invoke<PlanView>("generate_set", { project_id, base_rev, brief, journey }),
+  regenerateAfterLocks: (project_id: string, base_rev: string, seed: number) => invoke<PlanView>("regenerate_after_locks", { project_id, base_rev, seed }),
+  acceptCandidate: (token: string, candidate_id: string) => invoke<string>("accept_candidate", { token, candidate_id }),
+  lockPlacements: (project_id: string, base_rev: string, placement_ids: string[]) => invoke<string>("lock_placements", { project_id, base_rev, placement_ids }),
+  unlockAll: (project_id: string, base_rev: string) => invoke<string>("unlock_all", { project_id, base_rev }),
+  undo: (project_id: string, base_rev: string) => invoke<string>("undo", { project_id, base_rev }),
+  renderSet: (project_id: string, dest: string) => invoke<RenderReport>("render_set", { project_id, dest }),
+  cancelRender: () => invoke<void>("cancel_render"),
+  exportText: (project_id: string, kind: "cue_sheet" | "m3u", dest: string) => invoke<void>("export_text", { project_id, kind, dest }),
+  backup: (dest: string) => invoke<void>("backup", { dest }),
+  telemetry: () => invoke<Telemetry>("telemetry"),
+  setControl: (id: string, target: number, value: number) => invoke<number>("set_control", { id, target, value }),
+  transport: (deck: number, command: TransportCmd) => invoke<void>("transport", { deck, command }),
+  loadDeck: (deck: number, id: string) => invoke<void>("load_deck", { deck, id }),
+  listDevices: () => invoke<DeviceInfo[]>("list_devices"),
+  selectDevice: (index: number, channels: number) => invoke<string | null>("select_device", { index, channels }),
+  panicStop: () => invoke<void>("panic_stop"),
+};
+
+export const fmtTime = (s: number | null | undefined) => {
+  if (s == null || !isFinite(s)) return "–";
+  const t = Math.max(0, s);
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = Math.floor(t % 60);
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
+};
+export const RECIPE_NAMES: Record<Recipe, string> = { blend: "Extended blend", bass_swap: "Bass exchange", percussion_first: "Percussion first", filter_out: "Filter-assisted", breakdown: "Breakdown handover" };

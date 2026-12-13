@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""End-to-end smoke test of the real desktop app via tauri-driver (WebDriver).
+
+Usage: python3 -I e2e/smoke.py <app-binary> <fixture-dir> <out-dir>
+Requires: tauri-driver on PATH (port 4444), WebKitWebDriver, an X display.
+Native file dialogs cannot be driven; import/render destinations are passed
+through the same IPC commands the dialogs feed.
+"""
+import base64, json, os, sys, time, urllib.error, urllib.request
+
+APP, FIX, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
+BASE = "http://127.0.0.1:4444"
+os.makedirs(OUT, exist_ok=True)
+results = []
+
+def req(method, path, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    r = urllib.request.Request(BASE + path, data=data, method=method, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(r, timeout=600) as f:
+        return json.loads(f.read() or b"{}").get("value")
+
+sid = req("POST", "/session", {"capabilities": {"alwaysMatch": {"tauri:options": {"application": APP}}}})["sessionId"]
+S = f"/session/{sid}"
+
+def js(script, *args): return req("POST", S + "/execute/sync", {"script": script, "args": list(args)})
+def ajs(script, *args): return req("POST", S + "/execute/async", {"script": script, "args": list(args)})
+def invoke(cmd, args=None):
+    v = ajs("const cb = arguments[arguments.length-1]; window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1]).then(r => cb({ok: r}), e => cb({err: e}));", cmd, args or {})
+    if "err" in v: raise RuntimeError(f"{cmd}: {v['err']}")
+    return v["ok"]
+def find(xpath, timeout=30):
+    t = time.time()
+    while time.time() - t < timeout:
+        try:
+            return req("POST", S + "/element", {"using": "xpath", "value": xpath})
+        except urllib.error.HTTPError:
+            time.sleep(0.25)
+    raise RuntimeError(f"not found: {xpath}")
+def eid(e): return list(e.values())[0]
+def click(xpath, timeout=30): req("POST", S + f"/element/{eid(find(xpath, timeout))}/click", {})
+def shot(name):
+    png = base64.b64decode(req("GET", S + "/screenshot"))
+    open(os.path.join(OUT, name + ".png"), "wb").write(png)
+def set_value(xpath, value):
+    js("""const el = document.evaluate(arguments[0], document, null, 9, null).singleNodeValue;
+      const proto = el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, arguments[1]);
+      el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', {bubbles: true}));""", xpath, str(value))
+def nav(label): click(f"//nav//button[normalize-space()='{label}']")
+def check(name, cond, detail=""):
+    results.append((name, bool(cond), detail))
+    print(("PASS " if cond else "FAIL ") + name + (f"  [{detail}]" if detail else ""), flush=True)
+def wait(fn, timeout=60, step=0.5):
+    t = time.time()
+    while time.time() - t < timeout:
+        v = fn()
+        if v: return v
+        time.sleep(step)
+    return None
+
+try:
+    js("window.__errs = []; window.addEventListener('error', e => window.__errs.push(String(e.message))); window.addEventListener('unhandledrejection', e => window.__errs.push(String(e.reason && e.reason.message || e.reason)));")
+    find("//h1[normalize-space()='Library']")
+    check("app starts on Library with empty state", find("//*[contains(., 'No music yet')]"))
+    shot("01-empty-library")
+    info = invoke("app_info")
+    check("analyser available", info["analyzer_found"], info["engine"])
+
+    rep = invoke("import_folder", {"path": FIX})
+    check("import adds fixtures", len(rep["added"]) >= 6, json.dumps({k: (len(v) if isinstance(v, list) else v) for k, v in rep.items()}))
+    t0 = time.time()
+    ready = wait(lambda: (lambda ts: ts if ts and all(x["status"] == "ready" for x in ts) else None)(invoke("list_tracks", {"search": ""})), 300, 1)
+    check("background analysis completes", ready, f"{time.time() - t0:.1f}s")
+    ids = {t["title"]: t["id"] for t in ready}
+    find("//td[normalize-space()='Alpha']")
+    check("library table shows BPM and key", find("//td[contains(@class,'num') and starts-with(normalize-space(),'126.0')]"))
+    shot("02-library")
+
+    click("//td[normalize-space()='Alpha']")
+    find("//h3[normalize-space()='Beat grid']")
+    click("(//canvas[contains(@aria-label,'Overview of')])[1]")
+    check("inspector shows grid tools and marker", find("//button[normalize-space()='Downbeat at marker']"))
+    shot("03-inspector")
+    click("//button[normalize-space()='+1 ms']")
+    check("grid correction creates verified revision", wait(lambda: invoke("track_detail", {"id": ids["Alpha"]})["grid"]["status"] == "user_verified", 60))
+
+    nav("Transition lab")
+    find(f"//label[contains(.,'Incoming')]//select/option[@value='{ids['Beta']}']")
+    set_value("//label[contains(.,'Outgoing')]//select", ids["Alpha"])
+    set_value("//label[contains(.,'Incoming')]//select", ids["Beta"])
+    find("//button[normalize-space()='Propose' and not(@disabled)]")
+    click("//button[normalize-space()='Propose']")
+    find("//table//td[normalize-space()='Bass exchange' or normalize-space()='Extended blend']", 60)
+    click("(//table[contains(@class,'data')]//tbody/tr)[1]/td[1]")
+    find("//button[normalize-space()='▶ Play from lead-in']", 120)
+    click("//button[normalize-space()='▶ Play from lead-in']")
+    tel = wait(lambda: (lambda t: t if t.get("preview_playing") else None)(invoke("telemetry")), 10, 0.2)
+    check("rendered preview plays", tel and tel["preview_position_s"] > 0, f"pos {tel and tel['preview_position_s']:.2f}s")
+    shot("04-transition-lab")
+    invoke("audition_stop")
+
+    nav("Set")
+    set_value("//input[@aria-label='New project name']", "Smoke set")
+    click("//button[normalize-space()='Create']")
+    find("//h1[normalize-space()='Smoke set']")
+    set_value("//label[contains(.,'Length (min)')]//input", 10)
+    set_value("//label[contains(.,'± tolerance (min)')]//input", 2)
+    find(f"//label[contains(.,'Opening track')]//select/option[@value='{ids['Alpha']}']")
+    set_value("//label[contains(.,'Opening track')]//select", ids["Alpha"])
+    click("//button[normalize-space()='Generate']")
+    find("//h2[normalize-space()='Proposals']", 60)
+    shot("05-proposals")
+    click("//button[normalize-space()='Accept this option']")
+    find("//*[@aria-label='Accepted set timeline']", 30)
+    pid = invoke("list_projects")[0]["id"]
+    proj = invoke("get_project", {"project_id": pid})
+    n = len(proj["snapshot"]["placements"])
+    check("accepted set is a new revision", n >= 3 and len(proj["revisions"]) == 2, f"{n} tracks, {proj['snapshot']['duration_frames'] / 48000:.0f}s")
+    shot("06-set-accepted")
+    for i in (1, 2):
+        click(f"(//input[starts-with(@aria-label,'Select ') and contains(@aria-label,'to lock')])[{i}]")
+    click("//button[normalize-space()='Lock selected']")
+    check("lock recorded", wait(lambda: len(invoke("get_project", {"project_id": pid})["snapshot"]["locks"]) == 1, 10))
+    click("//button[normalize-space()='Regenerate after locks']")
+    find("//h2[normalize-space()='Proposals']", 60)
+    click("//button[normalize-space()='Accept this option']")
+    p2 = wait(lambda: (lambda p: p if len(p["revisions"]) == 4 else None)(invoke("get_project", {"project_id": pid})), 10)
+    same = p2 and [x["asset_id"] for x in p2["snapshot"]["placements"][:2]] == [x["asset_id"] for x in proj["snapshot"]["placements"][:2]]
+    check("regenerate keeps locked opening", same)
+    shot("07-regenerated")
+    click("//button[normalize-space()='Undo']")
+    check("undo moves head back", wait(lambda: invoke("get_project", {"project_id": pid})["revision_id"] != p2["revision_id"], 10))
+    rr = invoke("render_set", {"project_id": pid, "dest": os.path.join(OUT, "smoke-set.wav")})
+    check("full set renders and passes gates", rr["status"] == "full_render_verified", f"{rr['frames'] / 48000:.0f}s peak {rr['peak_dbfs']:.2f} dBFS")
+    invoke("export_text", {"project_id": pid, "kind": "cue_sheet", "dest": os.path.join(OUT, "smoke-set.txt")})
+    check("cue sheet exported", os.path.getsize(os.path.join(OUT, "smoke-set.txt")) > 100)
+
+    nav("Library")
+    click("//td[normalize-space()='Gamma']")
+    click("//button[normalize-space()='Load deck 1']")
+    nav("Booth")
+    find("//section[@aria-label='Deck 1']//*[contains(., 'Gamma')]", 30)
+    click("//section[@aria-label='Deck 1']//button[@aria-label='Play']")
+    p0 = invoke("telemetry")["decks"][0]["position_s"]
+    time.sleep(1.5)
+    tel = invoke("telemetry")
+    check("deck plays on engine clock", tel["decks"][0]["playing"] and tel["decks"][0]["position_s"] - p0 > 1.0, f"{tel['decks'][0]['position_s'] - p0:.2f}s advanced")
+    click("//button[@aria-label='Jump forward 16 beats']")
+    lo = find("//*[@aria-label='Low' and @role='slider']")
+    req("POST", S + f"/element/{eid(lo)}/click", {})
+    js("document.querySelector('[aria-label=\"Low\"][role=slider]').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}))")
+    shot("08-booth")
+    click("//section[@aria-label='Deck 1']//button[@aria-label='Pause']")
+    errs = js("return window.__errs")
+    check("no uncaught UI errors", not errs, "; ".join(errs or []))
+except Exception as e:
+    check("scenario completed", False, repr(e))
+    try:
+        shot("fail")
+        print(js("return document.querySelector('main') ? document.querySelector('main').innerText.slice(0, 1500) : document.body.innerText.slice(0, 1500)"))
+        print("errors:", js("return window.__errs"))
+    except Exception: pass
+finally:
+    try: req("DELETE", S)
+    except Exception: pass
+fails = [r for r in results if not r[1]]
+print(f"{len(results) - len(fails)} passed, {len(fails)} failed")
+sys.exit(1 if fails else 0)

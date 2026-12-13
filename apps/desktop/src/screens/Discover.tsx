@@ -1,0 +1,49 @@
+import { useState } from "react";
+import { api, errText, Filter, Match } from "../api";
+import { useApp } from "../ctx";
+
+const LABELS = ["", "intro", "stable_groove", "core", "breakdown", "build", "outro", "texture"];
+
+/** Exact filtered retrieval over the local library. No external catalogue, no invented matches. */
+export default function Discover() {
+  const { notify, go } = useApp();
+  const [f, setF] = useState<Filter & { _key?: string }>({ max_rate_change: 0.06, grid_qualified_only: true });
+  const [res, setRes] = useState<Match[] | null>(null);
+  const num = (v: string) => (v === "" ? undefined : Number(v));
+  const run = async () => {
+    try {
+      const filter: Filter = { ...f, harmonic_with: f.harmonic_with?.trim() || undefined, label: f.label || undefined };
+      setRes(await api.discover(filter));
+    } catch (e) { notify(errText(e), "err"); }
+  };
+  return (
+    <div>
+      <h1>Discover in your library</h1>
+      <p className="text2">Find tracks by tempo reach, harmonic relation, relative energy and structure. Results come only from analysed local files you can play.</p>
+      <div className="panel row end" style={{ marginBottom: 12 }}>
+        <label className="field">Mix from tempo (BPM)<input type="number" step="0.1" onChange={(e) => setF({ ...f, target_bpm: num(e.target.value) })} /></label>
+        <label className="field">Max tempo change<select value={f.max_rate_change} onChange={(e) => setF({ ...f, max_rate_change: Number(e.target.value) })}>
+          {[0.02, 0.04, 0.06, 0.08, 0.1].map((x) => <option key={x} value={x}>±{x * 100}%</option>)}</select></label>
+        <label className="field">BPM min<input type="number" onChange={(e) => setF({ ...f, bpm_min: num(e.target.value) })} /></label>
+        <label className="field">BPM max<input type="number" onChange={(e) => setF({ ...f, bpm_max: num(e.target.value) })} /></label>
+        <label className="field">Harmonic with (Camelot, e.g. 8A)<input type="text" style={{ width: 80 }} maxLength={3} onChange={(e) => setF({ ...f, harmonic_with: e.target.value })} /></label>
+        <label className="field">Energy min<input type="number" onChange={(e) => setF({ ...f, energy_min_db: num(e.target.value) })} /></label>
+        <label className="field">Energy max<input type="number" onChange={(e) => setF({ ...f, energy_max_db: num(e.target.value) })} /></label>
+        <label className="field">Has section<select onChange={(e) => setF({ ...f, label: e.target.value })}>{LABELS.map((l) => <option key={l} value={l}>{l || "any"}</option>)}</select></label>
+        <label className="row text2"><input type="checkbox" checked={!!f.grid_qualified_only} onChange={(e) => setF({ ...f, grid_qualified_only: e.target.checked })} style={{ minHeight: 0 }} />Qualified grid only</label>
+        <button className="btn primary" onClick={run}>Search</button>
+      </div>
+      {res && (res.length === 0 ? <div className="empty">No tracks match. Widen the tempo range or remove the harmonic filter.</div> :
+        <table className="data"><thead><tr><th>Title</th><th>Artist</th><th>BPM</th><th>Rate</th><th>Key relation</th><th>Energy</th><th /></tr></thead><tbody>
+          {res.map((m) => <tr key={m.id}>
+            <td>{m.title}</td><td className="text2">{m.artist ?? "–"}</td><td className="num">{m.bpm?.toFixed(2) ?? "–"}</td>
+            <td className="num">{m.rate != null ? `${((m.rate - 1) * 100).toFixed(1)}%` : "–"}</td>
+            <td>{m.key_relation === "unknown" ? <span className="muted">unknown</span> : m.key_relation}</td>
+            <td className="num">{m.energy_db?.toFixed(1) ?? "–"}</td>
+            <td><button className="btn small" onClick={() => go("lab", { to: m.id })}>Mix into…</button></td>
+          </tr>)}
+        </tbody></table>)}
+      <p className="muted" style={{ marginTop: 8 }}>Key relations account for the pitch change of the tempo adjustment (keylock is not yet available). Weak key estimates are reported as unknown rather than guessed.</p>
+    </div>
+  );
+}

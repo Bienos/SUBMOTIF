@@ -1,0 +1,123 @@
+import { Fragment, useEffect, useState } from "react";
+import { api, errText, Preview, Proposal, Recipe, RECIPE_NAMES, TrackSummary } from "../api";
+import { useApp, useTelemetry } from "../ctx";
+
+export default function Lab() {
+  const { notify, navArg, info } = useApp();
+  const [tracks, setTracks] = useState<TrackSummary[]>([]);
+  const [from, setFrom] = useState<string>(navArg?.from ?? "");
+  const [to, setTo] = useState<string>(navArg?.to ?? "");
+  const [rate, setRate] = useState(0.06);
+  const [recipes, setRecipes] = useState<Set<Recipe>>(new Set(["bass_swap", "blend", "percussion_first", "filter_out", "breakdown"]));
+  const [props, setProps] = useState<Proposal[] | null>(null);
+  const [selected, setSelected] = useState<number>(-1);
+  const [previews, setPreviews] = useState<Record<number, Preview>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [master, setMaster] = useState(false);
+  useEffect(() => { api.listTracks("").then((t) => setTracks(t.filter((x) => x.status === "ready"))).catch(() => {}); }, []);
+  const name = (id: string) => tracks.find((t) => t.id === id)?.title ?? "?";
+
+  const propose = async () => {
+    setBusy("Finding transitions…"); setProps(null); setPreviews({}); setSelected(-1);
+    try { setProps(await api.proposeTransitions(from, to, { max_rate_change: rate, recipes: [...recipes], limit: 10 })); }
+    catch (e) { notify(errText(e), "err"); }
+    setBusy(null);
+  };
+  const render = async (i: number) => {
+    if (!props) return;
+    setSelected(i); setBusy("Rendering preview with the mixer engine…");
+    try { const pv = await api.renderTransition(from, to, props[i]); setPreviews((p) => ({ ...p, [i]: pv })); }
+    catch (e) { notify(errText(e), "err"); }
+    setBusy(null);
+  };
+  const pv = previews[selected];
+  const ready = (t: TrackSummary) => `${t.title}${t.bpm ? ` · ${t.bpm.toFixed(1)}` : ""}${t.camelot ? ` · ${t.camelot}` : ""}`;
+  return (
+    <div className="split">
+      <section style={{ minWidth: 0 }}>
+        <h1>Transition lab</h1>
+        <div className="panel row end">
+          <label className="field">Outgoing<select value={from} onChange={(e) => setFrom(e.target.value)} style={{ maxWidth: 300 }}><option value="">Choose…</option>{tracks.map((t) => <option key={t.id} value={t.id}>{ready(t)}</option>)}</select></label>
+          <span aria-hidden>→</span>
+          <label className="field">Incoming<select value={to} onChange={(e) => setTo(e.target.value)} style={{ maxWidth: 300 }}><option value="">Choose…</option>{tracks.filter((t) => t.id !== from).map((t) => <option key={t.id} value={t.id}>{ready(t)}</option>)}</select></label>
+          <label className="field">Tempo range<select value={rate} onChange={(e) => setRate(Number(e.target.value))}>{[0.02, 0.04, 0.06, 0.08, 0.1].map((x) => <option key={x} value={x}>±{x * 100}%</option>)}</select></label>
+          <button className="btn primary" disabled={!from || !to || !!busy} onClick={propose}>Propose</button>
+        </div>
+        <div className="row" style={{ margin: "8px 0" }} role="group" aria-label="Allowed techniques">
+          {(info?.recipes ?? []).map((r) => <button key={r.id} className="btn small" aria-pressed={recipes.has(r.id)} title={r.summary}
+            onClick={() => setRecipes((s) => { const n = new Set(s); n.has(r.id) ? n.delete(r.id) : n.add(r.id); return n; })}>{r.name}</button>)}
+        </div>
+        {busy && <div className="notice" role="status">{busy}</div>}
+        {props && props.length === 0 && <div className="empty">No feasible transition with these techniques. Try more techniques or a wider tempo range.</div>}
+        {props && props.length > 0 && <table className="data">
+          <thead><tr><th>Technique</th><th>Out at bar</th><th>In at bar</th><th>Overlap</th><th>Tempo</th><th>Key</th><th>Est. score</th><th>Weakest</th><th>Render</th></tr></thead>
+          <tbody>{props.map((p, i) => {
+            const worst = [...p.estimate.families].sort((a, b) => b[1] - a[1])[0];
+            const r = previews[i];
+            return <tr key={i} className={i === selected ? "sel" : ""} onClick={() => (previews[i] ? setSelected(i) : render(i))}>
+              <td>{RECIPE_NAMES[p.junction.recipe]}</td><td className="num">{p.junction.exit_bar + 1}</td><td className="num">{p.junction.entry_bar + 1}</td>
+              <td className="num">{p.junction.overlap_bars} bars</td><td className="num">{((p.rate_in - 1) * 100).toFixed(1)}%</td>
+              <td>{p.estimate.key_relation}</td><td className="num">{p.estimate.score.toFixed(2)}</td>
+              <td className="text2">{worst ? `${worst[0]} ${worst[1].toFixed(2)}` : "–"}</td>
+              <td>{r ? <StatusBadge s={r.metrics.status} /> : <span className="muted">click to render</span>}</td>
+            </tr>;
+          })}</tbody></table>}
+        <p className="muted" style={{ marginTop: 8 }}>Estimated scores are pre-render proxies (timing, bass overlap, key, tempo change, energy step, structure); they are not a quality percentage. Rendered previews are measured with the same engine used live.</p>
+      </section>
+      <aside>
+        {pv && props ? <PreviewPanel p={props[selected]} pv={pv} from={name(from)} to={name(to)} master={master} setMaster={setMaster} /> :
+          <div className="empty">Propose transitions, then click one to render it.</div>}
+      </aside>
+    </div>
+  );
+}
+
+export function StatusBadge({ s }: { s: string }) {
+  if (s === "window_verified") return <span className="badge ok">✓ passed gates</span>;
+  if (s === "review_required") return <span className="badge warn">⚠ review</span>;
+  return <span className="badge err">✕ failed gate</span>;
+}
+
+export function PreviewPanel({ p, pv, from, to, master, setMaster }: { p: Proposal; pv: Preview; from: string; to: string; master: boolean; setMaster: (b: boolean) => void }) {
+  const { notify } = useApp();
+  const t = useTelemetry(15);
+  const fs = pv.schedule.rate_hz;
+  const ov0 = pv.overlap[0] / fs, ov1 = pv.overlap[1] / fs;
+  const play = (s: number) => api.audition(pv.cache_key, master, s).catch((e) => notify(errText(e), "err"));
+  const m = pv.metrics;
+  const lo = Math.min(...m.bar_rms_db), hi = Math.max(...m.bar_rms_db);
+  return (
+    <div className="panel" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ fontWeight: 600 }}>{RECIPE_NAMES[p.junction.recipe]} · {p.junction.overlap_bars} bars</div>
+      <div className="text2">{from} → {to}</div>
+      <div className="row">
+        <button className="btn primary" onClick={() => play(Math.max(0, ov0 - 8))}>▶ Play from lead-in</button>
+        <button className="btn" onClick={() => play(ov0)}>▶ From overlap</button>
+        <button className="btn" onClick={() => api.auditionStop()}>■ Stop</button>
+      </div>
+      <label className="text2" style={{ display: "flex", alignItems: "center", gap: 8, margin: "8px 0" }}><input type="checkbox" checked={master} onChange={(e) => setMaster(e.target.checked)} style={{ minHeight: 0, margin: 0 }} /><span>Audition on master output (default: cue/headphones)</span></label>
+      {t?.preview_playing && <div className="progress" aria-label="Preview position"><span style={{ width: `${(100 * (t.preview_position_s ?? 0)) / Math.max(1, t.preview_duration_s ?? 1)}%` }} /></div>}
+      <div><StatusBadge s={m.status} /> <span className="muted">{pv.cached ? "same inputs as before (cached file)" : "fresh render"}</span></div>
+      {m.gates.map((g, i) => <div key={i} className={`notice ${g.severity === "error" ? "err" : "warn"}`}>{g.message}</div>)}
+      <h3>Level per bar (overlap highlighted)</h3>
+      <div className="bars" role="img" aria-label="Bar levels across the preview">
+        {m.bar_rms_db.map((v, i) => <span key={i} className={i >= m.overlap_bars[0] && i < m.overlap_bars[1] ? "ov" : ""} style={{ height: `${10 + 90 * (v - lo) / Math.max(1, hi - lo)}%` }} title={`bar ${i + 1}: ${v.toFixed(1)} dB`} />)}
+      </div>
+      <dl className="kv">
+        <dt>Peak</dt><dd className="num">{m.peak_dbfs.toFixed(2)} dBFS ({m.clipped_samples} clipped)</dd>
+        <dt>Level change</dt><dd className="num">{m.loudness_change_db.toFixed(1)} dB after vs before</dd>
+        <dt>Largest bar step</dt><dd className="num">{m.max_bar_step_db.toFixed(1)} dB</dd>
+        <dt>Low-band excess</dt><dd className="num">{m.low_excess_db.toFixed(1)} dB during overlap</dd>
+        <dt>Deepest dip</dt><dd className="num">{m.dip_db.toFixed(1)} dB</dd>
+        <dt>Beat alignment</dt><dd className="num">{m.alignment_p95_ms != null ? `${m.alignment_p95_ms.toFixed(2)} ms p95 (from grids)` : "unknown"}</dd>
+        <dt>Stereo corr.</dt><dd className="num">{m.stereo_correlation.toFixed(2)}</dd>
+        <dt>Overlap</dt><dd className="num">{ov0.toFixed(1)}–{ov1.toFixed(1)} s</dd>
+        <dt>Pitch change</dt><dd className="num">{p.estimate.pitch_shift_semitones.toFixed(2)} st (no keylock)</dd>
+      </dl>
+      <h3>Estimated risk families</h3>
+      <dl className="kv">{p.estimate.families.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd className="num">{v.toFixed(2)}</dd></Fragment>)}
+        {p.estimate.missing.length > 0 && <><dt>unknown</dt><dd>{p.estimate.missing.join(", ")}</dd></>}</dl>
+      <p className="muted">The automation (fader, EQ, filter moves) is generated per bar from the beat grids; musical judgement stays with you.</p>
+    </div>
+  );
+}

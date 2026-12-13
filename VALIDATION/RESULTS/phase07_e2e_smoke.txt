@@ -1,0 +1,21 @@
+PASS app starts on Library with empty state
+PASS analyser available  [submotif-engine 0.1.0 (dsp rev 1)]
+PASS import adds fixtures  [{"scanned": 6, "added": 6, "duplicates": 0, "relinked": 0, "unsupported": 0, "errors": 0}]
+PASS background analysis completes  [6.2s]
+PASS library table shows BPM and key
+PASS inspector shows grid tools and marker
+PASS grid correction creates verified revision
+PASS rendered preview plays  [pos 7.41s]
+PASS accepted set is a new revision  [4 tracks, 504s]
+PASS lock recorded
+PASS regenerate keeps locked opening
+PASS undo moves head back
+PASS full set renders and passes gates  [504s peak -0.03 dBFS]
+PASS cue sheet exported
+PASS deck plays on engine clock  [1.51s advanced]
+PASS no uncaught UI errors
+16 passed, 0 failed
+
+real	0m24.644s
+user	0m0.205s
+sys	0m0.083s
