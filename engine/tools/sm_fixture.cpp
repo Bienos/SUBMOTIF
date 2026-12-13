@@ -1,0 +1,156 @@
+// Synthetic techno fixture generator with ground truth (for analyzer/planner tests).
+// These are synthetic signals, not music evidence: they test extraction, not taste.
+// Usage: sm_fixture <out.wav> [--bpm 128] [--rate 44100] [--offset-ms 0] [--root 9]
+//                   [--minor 1] [--layout intro:16,groove:32,breakdown:16,groove:24,outro:16] [--seed 1]
+// Writes <out.wav> (24-bit) and <out.wav>.truth.json.
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <random>
+#include <string>
+#include <vector>
+
+#include "submotif_engine.h"
+
+struct Section { std::string kind; int bars; };
+
+int main(int argc, char** argv) {
+  if (argc < 2) { std::fprintf(stderr, "usage: sm_fixture out.wav [options]\n"); return 64; }
+  double bpm = 128, offsetMs = 0;
+  int rate = 44100, root = 9, minor = 1, seed = 1;
+  std::string layout = "intro:16,groove:32,breakdown:16,groove:24,outro:16";
+  for (int i = 2; i + 1 < argc; i += 2) {
+    std::string k = argv[i];
+    if (k == "--bpm") bpm = std::atof(argv[i + 1]);
+    else if (k == "--rate") rate = std::atoi(argv[i + 1]);
+    else if (k == "--offset-ms") offsetMs = std::atof(argv[i + 1]);
+    else if (k == "--root") root = std::atoi(argv[i + 1]);
+    else if (k == "--minor") minor = std::atoi(argv[i + 1]);
+    else if (k == "--layout") layout = argv[i + 1];
+    else if (k == "--seed") seed = std::atoi(argv[i + 1]);
+  }
+  std::vector<Section> secs;
+  for (size_t p = 0; p < layout.size();) {
+    size_t c = layout.find(',', p);
+    std::string item = layout.substr(p, c == std::string::npos ? std::string::npos : c - p);
+    size_t colon = item.find(':');
+    secs.push_back({item.substr(0, colon), std::atoi(item.substr(colon + 1).c_str())});
+    if (c == std::string::npos) break;
+    p = c + 1;
+  }
+  int totalBars = 0;
+  for (auto& s : secs) totalBars += s.bars;
+  const double spb = 60.0 / bpm * rate;  // samples per beat (fractional, absolute positions)
+  const double off = offsetMs / 1000.0 * rate;
+  const size_t n = size_t(off + totalBars * 4 * spb + rate * 1.0);
+  std::vector<float> L(n, 0.f), R(n, 0.f);
+  std::mt19937 rng(seed);
+  std::uniform_real_distribution<float> uni(-1.f, 1.f);
+  const double pi = 3.14159265358979323846;
+  auto midiHz = [](double m) { return 440.0 * std::pow(2.0, (m - 69) / 12.0); };
+  const int scale[7] = {0, 2, 3, 5, 7, 8, 10};
+  const int scaleMaj[7] = {0, 2, 4, 5, 7, 9, 11};
+  const int* sc = minor ? scale : scaleMaj;
+  const double bassRoot = 36 + root;  // C2 + root
+
+  auto addKick = [&](double at, float g) {
+    double ph = 0;
+    for (int k = 0; k < int(0.35 * rate); ++k) {
+      const size_t i = size_t(at) + k;
+      if (i >= n) break;
+      const double t = double(k) / rate;
+      const double f = 45 + 75 * std::exp(-t * 35);
+      ph += 2 * pi * f / rate;
+      const float s = float(std::sin(ph) * std::exp(-t * 7.5) * g);
+      L[i] += s; R[i] += s;
+    }
+  };
+  auto addHat = [&](double at, float g, float pan) {
+    float hp = 0, prev = 0;
+    for (int k = 0; k < int(0.05 * rate); ++k) {
+      const size_t i = size_t(at) + k;
+      if (i >= n) break;
+      const float w = uni(rng);
+      hp = 0.85f * (hp + w - prev); prev = w;
+      const float s = hp * float(std::exp(-double(k) / rate * 70)) * g;
+      L[i] += s * (1 - pan); R[i] += s * (1 + pan);
+    }
+  };
+  auto addClap = [&](double at, float g) {
+    for (int k = 0; k < int(0.12 * rate); ++k) {
+      const size_t i = size_t(at) + k;
+      if (i >= n) break;
+      const float s = uni(rng) * float(std::exp(-double(k) / rate * 30)) * g;
+      L[i] += s * 0.9f; R[i] += s * 1.1f;
+    }
+  };
+  auto addBass = [&](double at, double len, double hz, float g) {
+    double ph = 0, lp = 0;
+    for (int k = 0; k < int(len); ++k) {
+      const size_t i = size_t(at) + k;
+      if (i >= n) break;
+      ph += hz / rate; ph -= std::floor(ph);
+      const double saw = 2 * ph - 1;
+      lp += 0.08 * (saw - lp);
+      const double env = std::min(1.0, k / 40.0) * std::exp(-double(k) / rate * 6);
+      const float s = float(lp * env * g);
+      L[i] += s; R[i] += s;
+    }
+  };
+  auto addPad = [&](double at, double len, float g) {
+    const int chord[3] = {0, minor ? 3 : 4, 7};
+    for (int c = 0; c < 3; ++c) {
+      const double hz = midiHz(60 + root + chord[c]);
+      for (int k = 0; k < int(len); ++k) {
+        const size_t i = size_t(at) + k;
+        if (i >= n) break;
+        const double env = std::min(1.0, k / (0.5 * rate)) * std::min(1.0, (len - k) / (0.3 * rate));
+        const double t = double(k) / rate;
+        L[i] += float(std::sin(2 * pi * hz * 1.003 * t) * env * g);
+        R[i] += float(std::sin(2 * pi * hz * 0.997 * t + 0.5) * env * g);
+      }
+    }
+  };
+
+  std::string truth = "{\"bpm\":" + std::to_string(bpm) + ",\"sample_rate\":" + std::to_string(rate) +
+                      ",\"first_downbeat_frame\":" + std::to_string(off) + ",\"frames_per_beat\":" + std::to_string(spb) +
+                      ",\"key\":\"" + std::to_string(root) + (minor ? "m" : "") + "\",\"sections\":[";
+  int bar = 0;
+  for (size_t si = 0; si < secs.size(); ++si) {
+    const auto& s = secs[si];
+    truth += std::string(si ? "," : "") + "{\"kind\":\"" + s.kind + "\",\"start_bar\":" + std::to_string(bar) + ",\"bars\":" + std::to_string(s.bars) + "}";
+    for (int b = 0; b < s.bars; ++b, ++bar) {
+      for (int beat = 0; beat < 4; ++beat) {
+        const double at = off + (bar * 4 + beat) * spb;  // absolute, no accumulation
+        const bool kick = s.kind != "breakdown";
+        const bool full = s.kind == "groove";
+        if (kick) addKick(at, 0.8f);
+        addHat(at + spb / 2, s.kind == "breakdown" ? 0.08f : 0.18f, (beat % 2) ? 0.3f : -0.3f);
+        if (full && (beat == 1 || beat == 3)) addClap(at, 0.25f);
+        if (full) {
+          for (int sx = 0; sx < 4; ++sx) {
+            if (sx == 0) continue;  // leave room for the kick
+            const int deg = ((bar + beat + sx) * 5 + seed) % 7;
+            addBass(at + sx * spb / 4, spb / 4 * 0.9, midiHz(bassRoot + sc[deg % 3 == 0 ? 0 : (deg % 2 ? 4 : 0)]), 0.35f);
+          }
+        }
+        if (full && beat == 0 && bar % 2 == 0) addHat(at, 0.25f, 0.0f);  // open accent on bar start
+      }
+      if (s.kind == "breakdown" && b % 4 == 0) addPad(off + bar * 4 * spb, 4 * 4 * spb, 0.12f);
+    }
+  }
+  truth += "]}";
+  std::vector<float> lr(n * 2);
+  float peak = 0;
+  for (size_t i = 0; i < n; ++i) { peak = std::max(peak, std::max(std::fabs(L[i]), std::fabs(R[i]))); }
+  const float norm = peak > 0 ? 0.89f / peak : 1.f;
+  for (size_t i = 0; i < n; ++i) { lr[i * 2] = L[i] * norm; lr[i * 2 + 1] = R[i] * norm; }
+  sm_pcm* p = sm_pcm_from_interleaved(lr.data(), n, uint32_t(rate));
+  const int rc = sm_pcm_write_wav(p, argv[1], 24);
+  sm_pcm_release(p);
+  if (rc != 0) { std::fprintf(stderr, "write failed\n"); return 1; }
+  FILE* f = std::fopen((std::string(argv[1]) + ".truth.json").c_str(), "wb");
+  if (f) { std::fputs(truth.c_str(), f); std::fclose(f); }
+  return 0;
+}
