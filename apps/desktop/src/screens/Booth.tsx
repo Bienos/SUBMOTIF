@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, errText, TransportCmd } from "../api";
 import { useApp, useTelemetry } from "../ctx";
 import { HwDefs } from "../components/hardware/Hw";
@@ -6,9 +6,17 @@ import { PlayerFace } from "../components/hardware/PlayerFace";
 import { MixerFace, MixerModel, MIXERS } from "../components/hardware/MixerFace";
 import { TurntableFace } from "../components/hardware/TurntableFace";
 
-type PlayerModel = "sm-p3k" | "sm-tt";
-const PLAYERS: { id: PlayerModel; name: string }[] = [{ id: "sm-p3k", name: "SM-P3K Media Player" }, { id: "sm-tt", name: "SM-TT Turntable" }];
-const MIXER_EQ: Record<MixerModel, number[]> = { "sm-a4": [0], "sm-c9": [2, 1], "sm-r4": [1] };  // first = default
+type PlayerModel = string;
+// Licensed replica skins exist only in builds made with SUBMOTIF_LICENSED_SKINS=1 (written licences required,
+// COMMERCIAL/LICENSED_SKINS.md). With the flag off these branches are constant-false and removed by the bundler.
+const LicCdj = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.CdjPlayer }))) : null;
+const LicDjm = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.DjmMixer }))) : null;
+const LicXone = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.XoneMixer }))) : null;
+const PLAYERS: { id: PlayerModel; name: string }[] = [{ id: "sm-p3k", name: "SM-P3K Media Player" }, { id: "sm-tt", name: "SM-TT Turntable" },
+  ...(__LICENSED_SKINS__ ? [{ id: "lic-cdj3000x", name: "CDJ-3000X (licensed skin)" }] : [])];
+const MIXER_LIST: { id: string; name: string; summary?: string }[] = [...MIXERS,
+  ...(__LICENSED_SKINS__ ? [{ id: "lic-djma9", name: "DJM-A9 (licensed skin)" }, { id: "lic-xone96", name: "XONE:96 (licensed skin)" }] : [])];
+const MIXER_EQ: Record<string, number[]> = { "sm-a4": [0], "sm-c9": [2, 1], "sm-r4": [1], "lic-djma9": [2, 1], "lic-xone96": [0] };  // first = default
 
 /** Hardware-style rig: two or four media players and a 2/4-channel mixer. Every control maps to the host
  *  control registry or deck transport (shared with MIDI); generic SUBMOTIF design, no manufacturer replica. */
@@ -43,8 +51,8 @@ export default function Booth() {
   const profileId = t?.controls?.["eq_profile:0"] ?? 0;
   const profile = info?.eq_profiles.find((p) => p.id === profileId) ?? info?.eq_profiles[0] ?? { id: 0, name: "", summary: "", bands: [] };
   const colors = ["var(--deck-a)", "var(--deck-b)", "var(--deck-c)", "var(--deck-d)"];
-  const [mixerModel, setMixerModel] = useState<MixerModel>(() => (localStorage.getItem("booth.mixer") as MixerModel) || "sm-a4");
-  const [playerModel, setPlayerModel] = useState<PlayerModel>(() => (localStorage.getItem("booth.player") as PlayerModel) || "sm-p3k");
+  const [mixerModel, setMixerModel] = useState<string>(() => { const m = localStorage.getItem("booth.mixer") ?? ""; return MIXER_LIST.some((x) => x.id === m) ? m : "sm-a4"; });
+  const [playerModel, setPlayerModel] = useState<PlayerModel>(() => { const m = localStorage.getItem("booth.player") ?? ""; return PLAYERS.some((x) => x.id === m) ? m : "sm-p3k"; });
   // each model has its own EQ topology; the engine only switches it while every deck is stopped
   const eqOk = MIXER_EQ[mixerModel].includes(profileId);
   const anyPlaying = decks.some((d) => d?.playing);
@@ -52,14 +60,34 @@ export default function Booth() {
     if (!t || eqOk || anyPlaying) return;
     api.setControl("eq_profile", 0, MIXER_EQ[mixerModel][0]).catch(() => {});
   }, [mixerModel, profileId, anyPlaying, !!t]);
-  const chooseMixer = (m: MixerModel) => {
+  const chooseMixer = (m: string) => {
     if (m === "sm-r4") for (let c = 0; c < 4; c++) set("xf_assign", c, 0);  // no crossfader on a rotary mixer
     setMixerModel(m); localStorage.setItem("booth.mixer", m);
   };
-  const mixer = <MixerFace model={mixerModel} n={nDecks} v={v} set={set} t={t} profile={profile} profiles={info?.eq_profiles ?? []} deckColors={colors} />;
-  const deck = (i: number, compact?: boolean) => playerModel === "sm-tt"
-    ? <TurntableFace n={i} d={decks[i]} tr={tr} color={colors[i]} compact={compact} />
+  const mixer = mixerModel === "lic-djma9" && LicDjm ? <Suspense fallback={null}><LicDjm n={nDecks} v={v} set={set} t={t} profile={profile} /></Suspense>
+    : mixerModel === "lic-xone96" && LicXone ? <Suspense fallback={null}><LicXone n={nDecks} v={v} set={set} t={t} profile={profile} /></Suspense>
+    : <MixerFace model={(MIXERS.some((m) => m.id === mixerModel) ? mixerModel : "sm-a4") as MixerModel} n={nDecks} v={v} set={set} t={t} profile={profile} profiles={info?.eq_profiles ?? []} deckColors={colors} />;
+  const deck = (i: number, compact?: boolean) => playerModel === "lic-cdj3000x" && LicCdj ? <Suspense fallback={null}><LicCdj n={i} d={decks[i]} tr={tr} color={colors[i]} /></Suspense>
+    : playerModel === "sm-tt" ? <TurntableFace n={i} d={decks[i]} tr={tr} color={colors[i]} compact={compact} />
     : <PlayerFace n={i} d={decks[i]} tr={tr} color={colors[i]} compact={compact} />;
+  // Each unit keeps its natural proportions; the whole rig scales to the window like a photo of a real booth
+  // (CSS zoom keeps pointer coordinates consistent for knobs, faders and jog wheels).
+  const wrapRef = useRef<HTMLDivElement>(null), rigRef = useRef<HTMLDivElement>(null), zoomRef = useRef(1);
+  const [rigZoom, setRigZoom] = useState(1);
+  useLayoutEffect(() => {
+    const fit = () => {
+      const w = wrapRef.current?.clientWidth ?? 0, rig = rigRef.current;
+      if (!w || !rig) return;
+      const natural = rig.getBoundingClientRect().width / zoomRef.current;
+      const z = Math.max(0.5, Math.min(1.25, w / Math.max(1, natural)));
+      if (Math.abs(z - zoomRef.current) > 0.005) { zoomRef.current = z; setRigZoom(z); }
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    if (wrapRef.current) ro.observe(wrapRef.current);
+    if (rigRef.current) ro.observe(rigRef.current);
+    return () => ro.disconnect();
+  }, [nDecks, mixerModel, playerModel]);
   return (
     <div className="booth-hw">
       <HwDefs />
@@ -70,9 +98,9 @@ export default function Booth() {
         <label className="text2 row" title="Player model">Players
           <select aria-label="Player model" value={playerModel} onChange={(e) => { const m = e.target.value as PlayerModel; setPlayerModel(m); localStorage.setItem("booth.player", m); }}>
             {PLAYERS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-        <label className="text2 row" title={MIXERS.find((m) => m.id === mixerModel)?.summary}>Mixer
-          <select aria-label="Mixer model" value={mixerModel} onChange={(e) => chooseMixer(e.target.value as MixerModel)}>
-            {MIXERS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
+        <label className="text2 row" title={MIXER_LIST.find((m) => m.id === mixerModel)?.summary}>Mixer
+          <select aria-label="Mixer model" value={mixerModel} onChange={(e) => chooseMixer(e.target.value)}>
+            {MIXER_LIST.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
         <div className="row" role="group" aria-label="Number of decks">
           {[2, 4].map((k) => <button key={k} className="btn small" aria-pressed={nDecks === k} onClick={() => {
             if (k === 2 && (decks[2]?.playing || decks[3]?.playing)) { notify("Pause decks 3 and 4 before hiding them", "warn"); return; }
@@ -83,15 +111,17 @@ export default function Booth() {
         <span className="muted">Keys: Q play/pause deck 1 · P deck 2 · Esc stop preview</span>
         <button className="btn danger" onClick={() => api.panicStop().catch(() => {})}>Stop all</button>
       </div>
-      {nDecks === 2 ? (
-        <div className="hw-rig two">{deck(0)}{mixer}{deck(1)}</div>
-      ) : (
-        <div className="hw-rig four">
-          <div className="stack">{deck(0, true)}{deck(2, true)}</div>
-          {mixer}
-          <div className="stack">{deck(1, true)}{deck(3, true)}</div>
-        </div>
-      )}
+      <div ref={wrapRef} className="hw-rig-wrap">
+        {nDecks === 2 ? (
+          <div ref={rigRef} className="hw-rig two" style={{ zoom: rigZoom } as React.CSSProperties}>{deck(0)}{mixer}{deck(1)}</div>
+        ) : (
+          <div ref={rigRef} className="hw-rig four" style={{ zoom: rigZoom } as React.CSSProperties}>
+            <div className="stack">{deck(0, true)}{deck(2, true)}</div>
+            {mixer}
+            <div className="stack">{deck(1, true)}{deck(3, true)}</div>
+          </div>
+        )}
+      </div>
       {t && (t.command_overflows! > 0 || t.late_commands! > 0 || t.over_deadline! > 0) &&
         <div className="notice warn" style={{ marginTop: 12 }}>Engine diagnostics: {t.command_overflows} queue overflows, {t.late_commands} late commands, {t.over_deadline} audio callbacks over deadline.</div>}
     </div>

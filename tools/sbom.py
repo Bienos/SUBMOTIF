@@ -170,6 +170,16 @@ def main():
                     fp = os.path.join(dp, fn)
                     if "experimental/" in open(fp, errors="replace").read(): leaks.append(os.path.relpath(fp, ROOT))
     leaks += [c["name"] for c in comps.values() if c["name"] in ("onnxruntime", "ort", "ort-sys", "onnxruntime-web", "onnxruntime-node")]
+    # Licensed replica skins of third-party products must never reach a release frontend without recorded
+    # licences (COMMERCIAL/LICENSED_SKINS.md): the built app bundle must not contain them or their names.
+    dist = os.path.join(APP, "dist", "assets")
+    if os.path.isdir(dist):
+        marks = ("CDJ-3000X", "DJM-A9", "XONE:96", "licensed skin")
+        for fn in os.listdir(dist):
+            if fn.startswith("licensed-"): leaks.append(f"apps/desktop/dist/assets/{fn} (licensed skin chunk)"); continue
+            txt = open(os.path.join(dist, fn), errors="replace").read()
+            for m in marks:
+                if m in txt: leaks.append(f"apps/desktop/dist/assets/{fn} contains '{m}'")
 
     # ---------------------------------------------------------------- classify + write
     rows, counts, blocked = [], {"allow": 0, "review": 0, "block": 0}, []

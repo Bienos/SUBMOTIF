@@ -11,7 +11,7 @@ Phases 00–09 done earlier (qualified local Linux beta, ADR-044…050). Phase 1
 | A1 | Analysis v2: groove, Bark spectra, recurrence, microtiming (analyser 0.2.0) | analyser fixtures 5/5 | real-music accuracy |
 | A2 | Masking, groove fit, tension, anticipation, novelty/development in estimates + planner (ADR-051) | models tests, 2 h soak | weights on real music |
 | A3 | 3–4 deck layering over solo spans + bridge layers across handovers (ADR-052, ADR-061) | multideck.rs renders | listening |
-| A4 | Generic EQ profiles (ADR-053); hardware-style players + mixer, selectable models, engine scratch/reverse/slip/colour filter, hot cue pads, manual loops (ADR-062, ADR-063) | engine 28/28, smoke 46/46 | hardware feel, MIDI jog |
+| A4 | Generic EQ profiles (ADR-053); hardware-style players + mixer, selectable models, engine scratch/reverse/slip/colour filter, hot cue pads, manual loops (ADR-062, ADR-063) | engine 29/29, smoke 46/46; licensed replica skins flag-gated (ADR-064) | hardware feel, MIDI jog |
 | A5 | Learned preferences, Bradley–Terry, hold-out gated (ADR-054) | learning tests | real users |
 | A6 | Capability registry, MusicBrainz identity, discovery modes, store links (ADR-055) | unit + opt-in live test | other providers need agreements |
 | A7 | Research-only Spleeter 4-stem separation in `experimental/`, SBOM release-exclusion guard; stems as layer-only derived assets in `research-stems` builds (ADR-056, ADR-060) | reconstruction −299.8 dB, stems sensible on fixtures | quality on real music; counsel review |
@@ -22,7 +22,7 @@ Phases 00–09 done earlier (qualified local Linux beta, ADR-044…050). Phase 1
 ## How to verify (commands used this session)
 ```bash
 cmake -S engine -B engine/build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build engine/build
-engine/build/engine_tests                                  # 28/28
+engine/build/engine_tests                                  # 29/29
 python3 -I engine/tests/analyzer_fixtures.py engine/build  # 5/5
 cd host && cargo test -q --lib                             # 24
 cargo test -q --test multideck --test set_maker --test security --test live --test library_analysis
@@ -35,7 +35,7 @@ cargo test -q --features research-stems --test stems      # research build: stem
 ## Next exact actions
 1. Re-run `.github/workflows/cross-platform.yml` (Actions → cross-platform → Run workflow): Linux and macOS
    passed; Windows failed on file replacement, fixed in a5e96b1 — confirm on the next run (ADR-059).
-2. Owner/external: hardware qualification, macOS signing, counsel review (incl. Spleeter weights),
+2. Owner/external: licences for the replica skins (COMMERCIAL/LICENSED_SKINS.md); hardware qualification, macOS signing, counsel review (incl. Spleeter weights),
    provider agreements listed in ADR-055, listening/user studies — see COMMERCIAL/RELEASE_READINESS.md.
 3. Feasible software next: MIDI jog → scratch binding; grid inheritance for stems from their source (stems are sample-aligned);
    layer "partners" (two layers sharing a phrase); a breakdown-handover lesson.
