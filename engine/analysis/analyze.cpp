@@ -22,7 +22,7 @@
 
 using namespace sm;
 
-static const char* kVersion = "submotif-analyze 0.1.0";
+static const char* kVersion = "submotif-analyze 0.2.0";
 static const char* kConfig = "analysis-config-1";  // bump when any algorithm/threshold changes
 
 // ------------------------------------------------------------------ JSON
@@ -183,7 +183,12 @@ struct Frames {  // STFT-rate data (hop ~10 ms)
   std::vector<std::array<double, 4>> band;        // power per band
   std::vector<std::array<float, 12>> chroma;
   std::vector<double> centroid, flatness;
+  std::vector<std::array<float, 24>> bark;        // power per critical band (Zwicker Bark scale)
 };
+
+// Critical-band edges (Hz), Zwicker & Terhardt; 24 bands from 20 Hz to 15.5 kHz.
+static const double kBarkEdges[25] = {20, 100, 200, 300, 400, 510, 630, 770, 920, 1080, 1270, 1480, 1720, 2000, 2320,
+                                      2700, 3150, 3700, 4400, 5300, 6400, 7700, 9500, 12000, 15500};
 
 static Frames stft(const PcmBuffer& p) {
   Frames F;
@@ -210,6 +215,12 @@ static Frames stft(const PcmBuffer& p) {
   }
   F.flux.assign(F.n, 0); F.fluxLow.assign(F.n, 0); F.fluxHigh.assign(F.n, 0);
   F.band.assign(F.n, {0, 0, 0, 0}); F.chroma.assign(F.n, {}); F.centroid.assign(F.n, 0); F.flatness.assign(F.n, 0);
+  F.bark.assign(F.n, {});
+  std::vector<int> barkOf(N / 2, -1);
+  for (size_t k = 1; k < N / 2; ++k) {
+    const double f = k * binHz;
+    for (int z = 0; z < 24; ++z) if (f >= kBarkEdges[z] && f < kBarkEdges[z + 1]) { barkOf[k] = z; break; }
+  }
   for (size_t t = 0; t < F.n; ++t) {
     const int64_t center = int64_t(t * F.hop);
     for (size_t i = 0; i < N; ++i) {
@@ -228,6 +239,7 @@ static Frames stft(const PcmBuffer& p) {
       const double pw = double(mag) * mag;
       const int b = bandOf(k);
       if (b >= 0) F.band[t][b] += pw;
+      if (barkOf[k] >= 0) F.bark[t][size_t(barkOf[k])] += float(pw);
       logm[k] = std::log1p(100.f * mag);
       const float d = std::max(0.f, logm[k] - prevLog[k]);
       if (b >= 0) { fl += d; ++nAll; }
@@ -739,6 +751,122 @@ int main(int argc, char** argv) {
     for (size_t b = 0; b < nbar; ++b) ph[b % 8] += nov[b];
     phraseOffsetBars = int(std::max_element(ph.begin(), ph.end()) - ph.begin());
   }
+  // ---- groove (SPECIFICATIONS/GROOVE_INTELLIGENCE.md): 16-step accents per bar (low / high band),
+  // syncopation proxy, onset density, microtiming, critical-band spectra and bar recurrence.
+  // Activity proxies from onset envelopes, not identified instruments.
+  std::vector<std::array<float, 16>> accL(nbar), accH(nbar);
+  std::vector<double> syncop(nbar, 0.0), dens(nbar, 0.0);
+  std::vector<std::array<float, 24>> barBark(nbar);
+  std::vector<double> mtEven, mtOdd, mtLowRef;  // high-band offsets; low-band quarter offsets = analysis-bias reference
+  {
+    const std::vector<double> nL = normalizeOnset(F.fluxLow, size_t(F.fps)), nH = normalizeOnset(F.fluxHigh, size_t(F.fps));
+    auto pct = [](std::vector<double> v, double q) { if (v.empty()) return 1.0; std::sort(v.begin(), v.end()); return std::max(1e-9, v[size_t(q * (v.size() - 1))]); };
+    const double refL = pct(nL, 0.995), refH = pct(nH, 0.995);
+    static const int w[16] = {0, -4, -3, -4, -2, -4, -3, -4, -1, -4, -3, -4, -2, -4, -3, -4};  // metrical weights (4/4, 16ths)
+    const int win = std::max(1, int(std::lround(0.020 * F.fps)));       // ±20 ms accent window
+    const int mwin = std::max(2, int(std::lround(0.040 * F.fps)));      // ±40 ms microtiming search
+    for (size_t b = 0; b < nbar; ++b) {
+      const double a = barStart[b], len = (b + 1 < nbar ? barStart[b + 1] : barStart[b] + 4 * G.period) - a;
+      int events = 0;
+      std::array<bool, 16> on{};
+      for (int st = 0; st < 16; ++st) {
+        const double tf = (a + len * st / 16.0) / double(F.hop);
+        const long c = std::lround(tf);
+        double mL = 0, mH = 0; long arg = c, argL = c; double best = -1, bestL = -1;
+        for (long f = c - mwin; f <= c + mwin; ++f) {
+          if (f < 0 || f >= long(F.n)) continue;
+          if (std::labs(f - c) <= win) { mL = std::max(mL, nL[size_t(f)]); mH = std::max(mH, nH[size_t(f)]); }
+          if (nH[size_t(f)] > best) { best = nH[size_t(f)]; arg = f; }
+          if (nL[size_t(f)] > bestL) { bestL = nL[size_t(f)]; argL = f; }
+        }
+        if (st % 4 == 0 && bestL > 0.3 * refL) mtLowRef.push_back((double(argL) - tf) * 1000.0 / F.fps);
+        accL[b][size_t(st)] = float(std::clamp(mL / refL, 0.0, 1.0));
+        accH[b][size_t(st)] = float(std::clamp(mH / refH, 0.0, 1.0));
+        on[size_t(st)] = accL[b][size_t(st)] > 0.3f || accH[b][size_t(st)] > 0.3f;
+        events += on[size_t(st)];
+        if (best > 0.3 * refH) {
+          const double ms = (double(arg) - tf) * 1000.0 / F.fps;
+          (st % 2 ? mtOdd : mtEven).push_back(ms);
+        }
+      }
+      dens[b] = events / 4.0;
+      // syncopation (Longuet-Higgins & Lee style): an event followed by silence on a stronger position
+      double sy = 0;
+      for (int st = 0; st < 16; ++st) {
+        if (!on[size_t(st)]) continue;
+        for (int r = st + 1; r < 16; ++r) if (w[r] > w[st]) { if (!on[size_t(r)]) sy += w[r] - w[st]; break; }
+      }
+      syncop[b] = sy / 16.0;
+      // critical-band spectrum of the bar (dB)
+      std::array<double, 24> acc{};
+      size_t cnt = 0;
+      for (size_t t = frameIdx(a); t < frameIdx(a + len) && t < F.n; ++t, ++cnt) for (int z = 0; z < 24; ++z) acc[size_t(z)] += F.bark[t][size_t(z)];
+      for (int z = 0; z < 24; ++z) barBark[b][size_t(z)] = float(db(acc[size_t(z)] / double(std::max<size_t>(cnt, 1)) + 1e-12));
+    }
+  }
+  // track summary over kick bars (the groove proper); all bars if none
+  std::array<double, 16> patL{}, patH{};
+  double meanSync = 0, densL = 0, densH = 0, mtMean = NAN, mtSd = NAN, swingMs = NAN;
+  std::array<double, 5> recurrence{};
+  const int lags[5] = {1, 2, 4, 8, 16};
+  {
+    std::vector<size_t> use;
+    for (size_t b = 0; b < nbar; ++b) if (bars[b].kickOn) use.push_back(b);
+    if (use.empty()) for (size_t b = 0; b < nbar; ++b) use.push_back(b);
+    for (int st = 0; st < 16 && !use.empty(); ++st) {
+      std::vector<double> vl, vh;
+      for (size_t b : use) { vl.push_back(accL[b][size_t(st)]); vh.push_back(accH[b][size_t(st)]); }
+      std::nth_element(vl.begin(), vl.begin() + vl.size() / 2, vl.end()); patL[size_t(st)] = vl[vl.size() / 2];
+      std::nth_element(vh.begin(), vh.begin() + vh.size() / 2, vh.end()); patH[size_t(st)] = vh[vh.size() / 2];
+    }
+    // summary patterns are relative accent shapes (strongest step = 1)
+    for (auto* pat : {&patL, &patH}) {
+      const double mx = *std::max_element(pat->begin(), pat->end());
+      if (mx > 1e-9) for (double& x : *pat) x /= mx;
+    }
+    for (size_t b : use) {
+      meanSync += syncop[b];
+      for (int st = 0; st < 16; ++st) { densL += accL[b][size_t(st)] > 0.3f; densH += accH[b][size_t(st)] > 0.3f; }
+    }
+    if (!use.empty()) { meanSync /= use.size(); densL /= 4.0 * use.size(); densH /= 4.0 * use.size(); }
+    // remove the analysis-window onset bias, measured identically on the low-band (kick) quarters
+    if (mtLowRef.size() >= 8) {
+      std::nth_element(mtLowRef.begin(), mtLowRef.begin() + mtLowRef.size() / 2, mtLowRef.end());
+      const double ref = mtLowRef[mtLowRef.size() / 2];
+      for (double& x : mtEven) x -= ref;
+      for (double& x : mtOdd) x -= ref;
+    }
+    std::vector<double> all(mtEven); all.insert(all.end(), mtOdd.begin(), mtOdd.end());
+    if (all.size() >= 8) {
+      double m = 0; for (double x : all) m += x; m /= all.size();
+      double v = 0; for (double x : all) v += (x - m) * (x - m);
+      mtMean = m; mtSd = std::sqrt(v / all.size());
+      if (mtOdd.size() >= 4 && mtEven.size() >= 4) {
+        double mo = 0, me = 0; for (double x : mtOdd) mo += x; for (double x : mtEven) me += x;
+        swingMs = mo / mtOdd.size() - me / mtEven.size();
+      }
+    }
+    // recurrence: mean cosine similarity of bar descriptors (accents + z-scored Bark spectrum) at lag L
+    std::vector<std::vector<double>> desc(nbar);
+    std::array<double, 24> zm{}, zs{};
+    for (size_t b = 0; b < nbar; ++b) for (int z = 0; z < 24; ++z) zm[size_t(z)] += barBark[b][size_t(z)];
+    for (int z = 0; z < 24; ++z) zm[size_t(z)] /= std::max<size_t>(nbar, 1);
+    for (size_t b = 0; b < nbar; ++b) for (int z = 0; z < 24; ++z) zs[size_t(z)] += std::pow(barBark[b][size_t(z)] - zm[size_t(z)], 2);
+    for (int z = 0; z < 24; ++z) zs[size_t(z)] = std::sqrt(zs[size_t(z)] / std::max<size_t>(nbar, 1)) + 1e-6;
+    for (size_t b = 0; b < nbar; ++b) {
+      for (int st = 0; st < 16; ++st) { desc[b].push_back(accL[b][size_t(st)]); desc[b].push_back(accH[b][size_t(st)]); }
+      for (int z = 0; z < 24; ++z) desc[b].push_back(0.25 * (barBark[b][size_t(z)] - zm[size_t(z)]) / zs[size_t(z)]);
+    }
+    auto cosv = [](const std::vector<double>& x, const std::vector<double>& y) {
+      double d = 0, a = 0, c = 0; for (size_t i = 0; i < x.size(); ++i) { d += x[i] * y[i]; a += x[i] * x[i]; c += y[i] * y[i]; }
+      return (a > 1e-12 && c > 1e-12) ? d / std::sqrt(a * c) : 0.0; };
+    for (int li = 0; li < 5; ++li) {
+      double sum = 0; size_t n = 0;
+      for (size_t b = 0; b + size_t(lags[li]) < nbar; ++b) { sum += cosv(desc[b], desc[b + size_t(lags[li])]); ++n; }
+      recurrence[size_t(li)] = n ? sum / n : NAN;
+    }
+  }
+
   // structure segmentation: novelty peaks snapped to phrase grid, min 8 bars apart
   std::vector<size_t> bounds = {0};
   if (nbar >= 16) {
@@ -845,7 +973,30 @@ int main(int argc, char** argv) {
     J.arr("mid_db", md, "%.2f"); J.arr("high_db", hi, "%.2f"); J.arr("kick_prominence", kk, "%.3f");
     J.arr("hat_activity", hh, "%.3f"); J.arr("side_to_mid_db", sd, "%.2f"); J.arr("centroid_hz", ce, "%.0f");
     J.arr("novelty", nv, "%.3f"); J.arr("kick_on", ko, "%.0f");
+    J.arr("syncopation", syncop, "%.3f"); J.arr("onsets_per_beat", dens, "%.2f");
+    auto rows = [&](const char* k, auto& m) {
+      J.key(k); J.open('[');
+      for (auto& row : m) { J.sep(); J.open('['); for (auto x : row) J.num(double(x), "%.2f"); J.close(']'); }
+      J.close(']');
+    };
+    rows("accent_low", accL); rows("accent_high", accH);
+    J.key("bark_db"); J.open('[');
+    for (auto& row : barBark) { J.sep(); J.open('['); for (auto x : row) J.num(double(x), "%.1f"); J.close(']'); }
+    J.close(']');
   }
+  J.close('}');
+
+  // ---- groove summary
+  J.key("groove"); J.open('{');
+  J.kv("method", "onset-envelope accents on a 16-step bar grid (low <150 Hz / high >3 kHz), Longuet-Higgins-style syncopation, Bark-band recurrence; activity proxies; microtiming resolution about ±5 ms (10 ms hop), bias-corrected against low-band onsets");
+  J.arr("low_pattern", std::vector<double>(patL.begin(), patL.end()), "%.2f");
+  J.arr("high_pattern", std::vector<double>(patH.begin(), patH.end()), "%.2f");
+  J.kv("syncopation", meanSync, "%.3f");
+  J.kv("low_onsets_per_beat", densL, "%.2f"); J.kv("high_onsets_per_beat", densH, "%.2f");
+  J.kv("microtiming_mean_ms", mtMean, "%.2f"); J.kv("microtiming_sd_ms", mtSd, "%.2f"); J.kv("swing_ms", swingMs, "%.2f");
+  J.arr("recurrence_lags_bars", std::vector<int>(lags, lags + 5), "%.0f");
+  J.arr("recurrence", std::vector<double>(recurrence.begin(), recurrence.end()), "%.3f");
+  J.arr("bark_edges_hz", std::vector<double>(kBarkEdges, kBarkEdges + 25), "%.0f");
   J.close('}');
 
   // ---- structure

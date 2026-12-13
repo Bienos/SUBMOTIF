@@ -16,6 +16,19 @@ use std::time::{Duration, Instant};
 const MAX_STDOUT: usize = 96 << 20;
 const ROLES: &[&str] = &["entry", "exit", "bass_exchange", "percussion_entry", "motif", "bridge", "release", "emergency", "loop_in", "loop_out", "hotcue", "user"];
 
+/// Version string the bundled analyser reports; analyses by other versions are re-run in the background.
+pub const ANALYZER_VERSION: &str = "submotif-analyze 0.2.0";
+
+/// Ready tracks whose current analysis came from a different analyser version (e.g. before groove/Bark
+/// features existed). Re-analysis keeps user-verified grids and user cues.
+pub fn outdated_analyses(db: &Db) -> Result<Vec<String>> {
+    let mut st = db.conn.prepare(
+        "SELECT a.id FROM assets a JOIN asset_heads h ON h.asset_id=a.id JOIN analysis_revisions r ON r.id=h.current_analysis_id
+         WHERE a.status='ready' AND r.analyzer <> ?1")?;
+    let v = st.query_map([ANALYZER_VERSION], |r| r.get(0))?.flatten().collect();
+    Ok(v)
+}
+
 pub fn analyzer_path() -> PathBuf {
     if let Ok(p) = std::env::var("SUBMOTIF_ANALYZER") { return PathBuf::from(p); }
     if let Ok(exe) = std::env::current_exe() {

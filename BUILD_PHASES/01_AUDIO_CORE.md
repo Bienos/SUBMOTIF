@@ -1,6 +1,6 @@
 # Phase 01 — Native audio core and transport
 
-Use this file as the implementation prompt in Claude Code after the user authorises development. Read root CLAUDE.md, STATUS.md, MASTER_SPEC.md and DEFINITION_OF_DONE.md first. Do not treat this research kit as already implemented.
+Use this file as the implementation prompt in Claude Code. Development principles in CLAUDE.md take precedence. Read root CLAUDE.md, STATUS.md, MASTER_SPEC.md and DEFINITION_OF_DONE.md first. Do not treat this research kit as already implemented.
 
 ## Objective and dependencies
 Native audio core and transport. Dependency: 00 selected stack or documented fallback. Inspect existing repository and actual prior results; if dependency incomplete, finish the necessary slice or report blocked rather than inventing completion.
@@ -14,7 +14,7 @@ Use one canonical application, shared DSP and immutable revision contracts. Pref
 
 ## Acceptance and tests
 AE02/04/05/06/09/10/14 where applicable; exact synthetic timing, no callback allocations/locks, same-plan preview/offline comparison; hardware evidence separately.
-Run focused relevant tests and integration smoke; capture exact commands, outputs and environment. Mark hardware/licensing/listening tests NOT RUN or BLOCKED if unavailable. Do not fabricate pass. Fix critical failures before advancing dependent work.
+Run focused relevant tests and integration smoke; capture exact commands, outputs and environment. Mark hardware/licensing/listening tests NOT RUN if unavailable and keep implementing (record the feature as implemented, not fully verified). Do not fabricate results. Fix critical failures before advancing dependent work.
 
 ## Deliverables
 Working native/headless audio, tests and actual results.

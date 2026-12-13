@@ -1,14 +1,34 @@
-# Build order — Claude Code
-Phase 00 qualification and repo scaffold (no UI polish). 01 native audio/transport and test renderer. 02 functional equipment/cue and controls. 03 library, persistence and analysis worker/grid. 04 passage/groove/cues and retrieval. 05 transition recipes and audio audition. 06 Set Maker constrained search and journey/repair. 07 integrated UX, project/export and education. 08 reliability, professional decks/keylock/MIDI and preferences. 09 commercial/security/release. 10 advanced optional expansion. Use BUILD_PHASES files sequentially; parallelise only independent tasks after contracts stable. Every phase records evidence and blockers. External integrations and experimental neuroscience never prerequisites for local MVP. Physical calibration and listening studies can continue alongside development, but claims remain limited.
+# Roadmap — SUBMOTIF (canonical application)
+Phases 00–09 delivered as vertical slices (see STATUS.md). Owner instruction 13 Dec 2026 (CLAUDE.md): implement
+all feasible advanced functionality sequentially; external verification gaps are documented, not blocking.
 
-## Progress (13 Dec 2026, branch `claude/serene-wright-27agbu`)
-| Phase | State |
-|---|---|
-| 00 | done on Linux (ADR-044); macOS/hardware blocked |
-| 01–02 | done offline/null device; real device latency/hotplug blocked |
-| 03–04 | done (slice) |
-| 05–06 | done (slice) |
-| 07 | done (slice) — see `VALIDATION/RESULTS/PHASE07.md` |
-| 08 | done (slices): keylock, gain staging + overlap headroom, MIDI, 4 decks, portable projects, restore, 2 h soak, taste profile; hardware items blocked |
-| 09 | qualified local beta on Linux (`VALIDATION/RESULTS/PHASE09.md`); RC blocked on Mac signing, hardware, legal, WCAG |
-| 10 | optional, not started |
+## Repository review against the updated instructions (13 Dec 2026)
+| Area | Present | Missing / incomplete |
+|---|---|---|
+| Analysis features | grid, key, loudness, 4-band bar levels, kick/hat proxies, novelty, structure, cues, passages | groove profile (16-step accent patterns, syncopation, microtiming/swing, onset density), critical-band (Bark) spectra for masking, bar recurrence |
+| Musical models | heuristic transition families (timing, bass, tonal, stretch, energy, structure); energy corridor | psychoacoustic masking, frequency compatibility per critical band, groove compatibility, tension/release, anticipation, recurrence/familiarity/novelty across the set, long-form development metrics |
+| Multideck | engine + Booth run 4 decks; schedule validator supports N decks | Set Maker never plans a third deck; no layering recipe, no layer selection |
+| Preferences | explicit profile, observations logged | learned ranking from comparisons (Bradley–Terry), pairwise comparison UI, evaluation |
+| Discovery / catalogue | local retrieval, similar tracks | provider capability registry, MusicBrainz (CC0) metadata, permitted provider adapters + outstanding-permission list, role/complement/novelty discovery |
+| Source separation | none | research-only stems (excluded from release build), commercial alternatives assessment |
+| Mixer profiles | one generic isolator profile | additional generic profiles (classic 3-band, rotary 3-band, filter/crossfader variants) |
+| Education | static Learn page | interactive lessons with audible examples from the user's library |
+| Design / UX | functional screens | set-level journey view (tension/novelty/energy curves), explanations from models, onboarding polish |
+| Cross-platform | Linux build verified | CI workflows for macOS/Windows builds, engine portability checks |
+
+## Order (dependency-driven)
+1. **A1 Analysis v2** — groove, Bark spectra, recurrence (analyser schema additive; re-analysis of old tracks).
+2. **A2 Musical models** — masking/frequency compatibility, groove compatibility, tension/release, anticipation,
+   recurrence/familiarity/novelty, long-form development; integrated into transition estimates and planner;
+   explanations in UI.
+3. **A3 Multideck composition + intelligent layering** — 3/4-deck layer recipe chosen by complementarity and
+   masking; planner adds layers; rendered measurement; Set timeline shows layers.
+4. **A4 Mixer profiles** — generic profiles in the engine (per project / Booth).
+5. **A5 Learned preferences** — pairwise comparisons, Bradley–Terry with hold-out evaluation, bounded influence.
+6. **A6 Discovery & catalogue** — capability registry, MusicBrainz enrichment, discovery modes, provider adapters
+   prepared with outstanding permissions listed.
+7. **A7 Source separation (research build)** — feature-flagged, excluded from release builds.
+8. **A8 Education**, **A9 Design/UX**, **A10 Cross-platform CI**.
+
+Commercial release gates (signing, hardware, legal, WCAG) stay in COMMERCIAL/RELEASE_READINESS.md and do not
+block this work.

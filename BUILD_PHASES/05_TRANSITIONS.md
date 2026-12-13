@@ -1,6 +1,6 @@
 # Phase 05 — Equipment-aware recipe generation and actual previews
 
-Use this file as the implementation prompt in Claude Code after the user authorises development. Read root CLAUDE.md, STATUS.md, MASTER_SPEC.md and DEFINITION_OF_DONE.md first. Do not treat this research kit as already implemented.
+Use this file as the implementation prompt in Claude Code. Development principles in CLAUDE.md take precedence. Read root CLAUDE.md, STATUS.md, MASTER_SPEC.md and DEFINITION_OF_DONE.md first. Do not treat this research kit as already implemented.
 
 ## Objective and dependencies
 Equipment-aware recipe generation and actual previews. Dependency: 02 and 04. Inspect existing repository and actual prior results; if dependency incomplete, finish the necessary slice or report blocked rather than inventing completion.
@@ -14,7 +14,7 @@ Use one canonical application, shared DSP and immutable revision contracts. Pref
 
 ## Acceptance and tests
 SM01/03/04/10/11/12, AE09 and cue independence; test phase, clipping, stateful pre-roll, invalid filter resources, authorised audible examples.
-Run focused relevant tests and integration smoke; capture exact commands, outputs and environment. Mark hardware/licensing/listening tests NOT RUN or BLOCKED if unavailable. Do not fabricate pass. Fix critical failures before advancing dependent work.
+Run focused relevant tests and integration smoke; capture exact commands, outputs and environment. Mark hardware/licensing/listening tests NOT RUN if unavailable and keep implementing (record the feature as implemented, not fully verified). Do not fabricate results. Fix critical failures before advancing dependent work.
 
 ## Deliverables
 Editable recipe library and actual rendered preview.

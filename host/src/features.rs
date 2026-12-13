@@ -22,6 +22,32 @@ pub struct Passage {
 pub struct Bars {
     pub start_frame: Vec<f64>, pub rms_db: Vec<f64>, pub low_db: Vec<f64>, pub lowmid_db: Vec<f64>, pub mid_db: Vec<f64>,
     pub high_db: Vec<f64>, pub hat_activity: Vec<f64>, pub kick_on: Vec<bool>, pub centroid_hz: Vec<f64>,
+    /// Analysis v2 (empty for older analyses): 16-step accents (0..1), syncopation, onsets/beat, Bark dB.
+    pub accent_low: Vec<[f32; 16]>, pub accent_high: Vec<[f32; 16]>, pub syncopation: Vec<f64>, pub onsets_per_beat: Vec<f64>,
+    pub bark_db: Vec<[f32; 24]>, pub novelty: Vec<f64>,
+}
+
+/// Track-level groove summary (analysis v2); activity proxies, not instrument identification.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Groove {
+    pub low_pattern: [f64; 16], pub high_pattern: [f64; 16], pub syncopation: f64,
+    pub low_onsets_per_beat: f64, pub high_onsets_per_beat: f64,
+    pub microtiming_sd_ms: Option<f64>, pub swing_ms: Option<f64>,
+    /// mean bar-to-bar similarity at lags 1, 2, 4, 8, 16 bars
+    pub recurrence: [f64; 5],
+}
+
+fn rows<const N: usize>(v: &Value) -> Vec<[f32; N]> {
+    v.as_array().map(|a| a.iter().map(|r| {
+        let mut out = [0f32; N];
+        if let Some(x) = r.as_array() { for (i, e) in x.iter().take(N).enumerate() { out[i] = e.as_f64().unwrap_or(0.0) as f32; } }
+        out
+    }).collect()).unwrap_or_default()
+}
+fn fixed<const N: usize>(v: &Value) -> [f64; N] {
+    let mut out = [0f64; N];
+    if let Some(x) = v.as_array() { for (i, e) in x.iter().take(N).enumerate() { out[i] = e.as_f64().unwrap_or(f64::NAN); } }
+    out
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -53,6 +79,8 @@ pub struct TrackModel {
     pub stereo_correlation: Option<f64>,
     #[serde(skip)]
     pub bars: Bars,
+    /// None for tracks analysed before analysis v2 (re-analysis fills it).
+    pub groove: Option<Groove>,
     pub segments: Vec<Segment>,
     pub cues: Vec<CuePoint>,
     pub passages: Vec<Passage>,
@@ -69,7 +97,18 @@ impl TrackModel {
             lowmid_db: arr_f(&b["lowmid_db"]), mid_db: arr_f(&b["mid_db"]), high_db: arr_f(&b["high_db"]),
             hat_activity: arr_f(&b["hat_activity"]), centroid_hz: arr_f(&b["centroid_hz"]),
             kick_on: b["kick_on"].as_array().map(|a| a.iter().map(|x| x.as_i64() == Some(1)).collect()).unwrap_or_default(),
+            accent_low: rows::<16>(&b["accent_low"]), accent_high: rows::<16>(&b["accent_high"]),
+            syncopation: arr_f(&b["syncopation"]), onsets_per_beat: arr_f(&b["onsets_per_beat"]),
+            bark_db: rows::<24>(&b["bark_db"]), novelty: arr_f(&b["novelty"]),
         };
+        let gv = &s["groove"];
+        let groove = gv.is_object().then(|| Groove {
+            low_pattern: fixed::<16>(&gv["low_pattern"]), high_pattern: fixed::<16>(&gv["high_pattern"]),
+            syncopation: gv["syncopation"].as_f64().unwrap_or(0.0),
+            low_onsets_per_beat: gv["low_onsets_per_beat"].as_f64().unwrap_or(0.0), high_onsets_per_beat: gv["high_onsets_per_beat"].as_f64().unwrap_or(0.0),
+            microtiming_sd_ms: gv["microtiming_sd_ms"].as_f64(), swing_ms: gv["swing_ms"].as_f64(),
+            recurrence: fixed::<5>(&gv["recurrence"]),
+        });
         let segments = s["structure"]["segments"].as_array().into_iter().flatten().map(|g| Segment {
             start_bar: g["start_bar"].as_i64().unwrap_or(0), end_bar: g["end_bar"].as_i64().unwrap_or(0),
             label: g["label"].as_str().unwrap_or("").into(), energy_db: g["energy_db"].as_f64().unwrap_or(f64::NAN),
@@ -96,7 +135,7 @@ impl TrackModel {
             key_confidence: s["key"]["confidence"].as_f64(), lufs: s["loudness"]["integrated_lufs"].as_f64(), true_peak_dbtp: s["loudness"]["true_peak_dbtp"].as_f64(),
             lra: s["loudness"]["lra_lu"].as_f64(), centroid_hz: s["spectral"]["centroid_hz"].as_f64(),
             low_share: s["spectral"]["low_share"].as_f64(), stereo_correlation: s["stereo"]["correlation"].as_f64(),
-            bars, segments, cues, passages,
+            bars, groove, segments, cues, passages,
         }
     }
 

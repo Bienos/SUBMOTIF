@@ -30,6 +30,12 @@ with tempfile.TemporaryDirectory() as d:
             "structure": segs == want,
             "key_root": a["key"]["name"].rstrip("m") == root,
             "confidence>0.6": g["confidence"] > 0.6,
+            # groove: fixtures are four-on-the-floor kicks with off-beat hats, quantised
+            "groove_kick_quarters": min(a["groove"]["low_pattern"][i] for i in (0, 4, 8, 12)) > 2 * max(a["groove"]["low_pattern"][i] for i in (2, 6, 10, 14)),
+            "groove_offbeat_hats": min(a["groove"]["high_pattern"][i] for i in (2, 6, 10, 14)) > 1.3 * max(a["groove"]["high_pattern"][i] for i in (1, 3, 5, 7, 9, 11, 13, 15)),
+            "groove_recurrence_1bar>0.7": a["groove"]["recurrence"][0] > 0.7,
+            "microtiming<6ms": abs(a["groove"]["microtiming_mean_ms"]) < 6.0,
+            "bark_24": len(a["bars"]["bark_db"][0]) == 24,
         }
         ok = all(checks.values())
         fails += not ok

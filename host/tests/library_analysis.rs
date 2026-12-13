@@ -71,6 +71,17 @@ fn import_analyse_correct() {
     assert_eq!(g3.status, "user_verified");
     assert!((g3.first_beat_frame.unwrap() - g2.first_beat_frame.unwrap()).abs() < 1e-3);
     drop(d);
+    // analysis v2: the bundled analyser version matches the host constant, so nothing is outdated
+    { let d = db.lock().unwrap();
+      assert!(analysis::outdated_analyses(&d).unwrap().is_empty(), "fresh analyses are current");
+      d.conn.execute("UPDATE analysis_revisions SET analyzer='submotif-analyze 0.1.0'", []).unwrap();
+      assert_eq!(analysis::outdated_analyses(&d).unwrap().len(), 1, "old analyses are found for re-analysis");
+      let m = submotif_host::features::TrackModel::load_all_ready(&d).unwrap();
+      let gr = m[0].groove.as_ref().expect("groove parsed");
+      assert!(gr.recurrence.iter().cloned().fold(0.0, f64::max) > 0.8 && m[0].bars.bark_db.len() == m[0].bars.start_frame.len());
+    }
+    analysis::analyze_asset(&db, &id, None).unwrap();
+    assert!(analysis::outdated_analyses(&db.lock().unwrap()).unwrap().is_empty(), "re-analysis brings it current");
     // DB03: verified backup, then a destructive change, then restore (with an automatic safety copy)
     let mut d = db.into_inner().unwrap();
     let bak = dir.join("backup.sqlite");

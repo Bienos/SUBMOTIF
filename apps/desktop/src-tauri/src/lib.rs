@@ -534,6 +534,9 @@ pub fn run() {
             // resume interrupted / pending analysis
             let pending: Vec<String> = db.conn.prepare("SELECT id FROM assets WHERE status IN ('imported','analyzing')")
                 .and_then(|mut s| s.query_map([], |r| r.get(0)).map(|r| r.flatten().collect())).unwrap_or_default();
+            // tracks analysed by an older analyser get the new features in the background
+            let mut pending = pending;
+            pending.extend(analysis::outdated_analyses(&db).unwrap_or_default());
             let db = Arc::new(Mutex::new(db));
             let handle = tapp.handle().clone();
             let workers = std::thread::available_parallelism().map(|n| (n.get() / 2).clamp(1, 4)).unwrap_or(1);

@@ -1,6 +1,6 @@
 # Phase 09 — Commercial, security and release qualification
 
-Use this file as the implementation prompt in Claude Code after the user authorises development. Read root CLAUDE.md, STATUS.md, MASTER_SPEC.md and DEFINITION_OF_DONE.md first. Do not treat this research kit as already implemented.
+Use this file as the implementation prompt in Claude Code. Development principles in CLAUDE.md take precedence. Read root CLAUDE.md, STATUS.md, MASTER_SPEC.md and DEFINITION_OF_DONE.md first. Do not treat this research kit as already implemented.
 
 ## Objective and dependencies
 Commercial, security and release qualification. Dependency: 07 MVP and any advertised 08 capabilities. Inspect existing repository and actual prior results; if dependency incomplete, finish the necessary slice or report blocked rather than inventing completion.
@@ -14,7 +14,7 @@ Use one canonical application, shared DSP and immutable revision contracts. Pref
 
 ## Acceptance and tests
 SEC01–05, relevant release gates, actual installer and update tests, no critical open issues. External legal/hardware gates blocked explicitly.
-Run focused relevant tests and integration smoke; capture exact commands, outputs and environment. Mark hardware/licensing/listening tests NOT RUN or BLOCKED if unavailable. Do not fabricate pass. Fix critical failures before advancing dependent work.
+Run focused relevant tests and integration smoke; capture exact commands, outputs and environment. Mark hardware/licensing/listening tests NOT RUN if unavailable and keep implementing (record the feature as implemented, not fully verified). Do not fabricate results. Fix critical failures before advancing dependent work.
 
 ## Deliverables
 Release candidate if all relevant gates pass; otherwise qualified local beta.
