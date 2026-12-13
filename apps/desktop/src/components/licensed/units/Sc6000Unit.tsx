@@ -634,7 +634,7 @@ export function Sc6000Unit({ n, d: dProp, tr, color, decks }: PlayerProps) {
                 <span style={{ fontSize: 4.6 }}>{d?.bpm ? Math.round(d.bpm) : ""}</span>
                 <button type="button" aria-label={`Key ${keyNow ?? "unknown"} (tap to change; needs key lock)`} title={d?.keylock ? "Tap to change the key" : "Turn on KEY LOCK to change the key"}
                   onClick={() => (d?.keylock ? setPage("key") : notify?.("Turn on KEY LOCK to change the key", "warn"))}
-                  style={{ ...sbtn, fontSize: 4.6, color: ks ? "#ffd166" : "#f59a2a", textDecoration: "underline" }}>{keyNow ?? ""}{ks ? <small style={{ fontSize: 2.8 }}>{ks > 0 ? ` +${ks}` : ` ${ks}`}</small> : null}</button>
+                  style={{ ...sbtn, fontSize: 4.6, color: ks ? "#ffd166" : "#f59a2a", textDecoration: "underline" }}>{keyNow ?? "—"}{ks ? <small style={{ fontSize: 2.8 }}>{ks > 0 ? ` +${ks}` : ` ${ks}`}</small> : null}</button>
               </div>
             )}
             {/* info row: loop size, bars, remaining time, sync, BPM, pitch */}

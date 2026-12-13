@@ -323,7 +323,7 @@ const two = (x0: number, x1: number, a: string, b: string, size: number) => {
   const cx = X((x0 + x1) / 2);
   return [<tspan key="a" x={cx} dy={-size * 0.55}>{a}</tspan>, <tspan key="b" x={cx} dy={size * 1.1}>{b}</tspan>];
 };
-const BLUE = { fill: "#0d1a33", ring: "#2f78ff", ringWidth: 0.85, textColor: "#4aa8ff", color: "#3d8bff", litText: "#ffffff" };
+const BLUE = { fill: "#0b1426", ring: "#1f4fb0", ringWidth: 0.85, textColor: "#3c7fcf", color: "#1f5be0", litText: "#bfe6ff" };
 const ORANGE = { fill: "#2b1a0a", ring: "#ff9f3a", ringWidth: 0.85, textColor: "#ffa640", color: "#ff9a33", litText: "#2a1500" };
 const WHITE = { fill: "#38383c", ring: "#e2e2f6", ringWidth: 1.0, textColor: "#f4f4f4", color: "#f2f2ff", litText: "#111111" };
 const AMBER = { fill: "#232120", ring: "#4a4a4a", ringWidth: 0.6, textColor: "#e9a82a", color: "#f0b030", litText: "#201400" };

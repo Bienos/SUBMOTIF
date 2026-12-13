@@ -3,11 +3,14 @@
 // top-down product render, 638 × 927 px panel ⇒ 2.2386 px/mm), with the front panel's control band (contour
 // knobs, reverse / deck-swap switches, MIC 2, headphones) drawn underneath at the same scale from the official front
 // render (1334 px = 285 mm). Layout follows the original SEVENTY-TWO user guide's top/front panel descriptions.
-// Bound to the engine: deck LEVEL (trim), HIGH / MID / LOW (active EQ profile), LP/HP (one-knob FILTER colour FX),
-// CUE, channel faders with per-deck REVERSE and DECK SWAP, crossfader with CROSSFADER contour (curve) and REVERSE
-// (swaps the crossfader A/B assignment), DECK 1 / 2 contour (the engine's single channel-fader curve), meters, MAIN,
-// CUE LEVEL, CUE MIX and SPLIT CUE. The touch screen shows live SUBMOTIF mixer state only. Pads, pad modes, FX,
-// paddles, Touch FX, sampler, library browsing, mic, session I/O and booth are drawn but disabled with the reason.
+// Behaviour follows the user guide (table: scratchpad behaviour/lic-rane72.md): deck LEVEL / HIGH / MID / LOW / LP-HP,
+// CUE, faders with REVERSE and DECK SWAP, crossfader with contour and REVERSE, MAIN, BOOTH (interface outputs 5/6),
+// CUE LEVEL / MIX, SPLIT CUE; pads in every buildable mode (hot cues, Pitch Play, auto / manual loops, roll, Pad FX,
+// Fader FX 5–8, slicer, transport) through api.transport / api.setHotcue / api.deleteCue on the matching deck; FX banks
+// (FX 1–3 / FLEX FX arm one effect per bank — SUBMOTIF has one beat-FX unit), BANK parameter encoders, DEPTH, the paddles
+// (latch / momentary), Touch FX and SHIFT+TAP tempo on the engine's beat FX; VIEW / BACK / LOAD-SCROLL / EFFECTS drive
+// the touch screen's Waveform, Library, Effects, Touch FX and menu pages. Mic, session I/O, deck source, sampler,
+// Backspin, click-flare Fader FX and device menus are drawn but disabled with the reason.
 // The crossfader on this mixer always acts on both channels (no THRU), so a channel left on THRU is put on its side.
 // No manufacturer logos or wordmarks are reproduced; the model name is plain text.
 import { ComponentProps, useEffect, useRef, useState } from "react";

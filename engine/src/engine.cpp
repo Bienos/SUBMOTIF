@@ -397,7 +397,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::EqProfile: eqProfile_ = std::clamp(int(v), 0, 5); break;
       case Param::BeatFxOn: beatFx_.on = v > 0.5; break;
       case Param::BeatFxType: beatFx_.type = std::clamp(int(v), 0, int(fx::kBeatTypes) - 1); break;
-      case Param::BeatFxTime: beatFx_.time = std::clamp(v, -1.0, 16.0); break;
+      case Param::BeatFxTime: beatFx_.time = std::clamp(v, -1.0, 64.0); break;  // LFO cycles to 64 beats; delays clamp to their buffer
       case Param::BeatFxDepth: beatFx_.depth = std::clamp(v, 0.0, 1.0); break;
       case Param::BeatFxTarget: beatTarget_ = int(v) & 0x7F; break;
       case Param::BeatFxBands: beatFx_.bands = std::clamp(int(v), 1, 7); break;
@@ -410,9 +410,9 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::ChComp: ch_[t].comp = std::clamp(v, 0.0, 1.0); break;
       case Param::CuePreEq: cuePreEq_ = v > 0.5; break;
       case Param::MasterIsoOn: masterIsoOn_ = v > 0.5; break;
-      case Param::MasterIsoHiDb: misoHi_.target = killGain(v); break;
-      case Param::MasterIsoMidDb: misoMid_.target = killGain(v); break;
-      case Param::MasterIsoLoDb: misoLo_.target = killGain(v); break;
+      case Param::MasterIsoHiDb: misoHi_.target = v <= -80.0 ? 0.0 : dsp::dbToGain(std::min(v, 9.0)); break;
+      case Param::MasterIsoMidDb: misoMid_.target = v <= -80.0 ? 0.0 : dsp::dbToGain(std::min(v, 9.0)); break;
+      case Param::MasterIsoLoDb: misoLo_.target = v <= -80.0 ? 0.0 : dsp::dbToGain(std::min(v, 9.0)); break;
       case Param::MasterEqOn: masterEqOn_ = v > 0.5; break;
       case Param::MasterEqHfDb: meqDb_[2] = std::clamp(v, -20.0, 6.0); break;
       case Param::MasterEqMfDb: meqDb_[1] = std::clamp(v, -20.0, 6.0); break;

@@ -664,11 +664,13 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
             )}
             {/* info row */}
             <div style={{ display: "flex", alignItems: "flex-end", gap: 2.2, height: 12, padding: "0 0.4px" }}>
-              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 0.4 }}>
-                <div style={{ border: "0.35px solid #e6e8ea", width: 11.5, height: 8.2, display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1 }}>
-                  <small style={{ fontSize: 2.1, fontWeight: 700, marginTop: 0.3 }}>PLAYER</small><b style={{ fontSize: 5.6, fontWeight: 300 }}>{n + 1}</b>
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 0.3, height: 11.8, justifyContent: "flex-end", lineHeight: 1 }}>
+                <div style={{ border: "0.35px solid #e6e8ea", width: 11.5, height: 8, flexShrink: 0, boxSizing: "border-box", display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1 }}>
+                  <small style={{ display: "block", fontSize: 2, lineHeight: "2.2px", fontWeight: 700, marginTop: 0.3 }}>PLAYER</small><b style={{ display: "block", fontSize: 5, lineHeight: "5.2px", fontWeight: 300 }}>{n + 1}</b>
                 </div>
-                <button type="button" aria-label={`Play mode ${continuous ? "continue" : "single"}`} aria-pressed={continuous} onClick={() => setContinuous((c) => !c)} style={{ ...screenBtn, fontSize: 2.1, fontWeight: 700 }}>{continuous ? "CONTINUE" : "SINGLE"}</button>
+                <span role="button" tabIndex={0} aria-label={`Play mode ${continuous ? "continue" : "single"}`} aria-pressed={continuous} onClick={() => setContinuous((c) => !c)}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setContinuous((c) => !c); } }}
+                  style={{ display: "block", cursor: "pointer", fontSize: 2, lineHeight: "2.4px", fontWeight: 700, height: 2.4, flexShrink: 0 }}>{continuous ? "CONTINUE" : "SINGLE"}</span>
               </div>
               <div style={{ lineHeight: 1, width: 9 }}>
                 <small style={{ display: "block", fontSize: 2.1, fontWeight: 700 }}>TRACK</small>
