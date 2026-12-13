@@ -120,6 +120,7 @@ Engine::Engine(const EngineConfig& cfg)
     ch.midGain.setTimeConstant(0.008, fs_); ch.midGain.reset(1.0);
     ch.shelfLo.setIdentity(); ch.shelfHi.setIdentity();
     for (auto& m : ch.midDb) { m.setTimeConstant(0.02, tickRate); m.reset(0.0); }
+    ch.color.setTimeConstant(0.015, tickRate); ch.color.reset(0.0);
     for (int s = 0; s < 2; ++s) {
       ch.loLP[s].setLowpass(fs_, kLoHz, kButterQ); ch.loHP[s].setHighpass(fs_, kLoHz, kButterQ);
       ch.hiLP[s].setLowpass(fs_, kHiHz, kButterQ); ch.hiHP[s].setHighpass(fs_, kHiHz, kButterQ);
@@ -133,6 +134,7 @@ Engine::Engine(const EngineConfig& cfg)
     f.cutoff.setTimeConstant(0.015, tickRate); f.cutoff.reset(std::log(1000.0));
     f.res.setTimeConstant(0.015, tickRate); f.res.reset(0.2);
   }
+  colorRes_.setTimeConstant(0.015, tickRate); colorRes_.reset(0.3);
   xfPos_.setTimeConstant(0.003, fs_); xfPos_.reset(0.0);
   masterGain_.setTimeConstant(0.005, fs_); masterGain_.reset(1.0);
   cueGain_.setTimeConstant(0.005, fs_); cueGain_.reset(1.0);
@@ -286,6 +288,17 @@ void Engine::jump(DeckRt& d, double newPos) {
   d.klJump = true;
 }
 
+// SLIP: a diversion (scratch, reverse, loop) starts a silent "shadow" playhead at the current position...
+void Engine::beginSlip(DeckRt& d) {
+  if (d.slip && !d.slipActive && d.state == DeckState::Playing) { d.slipActive = true; d.slipPos = d.pos; }
+}
+// ...and when the last diversion ends, playback continues from where the shadow playhead is.
+void Engine::endSlip(DeckRt& d) {
+  if (!d.slipActive || d.scratch || d.reverse || d.loopActive) return;
+  d.slipActive = false;
+  if (d.state == DeckState::Playing) jump(d, std::clamp(d.slipPos, 0.0, double(d.pcm->frames)));
+}
+
 void Engine::apply(const Command& c, bool lateIn) {
   const bool late = lateIn || (c.flags & 0x80000000u);
   if (late) ++late_;
@@ -328,6 +341,8 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::FilterMask: filters_[t].mask = int(v) & 7; break;
       case Param::FilterCutoffHz: filters_[t].cutoff.target = std::log(std::clamp(v, 20.0, 20000.0)); break;
       case Param::FilterResonance: filters_[t].res.target = std::clamp(v, 0.0, 1.0); break;
+      case Param::ChColor: ch_[t].color.target = std::clamp(v, -1.0, 1.0); break;
+      case Param::ColorRes: colorRes_.target = std::clamp(v, 0.0, 1.0); break;
       case Param::MasterDb: masterGain_.target = dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
       case Param::CueDb: cueGain_.target = dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
       case Param::CueMix: cueMix_.target = std::clamp(v, 0.0, 1.0); break;
@@ -384,6 +399,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       d.nudge = d.syncCorr = 0;
       d.cuePreview = d.endReached = false;
       d.scratch = false; d.scratchTarget = d.scratchVel = 0;
+      d.reverse = d.slipActive = false;
       d.klJump = true;
       if (d.kl) d.kl->wasPlaying = false;
       ack(c.id, okStatus, 0);
@@ -448,9 +464,30 @@ void Engine::apply(const Command& c, bool lateIn) {
     case Cmd::Pause:
       if (d.state == DeckState::Playing) { startTail(d); d.state = DeckState::Paused; }
       d.cuePreview = false;
+      d.slipActive = false;
       break;
     case Cmd::Seek:
       jump(d, std::clamp(c.value, -double(d.pcm->sampleRate) * 60.0, double(d.pcm->frames)));
+      d.slipActive = false;
+      break;
+    case Cmd::SetReverse: {
+      const bool on = c.value > 0.5;
+      if (on && !d.reverse) {
+        beginSlip(d);
+        d.reverse = true;
+        d.scratchVel = d.state == DeckState::Playing ? d.rate * (1.0 + d.nudge) : 0.0;  // turn from current speed
+      } else if (!on && d.reverse) {
+        d.reverse = false;
+        d.scratchVel = 0.0;
+        d.klJump = true;
+        d.fadeInTotal = d.fadeIn = std::max(1, int(cfg_.declickSeconds * fs_));
+        endSlip(d);
+      }
+      break;
+    }
+    case Cmd::SetSlip:
+      d.slip = c.value > 0.5;
+      if (!d.slip) d.slipActive = false;
       break;
     case Cmd::SetRate:
       if (!(c.value > 0.05 && c.value < 4.0)) { ack(c.id, AckStatus::Rejected, 4); return; }
@@ -463,6 +500,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       if (c.value2 > 0.5) {
         if (!std::isfinite(c.value)) { ack(c.id, AckStatus::Rejected, 4); return; }
         if (!d.scratch) {  // touch: start from the platter's current speed (no jump)
+          beginSlip(d);
           d.scratch = true;
           d.scratchVel = d.state == DeckState::Playing ? d.rate * (1.0 + d.nudge) : 0.0;
           d.cuePreview = false;
@@ -474,9 +512,11 @@ void Engine::apply(const Command& c, bool lateIn) {
         d.klJump = true;
         d.endReached = false;
         d.fadeInTotal = d.fadeIn = std::max(1, int(cfg_.declickSeconds * fs_));
+        endSlip(d);
       }
       break;
     case Cmd::CueDown:
+      d.slipActive = false;
       if (d.state == DeckState::Playing && !d.cuePreview) {
         startTail(d);
         d.state = DeckState::Paused;
@@ -511,6 +551,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       const double startBeat = (c.flags & kQuantize) ? std::floor(b + 1e-7) : b;
       d.loopStart = d.grid->frameAt(startBeat);
       d.loopEnd = d.grid->frameAt(startBeat + c.value);
+      if (d.loopEnd > d.loopStart) beginSlip(d);
       d.loopActive = d.loopValid = d.loopEnd > d.loopStart;
       if (d.loopActive && d.pos >= d.loopEnd) jump(d, d.loopStart + std::fmod(d.pos - d.loopStart, d.loopEnd - d.loopStart));
       break;
@@ -518,14 +559,17 @@ void Engine::apply(const Command& c, bool lateIn) {
     case Cmd::LoopSet:
       if (!(c.value2 > c.value)) { ack(c.id, AckStatus::Rejected, 4); return; }
       d.loopStart = c.value; d.loopEnd = c.value2;
+      beginSlip(d);
       d.loopActive = d.loopValid = true;
       if (d.pos >= d.loopEnd || d.pos < d.loopStart) jump(d, d.loopStart);
       break;
     case Cmd::LoopExit:
       d.loopActive = false;
+      endSlip(d);
       break;
     case Cmd::Reloop:
       if (!d.loopValid) { ack(c.id, AckStatus::Rejected, 4); return; }
+      beginSlip(d);
       d.loopActive = true;
       jump(d, d.loopStart);
       break;
@@ -667,6 +711,30 @@ void Engine::controlTick() {
       if (md != ch.midApplied[0]) { ch.mid[0].setPeaking(fs_, kClassicMidHz, 0.7, md); ch.midApplied[0] = md; }
     }
   }
+  // colour filters: one bipolar knob per channel (control rate; coefficients only change when the knob moves)
+  {
+    const double cres = colorRes_.tick();
+    const double q = 0.6 + cres * cres * 5.4;  // 0.6 .. 6
+    for (int c = 0; c < kMaxDecks; ++c) {
+      auto& ch = ch_[c];
+      const double v = ch.color.tick();
+      if (v == ch.colorApplied && cres == ch.colorResApplied) continue;
+      const double a = std::fabs(v);
+      if (a < 0.03) {
+        if (ch.colorMode != 0) ch.colorSvf.reset();
+        ch.colorMode = 0;
+      } else {
+        const int mode = v < 0 ? 1 : 4;
+        // LP: 20 kHz down to 80 Hz at full left; HP: 20 Hz up to 10 kHz at full right (log sweep)
+        const double cut = mode == 1 ? 20000.0 * std::pow(80.0 / 20000.0, a) : 20.0 * std::pow(10000.0 / 20.0, a);
+        if (mode != ch.colorMode) ch.colorSvf.reset();
+        ch.colorMode = mode;
+        ch.colorSvf.set(fs_, cut, q);
+      }
+      ch.colorApplied = v;
+      ch.colorResApplied = cres;
+    }
+  }
   for (int f = 0; f < kNumFilters; ++f) {
     auto& fr = filters_[f];
     const double cut = std::exp(fr.cutoff.tick());
@@ -689,7 +757,10 @@ void Engine::renderDeck(DeckRt& d, uint32_t n) {
   float* buf = d.buf;
   std::memset(buf, 0, sizeof(float) * 2 * n);
   if (!d.pcm) return;
-  if (d.scratch) { renderDeckScratch(d, n); return; }  // like a real player: keylock is bypassed while scratching
+  if (d.slipActive && d.state == DeckState::Playing)
+    d.slipPos = std::min(d.slipPos + deckStep(d) * double(n), double(d.pcm->frames));
+  // like a real player: keylock is bypassed while scratching or playing in reverse
+  if (d.scratch || (d.reverse && d.state == DeckState::Playing)) { renderDeckScratch(d, n); return; }
   if (d.keylock && d.kl) { renderDeckKeylock(d, n); return; }
   const double step = deckStep(d);
   const double len = double(d.pcm->frames);
@@ -738,8 +809,10 @@ void Engine::renderDeckScratch(DeckRt& d, uint32_t n) {
   const double base = double(d.pcm->sampleRate) / fs_;
   const double len = double(d.pcm->frames);
   const double a = 1.0 / (0.004 * fs_ + 1.0);
+  // reverse (no hand on the platter): backwards at the deck's current tempo
+  const double target = d.scratch ? d.scratchTarget : -d.rate * (1.0 + d.nudge + d.syncCorr);
   for (uint32_t i = 0; i < n; ++i) {
-    d.scratchVel += a * (d.scratchTarget - d.scratchVel);
+    d.scratchVel += a * (target - d.scratchVel);
     const float g = float(std::min(1.0, std::fabs(d.scratchVel) / 0.05));
     float l = 0.f, r = 0.f;
     if (d.pos >= 0.0 && d.pos < len) { l = readSinc(d.pcm, d.pos, 0) * g; r = readSinc(d.pcm, d.pos, 1) * g; }
@@ -753,6 +826,7 @@ void Engine::renderDeckScratch(DeckRt& d, uint32_t n) {
     buf[i * 2] = l;
     buf[i * 2 + 1] = r;
   }
+  if (!d.scratch && d.pos <= 0.0) { d.state = DeckState::Paused; d.slipActive = false; }  // reversed into the start
 }
 
 // Prime the stretcher so its next output sample is the source at d.pos (latency fully pre-rolled).
@@ -912,6 +986,7 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
           const int fi = ch.filterAssign - 1;
           if (filters_[fi].mask) x = ch.svf[fi].process(k, x, filters_[fi].mask);
         }
+        if (ch.colorMode) x = ch.colorSvf.process(k, x, ch.colorMode);
         s[k] = x;
       }
       cmax[c][0] = std::max(cmax[c][0], float(std::fabs(s[0])));
@@ -1049,6 +1124,8 @@ void Engine::publishTelemetry() {
     o.peakR = d.mR.peak;
     o.keylock = d.keylock ? 1 : 0;
     o.keylockLatency = d.kl ? d.kl->inLat + d.kl->outLat : 0;
+    o.reverse = d.reverse; o.slip = d.slip; o.slipActive = d.slipActive; o.pad = 0;
+    o.slipPosition = d.slipActive ? d.slipPos : d.pos;
   }
   std::atomic_thread_fence(std::memory_order_release);
   telSeq_.store(s + 2, std::memory_order_release);

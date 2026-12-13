@@ -143,6 +143,22 @@ TEST(eq_kill_and_boost) {
   CHECK(midCut < -20, "HIMID -27 at 1.1 kHz = %.2f dB", midCut);
 }
 
+TEST(channel_color_filter_one_knob) {
+  // centre: untouched; left: low-pass sweeping down; right: high-pass sweeping up
+  for (double hz : {100.0, 5000.0}) {
+    const double db = measureTone(hz, {param(Param::ChColor, 0, 0.0)});
+    CHECK(std::fabs(db) < 0.1, "colour centre at %.0f Hz = %.3f dB", hz, db);
+  }
+  const double lpHi = measureTone(5000, {param(Param::ChColor, 0, -0.7)});
+  const double lpLo = measureTone(100, {param(Param::ChColor, 0, -0.7)});
+  CHECK(lpHi < -20 && std::fabs(lpLo) < 1.5, "colour LPF: 5 kHz %.1f dB, 100 Hz %.2f dB", lpHi, lpLo);
+  const double hpLo = measureTone(100, {param(Param::ChColor, 0, 0.7)});
+  const double hpHi = measureTone(5000, {param(Param::ChColor, 0, 0.7)});
+  CHECK(hpLo < -20 && std::fabs(hpHi) < 1.5, "colour HPF: 100 Hz %.1f dB, 5 kHz %.2f dB", hpLo, hpHi);
+  const double other = measureTone(5000, {param(Param::ChColor, 1, -1.0)});
+  CHECK(std::fabs(other) < 0.1, "colour is per channel: channel 2 knob leaves channel 1 (%.3f dB)", other);
+}
+
 TEST(shared_filter_lowpass_highpass) {
   auto lp = [](double hz) {
     return measureTone(hz, {param(Param::ChFilterAssign, 0, 1), param(Param::FilterMask, 0, 1),
@@ -479,6 +495,60 @@ TEST(scratch_follows_jog_and_resumes) {
   run(*e, 64);
   e->readTelemetry(t);
   CHECK(t.decks[0].state == 2, "still playing after rejected scratch");
+}
+
+TEST(reverse_and_slip) {
+  std::unique_ptr<Engine> e(stereoEngine());
+  e->send(load(0, sine(200, 20)));
+  e->send(cmd(Cmd::Seek, 0, 96000));
+  e->send(cmd(Cmd::Play, 0));
+  run(*e, 4800);
+  Telemetry t; e->readTelemetry(t);
+  const double p0 = t.decks[0].position;
+  // REVERSE: backwards at tempo, then forward again
+  e->send(cmd(Cmd::SetReverse, 0, 1.0));
+  run(*e, 24000);
+  e->readTelemetry(t);
+  CHECK(t.decks[0].reverse && std::fabs((p0 - t.decks[0].position) - 24000) < 600, "reverse moved (4 ms turnaround ramp) %.1f", p0 - t.decks[0].position);
+  e->send(cmd(Cmd::SetReverse, 0, 0.0));
+  run(*e, 64);
+  e->readTelemetry(t);
+  const double p1 = t.decks[0].position;
+  run(*e, 4800);
+  e->readTelemetry(t);
+  CHECK(!t.decks[0].reverse && std::fabs((t.decks[0].position - p1) - 4800) < 1.0, "forward again %.1f", t.decks[0].position - p1);
+  // SLIP + scratch: hold the platter 0.5 s; on release playback is where it would have been
+  e->send(cmd(Cmd::SetSlip, 0, 1.0));
+  run(*e, 64);
+  e->readTelemetry(t);
+  const double s0 = t.decks[0].position;
+  e->send(cmd(Cmd::Scratch, 0, 0.0, 1.0));
+  run(*e, 24000);
+  e->readTelemetry(t);
+  CHECK(t.decks[0].slipActive && std::fabs(t.decks[0].slipPosition - (s0 + 24000)) < 200, "shadow playhead %.1f vs %.1f", t.decks[0].slipPosition, s0 + 24000);
+  e->send(cmd(Cmd::Scratch, 0, 0.0, 0.0));
+  run(*e, 64);
+  e->readTelemetry(t);
+  CHECK(!t.decks[0].slipActive && std::fabs(t.decks[0].position - (s0 + 24000 + 64)) < 200, "slip resume %.1f vs %.1f", t.decks[0].position, s0 + 24064);
+  // SLIP + loop: a short loop for 0.5 s, exit resumes on the shadow playhead
+  e->readTelemetry(t);
+  const double l0 = t.decks[0].position;
+  e->send(cmd(Cmd::LoopSet, 0, l0, l0 + 4800));
+  run(*e, 24000);
+  e->send(cmd(Cmd::LoopExit, 0));
+  run(*e, 64);
+  e->readTelemetry(t);
+  CHECK(std::fabs(t.decks[0].position - (l0 + 24064)) < 200, "loop slip resume %.1f vs %.1f", t.decks[0].position, l0 + 24064);
+  // without slip a loop exit continues from inside the loop
+  e->send(cmd(Cmd::SetSlip, 0, 0.0));
+  e->readTelemetry(t);
+  const double m0 = t.decks[0].position;
+  e->send(cmd(Cmd::LoopSet, 0, m0, m0 + 4800));
+  run(*e, 24000);
+  e->send(cmd(Cmd::LoopExit, 0));
+  run(*e, 64);
+  e->readTelemetry(t);
+  CHECK(t.decks[0].position < m0 + 4800 + 64 + 1, "no slip: stays in loop region %.1f", t.decks[0].position - m0);
 }
 
 TEST(rate_change_resamples_correctly) {

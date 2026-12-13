@@ -33,6 +33,11 @@ enum class Cmd : uint16_t {
   // jog/platter scratch: value2 > 0.5 = hand on the platter, value = platter speed relative to normal
   // forward playback (negative = backwards, 0 = held); value2 <= 0.5 = released
   Scratch,
+  // value > 0.5: play backwards at the current tempo (CDJ-style REVERSE)
+  SetReverse,
+  // value > 0.5: SLIP mode — while scratching, reversing or looping the track keeps running silently and
+  // playback resumes where it would have been when the action ends
+  SetSlip,
 };
 
 enum class Param : uint16_t {
@@ -40,6 +45,8 @@ enum class Param : uint16_t {
   XfPos, XfCurve, FilterMask, FilterCutoffHz, FilterResonance,
   MasterDb, CueDb, CueMix, OutputMode, PreviewDb, PreviewRoute,
   EqProfile,  // global: 0 four-band isolator, 1 three-band isolator, 2 classic three-band shelving EQ
+  ChColor,    // channel one-knob "colour" filter, -1..1: <0 low-pass sweeping down, >0 high-pass sweeping up, 0 off
+  ColorRes,   // global colour-filter resonance 0..1
   Count
 };
 
@@ -79,6 +86,8 @@ struct DeckTelemetry {
   double position, trackFrames, trackRate, rate, bpm, beat, barPhase, loopStart, loopEnd, cuePoint;
   float peakL, peakR;
   int32_t keylock, keylockLatency;  // latency in output frames, compensated by look-ahead
+  int32_t reverse, slip, slipActive, pad;
+  double slipPosition;
 };
 struct Telemetry {
   uint64_t engineFrame;
@@ -145,6 +154,8 @@ class Engine {
     bool sync = false, cuePreview = false, endReached = false;
     bool scratch = false;          // hand on the platter: read head follows scratchVel (smoothed)
     double scratchTarget = 0.0, scratchVel = 0.0;
+    bool reverse = false, slip = false, slipActive = false;
+    double slipPos = 0.0;          // where normal playback would be while a slip action runs
     double cuePoint = 0;
     bool loopActive = false, loopValid = false;
     double loopStart = 0, loopEnd = 0;
@@ -163,7 +174,12 @@ class Engine {
     bool cue = false;
     int filterAssign = 0, xfAssign = 0;
     dsp::Svf svf[kNumFilters];
+    dsp::Smoother color;
+    dsp::Svf colorSvf;
+    int colorMode = 0;       // 0 off, 1 LP, 4 HP (applied at control rate)
+    double colorApplied = 1e9, colorResApplied = -1;
   };
+  dsp::Smoother colorRes_;
   struct FilterRt {
     int mask = 0;
     dsp::Smoother cutoff, res;
@@ -179,6 +195,8 @@ class Engine {
   void renderDeck(DeckRt& d, uint32_t n);
   void renderDeckKeylock(DeckRt& d, uint32_t n);
   void renderDeckScratch(DeckRt& d, uint32_t n);
+  void beginSlip(DeckRt& d);
+  void endSlip(DeckRt& d);
   void primeKeylock(DeckRt& d, double step);
   void jump(DeckRt& d, double newPos);
   void startTail(DeckRt& d);

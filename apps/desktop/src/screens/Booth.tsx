@@ -3,7 +3,12 @@ import { api, errText, TransportCmd } from "../api";
 import { useApp, useTelemetry } from "../ctx";
 import { HwDefs } from "../components/hardware/Hw";
 import { PlayerFace } from "../components/hardware/PlayerFace";
-import { MixerFace } from "../components/hardware/MixerFace";
+import { MixerFace, MixerModel, MIXERS } from "../components/hardware/MixerFace";
+import { TurntableFace } from "../components/hardware/TurntableFace";
+
+type PlayerModel = "sm-p3k" | "sm-tt";
+const PLAYERS: { id: PlayerModel; name: string }[] = [{ id: "sm-p3k", name: "SM-P3K Media Player" }, { id: "sm-tt", name: "SM-TT Turntable" }];
+const MIXER_EQ: Record<MixerModel, number[]> = { "sm-a4": [0], "sm-c9": [2, 1], "sm-r4": [1] };  // first = default
 
 /** Hardware-style rig: two or four media players and a 2/4-channel mixer. Every control maps to the host
  *  control registry or deck transport (shared with MIDI); generic SUBMOTIF design, no manufacturer replica. */
@@ -38,8 +43,23 @@ export default function Booth() {
   const profileId = t?.controls?.["eq_profile:0"] ?? 0;
   const profile = info?.eq_profiles.find((p) => p.id === profileId) ?? info?.eq_profiles[0] ?? { id: 0, name: "", summary: "", bands: [] };
   const colors = ["var(--deck-a)", "var(--deck-b)", "var(--deck-c)", "var(--deck-d)"];
-  const mixer = <MixerFace n={nDecks} v={v} set={set} t={t} profile={profile} profiles={info?.eq_profiles ?? []} deckColors={colors} />;
-  const deck = (i: number, compact?: boolean) => <PlayerFace n={i} d={decks[i]} tr={tr} color={colors[i]} compact={compact} />;
+  const [mixerModel, setMixerModel] = useState<MixerModel>(() => (localStorage.getItem("booth.mixer") as MixerModel) || "sm-a4");
+  const [playerModel, setPlayerModel] = useState<PlayerModel>(() => (localStorage.getItem("booth.player") as PlayerModel) || "sm-p3k");
+  // each model has its own EQ topology; the engine only switches it while every deck is stopped
+  const eqOk = MIXER_EQ[mixerModel].includes(profileId);
+  const anyPlaying = decks.some((d) => d?.playing);
+  useEffect(() => {
+    if (!t || eqOk || anyPlaying) return;
+    api.setControl("eq_profile", 0, MIXER_EQ[mixerModel][0]).catch(() => {});
+  }, [mixerModel, profileId, anyPlaying, !!t]);
+  const chooseMixer = (m: MixerModel) => {
+    if (m === "sm-r4") for (let c = 0; c < 4; c++) set("xf_assign", c, 0);  // no crossfader on a rotary mixer
+    setMixerModel(m); localStorage.setItem("booth.mixer", m);
+  };
+  const mixer = <MixerFace model={mixerModel} n={nDecks} v={v} set={set} t={t} profile={profile} profiles={info?.eq_profiles ?? []} deckColors={colors} />;
+  const deck = (i: number, compact?: boolean) => playerModel === "sm-tt"
+    ? <TurntableFace n={i} d={decks[i]} tr={tr} color={colors[i]} compact={compact} />
+    : <PlayerFace n={i} d={decks[i]} tr={tr} color={colors[i]} compact={compact} />;
   return (
     <div className="booth-hw">
       <HwDefs />
@@ -47,12 +67,19 @@ export default function Booth() {
         <h1 style={{ margin: 0 }}>Booth</h1>
         {t?.device_is_null && <span className="badge warn">No audio hardware: engine runs on a silent clock. Meters and positions are real; nothing is audible.</span>}
         <span className="grow" />
+        <label className="text2 row" title="Player model">Players
+          <select aria-label="Player model" value={playerModel} onChange={(e) => { const m = e.target.value as PlayerModel; setPlayerModel(m); localStorage.setItem("booth.player", m); }}>
+            {PLAYERS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+        <label className="text2 row" title={MIXERS.find((m) => m.id === mixerModel)?.summary}>Mixer
+          <select aria-label="Mixer model" value={mixerModel} onChange={(e) => chooseMixer(e.target.value as MixerModel)}>
+            {MIXERS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
         <div className="row" role="group" aria-label="Number of decks">
           {[2, 4].map((k) => <button key={k} className="btn small" aria-pressed={nDecks === k} onClick={() => {
             if (k === 2 && (decks[2]?.playing || decks[3]?.playing)) { notify("Pause decks 3 and 4 before hiding them", "warn"); return; }
             setNDecks(k); localStorage.setItem("booth.decks", String(k));
           }}>{k} decks</button>)}
         </div>
+        {!eqOk && <span className="badge warn">Mixer EQ switches when all decks are stopped</span>}
         <span className="muted">Keys: Q play/pause deck 1 · P deck 2 · Esc stop preview</span>
         <button className="btn danger" onClick={() => api.panicStop().catch(() => {})}>Stop all</button>
       </div>

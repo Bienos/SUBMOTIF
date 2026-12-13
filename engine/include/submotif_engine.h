@@ -25,7 +25,9 @@ enum sm_cmd_type {
   SM_CMD_LOOP_BEATS, SM_CMD_LOOP_SET, SM_CMD_LOOP_EXIT, SM_CMD_RELOOP, SM_CMD_BEAT_JUMP, SM_CMD_SET_SYNC,
   SM_CMD_SET_MASTER, SM_CMD_PARAM, SM_CMD_PREVIEW_LOAD, SM_CMD_PREVIEW_PLAY, SM_CMD_PREVIEW_STOP, SM_CMD_PANIC,
   SM_CMD_SET_KEYLOCK, /* value > 0.5: pitch-preserving tempo on this deck */
-  SM_CMD_SCRATCH /* value2 > 0.5: hand on platter, value = speed vs normal playback (negative = reverse); else release */
+  SM_CMD_SCRATCH, /* value2 > 0.5: hand on platter, value = speed vs normal playback (negative = reverse); else release */
+  SM_CMD_SET_REVERSE, /* value > 0.5: play backwards at the current tempo */
+  SM_CMD_SET_SLIP /* value > 0.5: slip mode (scratch/reverse/loop resume where playback would have been) */
 };
 enum sm_param {
   SM_P_CH_TRIM_DB = 0, SM_P_CH_EQ_LO_DB, SM_P_CH_EQ_LOMID_DB, SM_P_CH_EQ_HIMID_DB, SM_P_CH_EQ_HI_DB, SM_P_CH_FADER,
@@ -33,6 +35,8 @@ enum sm_param {
   SM_P_FILTER_CUTOFF_HZ, SM_P_FILTER_RESONANCE, SM_P_MASTER_DB, SM_P_CUE_DB, SM_P_CUE_MIX, SM_P_OUTPUT_MODE,
   SM_P_PREVIEW_DB, SM_P_PREVIEW_ROUTE,
   SM_P_EQ_PROFILE, /* global: 0 four-band isolator, 1 three-band isolator, 2 classic three-band shelving EQ */
+  SM_P_CH_COLOR,   /* channel one-knob colour filter -1..1 (<0 low-pass, >0 high-pass, 0 off) */
+  SM_P_COLOR_RES,  /* global colour-filter resonance 0..1 */
   SM_P_COUNT
 };
 #define SM_FLAG_QUANTIZE 1u
@@ -57,6 +61,8 @@ typedef struct sm_deck_telemetry {
   double position, track_frames, track_rate, rate, bpm, beat, bar_phase, loop_start, loop_end, cue_point;
   float peak_l, peak_r;
   int32_t keylock, keylock_latency; /* keylock latency (output frames) is compensated by look-ahead */
+  int32_t reverse, slip, slip_active, pad;
+  double slip_position;              /* where normal playback would be during a slip action */
 } sm_deck_telemetry;
 
 typedef struct sm_telemetry {

@@ -10,7 +10,7 @@ const PAD_COLORS = ["#e2453c", "#f08a2e", "#f2d22e", "#62d26f", "#33c4c4", "#3f7
 const RANGES = [6, 10, 16, 50];
 const RPM_DEG_PER_S = 200; // 33⅓ rpm platter
 
-type Tr = (deck: number, c: TransportCmd) => void;
+export type Tr = (deck: number, c: TransportCmd) => void;
 
 export function PlayerFace({ n, d, tr, color, compact }: { n: number; d?: DeckView; tr: Tr; color: string; compact?: boolean }) {
   const { notify } = useApp();
@@ -72,6 +72,8 @@ export function PlayerFace({ n, d, tr, color, compact }: { n: number; d?: DeckVi
             {d?.sync && <span className="scr-flag s">SYNC</span>}
             {d?.keylock && <span className="scr-flag k">KEY LOCK</span>}
             {d?.loop_active && <span className="scr-flag l">LOOP</span>}
+            {d?.slip && <span className={`scr-flag s${d.slip_active ? " blinkflag" : ""}`}>SLIP</span>}
+            {d?.reverse && <span className="scr-flag w">REV</span>}
             {has && !d?.grid_valid && <span className="scr-flag w">NO GRID</span>}
             <span className="grow" />
             <span className="scr-deck" style={{ color }}>{n + 1}</span>
@@ -128,10 +130,25 @@ export function PlayerFace({ n, d, tr, color, compact }: { n: number; d?: DeckVi
 
       <div className="hw-deck-body">
         <div className="hw-col left">
-          <div className="hw-jump" role="group" aria-label="Beat jump">
-            <HwButton disabled={!d?.grid_valid} onClick={() => tr(n, { action: "beat_jump", beats: -jump })} ariaLabel={`Jump back ${jump} beats`}>◀◀</HwButton>
-            <HwButton disabled={!d?.grid_valid} onClick={() => tr(n, { action: "beat_jump", beats: jump })} ariaLabel={`Jump forward ${jump} beats`}>▶▶</HwButton>
-            <HwButton shape="small" onClick={() => setJump((j) => (j >= 32 ? 1 : j * 2))} title="Beat jump size" ariaLabel={`Beat jump size ${jump}`}>JUMP {jump}</HwButton>
+          <div className="hw-jump" role="group" aria-label="Search and beat jump">
+            <div className="hw-pair">
+              <HwButton disabled={!has} ariaLabel="Search back" title="Hold: fast search backwards"
+                onDown={() => tr(n, { action: "scratch", touch: true, speed: -4 })} onUp={() => tr(n, { action: "scratch", touch: false, speed: 0 })}>◀◀</HwButton>
+              <HwButton disabled={!has} ariaLabel="Search forward" title="Hold: fast search forwards"
+                onDown={() => tr(n, { action: "scratch", touch: true, speed: 4 })} onUp={() => tr(n, { action: "scratch", touch: false, speed: 0 })}>▶▶</HwButton>
+            </div>
+            <div className="hw-pair">
+              <HwButton disabled={!d?.grid_valid} onClick={() => tr(n, { action: "beat_jump", beats: -jump })} ariaLabel={`Jump back ${jump} beats`}>◀ JUMP</HwButton>
+              <HwButton disabled={!d?.grid_valid} onClick={() => tr(n, { action: "beat_jump", beats: jump })} ariaLabel={`Jump forward ${jump} beats`}>JUMP ▶</HwButton>
+            </div>
+            <HwButton shape="small" onClick={() => setJump((j) => (j >= 32 ? 1 : j * 2))} title="Beat jump size" ariaLabel={`Beat jump size ${jump}`}>{jump} BEATS</HwButton>
+            <div className="hw-pair">
+              <HwButton shape="small" disabled={!has} lit={d?.slip} blink={d?.slip_active} ariaLabel="Slip" pressed={d?.slip}
+                title="SLIP: while you scratch, reverse or loop, the track keeps running underneath; playback resumes there"
+                onClick={() => tr(n, { action: "slip", on: !d?.slip })}>SLIP</HwButton>
+              <HwButton shape="small" disabled={!has} lit={d?.reverse} color="#e2453c" ariaLabel="Reverse" pressed={d?.reverse}
+                title="REV: play backwards at the current tempo" onClick={() => tr(n, { action: "reverse", on: !d?.reverse })}>REV</HwButton>
+            </div>
           </div>
           <div className="hw-transport">
             <HwButton shape="round" className="cue" disabled={!has} lit={atCue && !d?.playing} blink={has && !d?.playing && !atCue}
@@ -165,7 +182,7 @@ export function PlayerFace({ n, d, tr, color, compact }: { n: number; d?: DeckVi
 
 /** Jog wheel. Top touch (vinyl mode, or any touch while paused) = scratch: the platter speed drives the engine read
  *  head forwards/backwards. Edge (or bend mode) = pitch bend while playing (temporary tempo offset). */
-function Jog({ n, d, tr, vinyl, color, size }: { n: number; d?: DeckView; tr: Tr; vinyl: boolean; color: string; size: number }) {
+export function Jog({ n, d, tr, vinyl, color, size }: { n: number; d?: DeckView; tr: Tr; vinyl: boolean; color: string; size: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const st = useRef<{ mode: "scratch" | "bend"; a: number; t: number; idle: number | null; sent: number } | null>(null);
   const [touch, setTouch] = useState<"scratch" | "bend" | null>(null);
@@ -219,7 +236,7 @@ function Jog({ n, d, tr, vinyl, color, size }: { n: number; d?: DeckView; tr: Tr
   useEffect(() => () => { if (st.current) up(); }, []);
   const rot = ((d?.position_s ?? 0) * RPM_DEG_PER_S) % 360;
   return (
-    <div ref={ref} className={`hw-jog${touch ? " touched" : ""}${has ? "" : " off"}`} style={{ width: size, height: size }} role="slider" tabIndex={0}
+    <div ref={ref} className={`hw-jog${touch ? " touched" : ""}${has ? "" : " off"}`} style={{ width: "100%", maxWidth: size, aspectRatio: "1 / 1" }} role="slider" tabIndex={0}
       aria-label={`Deck ${n + 1} jog wheel`} aria-valuetext={`${fmtTime(d?.position_s)}`} aria-valuenow={Number((d?.position_s ?? 0).toFixed(1))}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
       onKeyDown={(e) => {
@@ -232,7 +249,7 @@ function Jog({ n, d, tr, vinyl, color, size }: { n: number; d?: DeckView; tr: Tr
         }
       }}
       onKeyUp={(e) => { if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && d?.playing) tr(n, { action: "nudge", amount: 0 }); }}>
-      <svg viewBox="0 0 200 200" width={size} height={size} aria-hidden>
+      <svg viewBox="0 0 200 200" width="100%" height="100%" aria-hidden>
         <circle cx="100" cy="100" r="99" fill="#0a0b0a" />
         <circle cx="100" cy="100" r="96" fill="url(#hw-ring)" />
         {Array.from({ length: 120 }, (_, i) => i * 3).map((a) => {

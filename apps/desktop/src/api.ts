@@ -77,7 +77,7 @@ export interface ProjectView { revision_id: string; snapshot: Snapshot; revision
 export interface RenderReport { path: string; frames: number; peak_dbfs: number; clipped_samples: number; nonfinite_samples: number; status: string; issues: Issue[] }
 
 export interface DeviceInfo { index: number; name: string; is_default: boolean; max_channels: number; native_rate: number; backend: string }
-export interface DeckView { asset_id: string | null; title: string | null; playing: boolean; keylock: boolean; keylock_latency_ms: number; has_track: boolean; sync: boolean; is_master: boolean; loop_active: boolean; end_reached: boolean; grid_valid: boolean; position_s: number; duration_s: number; position_frames: number; rate: number; bpm: number; beat: number; cue_s: number; loop_start_s: number; loop_end_s: number; peak: number }
+export interface DeckView { asset_id: string | null; title: string | null; playing: boolean; keylock: boolean; keylock_latency_ms: number; reverse: boolean; slip: boolean; slip_active: boolean; slip_position_s: number; has_track: boolean; sync: boolean; is_master: boolean; loop_active: boolean; end_reached: boolean; grid_valid: boolean; position_s: number; duration_s: number; position_frames: number; rate: number; bpm: number; beat: number; cue_s: number; loop_start_s: number; loop_end_s: number; peak: number }
 export interface Telemetry {
   controls?: Record<string, number>;
   frame?: number; sample_rate?: number; output_channels?: number; output_mode?: number; master_peak?: [number, number]; cue_peak?: [number, number];
@@ -88,7 +88,8 @@ export type TransportCmd =
   | { action: "play"; quantize: boolean } | { action: "pause" } | { action: "cue_down" } | { action: "cue_up" } | { action: "set_cue"; frame: number }
   | { action: "seek"; frame: number } | { action: "rate"; rate: number } | { action: "nudge"; amount: number } | { action: "sync"; on: boolean } | { action: "master" }
   | { action: "loop"; beats: number } | { action: "loop_exit" } | { action: "reloop" } | { action: "beat_jump"; beats: number } | { action: "keylock"; on: boolean }
-  | { action: "scratch"; touch: boolean; speed: number } | { action: "loop_set"; start: number; end: number };
+  | { action: "scratch"; touch: boolean; speed: number } | { action: "loop_set"; start: number; end: number }
+  | { action: "reverse"; on: boolean } | { action: "slip"; on: boolean };
 
 export type DeckAction = { action: "play_pause" } | { action: "cue" } | { action: "sync" } | { action: "keylock" } | { action: "master" }
   | { action: "loop"; beats: number } | { action: "loop_exit" } | { action: "beat_jump"; beats: number };

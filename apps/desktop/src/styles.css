@@ -189,7 +189,9 @@ table.data td .why { white-space: normal; line-height: 1.35; margin-top: 2px; }
 
 .hw-pads { display: flex; gap: 6px; margin: 10px 0 6px; }
 .hw-loop { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
-.hw-deck-body { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; }
+.hw-deck-body { display: grid; grid-template-columns: auto minmax(90px, 1fr) auto; align-items: center; gap: 8px; }
+.hw-deck-body .hw-jog { justify-self: center; }
+.hw-jump .hw-btn { padding: 5px 6px; }
 .hw-col { display: flex; flex-direction: column; gap: 8px; align-items: center; }
 .hw-jump { display: flex; flex-direction: column; gap: 5px; align-items: stretch; }
 .hw-transport { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
@@ -268,3 +270,38 @@ table.data td .why { white-space: normal; line-height: 1.35; margin-top: 2px; }
 .hw-face.player.compact .hw-btn.pad { height: 24px; }
 .hw-btn.round .pp { font-size: 12px; letter-spacing: 0; white-space: nowrap; }
 .hw-face.player.compact .hw-btn.round .pp { font-size: 10px; }
+
+/* ---- equipment model finishes (generic SUBMOTIF designs) ---- */
+.hw-face.mixer.model-sm-c9 { --hw-led: #8fd8ff;
+  background: repeating-linear-gradient(0deg, rgba(255,255,255,0.01) 0 1px, transparent 1px 2px), linear-gradient(180deg, #141515 0%, #0c0d0d 100%); border-color: #2a2c2c; }
+.hw-face.mixer.model-sm-c9 .mx-ch, .hw-face.mixer.model-sm-c9 .mx-master { background: rgba(255,255,255,0.025); }
+.hw-face.mixer.model-sm-c9 .hw-btn.lit { --led: #8fd8ff; }
+.hw-face.mixer.model-sm-r4 { --hw-led: #f0a52e; color: #1c1d1b;
+  background: repeating-linear-gradient(90deg, rgba(0,0,0,0.035) 0 1px, transparent 1px 3px), linear-gradient(180deg, #d8dad4 0%, #b9bcb5 100%);
+  border: 0; border-left: 14px solid #5a3a22; border-right: 14px solid #5a3a22;
+  box-shadow: inset 4px 0 6px rgba(0,0,0,0.35), inset -4px 0 6px rgba(0,0,0,0.35), 0 10px 30px rgba(0,0,0,0.45); }
+.hw-face.mixer.model-sm-r4 .hw-head .brand { color: #1c1d1b; }
+.hw-face.mixer.model-sm-r4 .hw-label, .hw-face.mixer.model-sm-r4 .mx-sec { color: #3a3c38; }
+.hw-face.mixer.model-sm-r4 .hw-val, .hw-face.mixer.model-sm-r4 .xf-note { color: #5e615b; }
+.hw-face.mixer.model-sm-r4 .mx-ch, .hw-face.mixer.model-sm-r4 .mx-master { background: rgba(0,0,0,0.05); box-shadow: inset 0 0 0 1px rgba(0,0,0,0.08); }
+.mx-fader.rot { flex-direction: column; align-items: center; gap: 6px; }
+
+/* turntable */
+.hw-face.turntable { background: repeating-linear-gradient(90deg, rgba(255,255,255,0.02) 0 1px, transparent 1px 3px), linear-gradient(180deg, #3a3c3a, #232523); }
+.tt-display { display: flex; gap: 12px; align-items: center; padding: 6px 10px; background: #050706; border-radius: 4px; font-size: 12px; margin-bottom: 10px; box-shadow: inset 0 0 0 1px #2c302b; }
+.tt-title { flex: 1; font-weight: 700; color: #f4f6ef; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt-body { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; }
+.tt-platter { position: relative; display: flex; justify-content: center; padding: 6px 0; }
+.tt-arm { position: absolute; right: 2%; top: 2%; width: 40%; height: 85%; pointer-events: none; }
+.tt-arm .pivot { position: absolute; right: 6px; top: 6px; width: 34px; height: 34px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #d9dcd5, #6b6f69 70%); box-shadow: 0 3px 6px #000; }
+.tt-arm .arm { position: absolute; right: 22px; top: 22px; width: 6px; height: 80%; background: linear-gradient(90deg, #8d918a, #e7e9e4, #8d918a); border-radius: 3px; transform-origin: 50% 0; box-shadow: 2px 3px 6px rgba(0,0,0,0.6); }
+.tt-arm .arm::after { content: ""; position: absolute; left: -6px; bottom: -14px; width: 18px; height: 22px; background: #141514; border-radius: 3px; }
+.tt-right { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.tt-right .tl { font-size: 10px; color: #7d827a; }
+.tt-bottom { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+.hw-btn.tt-start { padding: 12px 18px; font-size: 11px; }
+.tt-note { font-size: 10px; }
+.hw-pair { display: flex; gap: 4px; }
+.hw-pair .hw-btn { flex: 1; }
+.scr-flag.blinkflag { animation: hw-blink-flag 0.8s steps(2, start) infinite; }
+@keyframes hw-blink-flag { 50% { opacity: 0.25; } }

@@ -47,6 +47,8 @@ pub fn registry() -> Vec<ControlDef> {
         c("output_mode", "Output mode", Global, 0.0, 3.0, 0.0, "auto/master/cue/split", param::OUTPUT_MODE),
         c("preview_db", "Preview level", Global, -60.0, 6.0, 0.0, "dB", param::PREVIEW_DB),
         c("eq_profile", "Channel EQ profile", Global, 0.0, 2.0, 0.0, "4-band iso / 3-band iso / classic 3-band", param::EQ_PROFILE),
+        c("color", "Colour filter", Channel, -1.0, 1.0, 0.0, "LPF ← off → HPF", param::CH_COLOR),
+        c("color_res", "Colour filter resonance", Global, 0.0, 1.0, 0.3, "", param::COLOR_RES),
     ]
 }
 
@@ -89,6 +91,10 @@ pub enum Transport {
     /// Jog/platter: `touch` = hand on the platter; `speed` = platter speed relative to normal playback
     /// (negative = backwards, 0 = held). Releasing (`touch: false`) continues the transport state.
     Scratch { touch: bool, speed: f64 },
+    /// Play backwards at the current tempo.
+    Reverse { on: bool },
+    /// Slip mode: scratch / reverse / loop resume where playback would have been.
+    Slip { on: bool },
     /// Manual loop in source frames (loop in / out, halve / double).
     LoopSet { start: f64, end: f64 },
 }
@@ -110,6 +116,10 @@ pub struct DeckView {
     pub rate: f64,
     pub keylock: bool,
     pub keylock_latency_ms: f64,
+    pub reverse: bool,
+    pub slip: bool,
+    pub slip_active: bool,
+    pub slip_position_s: f64,
     pub bpm: f64,
     pub beat: f64,
     pub cue_s: f64,
@@ -225,6 +235,8 @@ impl Live {
             Transport::Reloop => Command::new(cmd::RELOOP, deck, 0.0),
             Transport::BeatJump { beats } => Command::new(cmd::BEAT_JUMP, deck, fin(beats)?.clamp(-64.0, 64.0)).quantized(true),
             Transport::Keylock { on } => Command::new(cmd::SET_KEYLOCK, deck, on as i32 as f64),
+            Transport::Reverse { on } => Command::new(cmd::SET_REVERSE, deck, on as i32 as f64),
+            Transport::Slip { on } => Command::new(cmd::SET_SLIP, deck, on as i32 as f64),
             Transport::LoopSet { start, end } => {
                 let (a, b) = (fin(start)?, fin(end)?);
                 if a < 0.0 || b <= a + 16.0 { return Err(HostError::invalid("loop end must follow loop start")); }
@@ -282,7 +294,8 @@ impl Live {
                 asset_id: self.decks[i].0.clone(), title: self.decks[i].1.clone(),
                 playing: d.state == 2, has_track: d.has_track != 0, sync: d.sync != 0, is_master: d.is_master != 0,
                 loop_active: d.loop_active != 0, end_reached: d.end_reached != 0, grid_valid: d.grid_valid != 0,
-                position_s: d.position / sr, duration_s: d.track_frames / sr, position_frames: d.position, rate: d.rate, keylock: d.keylock != 0, keylock_latency_ms: d.keylock_latency as f64 * 1000.0 / t.sample_rate.max(1) as f64, bpm: d.bpm, beat: d.beat,
+                position_s: d.position / sr, duration_s: d.track_frames / sr, position_frames: d.position, rate: d.rate, keylock: d.keylock != 0, keylock_latency_ms: d.keylock_latency as f64 * 1000.0 / t.sample_rate.max(1) as f64,
+                reverse: d.reverse != 0, slip: d.slip != 0, slip_active: d.slip_active != 0, slip_position_s: d.slip_position / sr, bpm: d.bpm, beat: d.beat,
                 cue_s: d.cue_point / sr, loop_start_s: d.loop_start / sr, loop_end_s: d.loop_end / sr, peak: d.peak_l.max(d.peak_r),
             }
         }).collect();

@@ -32,6 +32,8 @@ pub mod cmd {
     pub const PANIC: u16 = 24;
     pub const SET_KEYLOCK: u16 = 25;
     pub const SCRATCH: u16 = 26;
+    pub const SET_REVERSE: u16 = 27;
+    pub const SET_SLIP: u16 = 28;
 }
 
 pub mod param {
@@ -56,6 +58,8 @@ pub mod param {
     pub const PREVIEW_DB: u16 = 18;
     pub const PREVIEW_ROUTE: u16 = 19;
     pub const EQ_PROFILE: u16 = 20;
+    pub const CH_COLOR: u16 = 21;
+    pub const COLOR_RES: u16 = 22;
 }
 
 fn err_string(buf: &[c_char]) -> String {
