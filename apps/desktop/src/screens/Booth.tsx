@@ -9,14 +9,22 @@ import { TurntableFace } from "../components/hardware/TurntableFace";
 type PlayerModel = string;
 // Licensed replica skins exist only in builds made with SUBMOTIF_LICENSED_SKINS=1 (written licences required,
 // COMMERCIAL/LICENSED_SKINS.md). With the flag off these branches are constant-false and removed by the bundler.
-const LicCdj = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.CdjPlayer }))) : null;
+const LicPlayer = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.LicensedPlayer }))) : null;
 const LicMixer = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.LicensedMixer }))) : null;
 const PLAYERS: { id: PlayerModel; name: string }[] = [{ id: "sm-p3k", name: "SM-P3K Media Player" }, { id: "sm-tt", name: "SM-TT Turntable" },
-  ...(__LICENSED_SKINS__ ? [{ id: "lic-cdj3000x", name: "CDJ-3000X (licensed skin)" }] : [])];
+  ...(__LICENSED_SKINS__ ? [{ id: "lic-cdj3000x", name: "CDJ-3000X (licensed skin)" }, { id: "lic-cdj2000nxs2", name: "CDJ-2000NXS2 (licensed skin)" },
+    { id: "lic-sc6000", name: "SC6000 PRIME (licensed skin)" }, { id: "lic-sl1200mk7", name: "SL-1200MK7 turntable (licensed skin)" }] : [])];
 const MIXER_LIST: { id: string; name: string; summary?: string }[] = [...MIXERS,
   ...(__LICENSED_SKINS__ ? [{ id: "lic-djma9", name: "DJM-A9 (licensed skin)" }, { id: "lic-djmv10", name: "DJM-V10 (licensed skin)" },
-    { id: "lic-xone96", name: "XONE:96 (licensed skin)" }, { id: "lic-xone92", name: "XONE:92 (licensed skin)" }, { id: "lic-model1", name: "MODEL 1 (licensed skin)" }] : [])];
-const MIXER_EQ: Record<string, number[]> = { "sm-a4": [0], "sm-c9": [2, 1], "sm-r4": [1], "lic-djma9": [2, 1], "lic-djmv10": [4], "lic-xone96": [0], "lic-xone92": [3], "lic-model1": [5] };  // first = default
+    { id: "lic-djm900nxs2", name: "DJM-900NXS2 (licensed skin)" }, { id: "lic-djms11", name: "DJM-S11, 2 ch (licensed skin)" },
+    { id: "lic-rane72", name: "SEVENTY-TWO, 2 ch (licensed skin)" },
+    { id: "lic-xone96", name: "XONE:96 (licensed skin)" }, { id: "lic-xone92", name: "XONE:92 (licensed skin)" },
+    { id: "lic-xone43", name: "XONE:43 (licensed skin)" }, { id: "lic-xone23", name: "XONE:23, 2 ch (licensed skin)" },
+    { id: "lic-model1", name: "MODEL 1 (licensed skin)" }] : [])];
+const MIXER_EQ: Record<string, number[]> = { "sm-a4": [0], "sm-c9": [2, 1], "sm-r4": [1], "lic-djma9": [2, 1], "lic-djmv10": [4],
+  "lic-djm900nxs2": [2, 1], "lic-djms11": [2, 1], "lic-rane72": [2, 1], "lic-xone96": [0], "lic-xone92": [3], "lic-xone43": [1], "lic-xone23": [1], "lic-model1": [5] };
+// Mixers with fewer than four channels limit the Booth to that many decks.
+const MIXER_CH: Record<string, number> = { "lic-djms11": 2, "lic-rane72": 2, "lic-xone23": 2 };  // first = default
 
 /** Hardware-style rig: two or four media players and a 2/4-channel mixer. Every control maps to the host
  *  control registry or deck transport (shared with MIDI); generic SUBMOTIF design, no manufacturer replica. */
@@ -47,12 +55,14 @@ export default function Booth() {
     return () => window.removeEventListener("keydown", onKey);
   });
   const decks = t?.decks ?? [];
-  const [nDecks, setNDecks] = useState<number>(() => (localStorage.getItem("booth.decks") === "4" ? 4 : 2));
+  const [deckPref, setNDecks] = useState<number>(() => (localStorage.getItem("booth.decks") === "4" ? 4 : 2));
   const profileId = t?.controls?.["eq_profile:0"] ?? 0;
   const profile = info?.eq_profiles.find((p) => p.id === profileId) ?? info?.eq_profiles[0] ?? { id: 0, name: "", summary: "", bands: [] };
   const colors = ["var(--deck-a)", "var(--deck-b)", "var(--deck-c)", "var(--deck-d)"];
   const [mixerModel, setMixerModel] = useState<string>(() => { const m = localStorage.getItem("booth.mixer") ?? ""; return MIXER_LIST.some((x) => x.id === m) ? m : "sm-a4"; });
   const [playerModel, setPlayerModel] = useState<PlayerModel>(() => { const m = localStorage.getItem("booth.player") ?? ""; return PLAYERS.some((x) => x.id === m) ? m : "sm-p3k"; });
+  const maxCh = MIXER_CH[mixerModel] ?? 4;
+  const nDecks = Math.min(deckPref, maxCh);
   // each model has its own EQ topology; the engine only switches it while every deck is stopped
   const eqOk = MIXER_EQ[mixerModel].includes(profileId);
   const anyPlaying = decks.some((d) => d?.playing);
@@ -61,12 +71,13 @@ export default function Booth() {
     api.setControl("eq_profile", 0, MIXER_EQ[mixerModel][0]).catch(() => {});
   }, [mixerModel, profileId, anyPlaying, !!t]);
   const chooseMixer = (m: string) => {
+    if ((MIXER_CH[m] ?? 4) < 4 && (decks[2]?.playing || decks[3]?.playing)) { notify("Pause decks 3 and 4 before choosing a two-channel mixer", "warn"); return; }
     if (m === "sm-r4" || m === "lic-model1") for (let c = 0; c < 4; c++) set("xf_assign", c, 0);  // no crossfader on a rotary mixer
     setMixerModel(m); localStorage.setItem("booth.mixer", m);
   };
   const mixer = mixerModel.startsWith("lic-") && LicMixer ? <Suspense fallback={null}><LicMixer model={mixerModel} n={nDecks} v={v} set={set} t={t} profile={profile} /></Suspense>
     : <MixerFace model={(MIXERS.some((m) => m.id === mixerModel) ? mixerModel : "sm-a4") as MixerModel} n={nDecks} v={v} set={set} t={t} profile={profile} profiles={info?.eq_profiles ?? []} deckColors={colors} />;
-  const deck = (i: number, compact?: boolean) => playerModel === "lic-cdj3000x" && LicCdj ? <Suspense fallback={null}><LicCdj n={i} d={decks[i]} tr={tr} color={colors[i]} /></Suspense>
+  const deck = (i: number, compact?: boolean) => playerModel.startsWith("lic-") && LicPlayer ? <Suspense fallback={null}><LicPlayer model={playerModel} n={i} d={decks[i]} tr={tr} color={colors[i]} /></Suspense>
     : playerModel === "sm-tt" ? <TurntableFace n={i} d={decks[i]} tr={tr} color={colors[i]} compact={compact} />
     : <PlayerFace n={i} d={decks[i]} tr={tr} color={colors[i]} compact={compact} />;
   // Each unit keeps its natural proportions; the whole rig scales to the window like a photo of a real booth
@@ -101,7 +112,8 @@ export default function Booth() {
           <select aria-label="Mixer model" value={mixerModel} onChange={(e) => chooseMixer(e.target.value)}>
             {MIXER_LIST.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
         <div className="row" role="group" aria-label="Number of decks">
-          {[2, 4].map((k) => <button key={k} className="btn small" aria-pressed={nDecks === k} onClick={() => {
+          {[2, 4].map((k) => <button key={k} className="btn small" aria-pressed={nDecks === k} disabled={k > maxCh}
+            title={k > maxCh ? "This mixer has two channels" : undefined} onClick={() => {
             if (k === 2 && (decks[2]?.playing || decks[3]?.playing)) { notify("Pause decks 3 and 4 before hiding them", "warn"); return; }
             setNDecks(k); localStorage.setItem("booth.decks", String(k));
           }}>{k} decks</button>)}

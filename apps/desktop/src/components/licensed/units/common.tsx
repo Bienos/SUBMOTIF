@@ -1,10 +1,13 @@
 // LICENSED SKINS — shared helpers for true-scale mixer units.
-import { EqProfile, Telemetry } from "../../../api";
+import { DeckView, EqProfile, Telemetry } from "../../../api";
+import type { Tr } from "../../hardware/PlayerFace";
 import { SKnob, SPush } from "../../rig/Svg";
 
 export type V = (id: string, target: number, def: number) => number;
 export type S = (id: string, target: number, value: number) => void;
 export type MixerProps = { n: number; v: V; set: S; t?: Telemetry | null; profile: EqProfile };
+/** A deck unit: deck index, live deck state, transport sender and the deck colour. */
+export type PlayerProps = { n: number; d?: DeckView; tr: Tr; color: string };
 export const NA = (why: string) => `Not available in SUBMOTIF: ${why}`;
 export const dbFmt = (x: number) => (x <= -59.5 ? "−∞" : `${x > 0 ? "+" : ""}${x.toFixed(1)} dB`);
 export const hzFmt = (hz: number) => (hz >= 1000 ? `${(hz / 1000).toFixed(1)} kHz` : `${Math.round(hz)} Hz`);
