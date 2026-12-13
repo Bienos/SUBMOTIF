@@ -39,6 +39,9 @@ const beatTxt = (b: number) => (b < 1 ? (b === 0.75 ? "3/4" : `1/${Math.round(1 
 const RANGE = 0.08; // TEMPO fader ±8 % (TRAKTOR default range)
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const PREP = "Preparation list";
+/** MASTER / BOOTH level knobs: centre = 0 dB, fully clockwise +6 dB, fully anticlockwise silent (−60 dB). */
+const toDb = (x: number) => (x >= 0 ? x * 6 : x <= -0.99 ? -60 : -60 * Math.pow(-x, 2.2));
+const toKnob = (db: number) => (db >= 0 ? db / 6 : db <= -60 ? -1 : -Math.pow(-db / 60, 1 / 2.2));
 
 const BG = `<defs>
 <linearGradient id="s4-body" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#1d1e20"/><stop offset=".5" stop-color="#161719"/><stop offset="1" stop-color="#111213"/></linearGradient>
@@ -358,13 +361,14 @@ function DeckSide({ side, n, decks, tr, v, set, ds, setDs, quant, snap, lib, cra
       if (k === 1) {
         const sizeT = type === 4 || type === 5, pitchT = type === 13;
         const idx = FX_BEATS.reduce((b, x, i) => (Math.abs(x - time) < Math.abs(FX_BEATS[b] - time) ? i : b), 0);
-        const val = sizeT ? clamp(time, 0, 1) : pitchT ? (clamp(time, -1, 1) + 1) / 2 : idx / (FX_BEATS.length - 1);
+        const q = idx / (FX_BEATS.length - 1);
+        const val = sizeT ? clamp(time, 0, 1) : pitchT ? (clamp(time, -1, 1) + 1) / 2 : Math.round(acc.time * (FX_BEATS.length - 1)) === idx ? acc.time : q;
         const txt = (x: number) => (sizeT ? `SIZE ${Math.round(x * 100)} %` : pitchT ? `PITCH ${Math.round((x * 2 - 1) * 100)}` : `${beatTxt(FX_BEATS[Math.round(x * (FX_BEATS.length - 1))])} BEAT`);
         return <SKnob key={k} {...common} aria="FX 1 knob 2 time" value={val} min={0} max={1} def={0.5} format={txt}
-          onChange={(x) => { set("beat_fx_time", 0, sizeT ? x : pitchT ? x * 2 - 1 : FX_BEATS[Math.round(x * (FX_BEATS.length - 1))]); flash(`FX1 ${txt(x)}`); }} />;
+          onChange={(x) => { setAcc((a) => ({ ...a, time: x })); set("beat_fx_time", 0, sizeT ? x : pitchT ? x * 2 - 1 : FX_BEATS[Math.round(x * (FX_BEATS.length - 1))]); flash(`FX1 ${txt(x)}`); }} />;
       }
-      if (k === 2) return <SKnob key={k} {...common} aria="FX 1 knob 3 effect select" value={type} min={0} max={16} def={1} format={(x) => FX_TYPES[Math.round(x)]}
-        onChange={(x) => { const t = Math.round(x); if (t !== type) { set("beat_fx_type", 0, t); flash(`FX1 ${FX_TYPES[t]}`); } }} />;
+      if (k === 2) return <SKnob key={k} {...common} aria="FX 1 knob 3 effect select" value={Math.round(acc.type) === type ? acc.type : type} min={0} max={16} def={1} format={(x) => FX_TYPES[Math.round(x)]}
+        onChange={(x) => { setAcc((a) => ({ ...a, type: x })); const t = Math.round(x); if (t !== type) { set("beat_fx_type", 0, t); flash(`FX1 ${FX_TYPES[t]}`); } }} />;
       const bpm = v("beat_fx_bpm", 0, 0);
       const bv = bpm <= 0 ? 0 : clamp((bpm - 60) / 140, 0.02, 1);
       const bt = (x: number) => (x < 0.02 ? "TEMPO AUTO" : `${Math.round(60 + x * 140)} BPM`);
@@ -380,6 +384,7 @@ function DeckSide({ side, n, decks, tr, v, set, ds, setDs, quant, snap, lib, cra
     return <SKnob key={k} {...common} aria="FX 2 knob 4 tone" value={v("send_tone", 0, 0)} min={-1} max={1} def={0} format={(x) => (Math.abs(x) < 0.02 ? "TONE FLAT" : x < 0 ? `TONE LPF ${Math.round(-x * 100)}` : `TONE HPF ${Math.round(x * 100)}`)} onChange={(x) => { set("send_tone", 0, x); flash(`FX2 TONE ${x.toFixed(2)}`); }} />;
   };
   const sendLevel = useRef(0.6);
+  const [acc, setAcc] = useState({ type: 1, time: 0.3 }); // fractional positions of the stepped FX knobs (keyboard steps smaller than one detent)
   const fxOn = (k: number) => {
     const bx = [52, 176, 300, 424][k];
     const p = { x: XX(bx), y: Y(296), w: L(90), h: L(34), rx: 1, label: "", fill: "#1b1b1c", ring: "#3b3b3c", color: side ? "#f2b84a" : "#f2b84a" };
@@ -420,7 +425,7 @@ function DeckSide({ side, n, decks, tr, v, set, ds, setDs, quant, snap, lib, cra
         <span style={{ flex: 1, background: d?.loop_active ? "#2fbf5a" : "#3a3e44", color: d?.loop_active ? "#04140a" : "#fff", fontSize: 5.4, fontWeight: 800, textAlign: "center", lineHeight: "6.6px" }}>{beatTxt(loopBeats)}</span>
       </div>
       <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
-        <Waveform label={`Deck ${LETTER[deck]} overview`} placeholder={has ? undefined : " "} wf={detail?.waveform ?? null} height={9} resolution={4}
+        <Waveform label={`Deck ${LETTER[deck]} overview`} placeholder={has ? undefined : " "} wf={detail?.waveform ?? null} height={7} resolution={4}
           frames={detail?.frames ?? undefined} position={pos} cues={cues} onSeek={(f) => has && tr(deck, { action: "seek", frame: f })} />
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 1.9, color: "#9aa0a6" }}>
@@ -688,7 +693,7 @@ export function S4Mk3Unit({ n, v, set, t, profile, decks, tr, colors: _colors }:
       {[2, 0, 1, 3].map((ch, i) => channel(ch, [828, 968, 1108, 1249][i]))}
 
       {/* master section */}
-      <SKnob {...kn} x={X(1408)} y={Y(210)} r={7.6} aria="MASTER level" value={v("master_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt} onChange={(x) => set("master_db", 0, x)} />
+      <SKnob {...kn} x={X(1408)} y={Y(210)} r={7.6} aria="MASTER level" value={toKnob(v("master_db", 0, 0))} min={-1} max={1} def={0} format={(x) => dbFmt(toDb(x))} onChange={(x) => set("master_db", 0, toDb(x))} />
       <SPush x={X(1363)} y={Y(281)} w={L(90)} h={L(32)} rx={0.8} label="" fill="#1b1c1d" ring="#3a3b3d" color={quant ? "#e8eef5" : "#7d8188"} lit={quant || snap}
         aria={`QUANT (quantize ${quant ? "on" : "off"}; SHIFT: snap ${snap ? "on" : "off"})`}
         onClick={() => { if (shiftQ) setSnap((x) => !x); else setQuant((x) => !x); }} />
@@ -696,7 +701,7 @@ export function S4Mk3Unit({ n, v, set, t, profile, decks, tr, colors: _colors }:
       <Label x={X(1367)} y={Y(281) + 6} size={1.8} anchor="start" fill={quant || snap ? "#333" : "#7d7f82"} weight={600}>{snap ? "Snap ●" : "Snap"}</Label>
       <SMeter x={X(1376)} y={Y(370)} w={L(8)} h={L(176)} n={9} peak={mp[0]} label="Master level left" off="#16181d" colors={["#2f7dff", "#f2c230", "#ff3030"]} />
       <SMeter x={X(1433)} y={Y(370)} w={L(8)} h={L(176)} n={9} peak={mp[1]} label="Master level right" off="#16181d" colors={["#2f7dff", "#f2c230", "#ff3030"]} />
-      <SKnob {...kn} x={X(1408)} y={Y(642)} r={7.6} aria="BOOTH level" value={v("booth_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt} title={`Booth output: interface outputs 5/6 — ${dbFmt(v("booth_db", 0, 0))}`} onChange={(x) => set("booth_db", 0, x)} />
+      <SKnob {...kn} x={X(1408)} y={Y(642)} r={7.6} aria="BOOTH level" value={toKnob(v("booth_db", 0, 0))} min={-1} max={1} def={0} format={(x) => dbFmt(toDb(x))} title={`Booth output: interface outputs 5/6 — ${dbFmt(v("booth_db", 0, 0))}`} onChange={(x) => set("booth_db", 0, toDb(x))} />
       {MFX.map((m, i) => {
         const pos = i === 0 ? { x: X(1363), y: Y(882), w: L(90), h: L(34) } : { x: X([1363, 1420][(i - 1) % 2]), y: Y(i <= 2 ? 758 : 816), w: L(34), h: L(34) };
         return <g key={m.key}>

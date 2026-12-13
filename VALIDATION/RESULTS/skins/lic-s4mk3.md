@@ -1,0 +1,61 @@
+# lic-s4mk3 — KONTROL S4 MK3 four-channel controller: behaviour table
+
+Manual: TRAKTOR KONTROL S4 MK3 Manual English 1218 (Native Instruments, official PDF,
+https://www.native-instruments.com/fileadmin/ni_media/downloads/manuals/traktor/TRAKTOR_KONTROL_S4_MK3_Manual_English_1218.pdf),
+ch. 5 (Overview), 7 (Tutorials), 8 (Preferences). Unit file: apps/desktop/src/components/licensed/units/S4Mk3Unit.tsx.
+Booth: 4 decks, EQ profile 2. Left side controls decks A/C (0/2), right side B/D (1/3).
+
+control | manual | implementation | status
+---|---|---|---
+DECK SELECT A/C, B/D | switch which software deck the side controls; LEDs blue for A/B, orange for C/D | per-side focus; jog, transport, pads, encoders, display, tempo, SYNC/MASTER follow the focused deck; lit in the deck colour | works (C/D disabled with reason in a two-deck setup)
+SHIFT | hold for secondary functions | momentary per side (lit while held); also feeds the mixer's QUANT/Snap | works
+Play/Pause | start/pause; lit green while playing | `play` (quantize = QUANT) / `pause`; lit green on `d.playing` | works
+CUE | hold = play from floating cue, release = back to cue and stop; CUE held + PLAY = keep playing | `cue_down` / `cue_up` (engine handles play-while-held); lit when paused at the cue | works
+MASTER (Reset) | make deck tempo master; SHIFT = reset relative TEMPO fader | `master`; SHIFT: `rate` = current fader position; lit orange while master | works
+SYNC (Lock) | sync to tempo master, lit blue; SHIFT = lock TEMPO fader (fader LED red) | `sync` toggle; SHIFT: per-deck lock (fader ignored, LED red, "LOCK" on display) | works
+TEMPO fader + LED | relative mode by default (moves tempo relative to its own position); no effect when synced (not master) or locked; LED blue at original tempo, unlit otherwise, red when locked | physical position per side; delta × ±8 % applied to `rate`; ignored when locked or synced non-master; a newly loaded track starts at original tempo (relative-mode load rule); LED blue/unlit/red | works (±8 % = software default range)
+Jog top plate (JOG mode) | touch holds/scratches; release continues | scratch (`scratch` touch/speed), as SJog | works
+Jog rim | spin to nudge/bend | `nudge` | works
+SHIFT + jog | fast seek | `seek` (one turn ≈ 30 s) | works
+JOG button | JOG mode, lit in deck colour; press again = top-plate touch off (lit red: top plate bends) | mode per deck; touch-off makes the top plate bend | works
+JOG held + turn | jog tension (haptic motor) | — | disabled (no haptic motor; reason in jog title)
+TT button | turntable mode, lit in deck colour; platter rotates during playback | TT mode per deck; platter marker turns at 33⅓ rpm; same scratch/bend | works (no motor: rotation is drawn)
+Haptic Drive ticks / haptic hotcues | felt feedback (Preferences) | — | disabled: no force-feedback hardware (jog title)
+Jog LED ring | playback status | lit segment turns with the position, progress arc in deck colour, flashes in the last 30 s | works
+GRID | hold: beat tick audible; hold + turn jog moves the beatgrid; release saves | hold = GRID (lit); jog turn → `api.correctGrid(shift)` 1° = 1 ms, saved with the track | works (metronome tick not available: engine has no grid click)
+FLX | Flux mode on/off | `slip` on/off (engine shadow playhead for scratch/loop/reverse); lit red | works
+REV | hold: reverse with Flux; release resumes on the flux playhead | hold: slip on (if needed) + `reverse` on; release: reverse off (engine jumps to shadow), slip restored | works
+MOVE encoder | jump within the track by the loop size; while looping moves the loop | `beat_jump` ± loop size; looping: `beat_jump` + `loop_set` shifted | works; SHIFT+MOVE (Remix/STEM volume) disabled
+LOOP encoder | turn = loop size (resizes an active loop); press = loop on/off; SHIFT+press = KEYLOCK; SHIFT+turn = key up/down | sizes 1/32…32 (default 4); `loop_set` resize; `loop`/`loop_exit`; `keylock`; `key_shift` ±1 st | works
+Display | title, key (blue dot = keylock), loop size (green when active), waveform with cues and playhead, remaining time, tempo | SScreen: title, BPM×rate, key/camelot + key shift + keylock dot, remaining time (red < 30 s), loop box (green when active), overview Waveform with cues (click seeks), flags; browse list / messages overlay | works
+Browse encoder | turn selects in the track list; press loads into the deck | library list (`api.listTracks`) shown on the deck display; press `api.loadDeck(focused deck)` | works
+★ (favorites) | hold + turn browse selects favourite folders | hold + turn selects All tracks / each crate (`api.listCrates`) | works
+Preparation list | add/remove the selected track | toggles selected (or loaded) track in crate "Preparation list" (create on demand); lit when in list; ◆ in list | works
+Preview player ▶ | hold to preview in the browser's preview player | — | disabled (laptop software preview player; no library preview deck)
+VIEW | maximise browser | opens the Library (`go("library")`) | works
+HOTCUES | hot-cue pad mode; lit blue on A/B, orange on C/D | always active, lit in deck colour | works
+Pads (HOTCUES) | empty pad stores cue (blue); press = jump; stopped: hold = preview, release = back and stop; SHIFT + pad deletes; loop hot cues green; with Flux: release resumes on the virtual playhead | `api.setHotcue` (Snap snaps to beat), `seek`, hold-preview (`seek`+`play`, release `pause`+`seek`), `api.deleteCue`; Flux: release seeks to the computed virtual playhead | works; loop hot cues not supported (engine stores cue points only — a pad pressed during a loop stores a cue)
+RECORD ●, SAMPLES, MUTE, STEMS | Remix Deck pattern recorder / sampler / mute, STEM decks | — | disabled (Remix Decks / STEM decks need the laptop DJ software; stems are research-only)
+FX unit knobs/ON (FX1, left) | control software FX unit 1 | FX1 = engine BEAT FX: K1 D/W (`beat_fx_depth`), K2 time in beats 1/8…64 (size for reverb/shimmer, pitch for PITCH), K3 effect select (17 types), K4 tempo AUTO/60–200 (`beat_fx_bpm`); ON1 effect on (`beat_fx_on`), ON2/3/4 LOW/MID/HI bands (`beat_fx_bands`) | works (mapping is a fixed "single mode" layout)
+FX unit knobs/ON (FX2, right) | control software FX unit 2 | FX2 = engine SEND FX: K1 D/W = return level, K2 size/feedback, K3 time, K4 tone; ON1 unit on (`send_return` 0/level), ON2 delay (press toggles short/long), ON3 dub echo, ON4 reverb | works
+Channel FX assign ◀ ▶ | assign FX unit 1 / 2 to the channel | ◀ toggles channel bit in `beat_fx_target`; ▶ toggles channel `send` 0/1; lit when assigned | works (engine default target is MASTER until the first ◀ press)
+GAIN | channel input level | `trim` −12…+12 dB, centre 0 dB | works
+HI / MID / LOW | EQ, centre 0 dB | profile-2 bands, centre = 0 dB, left half to band minimum, right half to +6 dB | works
+Channel meter | blue / yellow / red | SMeter from deck peak | works
+EXT, LINE/PHONO/MIC LEDs | switch channel to external input | — | disabled (external inputs; each channel plays its deck)
+MIXER FX knob | centre off; left = FX + LPF, right = FX + HPF | `color` −1…1 with the selected `color_fx` | works
+MIXER FX ON | enable per channel; lit in the selected FX colour | toggles: off stores the knob and sends 0 | works
+FX SELECT FILTER/1/2/3/4 | select Mixer FX (FILTER, Reverb, Dual Delay, Noise, Time Gater preselected; slots assignable) | FILTER→FILTER, 1→SPACE (reverb), 2→DUB ECHO, 3→NOISE, 4→CRUSH; lit in its colour | works (slot 4 is CRUSH: no gater in the engine)
+FX SELECT held + channel ON | per-channel FX type | selects the type globally | partial: engine has one colour-FX type for all channels
+CUE (channel) | route to headphones | `cue` toggle | works
+Channel fader | level | `fader` | works
+MASTER | master level | `master_db`, centre 0 dB, +6 max, fully left silent | works
+QUANT (Snap) | quantize on/off (bright/dim); SHIFT = snap | local quantize (play) and snap (hot cue store); lit while either is on, "Snap ●" legend | works
+Master meter | L/R, CLIP | `master_peak` | works
+BOOTH | booth level | `booth_db` — Booth output: interface outputs 5/6 | works
+MIX / VOL | headphone cue/master mix and level | `cue_mix`, `cue_db` | works
+Crossfader | | `xf_pos` | works
+Front: crossfader curve (constant/smooth/sharp) | | `xf_curve` 2/0/1 | works
+Front: crossfader assign C A B D | left / thru / right | `xf_assign` 1/0/2 | works
+Front: PHONES 1/4" | headphones | the app's cue bus (MIX/VOL) | drawn, informational
+Front: PHONES 1/8", MIC D | second headphone jack, microphone | — | disabled (hardware)
