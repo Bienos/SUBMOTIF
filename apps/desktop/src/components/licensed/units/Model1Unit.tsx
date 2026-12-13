@@ -7,6 +7,7 @@
 // Live bindings: per channel trim, drive, contour_lp/contour_hp, sculpt_hz/sculpt_db, filter_assign 1, cue, fader, meter;
 // master filter 0 (filter_cutoff HPF, filter_lp LPF, filter_res, filter_mode ON); master "1" = master_db; CUE A section
 // SOURCE = cue_mix, LEVEL = cue_db, SPLIT CUE = output_mode 3. Everything else is drawn but disabled with the reason.
+import type { ReactElement } from "react";
 import { SFader, SKnob, SPush, Unit } from "../../rig/Svg";
 import { MixerProps, NA, dbFmt, hzFmt } from "./common";
 
@@ -80,7 +81,7 @@ function channelArt(c: number) {
   s += `<rect x="${f(X(16.4))}" y="221.9" width="15.3" height="5.4" rx="2.7" fill="${PANEL}" stroke="${LN}" stroke-width=".45"/>` + tx(X(24), 224.6, 3, "FILTER", { w: 800 });
   s += `<rect x="${f(X(4.8))}" y="233.1" width="9.1" height="10" rx="1.6" fill="${PANEL}" stroke="${LN}" stroke-width=".45"/>` + tx(X(9.35), 235, 1.9, "CUE", { w: 800 }) + tx(X(9.35), 240.4, 6.6, "A", { w: 900 });
   s += `<rect x="${f(X(18.65))}" y="246.6" width="9" height="12.3" rx="1.6" fill="${PANEL}" stroke="${LN}" stroke-width=".45"/>` + tx(X(23.15), 248.7, 1.9, "CUE", { w: 800 }) + tx(X(23.15), 254.4, 6.6, "B", { w: 900 });
-  s += tx(X(7.9), 262.9, 3.2, `CH.${c + 1}`, { w: 800 });
+  s += tx(X(9.4), 262.9, 3.2, `CH.${c + 1}`, { w: 800 });
   MLEDS.forEach((m, i) => { s += led(X(8.3), 269.5 + i * 5) + tx(X(10.6), 269.5 + i * 5, 2.7, m, { a: "start", w: 800 }); });
   // fader: rings, slot, scale
   s += [262.6, 342.5].map((y) => `<circle cx="${f(X(23.5))}" cy="${y}" r="2.25" fill="none" stroke="${LN}" stroke-width=".45"/><circle cx="${f(X(23.5))}" cy="${y}" r="1.35" fill="#2a2a28" stroke="${LN}" stroke-width=".3"/>`).join("");
@@ -88,7 +89,7 @@ function channelArt(c: number) {
   s += `<g stroke="${LN}" stroke-width=".35">${Array.from({ length: 29 }, (_, i) => `<path d="M${f(X(28.4))} ${f(267.2 + i * 2.53)}h${i % 4 === 0 ? 2.9 : 2.1}"/>`).join("")}</g>`;
   // strip separator (solid / dashed around the cue rows / solid)
   const sx = f(X(35.5));
-  s += line(`M${sx} 66V127M${sx} 187.5V221`, 0.55) + `<path d="M${sx} 228V253" stroke="${LN}" stroke-width=".55" stroke-dasharray="3 1.6 .6 1.6"/>` + line(`M${sx} 255V345.4`, 0.55);
+  if (c < 5) s += line(`M${sx} 66V127M${sx} 187.5V221`, 0.55) + `<path d="M${sx} 228V253" stroke="${LN}" stroke-width=".55" stroke-dasharray="3 1.6 .6 1.6"/>` + line(`M${sx} 255V345.4`, 0.55);
   return s;
 }
 
@@ -189,9 +190,30 @@ const MASTER = taper([0, 0.8, 1], [-60, 0, 6]);                                 
 const LEVEL = taper([0, 0.85, 1], [-60, 0, 6]);                                    // OFF … 0 (+6 at the end stop)
 
 type Kind = "stripe" | "red" | "white" | "ring" | "clear";
+/** Printed scale around a knob, as on the panel: thin ticks, or the heavier marks of the filter / boost ends. */
+type Scale = "thin" | "lpf" | "hpf" | "freq" | "boost" | "res" | "center" | "none";
+function ScaleMarks({ x, y, fr, kind }: { x: number; y: number; fr: number; kind: Scale }) {
+  if (kind === "none") return null;
+  const angs = kind === "freq" ? Array.from({ length: 13 }, (_, i) => -135 + i * 22.5) : Array.from({ length: 11 }, (_, i) => -135 + i * 27);
+  const out: ReactElement[] = [];
+  angs.forEach((a, i) => {
+    let r0 = fr + 0.7, r1 = fr + 2, w = 0.38;
+    if (kind === "lpf" && i >= 8) { w = i === 10 ? 1.2 : 0.95; r1 = fr + (i === 10 ? 2.9 : 2.2); }
+    if (kind === "hpf" && i <= 2) { w = i === 0 ? 1.2 : 0.95; r1 = fr + (i === 0 ? 2.9 : 2.2); }
+    if (kind === "freq") { r1 = fr + 2.9; w = a === 0 ? 0.8 : 0.42; if (a === 90) r1 = fr + 3.4; }
+    if (kind === "boost" && i >= 5) { w = 0.5 + (i - 5) * 0.22; r1 = fr + 2.2 + (i - 5) * 0.12; }
+    if (kind === "res") { w = 0.35 + i * 0.1; r1 = fr + 2 + i * 0.05; }
+    if (kind === "center" && Math.abs(a) < 30) { w = 0.9; r1 = fr + 2.2; }
+    const rad = (a * Math.PI) / 180, s = Math.sin(rad), c = -Math.cos(rad);
+    if (kind === "freq" && a === -90) { out.push(<circle key={i} cx={f(x + s * (fr + 1.6))} cy={f(y + c * (fr + 1.6))} r={0.85} fill="none" stroke={TICK} strokeWidth={0.38} />); return; }
+    out.push(<path key={i} d={`M${f(x + s * r0)} ${f(y + c * r0)}L${f(x + s * r1)} ${f(y + c * r1)}`} stroke={TICK} strokeWidth={w} strokeLinecap={w > 0.6 ? "round" : "butt"} />);
+  });
+  return <g style={{ pointerEvents: "none" }}>{out}<circle cx={x} cy={y} r={fr + 0.25} fill="none" stroke="#5b5c56" strokeWidth={0.35} /></g>;
+}
 const TICK = "#d9dbd6";
-/** A knob in one of the unit's cap styles; position p∈[0,1]. Disabled when `why` is given or no `on`. */
-function K({ kind, x, y, r, aria, p = 0.5, def = 0.5, fmt, on, why }: { kind: Kind; x: number; y: number; r: number; aria: string; p?: number; def?: number; fmt?: (p: number) => string; on?: (p: number) => void; why?: string }) {
+/** A knob in one of the unit's cap styles with its printed scale; `fr` = knob body radius (mm), position p∈[0,1].
+ *  Disabled when `why` is given or there is no `on`. */
+function K({ kind, x, y, fr, scale = "thin", aria, p = 0.5, def = 0.5, fmt, on, why }: { kind: Kind; x: number; y: number; fr: number; scale?: Scale; aria: string; p?: number; def?: number; fmt?: (p: number) => string; on?: (p: number) => void; why?: string }) {
   const finish = {
     stripe: { face: "url(#m1-knob)", capFill: "url(#m1-cap)", pointer: "#f4f5f1", capScale: 1 },
     red: { face: "url(#m1-knob)", capFill: "url(#m1-cap)", pointer: "#d8403a", capScale: 1 },
@@ -199,8 +221,11 @@ function K({ kind, x, y, r, aria, p = 0.5, def = 0.5, fmt, on, why }: { kind: Ki
     ring: { face: "url(#m1-knob)", capFill: "url(#m1-rcap)", pointer: "#f4f5f1", capScale: 1.12 },
     clear: { face: "url(#m1-clear)", capFill: "url(#m1-clear)", pointer: "#e9ece9", capScale: 0.7 },
   }[kind];
-  return <SKnob x={x} y={y} r={r} aria={aria} value={p} min={0} max={1} def={def} format={fmt} skirt="transparent" ring="none"
-    tick={kind === "clear" ? "none" : TICK} {...finish} {...(on && !why ? { onChange: on } : { disabled: true, title: NA(why ?? "not in use") })} />;
+  return <>
+    <ScaleMarks x={x} y={y} fr={fr} kind={kind === "clear" ? "none" : scale} />
+    <SKnob x={x} y={y} r={fr / 0.73} aria={aria} value={p} min={0} max={1} def={def} format={fmt} skirt="transparent" ring="none" tick="none"
+      {...finish} {...(on && !why ? { onChange: on } : { disabled: true, title: NA(why ?? "not in use") })} />
+  </>;
 }
 /** Round key cap (white or clear), lit = LED on. */
 function Key({ cx, cy, r, aria, kind = "white", lit = false, color = "#ffb21c", onClick, why }: { cx: number; cy: number; r: number; aria: string; kind?: "white" | "clear"; lit?: boolean; color?: string; onClick?: () => void; why?: string }) {
@@ -238,25 +263,25 @@ export function Model1Unit({ n, v, set, t }: MixerProps) {
         const on = (fn: (p: number) => void) => (live ? fn : undefined);
         return (
           <g key={c} role="group" aria-label={`Channel ${c + 1}`}>
-            <K kind="stripe" x={X(13.6)} y={25.5} r={6.5} aria={`Channel ${c + 1} aux 1`} why={why ?? "aux sends"} />
-            <K kind="stripe" x={X(13.6)} y={54.3} r={6.5} aria={`Channel ${c + 1} aux 2`} why={why ?? "aux sends"} />
+            <K kind="stripe" x={X(13.6)} y={25.5} fr={4.75} aria={`Channel ${c + 1} aux 1`} why={why ?? "aux sends"} />
+            <K kind="stripe" x={X(13.6)} y={54.3} fr={4.75} aria={`Channel ${c + 1} aux 2`} why={why ?? "aux sends"} />
             <Key cx={X(26)} cy={34.5} r={3.4} aria={`Channel ${c + 1} aux 1 pre fade`} why={why ?? "aux sends"} />
             {c === 5 && <Key cx={X(26.1)} cy={21.3} r={3.4} kind="clear" aria="Lamp key" why="lamp key (hardware-only)" />}
-            <K kind="red" x={X(13.5)} y={82.4} r={6} aria={`Channel ${c + 1} trim`} p={TRIM.p(v("trim", c, 0))} def={TRIM.p(0)} why={why}
+            <K kind="red" x={X(13.5)} y={82.4} fr={4.38} aria={`Channel ${c + 1} trim`} p={TRIM.p(v("trim", c, 0))} def={TRIM.p(0)} why={why}
               fmt={(p) => dbFmt(TRIM.v(p))} on={on((p) => set("trim", c, TRIM.v(p)))} />
             <Key cx={X(25.8)} cy={76.8} r={3.25} aria={`Channel ${c + 1} input select`} why={why ?? "input select — the channel plays its deck"} />
             {/* DRIVE: on the hardware a separate small rotary with a clear shaft that glows red as headroom is reduced (manual p. 5/9);
                 here it is bound 1:1 to the engine's `drive` control (0 = clean … 1 = maximum drive), the glow follows the value. */}
-            <K kind="clear" x={X(26.7)} y={93.6} r={4.8} aria={`Channel ${c + 1} drive`} p={drive} def={0} why={why}
+            <K kind="clear" x={X(26.7)} y={93.6} fr={3.5} aria={`Channel ${c + 1} drive`} p={drive} def={0} why={why}
               fmt={(p) => (p < 0.01 ? "clean" : pct(p))} on={on((p) => set("drive", c, p))} />
             {drive > 0.01 && <circle cx={X(26.7)} cy={93.6} r={3.4} fill="#ff3a2a" opacity={0.25 + drive * 0.55} style={{ pointerEvents: "none" }} />}
-            <K kind="ring" x={X(13.5)} y={112.4} r={12} aria={`Channel ${c + 1} contour low-pass`} p={C_LP.p(v("contour_lp", c, 20000))} def={1} why={why}
+            <K kind="ring" x={X(13.5)} y={112.4} fr={8.76} scale="lpf" aria={`Channel ${c + 1} contour low-pass`} p={C_LP.p(v("contour_lp", c, 20000))} def={1} why={why}
               fmt={(p) => (p > 0.995 ? "flat" : hzFmt(C_LP.v(p)))} on={on((p) => set("contour_lp", c, p > 0.995 ? 20000 : C_LP.v(p)))} />
-            <K kind="white" x={X(13.9)} y={142.5} r={10.6} aria={`Channel ${c + 1} sculpt frequency`} p={SC_HZ.p(v("sculpt_hz", c, 1000))} def={0.5} why={why}
+            <K kind="white" x={X(13.9)} y={142.5} fr={7.74} scale="freq" aria={`Channel ${c + 1} sculpt frequency`} p={SC_HZ.p(v("sculpt_hz", c, 1000))} def={0.5} why={why}
               fmt={(p) => hzFmt(SC_HZ.v(p))} on={on((p) => set("sculpt_hz", c, SC_HZ.v(p)))} />
-            <K kind="white" x={X(13.9)} y={172.5} r={10.6} aria={`Channel ${c + 1} sculpt cut/boost`} p={SC_DB.p(v("sculpt_db", c, 0))} def={0.5} why={why}
+            <K kind="white" x={X(13.9)} y={172.5} fr={7.74} scale="boost" aria={`Channel ${c + 1} sculpt cut/boost`} p={SC_DB.p(v("sculpt_db", c, 0))} def={0.5} why={why}
               fmt={(p) => dbFmt(SC_DB.v(p))} on={on((p) => set("sculpt_db", c, Math.abs(p - 0.5) < 0.012 ? 0 : SC_DB.v(p)))} />
-            <K kind="ring" x={X(13.5)} y={203.5} r={12} aria={`Channel ${c + 1} contour high-pass`} p={C_HP.p(v("contour_hp", c, 20))} def={0} why={why}
+            <K kind="ring" x={X(13.5)} y={203.5} fr={8.76} scale="hpf" aria={`Channel ${c + 1} contour high-pass`} p={C_HP.p(v("contour_hp", c, 20))} def={0} why={why}
               fmt={(p) => (p < 0.005 ? "flat" : hzFmt(C_HP.v(p)))} on={on((p) => set("contour_hp", c, p < 0.005 ? 20 : C_HP.v(p)))} />
             <Key cx={X(9.15)} cy={224.6} r={5.25} kind="clear" color="#5ec8f2" lit={fa} aria={`Channel ${c + 1} to master filter`} why={why}
               onClick={live ? () => set("filter_assign", c, fa ? 0 : 1) : undefined} />
@@ -276,25 +301,25 @@ export function Model1Unit({ n, v, set, t }: MixerProps) {
         {[0, 1].map((k) => {
           const o = k * 89.6, lv = k ? 164.5 : 76.9;
           return <g key={k}>
-            <K kind="red" x={30} y={25 + o} r={6.8} aria={`Return ${k + 1} trim`} why="return inputs" />
+            <K kind="red" x={30} y={25 + o} fr={4.96} aria={`Return ${k + 1} trim`} why="return inputs" />
             <Key cx={26} cy={k ? 127.75 : 40} r={3.4} aria={`Return ${k + 1} cue`} why="return inputs" />
-            <K kind="red" x={30} y={lv} r={7.2} aria={`Return ${k + 1} level`} why="return inputs" />
+            <K kind="red" x={30} y={lv} fr={5.26} aria={`Return ${k + 1} level`} why="return inputs" />
           </g>;
         })}
         <Key cx={26} cy={95} r={3.4} kind="clear" aria="Return 1-2 low cut" why="return inputs" />
         <Key cx={25.9} cy={178.9} r={5.4} kind="clear" aria="Return 1-2 to master filter" why="return inputs" />
       </g>
       <g role="group" aria-label="Master filter">
-        <K kind="white" x={30} y={203} r={10.6} aria="Master filter resonance" p={v("filter_res", 0, 0.2)} def={0.2} fmt={pct} on={(p) => set("filter_res", 0, p)} />
-        <K kind="ring" x={30.5} y={233} r={11.5} aria="Master filter low-pass" p={M_LP.p(v("filter_lp", 0, 20000))} def={1}
+        <K kind="white" x={30} y={203} fr={7.74} scale="res" aria="Master filter resonance" p={v("filter_res", 0, 0.2)} def={0.2} fmt={pct} on={(p) => set("filter_res", 0, p)} />
+        <K kind="ring" x={30.5} y={233} fr={8.39} scale="lpf" aria="Master filter low-pass" p={M_LP.p(v("filter_lp", 0, 20000))} def={1}
           fmt={(p) => (p > 0.995 ? "flat" : hzFmt(M_LP.v(p)))} on={(p) => set("filter_lp", 0, p > 0.995 ? 20000 : M_LP.v(p))} />
-        <K kind="ring" x={30} y={263} r={10.5} aria="Master filter high-pass" p={M_HP.p(v("filter_cutoff", 0, 20))} def={0}
+        <K kind="ring" x={30} y={263} fr={7.67} scale="hpf" aria="Master filter high-pass" p={M_HP.p(v("filter_cutoff", 0, 20))} def={0}
           fmt={(p) => (p < 0.005 ? "flat" : hzFmt(M_HP.v(p)))}
           on={(p) => { set("filter_cutoff", 0, M_HP.v(p)); if (mask !== 4 && mask !== 0) set("filter_mode", 0, 4); }} />
         <Key cx={25.6} cy={284.5} r={5.25} kind="clear" color="#5ec8f2" lit={mask !== 0} aria="Master filter on" onClick={() => set("filter_mode", 0, mask ? 0 : 4)} />
       </g>
       <g role="group" aria-label="Cue B">
-        <K kind="red" x={30} y={305.5} r={7.2} aria="Cue B level" why="second cue system (CUE B)" />
+        <K kind="red" x={30} y={305.5} fr={5.26} aria="Cue B level" why="second cue system (CUE B)" />
         <Socket x={26.25} y={326.75} r={5.2} label="Cue B headphones" why="second headphone output (CUE B)" />
       </g>
 
@@ -303,23 +328,23 @@ export function Model1Unit({ n, v, set, t }: MixerProps) {
         <Socket x={278.5} y={16.9} r={2.75} label="Record out" why="record output socket" />
         <Meter x={281} y={25.25} step={5.07} peak={t?.master_peak?.[0] ?? 0} label="Master level left" />
         <Meter x={297.5} y={25.25} step={5.07} peak={t?.master_peak?.[1] ?? 0} label="Master level right" />
-        <K kind="red" x={286} y={83.1} r={8.2} aria="Master level" p={MASTER.p(v("master_db", 0, 0))} def={MASTER.p(0)}
+        <K kind="red" x={286} y={83.1} fr={5.99} aria="Master level" p={MASTER.p(v("master_db", 0, 0))} def={MASTER.p(0)}
           fmt={(p) => dbFmt(MASTER.v(p))} on={(p) => set("master_db", 0, MASTER.v(p))} />
-        <K kind="red" x={286} y={101.9} r={7.7} aria="Master 2 level" why="second mix output" />
+        <K kind="red" x={286} y={101.9} fr={5.62} aria="Master 2 level" why="second mix output" />
         {[["HF", 124.5], ["MF", 149.9], ["LF", 174.9]].map(([b, y]) =>
-          <K key={b} kind="white" x={285.75} y={y as number} r={10.6} aria={`Master EQ ${b}`} why="master EQ" />)}
+          <K key={b} kind="white" x={285.75} y={y as number} fr={7.74} scale="boost" aria={`Master EQ ${b}`} why="master EQ" />)}
         <Key cx={281.6} cy={194} r={5.25} kind="clear" aria="Master EQ on" why="master EQ" />
       </g>
       <g role="group" aria-label="Booth">
-        <K kind="stripe" x={286} y={213.6} r={8} aria="Booth EQ HF" why="booth output" />
-        <K kind="stripe" x={286} y={231.1} r={8} aria="Booth EQ LF" why="booth output" />
-        <K kind="red" x={286} y={253} r={7.2} aria="Booth level" why="booth output" />
+        <K kind="stripe" x={286} y={213.6} fr={5.84} scale="center" aria="Booth EQ HF" why="booth output" />
+        <K kind="stripe" x={286} y={231.1} fr={5.84} scale="center" aria="Booth EQ LF" why="booth output" />
+        <K kind="red" x={286} y={253} fr={5.26} aria="Booth level" why="booth output" />
       </g>
       <g role="group" aria-label="Cue A">
         <Key cx={282.25} cy={270.75} r={3.75} lit={split} aria="Split cue" onClick={() => set("output_mode", 0, split ? 0 : 3)} />
-        <K kind="red" x={286} y={286.75} r={8} aria="Cue/master mix" p={v("cue_mix", 0, 0)} def={0}
+        <K kind="red" x={286} y={286.75} fr={5.84} aria="Cue/master mix" p={v("cue_mix", 0, 0)} def={0}
           fmt={(p) => (p < 0.02 ? "CUE" : p > 0.98 ? "MIX" : pct(p))} on={(p) => set("cue_mix", 0, p)} />
-        <K kind="red" x={286} y={306.1} r={7.2} aria="Headphone level" p={LEVEL.p(v("cue_db", 0, 0))} def={LEVEL.p(0)}
+        <K kind="red" x={286} y={306.1} fr={5.26} aria="Headphone level" p={LEVEL.p(v("cue_db", 0, 0))} def={LEVEL.p(0)}
           fmt={(p) => dbFmt(LEVEL.v(p))} on={(p) => set("cue_db", 0, LEVEL.v(p))} />
       </g>
     </Unit>
