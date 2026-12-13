@@ -16,7 +16,7 @@ Phases 00–09 done earlier (qualified local Linux beta, ADR-044…050). Phase 1
 | A6 | Capability registry, MusicBrainz identity, discovery modes, store links (ADR-055) | unit + opt-in live test | other providers need agreements |
 | A7 | Research-only Spleeter 4-stem separation in `experimental/`, SBOM release-exclusion guard; stems as layer-only derived assets in `research-stems` builds (ADR-056, ADR-060) | reconstruction −299.8 dB, stems sensible on fixtures | quality on real music; counsel review |
 | A8 | Five A/B listening lessons from the user's library: bass, phrase, filter, groove, tempo (ADR-057) | multideck.rs, smoke | learner test |
-| A9 | Plain-language transition notes, accepted-set insight, getting-started (ADR-058) | smoke 39/39 | usability study |
+| A9 | Plain-language transition notes, accepted-set insight, getting-started (ADR-058) | smoke 40/40 | usability study |
 | A10 | Windows cross-build (engine, host, tests, desktop check), manual CI matrix (ADR-059) | cross-build OK | Windows/macOS runtime; CI not yet dispatched |
 
 ## How to verify (commands used this session)
@@ -24,7 +24,7 @@ Phases 00–09 done earlier (qualified local Linux beta, ADR-044…050). Phase 1
 cmake -S engine -B engine/build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build engine/build
 engine/build/engine_tests                                  # 25/25
 python3 -I engine/tests/analyzer_fixtures.py engine/build  # 5/5
-cd host && cargo test -q --lib                             # 23
+cd host && cargo test -q --lib                             # 24
 cargo test -q --test multideck --test set_maker --test security --test live --test library_analysis
 python3 tools/sbom.py                                      # 357 components, 0 blocked, research guard PASS
 # app smoke (Xvfb + tauri-driver): VALIDATION/RESULTS/PHASE07.md → 40/40 (phase07_e2e_smoke.txt)
