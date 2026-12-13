@@ -192,6 +192,22 @@ try:
     read_lo = lambda: js("const e = document.querySelector('[aria-label=\"Low\"][role=slider]'); return e && e.getAttribute('aria-valuenow')")
     ok_lo = host_lo is not None and wait(lambda: (lambda u: u is not None and abs(float(u) - host_lo) < 0.01)(read_lo()), 2, 0.1)
     check("Booth knobs show host values after navigating away and back", ok_lo, f"host {host_lo} ui {read_lo()}")
+    bk = os.path.join(OUT, "library-backup.sqlite")
+    b = invoke("backup", {"dest": bk})
+    n_crates = len(invoke("list_crates"))
+    invoke("create_crate", {"name": "after backup"})
+    invoke("transport", {"deck": 0, "command": {"action": "play", "quantize": False}})
+    time.sleep(0.3)
+    try:
+        invoke("restore_backup", {"path": bk}); refused = False
+    except RuntimeError as e:
+        refused = "stop all decks" in str(e)
+    check("restore refused while a deck is playing", refused)
+    invoke("transport", {"deck": 0, "command": {"action": "pause"}})
+    time.sleep(0.3)
+    r = invoke("restore_backup", {"path": bk})
+    check("backup restores the library (safety copy kept)", len(invoke("list_crates")) == n_crates and os.path.exists(r["safety_backup"]) and b["assets"] == r["assets"],
+          f"{r['assets']} tracks, {r['projects']} projects, safety {os.path.basename(r['safety_backup'])}")
     gone = wait(lambda: js("return [...document.querySelectorAll('.notice')].every(n => !n.textContent.includes('Loaded on deck'))"), 12, 0.5)
     check("notifications expire on their own", gone)
     errs = js("return window.__errs")

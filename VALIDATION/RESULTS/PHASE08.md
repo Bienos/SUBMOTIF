@@ -42,5 +42,13 @@ UX fixes: toasts no longer block clicks (click-through, click to dismiss), compa
 `host/tests/set_maker.rs` portable round trip: missing tracks → nothing imported; second library →
 locks kept and re-hashed (2, reported); imported project's full render sha256 equals the original.
 
+## Backup and restore (DB03 slice)
+`host/tests/library_analysis.rs`: backup embeds a manifest and passes `PRAGMA integrity_check`; restore
+returns state to the backup and writes a unique safety copy; restoring the safety copy undoes the
+restore; refused: non-SQLite file, newer schema (`unsupported`), the live file — refusals change nothing;
+missing waveform blobs are counted and degrade to "no waveform" (track still usable).
+E2E smoke **26/26**: restore refused while a deck plays; restore through the app returns the crate list
+to the backup and keeps the safety copy.
+
 NOT RUN / BLOCKED: AE08 keylock listening comparison, real-device callback timing (PERF01–05), MIDI ports/latency (no hardware),
 2 h/6 h soak.

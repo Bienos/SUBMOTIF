@@ -1,7 +1,8 @@
 //! SQLite persistence (single host writer) and content-addressed blob store.
 use crate::error::{HostError, Result};
 use crate::util::{now_utc, sha256_bytes};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OpenFlags};
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 const MIGRATIONS: &[(i64, &str)] = &[(1, r#"
@@ -197,11 +198,89 @@ impl Db {
         Ok(())
     }
 
-    /// Online backup to a user-chosen file (SQLite backup API; blobs listed in manifest).
-    pub fn backup_to(&self, dest: &Path) -> Result<()> {
-        let mut out = Connection::open(dest)?;
-        let b = rusqlite::backup::Backup::new(&self.conn, &mut out)?;
-        b.run_to_completion(256, std::time::Duration::from_millis(5), None)?;
-        Ok(())
+    fn schema_version(conn: &Connection) -> Result<i64> {
+        Ok(conn.query_row("SELECT COALESCE(MAX(version),0) FROM schema_migrations", [], |r| r.get(0))?)
     }
+    fn counts(conn: &Connection) -> Result<(i64, i64)> {
+        Ok((conn.query_row("SELECT COUNT(*) FROM assets", [], |r| r.get(0))?, conn.query_row("SELECT COUNT(*) FROM projects", [], |r| r.get(0))?))
+    }
+
+    /// Online backup to a file (SQLite backup API). The copy gets an embedded `backup_manifest`
+    /// (time, engine, schema, referenced blob hashes) and must pass `PRAGMA integrity_check`.
+    pub fn backup_to(&self, dest: &Path) -> Result<BackupInfo> {
+        if dest.exists() { std::fs::remove_file(dest)?; }  // the save dialog already confirmed overwrite
+        let mut out = Connection::open(dest)?;
+        {
+            let b = rusqlite::backup::Backup::new(&self.conn, &mut out)?;
+            b.run_to_completion(256, std::time::Duration::from_millis(5), None)?;
+        }
+        let blobs: Vec<String> = {
+            let mut st = out.prepare("SELECT DISTINCT waveform_blob FROM analysis_revisions WHERE waveform_blob IS NOT NULL")?;
+            let v = st.query_map([], |r| r.get(0))?.flatten().collect(); v
+        };
+        let schema = Self::schema_version(&out)?;
+        out.execute_batch("CREATE TABLE backup_manifest(key TEXT PRIMARY KEY, value TEXT NOT NULL);")?;
+        let created = now_utc();
+        for (k, v) in [("created_at", created.clone()), ("engine", crate::engine::engine_version()), ("schema_version", schema.to_string()),
+                       ("blob_hashes", serde_json::to_string(&blobs).unwrap())] {
+            out.execute("INSERT INTO backup_manifest(key, value) VALUES (?1, ?2)", params![k, v])?;
+        }
+        let integrity: String = out.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+        if integrity != "ok" { return Err(HostError::new("integrity", format!("backup failed verification: {integrity}"))); }
+        let (assets, projects) = Self::counts(&out)?;
+        drop(out);
+        Ok(BackupInfo { path: dest.to_string_lossy().into(), bytes: std::fs::metadata(dest)?.len(), schema_version: schema, assets, projects, created_at: created })
+    }
+
+    /// Replaces the library database with a verified backup. The current library is first saved to
+    /// `backups/pre-restore-<time>.sqlite` (never skipped), so a restore can itself be undone.
+    pub fn restore_from(&mut self, src: &Path) -> Result<RestoreReport> {
+        let own = self.root.join("library.sqlite");
+        if src.canonicalize().ok() == own.canonicalize().ok() { return Err(HostError::invalid("that is the live library file")); }
+        let src_conn = Connection::open_with_flags(src, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+            .map_err(|_| HostError::invalid("not a SUBMOTIF backup"))?;
+        let integrity: String = src_conn.query_row("PRAGMA integrity_check", [], |r| r.get(0)).map_err(|_| HostError::invalid("not a SUBMOTIF backup (unreadable database)"))?;
+        if integrity != "ok" { return Err(HostError::new("integrity", format!("backup is damaged: {integrity}"))); }
+        let has = |t: &str| src_conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1", [t], |r| r.get::<_, i64>(0)).unwrap_or(0) == 1;
+        if !(has("schema_migrations") && has("assets") && has("projects") && has("project_revisions")) { return Err(HostError::invalid("not a SUBMOTIF backup")); }
+        let schema_before = Self::schema_version(&src_conn)?;
+        let current = MIGRATIONS.iter().map(|m| m.0).max().unwrap_or(0);
+        if schema_before > current { return Err(HostError::new("unsupported", "backup was written by a newer version of SUBMOTIF")); }
+        // safety copy of the current library first
+        std::fs::create_dir_all(self.root.join("backups"))?;
+        let safety = self.root.join("backups").join(format!("pre-restore-{}-{}.sqlite", now_utc().replace([':', '-'], "").replace('.', ""), &crate::util::new_id()[..8]));
+        self.backup_to(&safety)?;
+        {
+            let b = rusqlite::backup::Backup::new(&src_conn, &mut self.conn)?;
+            b.run_to_completion(256, std::time::Duration::from_millis(5), None)?;
+        }
+        self.conn.execute_batch("DROP TABLE IF EXISTS backup_manifest;")?;
+        self.migrate()?;
+        let schema_after = Self::schema_version(&self.conn)?;
+        let integrity: String = self.conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+        if integrity != "ok" { return Err(HostError::new("integrity", format!("restored library failed verification: {integrity}; the previous library is at {}", safety.display()))); }
+        let blobs: Vec<String> = {
+            let mut st = self.conn.prepare("SELECT DISTINCT waveform_blob FROM analysis_revisions WHERE waveform_blob IS NOT NULL")?;
+            let v = st.query_map([], |r| r.get(0))?.flatten().collect(); v
+        };
+        let missing_waveforms = blobs.iter().filter(|h: &&String| h.len() < 3 || !self.root.join("blobs").join(&h[..2]).join(h.as_str()).exists()).count();
+        let (assets, projects) = Self::counts(&self.conn)?;
+        Ok(RestoreReport { from: src.to_string_lossy().into(), safety_backup: safety.to_string_lossy().into(), schema_before, schema_after, assets, projects, missing_waveforms })
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BackupInfo { pub path: String, pub bytes: u64, pub schema_version: i64, pub assets: i64, pub projects: i64, pub created_at: String }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RestoreReport {
+    pub from: String,
+    /// Automatic copy of the library as it was before the restore.
+    pub safety_backup: String,
+    pub schema_before: i64,
+    pub schema_after: i64,
+    pub assets: i64,
+    pub projects: i64,
+    /// Waveform overview blobs referenced by the backup but absent on this machine (re-analyse to regenerate).
+    pub missing_waveforms: usize,
 }

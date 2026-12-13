@@ -32,6 +32,7 @@ pub struct App {
     plans: Mutex<HashMap<String, PlanStore>>,
     previews: Mutex<HashMap<String, String>>,
     render_cancel: Arc<AtomicBool>,
+    rendering: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 type R<T> = std::result::Result<T, HostError>;
@@ -282,10 +283,14 @@ async fn render_set(window: tauri::Window, app: State<'_, App>, project_id: Stri
     app.render_cancel.store(false, Ordering::SeqCst);
     let cancel = app.render_cancel.clone();
     let win = window.clone();
-    blocking(move || {
+    let rendering = app.rendering.clone();
+    rendering.fetch_add(1, Ordering::SeqCst);
+    let r = blocking(move || {
         let ms = models(&db)?;
         project::render_wav(&db, &snap, &ms, &dest, &|p| { let _ = win.emit("render-progress", p); }, &|| cancel.load(Ordering::Relaxed))
-    }).await
+    }).await;
+    app.rendering.fetch_sub(1, Ordering::SeqCst);
+    r
 }
 
 #[tauri::command]
@@ -320,9 +325,31 @@ fn import_project(app: State<'_, App>, path: String) -> R<project::PortableImpor
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn backup(app: State<'_, App>, dest: String) -> R<()> {
+fn backup(app: State<'_, App>, dest: String) -> R<submotif_host::db::BackupInfo> {
     let p = export_path(&dest, &["sqlite"])?;
     app.db.lock().unwrap().backup_to(&p)
+}
+
+/// Replaces the library with a verified backup (the UI asks for explicit confirmation first).
+/// Refused while anything is using the library; the current library is saved automatically first.
+#[tauri::command(rename_all = "snake_case")]
+async fn restore_backup(app: State<'_, App>, path: String) -> R<submotif_host::db::RestoreReport> {
+    let p = PathBuf::from(&path);
+    let ext = p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
+    if !p.is_absolute() || !p.is_file() || ext != "sqlite" { return Err(HostError::invalid("choose a .sqlite backup with the dialog")); }
+    if app.queue.pending() > 0 { return Err(HostError::conflict("wait for track analysis to finish before restoring")); }
+    if app.rendering.load(Ordering::SeqCst) > 0 { return Err(HostError::conflict("wait for the render to finish before restoring")); }
+    if app.live.lock().unwrap().telemetry().is_some_and(|t| t.decks.iter().any(|d| d.playing)) {
+        return Err(HostError::conflict("stop all decks before restoring"));
+    }
+    let db = app.db.clone();
+    let report = blocking(move || db.lock().unwrap().restore_from(&p)).await?;
+    // settings (e.g. MIDI mappings) come from the restored library
+    let saved: Vec<Binding> = app.db.lock().unwrap().setting(MIDI_KEY).and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+    *app.midi.lock().unwrap() = Mapper::new(saved.into_iter().filter(|b| Mapper::validate(&b.target).is_ok()).collect());
+    app.plans.lock().unwrap().clear();
+    app.previews.lock().unwrap().clear();
+    Ok(report)
 }
 
 // ------------------------------------------------------------------ booth / audio
@@ -486,7 +513,7 @@ pub fn run() {
             tapp.manage(App {
                 db, data_dir, queue, live, midi: mapper, midi_inputs: Mutex::new(None), midi_error: Mutex::new(None), midi_tx: Mutex::new(tx),
                 live_warning: Mutex::new(warn), plans: Mutex::new(HashMap::new()),
-                previews: Mutex::new(HashMap::new()), render_cancel: Arc::new(AtomicBool::new(false)),
+                previews: Mutex::new(HashMap::new()), render_cancel: Arc::new(AtomicBool::new(false)), rendering: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             });
             rescan_midi(&tapp.state::<App>());
             Ok(())
@@ -496,7 +523,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

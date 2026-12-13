@@ -381,7 +381,9 @@ pub fn track_detail(db: &Db, asset_id: &str) -> Result<TrackDetail> {
     let (analysis, wf): (Value, Option<String>) = db.conn.query_row(
         "SELECT r.summary_json, r.waveform_blob FROM asset_heads h JOIN analysis_revisions r ON r.id=h.current_analysis_id WHERE h.asset_id=?1",
         [asset_id], |r| Ok((serde_json::from_str(&r.get::<_, String>(0)?).unwrap_or(Value::Null), r.get(1)?))).optional()?.unwrap_or((Value::Null, None));
-    let waveform = match wf { Some(h) => serde_json::from_slice(&db.get_blob(&h)?).unwrap_or(Value::Null), None => Value::Null };
+    // A missing/corrupt waveform blob (e.g. a database restored on another machine) degrades to
+    // "no waveform" — the track stays usable and re-analysis regenerates it.
+    let waveform = wf.and_then(|h| db.get_blob(&h).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
     Ok(TrackDetail {
         sample_rate: analysis["decode"]["sample_rate"].as_f64(),
         frames: analysis["decode"]["frames"].as_f64(),

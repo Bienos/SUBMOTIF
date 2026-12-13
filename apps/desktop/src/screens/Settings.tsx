@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { save } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, DeviceInfo, errText } from "../api";
 import { useApp, useTelemetry } from "../ctx";
 import MidiPanel from "../components/MidiPanel";
@@ -11,6 +11,8 @@ export default function Settings() {
   const [dev, setDev] = useState(-1);
   const [ch, setCh] = useState(2);
   const [mode, setMode] = useState(0);
+  const [restorePath, setRestorePath] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(false);
   useEffect(() => { api.listDevices().then(setDevs).catch(() => setDevs([])); }, []);
   return (
     <div style={{ maxWidth: 900, display: "flex", flexDirection: "column", gap: 12 }}>
@@ -39,9 +41,30 @@ export default function Settings() {
         <div className="row" style={{ marginTop: 8 }}>
           <button className="btn" onClick={async () => {
             const dest = await save({ defaultPath: "submotif-backup.sqlite", filters: [{ name: "SQLite backup", extensions: ["sqlite"] }] });
-            if (dest) api.backup(dest).then(() => notify("Backup written")).catch((e) => notify(errText(e), "err"));
+            if (dest) api.backup(dest).then((b) => notify(`Backup written and verified: ${b.assets} tracks, ${b.projects} projects`)).catch((e) => notify(errText(e), "err"));
           }}>Back up library database…</button>
+          <button className="btn" onClick={async () => {
+            const p = await open({ multiple: false, directory: false, filters: [{ name: "SQLite backup", extensions: ["sqlite"] }] });
+            if (typeof p === "string") setRestorePath(p);
+          }}>Restore from backup…</button>
         </div>
+        {restorePath && <div className="notice warn" role="alertdialog" aria-label="Confirm restore" style={{ marginTop: 8 }}>
+          <p style={{ marginTop: 0 }}>Replace the current library (tracks, analysis, crates, projects, MIDI mappings) with <span className="num">{restorePath}</span>?</p>
+          <p>The current library is saved first to the <span className="num">backups</span> folder, so this can be undone by restoring that copy. Audio files are not touched.</p>
+          <div className="row">
+            <button className="btn danger" disabled={restoring} onClick={async () => {
+              setRestoring(true);
+              try {
+                const r = await api.restoreBackup(restorePath);
+                notify(`Library restored: ${r.assets} tracks, ${r.projects} projects${r.missing_waveforms ? ` · ${r.missing_waveforms} waveform overviews missing (re-analyse those tracks)` : ""}. Previous library saved to ${r.safety_backup}`);
+                setRestorePath(null);
+                setTimeout(() => window.location.reload(), 2500);
+              } catch (e) { notify(errText(e), "err"); }
+              setRestoring(false);
+            }}>{restoring ? "Restoring…" : "Replace library"}</button>
+            <button className="btn" disabled={restoring} onClick={() => setRestorePath(null)}>Cancel</button>
+          </div>
+        </div>}
         <p className="muted">Everything stays on this computer. No account, cloud service or AI provider is used. Audio files are never copied or uploaded.</p>
       </section>
       <section className="panel">

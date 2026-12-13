@@ -71,5 +71,42 @@ fn import_analyse_correct() {
     assert_eq!(g3.status, "user_verified");
     assert!((g3.first_beat_frame.unwrap() - g2.first_beat_frame.unwrap()).abs() < 1e-3);
     drop(d);
+    // DB03: verified backup, then a destructive change, then restore (with an automatic safety copy)
+    let mut d = db.into_inner().unwrap();
+    let bak = dir.join("backup.sqlite");
+    let info = d.backup_to(&bak).unwrap();
+    assert!(info.assets >= 1 && info.schema_version >= 1, "{info:?}");
+    let crates_before = library::list_crates(&d).unwrap().len();
+    library::create_crate(&d, "added after backup").unwrap();
+    submotif_host::project::create(&d, "after backup", 48000).unwrap();
+    assert_eq!(library::list_crates(&d).unwrap().len(), crates_before + 1);
+    let rep = d.restore_from(&bak).unwrap();
+    eprintln!("restore: {rep:?}");
+    assert_eq!(library::list_crates(&d).unwrap().len(), crates_before, "state returns to the backup");
+    assert_eq!(rep.projects, info.projects);
+    assert_eq!(rep.missing_waveforms, 0);
+    assert!(std::path::Path::new(&rep.safety_backup).exists());
+    // the safety copy holds the pre-restore state, so the restore itself can be undone
+    let rep2 = d.restore_from(std::path::Path::new(&rep.safety_backup)).unwrap();
+    assert_eq!(library::list_crates(&d).unwrap().len(), crates_before + 1);
+    assert_eq!(rep2.projects, info.projects + 1);
+    // refusals: not a database, a newer schema, the live file itself
+    let junk = dir.join("junk.sqlite");
+    std::fs::write(&junk, b"definitely not sqlite").unwrap();
+    assert!(d.restore_from(&junk).is_err());
+    let newer = dir.join("newer.sqlite");
+    d.backup_to(&newer).unwrap();
+    { let c = rusqlite::Connection::open(&newer).unwrap(); c.execute("INSERT INTO schema_migrations(version, applied_at, migration_hash) VALUES (999, 'x', 'x')", []).unwrap(); }
+    assert_eq!(d.restore_from(&newer).unwrap_err().code, "unsupported");
+    assert!(d.restore_from(&dir.join("data").join("library.sqlite")).is_err());
+    assert_eq!(library::list_crates(&d).unwrap().len(), crates_before + 1, "refused restores change nothing");
+    // missing waveform blobs degrade to "no waveform", the track stays usable
+    std::fs::remove_dir_all(dir.join("data").join("blobs")).unwrap();
+    std::fs::create_dir_all(dir.join("data").join("blobs")).unwrap();
+    let rep3 = d.restore_from(&bak).unwrap();
+    assert!(rep3.missing_waveforms >= 1);
+    let id = library::list_tracks(&d, "").unwrap()[0].id.clone();
+    let td = analysis::track_detail(&d, &id).unwrap();
+    assert!(td.waveform.is_null() && td.grid.is_some());
     std::fs::remove_dir_all(&dir).ok();
 }
