@@ -27,7 +27,8 @@ all feasible advanced functionality sequentially; external verification gaps are
 5. **A5 Learned preferences** — pairwise comparisons, Bradley–Terry with hold-out evaluation, bounded influence.
 6. **A6 Discovery & catalogue** — capability registry, MusicBrainz enrichment, discovery modes, provider adapters
    prepared with outstanding permissions listed.
-7. **A7 Source separation (research build)** — feature-flagged, excluded from release builds.
+7. **A7 Source separation (research build)** — DONE: `experimental/separation` (Spleeter 4-stem MIT weights, ONNX
+   Runtime), excluded from release builds by the SBOM guard; commercial assessment in ADR-056.
 8. **A8 Education**, **A9 Design/UX**, **A10 Cross-platform CI**.
 
 Commercial release gates (signing, hardware, legal, WCAG) stay in COMMERCIAL/RELEASE_READINESS.md and do not

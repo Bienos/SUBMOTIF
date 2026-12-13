@@ -43,6 +43,14 @@ The identifier is declared but no licence file ships with the package. Before di
 - libasound / ALSA (Linux, system, dynamically linked via midir/alsa-sys and miniaudio runtime load): LGPL-2.1-or-later
 - WKWebView / CoreAudio / CoreMIDI (macOS system frameworks): Apple system frameworks (OS licence)
 
+## Research-only (excluded from release builds, ADR-056)
+
+- numpy 2.5.3 — `experimental/separation/requirements.txt`
+- onnxruntime 1.32.0 — `experimental/separation/requirements.txt`
+- spleeter-4stems-onnx (model weights) 486643021f18; MIT (Deezer Spleeter pretrained models); export Apache-2.0 — `experimental/separation/models.json`
+
+Release-exclusion guard: PASS
+
 ## Build-time only (compilers, build scripts; not shipped)
 
 23 crates, e.g. autocfg 1.5.1, cargo_toml 1.0.1, cc 1.14.0, cfg-expr 0.20.11, cmake 0.1.58, embed-resource 3.0.12, find-msvc-tools 0.1.18, jobserver 0.1.35, phf_codegen 0.14.0, pkg-config 0.3.34, rustc_version 0.4.1, shlex 2.0.1 …

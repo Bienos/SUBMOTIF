@@ -1,0 +1,11 @@
+PASS reconstruction: -299.76 dB
+PASS drums dominant: {"vocals": 0.0, "drums": 0.763, "bass": 0.177, "other": 0.014}
+PASS bass stem is low: 92.9% of power below 300 Hz
+PASS drums on quarters: quarter/other onset energy 5.06
+processing 2.952 s for 31.0 s audio
+
+command: python -I experimental/separation/test_separation.py engine/build/sm_fixture <models> <work>
+(venv: pip install -r experimental/separation/requirements.txt; models: separate.py fetch, SHA-256 verified)
+percussion-only fixture (separate.py run perc.wav, --style perc, groove:16): reconstruction -299.72 dB,
+energy shares vocals 0.0229 drums 0.0456 bass 0.0 other 0.9093
+fp16 graphs (rejected): bass.fp16.onnx produced NaN on the percussion fixture (165064 NaN values in split 0)

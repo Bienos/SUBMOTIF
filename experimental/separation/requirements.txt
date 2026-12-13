@@ -1,0 +1,3 @@
+# Research-only dependencies (never part of a release build). Pinned.
+numpy==2.5.3
+onnxruntime==1.32.0

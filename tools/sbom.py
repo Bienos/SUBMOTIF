@@ -150,6 +150,27 @@ def main():
         ("WKWebView / CoreAudio / CoreMIDI (macOS system frameworks)", "Apple system frameworks (OS licence)"),
     ]
 
+    # Research-only components: listed for traceability, never shipped (ADR-056). The guard
+    # fails the run if any release build input references the experimental tree.
+    research = []
+    exp = os.path.join(ROOT, "experimental")
+    for req in sorted(glob.glob(os.path.join(exp, "*", "requirements.txt"))):
+        for line in open(req):
+            line = line.split("#")[0].strip()
+            if "==" in line: research.append((os.path.relpath(req, ROOT), *line.split("==", 1)))
+    for mj in sorted(glob.glob(os.path.join(exp, "*", "models.json"))):
+        m = json.load(open(mj))
+        research.append((os.path.relpath(mj, ROOT), m["name"] + " (model weights)", m["revision"][:12] + f"; {m['weights_licence']}; export {m['export_licence']}"))
+    leaks = []
+    for d in ("host", "engine", os.path.join("apps", "desktop")):
+        for dp, dns, fns in os.walk(os.path.join(ROOT, d)):
+            dns[:] = [x for x in dns if x not in ("target", "build", "node_modules", "dist", "gen", "binaries")]
+            for fn in fns:
+                if fn.endswith((".rs", ".toml", ".json", ".ts", ".tsx", ".cpp", ".h", ".txt", ".sh")):
+                    fp = os.path.join(dp, fn)
+                    if "experimental/" in open(fp, errors="replace").read(): leaks.append(os.path.relpath(fp, ROOT))
+    leaks += [c["name"] for c in comps.values() if c["name"] in ("onnxruntime", "ort", "ort-sys", "onnxruntime-web", "onnxruntime-node")]
+
     # ---------------------------------------------------------------- classify + write
     rows, counts, blocked = [], {"allow": 0, "review": 0, "block": 0}, []
     for key, c in sorted(comps.items(), key=lambda kv: (kv[0][0], kv[0][1].lower())):
@@ -185,6 +206,9 @@ def main():
         for m in miss: f.write(f"- {m}\n")
         f.write("\n## System libraries (not distributed by us)\n\n")
         for n, l in system: f.write(f"- {n}: {l}\n")
+        f.write("\n## Research-only (excluded from release builds, ADR-056)\n\n")
+        for src, n, v in research: f.write(f"- {n} {v} — `{src}`\n")
+        f.write(f"\nRelease-exclusion guard: {'PASS' if not leaks else 'FAIL ' + ', '.join(leaks)}\n")
         f.write(f"\n## Build-time only (compilers, build scripts; not shipped)\n\n{len(build_only)} crates, e.g. " +
                 ", ".join(sorted(f"{n} {v}" for n, v in build_only)[:12]) + " …\n")
     with open(os.path.join(a.out, "THIRD_PARTY_NOTICES.txt"), "w") as f:
@@ -199,6 +223,9 @@ def main():
             for fn, t in texts: f.write(f"--- {fn} ---\n{t.strip()}\n\n")
     print(f"components {len(comps)}: allow {counts['allow']} review {counts['review']} block {counts['block']}; build-only {len(build_only)}")
     for r in rows: print("  ", " | ".join(r))
+    print(f"research-only {len(research)} (excluded); release-exclusion guard {'PASS' if not leaks else 'FAIL'}")
+    if leaks:
+        print("RESEARCH LEAK:", ", ".join(leaks)); return 1
     if blocked:
         print("BLOCKED:", ", ".join(blocked)); return 1
     return 0
