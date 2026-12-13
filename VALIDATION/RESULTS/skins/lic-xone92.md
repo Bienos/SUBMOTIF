@@ -35,8 +35,8 @@ MIX 1 | master level, max = unity | master_db −60…0 | works
 MIX 2 | second master output, max +10 | — | disabled (second master output hardware)
 MIX/MONITOR meters | headphone source: mix, or cue when active; SPLIT: L cue / R program mono | master_peak / cue_peak | works
 BOOTH level | booth monitor level | booth_db (interface outputs 5/6) | works
-BOOTH MUTE + red LED | mute booth only | local mute, booth_db = −60 (engine floor), level restored on unmute | works
-BOOTH MONO | sum booth L/R | — | disabled (no engine mono for the booth output)
+BOOTH MUTE + red LED | mute booth only | local mute, booth_db = −60 (true silence in the engine), level restored on unmute | works
+BOOTH MONO | sum booth L/R (headphones unaffected) | booth_mono 0/1, lit when on | works
 CUE ACTIVE LED | lit when any channel cue | any cue | works
 POST EQ | up = pre-EQ cue, pressed = post-EQ | cue_pre_eq 1 / 0 (lit = post) | works
 SPLIT CUE | cue left / program right | output_mode 3 | works
