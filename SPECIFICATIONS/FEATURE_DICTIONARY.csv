@@ -1,0 +1,57 @@
+feature_id,scope,units,definition,priority,missing_rule
+duration,track,frames,decoded frame count,P0,null with reason; never fabricate zero
+sample_rate,track,Hz,source rate,P0,null with reason; never fabricate zero
+sample_peak,passage,dBFS,peak per channel,P0,null with reason; never fabricate zero
+true_peak,passage,dBTP,BS.1770,P0,null with reason; never fabricate zero
+integrated_loudness,track,LUFS,BS.1770 gated,P0,null with reason; never fabricate zero
+momentary_loudness,frame,LUFS,400 ms window,P0,null with reason; never fabricate zero
+short_term_loudness,frame,LUFS,3 s window,P0,null with reason; never fabricate zero
+rms_power,frame,FS squared,per channel mean square,P0,null with reason; never fabricate zero
+crest_factor,passage,dB,peak/RMS,P0,null with reason; never fabricate zero
+waveform_minmax,frame,FS,per channel pyramid,P0,null with reason; never fabricate zero
+tempo,passage,BPM,beat unit explicit,P0,null with reason; never fabricate zero
+beat_frame,beat,frames,source grid position,P0,null with reason; never fabricate zero
+downbeat_phase,beat,index,nullable meter phase,P0,null with reason; never fabricate zero
+beat_uncertainty,beat,frames,calibrated interval,P0,null with reason; never fabricate zero
+tempo_drift,passage,BPM/min,robust local slope,P0,null with reason; never fabricate zero
+tempo_hypothesis,track,score,alternate grid ranked,P0,null with reason; never fabricate zero
+onset_strength,frame,relative,multiband positive flux,P0,null with reason; never fabricate zero
+onset_count,passage,events/sec,threshold versioned,P0,null with reason; never fabricate zero
+onsets_per_beat,beat,count,grid-dependent,P0,null with reason; never fabricate zero
+band_power,frame,FS squared,L/R calibrated PSD integral,P0,null with reason; never fabricate zero
+erb_energy,frame,FS squared,auditory-band proxy,P1,null with reason; never fabricate zero
+spectral_centroid,frame,Hz,magnitude-weighted mean,P0,null with reason; never fabricate zero
+spectral_rolloff,frame,Hz,specified quantile,P0,null with reason; never fabricate zero
+spectral_flux,frame,relative,positive spectral change,P0,null with reason; never fabricate zero
+spectral_flatness,frame,ratio,geometric/arithmetic mean,P0,null with reason; never fabricate zero
+spectral_contrast,frame,dB,band peak-valley,P1,null with reason; never fabricate zero
+mid_power,frame,FS squared,(L+R)/2 power,P0,null with reason; never fabricate zero
+side_power,frame,FS squared,(L-R)/2 power,P0,null with reason; never fabricate zero
+stereo_correlation,passage,ratio,normalized covariance,P0,null with reason; never fabricate zero
+band_coherence,passage,ratio,cross-spectrum averaged,P1,null with reason; never fabricate zero
+band_phase,passage,radians,cross-spectrum phase with confidence,P1,null with reason; never fabricate zero
+mono_loss,passage,dB,mono vs stereo mean power,P0,null with reason; never fabricate zero
+chroma,beat,relative vector,tuning-aware pitch class,P0,null with reason; never fabricate zero
+key_scores,passage,score vector,major/minor templates,P0,null with reason; never fabricate zero
+tonal_salience,passage,relative,harmonic evidence; unknown allowed,P0,null with reason; never fabricate zero
+hpss_ratio,passage,ratio,analytic harmonic/percussive proxy,P1,null with reason; never fabricate zero
+low_attack,beat,relative,low band transient strength,P0,null with reason; never fabricate zero
+low_decay,beat,ms,threshold crossing censored,P0,null with reason; never fabricate zero
+low_occupancy,beat,fraction,threshold and context specified,P0,null with reason; never fabricate zero
+kick_tail_contrast,beat,dB,attack/interbeat power,P0,null with reason; never fabricate zero
+accent_tensor,bar,relative array,meter/subdivision plus masks,P0,null with reason; never fabricate zero
+syncopation,bar,score,meter-aware proxy,P1,null with reason; never fabricate zero
+offbeatness,bar,fraction,weak-position activity,P0,null with reason; never fabricate zero
+microtiming,beat,ms array,raw onset minus estimated subdivision,P1,null with reason; never fabricate zero
+recurrence_lag,passage,beats,supported lag peaks,P0,null with reason; never fabricate zero
+recurrence_strength,passage,ratio,normalized autocorrelation,P0,null with reason; never fabricate zero
+groove_change,passage,distance,adjacent window descriptors,P1,null with reason; never fabricate zero
+novelty,beat,distance,adjacent context contrast,P0,null with reason; never fabricate zero
+structure_label,passage,enum array,multilabel or unknown,P0,null with reason; never fabricate zero
+boundary_score,beat,score,novelty/recurrence/anchor evidence,P0,null with reason; never fabricate zero
+role_scores,passage,score vector,foundation/percussion/texture/motif/etc,P0,null with reason; never fabricate zero
+cue_scores,passage,score vector,role-specific before/after,P0,null with reason; never fabricate zero
+loop_seam,passage,measurement refs,rendered discontinuity and listening,P1,null with reason; never fabricate zero
+embedding,passage,float vector,pinned approved model; optional,P2,null with reason; never fabricate zero
+tension_proxy,passage,score,experimental context-dependent,P2,null with reason; never fabricate zero
+masking_risk,passage,score,directional overlap proxy not threshold,P1,null with reason; never fabricate zero

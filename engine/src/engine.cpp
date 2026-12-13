@@ -1,0 +1,732 @@
+#include "engine.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace sm {
+
+namespace {
+constexpr double kLoHz = 180.0, kLoMidHz = 350.0, kHiMidHz = 1100.0, kHiHz = 3000.0;
+constexpr double kMidQ = 0.9;
+constexpr double kButterQ = 0.70710678118654752;
+constexpr int kKindPcm = 0, kKindGrid = 1;
+
+inline double killGain(double db) { return db <= -80.0 ? 0.0 : dsp::dbToGain(std::min(db, 6.0)); }
+
+inline float readSinc(const PcmBuffer* pcm, double pos, int ch) {
+  const auto& tab = dsp::SincTable::get().table;
+  const double fl = std::floor(pos);
+  const int64_t i = static_cast<int64_t>(fl);
+  const double ph = (pos - fl) * dsp::SincTable::kPhases;
+  const int p0 = static_cast<int>(ph);
+  const float pf = static_cast<float>(ph - p0);
+  const float* r0 = &tab[p0 * dsp::SincTable::kTaps];
+  const float* r1 = r0 + dsp::SincTable::kTaps;
+  const int64_t first = i - (dsp::SincTable::kHalf - 1);
+  const int64_t n = static_cast<int64_t>(pcm->frames);
+  const float* s = pcm->samples.data();
+  float acc = 0.f;
+  if (first >= 0 && first + dsp::SincTable::kTaps <= n) {
+    const float* x = s + first * 2 + ch;
+    for (int t = 0; t < dsp::SincTable::kTaps; ++t) acc += x[t * 2] * (r0[t] + pf * (r1[t] - r0[t]));
+  } else {
+    for (int t = 0; t < dsp::SincTable::kTaps; ++t) {
+      const int64_t k = first + t;
+      if (k < 0 || k >= n) continue;
+      acc += s[k * 2 + ch] * (r0[t] + pf * (r1[t] - r0[t]));
+    }
+  }
+  return acc;
+}
+}  // namespace
+
+Engine::Engine(const EngineConfig& cfg)
+    : cfg_(cfg), fs_(double(cfg.sampleRate)), cmds_(1024), acks_(2048), retired_(256) {
+  (void)dsp::SincTable::get();  // build table off the audio thread
+  cfg_.activeDecks = std::clamp(cfg_.activeDecks, 1, kMaxDecks);
+  const double tickRate = fs_ / kControlTick;
+  for (int c = 0; c < kMaxDecks; ++c) {
+    auto& ch = ch_[c];
+    ch.trim.setTimeConstant(0.005, fs_); ch.trim.reset(1.0);
+    ch.fader.setTimeConstant(0.004, fs_); ch.fader.reset(1.0);
+    ch.loGain.setTimeConstant(0.008, fs_); ch.loGain.reset(1.0);
+    ch.hiGain.setTimeConstant(0.008, fs_); ch.hiGain.reset(1.0);
+    for (auto& m : ch.midDb) { m.setTimeConstant(0.02, tickRate); m.reset(0.0); }
+    for (int s = 0; s < 2; ++s) {
+      ch.loLP[s].setLowpass(fs_, kLoHz, kButterQ); ch.loHP[s].setHighpass(fs_, kLoHz, kButterQ);
+      ch.hiLP[s].setLowpass(fs_, kHiHz, kButterQ); ch.hiHP[s].setHighpass(fs_, kHiHz, kButterQ);
+    }
+    ch.mid[0].setPeaking(fs_, kLoMidHz, kMidQ, 0.0);
+    ch.mid[1].setPeaking(fs_, kHiMidHz, kMidQ, 0.0);
+    ch.midApplied[0] = ch.midApplied[1] = 0.0;
+    params_[int(Param::ChFader)][c] = 1.0;
+  }
+  for (auto& f : filters_) {
+    f.cutoff.setTimeConstant(0.015, tickRate); f.cutoff.reset(std::log(1000.0));
+    f.res.setTimeConstant(0.015, tickRate); f.res.reset(0.2);
+  }
+  xfPos_.setTimeConstant(0.003, fs_); xfPos_.reset(0.0);
+  masterGain_.setTimeConstant(0.005, fs_); masterGain_.reset(1.0);
+  cueGain_.setTimeConstant(0.005, fs_); cueGain_.reset(1.0);
+  cueMix_.setTimeConstant(0.005, fs_); cueMix_.reset(0.0);
+  previewGain_.setTimeConstant(0.005, fs_); previewGain_.reset(1.0);
+  meterDecay_ = std::pow(10.0, -1.0 / (1.5 * fs_));  // 20 dB per 1.5 s
+  std::memset(&tel_, 0, sizeof(tel_));
+}
+
+Engine::~Engine() {
+  collectGarbage();
+  Command c;
+  while (cmds_.pop(c)) {
+    if (c.type == Cmd::Load || c.type == Cmd::PreviewLoad) releaseHandle(static_cast<PcmBuffer*>(c.ptr));
+    if (c.type == Cmd::Load || c.type == Cmd::SetGrid) releaseHandle(static_cast<BeatGrid*>(c.ptr2));
+  }
+  for (int i = 0; i < pendingCount_; ++i) {
+    auto& p = pending_[i];
+    if (p.type == Cmd::Load || p.type == Cmd::PreviewLoad) releaseHandle(static_cast<PcmBuffer*>(p.ptr));
+    if (p.type == Cmd::Load || p.type == Cmd::SetGrid) releaseHandle(static_cast<BeatGrid*>(p.ptr2));
+  }
+  for (auto& d : decks_) { releaseHandle(d.pcm); releaseHandle(d.grid); }
+  releaseHandle(preview_);
+}
+
+bool Engine::send(Command c) {
+  std::lock_guard<std::mutex> lk(producerMutex_);
+  c.seq = ++seqCounter_;
+  if (!cmds_.push(c)) {
+    overflowsHost_.fetch_add(1, std::memory_order_relaxed);
+    return false;
+  }
+  return true;
+}
+
+void Engine::collectGarbage() {
+  Retired r;
+  while (retired_.pop(r)) {
+    if (r.kind == kKindPcm) releaseHandle(static_cast<PcmBuffer*>(r.p));
+    else releaseHandle(static_cast<BeatGrid*>(r.p));
+  }
+}
+
+void Engine::retire(void* p, int kind) {
+  if (!p) return;
+  if (!retired_.push(Retired{p, kind})) ++retireLeaks_;  // never free on the audio thread
+}
+
+void Engine::ack(uint64_t id, AckStatus st, int32_t reason) {
+  if (id == 0) return;
+  acks_.push(Ack{id, int64_t(frame_), st, reason});
+  if (st != AckStatus::Rejected) lastApplied_ = id;
+}
+
+double Engine::deckStep(const DeckRt& d) const {
+  if (!d.pcm) return 0.0;
+  return d.rate * (1.0 + d.nudge + d.syncCorr) * double(d.pcm->sampleRate) / fs_;
+}
+
+int Engine::resolveMaster() const {
+  auto ok = [&](int i) {
+    const auto& d = decks_[i];
+    return d.pcm && d.grid && d.grid->valid() && d.grid->confidence >= cfg_.syncMinConfidence;
+  };
+  if (masterDeck_ >= 0 && masterDeck_ < cfg_.activeDecks && ok(masterDeck_)) return masterDeck_;
+  for (int i = 0; i < cfg_.activeDecks; ++i)
+    if (ok(i) && decks_[i].state == DeckState::Playing && !decks_[i].sync) return i;
+  for (int i = 0; i < cfg_.activeDecks; ++i)
+    if (ok(i) && decks_[i].state == DeckState::Playing) return i;
+  return -1;
+}
+
+double Engine::framesToNextBeat(const DeckRt& d) const {
+  const double step = deckStep(d);
+  if (!d.grid || step <= 0) return 0;
+  const double b = d.grid->beatAt(d.pos);
+  const double rb = std::round(b);
+  if (std::fabs(b - rb) < 1e-7) return 0;  // exactly on boundary: apply now
+  const double target = d.grid->frameAt(std::floor(b) + 1.0);
+  return std::ceil((target - d.pos) / step);
+}
+
+void Engine::drainCommands() {
+  Command c;
+  while (cmds_.pop(c)) {
+    if (!schedule(c)) {
+      // pending overflow: reject visibly, release handles off-thread via retire queue
+      if (c.type == Cmd::Load || c.type == Cmd::PreviewLoad) retire(c.ptr, kKindPcm);
+      if (c.type == Cmd::Load || c.type == Cmd::SetGrid) retire(c.ptr2, kKindGrid);
+      ++overflows_;
+      ack(c.id, AckStatus::Rejected, 3);
+    }
+  }
+}
+
+bool Engine::schedule(const Command& in) {
+  Command c = in;
+  if (c.type == Cmd::Panic) {  // safety path bypasses the pending list
+    apply(c, false);
+    return true;
+  }
+  if (c.flags & kAbsolute) {
+    if (c.atFrame < int64_t(frame_)) {
+      c.flags |= 0x80000000u;  // mark late; applied at once and acknowledged as late
+      c.atFrame = int64_t(frame_);
+    }
+  } else {
+    c.atFrame = int64_t(frame_);
+    if ((c.flags & kQuantize) && c.target < kMaxDecks) {
+      const auto& d = decks_[c.target];
+      if (c.type == Cmd::Play || c.type == Cmd::TogglePlay) {
+        const int m = resolveMaster();
+        if (m >= 0 && m != c.target && decks_[m].state == DeckState::Playing &&
+            !(c.type == Cmd::TogglePlay && d.state == DeckState::Playing))
+          c.atFrame += int64_t(framesToNextBeat(decks_[m]));
+      } else if (d.state == DeckState::Playing && d.grid) {
+        c.atFrame += int64_t(framesToNextBeat(d));
+      }
+    }
+  }
+  if (pendingCount_ >= kMaxPending) return false;
+  int i = pendingCount_;
+  while (i > 0 && (pending_[i - 1].atFrame > c.atFrame ||
+                   (pending_[i - 1].atFrame == c.atFrame && pending_[i - 1].seq > c.seq))) {
+    pending_[i] = pending_[i - 1];
+    --i;
+  }
+  pending_[i] = c;
+  ++pendingCount_;
+  return true;
+}
+
+void Engine::startTail(DeckRt& d) {
+  if (!d.pcm) return;
+  const int n = std::max(1, int(cfg_.declickSeconds * fs_));
+  d.tail.pos = d.pos;
+  d.tail.total = n;
+  d.tail.remaining = n;
+  d.tail.active = true;
+}
+
+void Engine::jump(DeckRt& d, double newPos) {
+  if (d.state == DeckState::Playing) {
+    startTail(d);
+    d.fadeInTotal = d.fadeIn = std::max(1, int(cfg_.declickSeconds * fs_));
+  }
+  d.pos = newPos;
+  d.endReached = false;
+}
+
+void Engine::apply(const Command& c, bool lateIn) {
+  const bool late = lateIn || (c.flags & 0x80000000u);
+  if (late) ++late_;
+  const AckStatus okStatus = late ? AckStatus::AppliedLate : AckStatus::Applied;
+  const int t = c.target;
+
+  if (c.type == Cmd::Panic) {
+    for (auto& d : decks_) { if (d.state == DeckState::Playing) { startTail(d); d.state = DeckState::Paused; } }
+    previewPlaying_ = false;
+    ack(c.id, okStatus, 0);
+    return;
+  }
+  if (c.type == Cmd::Param) {
+    const int p = c.param;
+    if (p >= int(Param::Count)) { ack(c.id, AckStatus::Rejected, 4); return; }
+    const double v = c.value;
+    if (!std::isfinite(v)) { ack(c.id, AckStatus::Rejected, 4); return; }
+    const bool perChannel = p <= int(Param::ChXfAssign);
+    const bool perFilter = p >= int(Param::FilterMask) && p <= int(Param::FilterResonance);
+    if ((perChannel && t >= kMaxDecks) || (perFilter && t >= kNumFilters)) { ack(c.id, AckStatus::Rejected, 4); return; }
+    params_[p][perChannel || perFilter ? t : 0] = v;
+    switch (Param(p)) {
+      case Param::ChTrimDb: ch_[t].trim.target = dsp::dbToGain(std::clamp(v, -120.0, 12.0)); break;
+      case Param::ChEqLoDb: ch_[t].loGain.target = killGain(v); break;
+      case Param::ChEqHiDb: ch_[t].hiGain.target = killGain(v); break;
+      case Param::ChEqLoMidDb: ch_[t].midDb[0].target = std::clamp(v, -27.0, 10.0); break;
+      case Param::ChEqHiMidDb: ch_[t].midDb[1].target = std::clamp(v, -27.0, 10.0); break;
+      case Param::ChFader: ch_[t].fader.target = std::clamp(v, 0.0, 1.0); break;
+      case Param::ChCue: ch_[t].cue = v > 0.5; break;
+      case Param::ChFilterAssign: ch_[t].filterAssign = std::clamp(int(v), 0, kNumFilters); break;
+      case Param::ChXfAssign: ch_[t].xfAssign = std::clamp(int(v), 0, 2); break;
+      case Param::XfPos: xfPos_.target = std::clamp(v, -1.0, 1.0); break;
+      case Param::XfCurve: xfCurve_ = std::clamp(int(v), 0, 2); break;
+      case Param::FilterMask: filters_[t].mask = int(v) & 7; break;
+      case Param::FilterCutoffHz: filters_[t].cutoff.target = std::log(std::clamp(v, 20.0, 20000.0)); break;
+      case Param::FilterResonance: filters_[t].res.target = std::clamp(v, 0.0, 1.0); break;
+      case Param::MasterDb: masterGain_.target = dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
+      case Param::CueDb: cueGain_.target = dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
+      case Param::CueMix: cueMix_.target = std::clamp(v, 0.0, 1.0); break;
+      case Param::OutputMode: outputMode_ = OutputMode(std::clamp(int(v), 0, 3)); break;
+      case Param::PreviewDb: previewGain_.target = dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
+      case Param::PreviewRoute: previewRoute_ = v > 0.5 ? 1 : 0; break;
+      default: break;
+    }
+    ack(c.id, okStatus, 0);
+    return;
+  }
+  if (c.type == Cmd::PreviewLoad) {
+    if (preview_) retire(preview_, kKindPcm);
+    preview_ = static_cast<PcmBuffer*>(c.ptr);
+    previewPos_ = 0;
+    previewPlaying_ = false;
+    ack(c.id, okStatus, 0);
+    return;
+  }
+  if (c.type == Cmd::PreviewPlay) {
+    if (!preview_) { ack(c.id, AckStatus::Rejected, 1); return; }
+    previewPos_ = std::max(0.0, c.value);
+    previewPlaying_ = true;
+    ack(c.id, okStatus, 0);
+    return;
+  }
+  if (c.type == Cmd::PreviewStop) {
+    previewPlaying_ = false;
+    ack(c.id, okStatus, 0);
+    return;
+  }
+
+  if (t >= cfg_.activeDecks) {
+    if (c.type == Cmd::Load) { retire(c.ptr, kKindPcm); retire(c.ptr2, kKindGrid); }
+    if (c.type == Cmd::SetGrid) retire(c.ptr2, kKindGrid);
+    ack(c.id, AckStatus::Rejected, 4);
+    return;
+  }
+  DeckRt& d = decks_[t];
+  switch (c.type) {
+    case Cmd::Load: {
+      if (d.state == DeckState::Playing) startTail(d);
+      // previous tail reads the old buffer; drop it to avoid reading freed memory
+      d.tail.active = false;
+      retire(d.pcm, kKindPcm);
+      retire(d.grid, kKindGrid);
+      d.pcm = static_cast<PcmBuffer*>(c.ptr);
+      d.grid = static_cast<BeatGrid*>(c.ptr2);
+      d.state = d.pcm ? DeckState::Paused : DeckState::Empty;
+      d.pos = c.value;
+      d.cuePoint = c.value;
+      d.loopActive = d.loopValid = false;
+      d.nudge = d.syncCorr = 0;
+      d.cuePreview = d.endReached = false;
+      ack(c.id, okStatus, 0);
+      return;
+    }
+    case Cmd::Unload:
+      d.tail.active = false;
+      retire(d.pcm, kKindPcm);
+      retire(d.grid, kKindGrid);
+      d.pcm = nullptr; d.grid = nullptr;
+      d.state = DeckState::Empty;
+      d.loopActive = d.loopValid = false;
+      ack(c.id, okStatus, 0);
+      return;
+    case Cmd::SetGrid:
+      retire(d.grid, kKindGrid);
+      d.grid = static_cast<BeatGrid*>(c.ptr2);
+      ack(c.id, okStatus, 0);
+      return;
+    default: break;
+  }
+  if (!d.pcm) { ack(c.id, AckStatus::Rejected, 1); return; }
+
+  switch (c.type) {
+    case Cmd::Play:
+    case Cmd::TogglePlay: {
+      if (d.state == DeckState::Playing) {
+        if (c.type == Cmd::TogglePlay) { startTail(d); d.state = DeckState::Paused; }
+        d.cuePreview = false;  // pressing play during cue preview continues playback
+        break;
+      }
+      if (d.endReached || d.pos >= double(d.pcm->frames)) { ack(c.id, AckStatus::Rejected, 4); return; }
+      // Quantized launch with sync: align phase to master before starting (no audible jump).
+      if (d.sync && d.grid) {
+        const int m = resolveMaster();
+        if (m >= 0 && m != t && decks_[m].state == DeckState::Playing && decks_[m].grid) {
+          const double pm = decks_[m].grid->beatAt(decks_[m].pos);
+          const double pd = d.grid->beatAt(d.pos);
+          double diff = (pm - std::floor(pm)) - (pd - std::floor(pd));
+          if (diff > 0.5) diff -= 1.0;
+          if (diff <= -0.5) diff += 1.0;
+          d.pos = d.grid->frameAt(pd + diff);
+        }
+      }
+      d.state = DeckState::Playing;
+      d.fadeInTotal = d.fadeIn = std::max(1, int(cfg_.startRampSeconds * fs_));
+      break;
+    }
+    case Cmd::Pause:
+      if (d.state == DeckState::Playing) { startTail(d); d.state = DeckState::Paused; }
+      d.cuePreview = false;
+      break;
+    case Cmd::Seek:
+      jump(d, std::clamp(c.value, -double(d.pcm->sampleRate) * 60.0, double(d.pcm->frames)));
+      break;
+    case Cmd::SetRate:
+      if (!(c.value > 0.05 && c.value < 4.0)) { ack(c.id, AckStatus::Rejected, 4); return; }
+      d.rate = c.value;
+      break;
+    case Cmd::Nudge:
+      d.nudge = std::clamp(c.value, -0.1, 0.1);
+      break;
+    case Cmd::CueDown:
+      if (d.state == DeckState::Playing && !d.cuePreview) {
+        startTail(d);
+        d.state = DeckState::Paused;
+        d.pos = d.cuePoint;
+        d.endReached = false;
+      } else if (d.state == DeckState::Paused) {
+        if (std::fabs(d.pos - d.cuePoint) < 1.0) {
+          d.cuePreview = true;
+          d.state = DeckState::Playing;
+          d.fadeInTotal = d.fadeIn = std::max(1, int(cfg_.startRampSeconds * fs_));
+        } else {
+          double p = d.pos;
+          if ((c.flags & kQuantize) && d.grid) p = d.grid->frameAt(std::round(d.grid->beatAt(p)));
+          d.cuePoint = d.pos = p;
+        }
+      }
+      break;
+    case Cmd::CueUp:
+      if (d.cuePreview) {
+        d.cuePreview = false;
+        startTail(d);
+        d.state = DeckState::Paused;
+        d.pos = d.cuePoint;
+      }
+      break;
+    case Cmd::SetCuePoint:
+      d.cuePoint = c.value;
+      break;
+    case Cmd::LoopBeats: {
+      if (!d.grid || !d.grid->valid() || !(c.value > 0)) { ack(c.id, AckStatus::Rejected, 2); return; }
+      const double b = d.grid->beatAt(d.pos);
+      const double startBeat = (c.flags & kQuantize) ? std::floor(b + 1e-7) : b;
+      d.loopStart = d.grid->frameAt(startBeat);
+      d.loopEnd = d.grid->frameAt(startBeat + c.value);
+      d.loopActive = d.loopValid = d.loopEnd > d.loopStart;
+      if (d.loopActive && d.pos >= d.loopEnd) jump(d, d.loopStart + std::fmod(d.pos - d.loopStart, d.loopEnd - d.loopStart));
+      break;
+    }
+    case Cmd::LoopSet:
+      if (!(c.value2 > c.value)) { ack(c.id, AckStatus::Rejected, 4); return; }
+      d.loopStart = c.value; d.loopEnd = c.value2;
+      d.loopActive = d.loopValid = true;
+      if (d.pos >= d.loopEnd || d.pos < d.loopStart) jump(d, d.loopStart);
+      break;
+    case Cmd::LoopExit:
+      d.loopActive = false;
+      break;
+    case Cmd::Reloop:
+      if (!d.loopValid) { ack(c.id, AckStatus::Rejected, 4); return; }
+      d.loopActive = true;
+      jump(d, d.loopStart);
+      break;
+    case Cmd::BeatJump: {
+      if (!d.grid || !d.grid->valid()) { ack(c.id, AckStatus::Rejected, 2); return; }
+      const double nb = d.grid->beatAt(d.pos) + c.value;
+      const double np = d.grid->frameAt(nb);
+      if (d.loopActive) {
+        d.loopStart = d.grid->frameAt(d.grid->beatAt(d.loopStart) + c.value);
+        d.loopEnd = d.grid->frameAt(d.grid->beatAt(d.loopEnd) + c.value);
+      }
+      jump(d, np);
+      break;
+    }
+    case Cmd::SetSync:
+      if (c.value > 0.5 && (!d.grid || !d.grid->valid() || d.grid->confidence < cfg_.syncMinConfidence)) {
+        ack(c.id, AckStatus::Rejected, 2);
+        return;
+      }
+      d.sync = c.value > 0.5;
+      if (!d.sync) d.syncCorr = 0;
+      break;
+    case Cmd::SetMaster:
+      masterDeck_ = c.value >= 0 ? t : -1;
+      break;
+    default:
+      ack(c.id, AckStatus::Rejected, 4);
+      return;
+  }
+  ack(c.id, okStatus, 0);
+}
+
+void Engine::controlTick() {
+  // Sync: tempo match then bounded phase correction toward master.
+  const int m = resolveMaster();
+  for (int i = 0; i < cfg_.activeDecks; ++i) {
+    DeckRt& d = decks_[i];
+    if (!d.sync || !d.pcm || !d.grid || i == m || m < 0) { d.syncCorr = 0; continue; }
+    const DeckRt& M = decks_[m];
+    if (M.state != DeckState::Playing) { d.syncCorr = 0; continue; }
+    const double stepM = deckStep(M);
+    const double beatsPerFrame = stepM / M.grid->beatLengthAt(M.pos);
+    const double baseStep = beatsPerFrame * d.grid->beatLengthAt(d.pos);
+    d.rate = baseStep * fs_ / double(d.pcm->sampleRate) / (1.0 + d.nudge);
+    if (d.state == DeckState::Playing && d.nudge == 0.0) {
+      const double pm = M.grid->beatAt(M.pos), pd = d.grid->beatAt(d.pos);
+      double diff = (pm - std::floor(pm)) - (pd - std::floor(pd));
+      if (diff > 0.5) diff -= 1.0;
+      if (diff <= -0.5) diff += 1.0;
+      const double T = 0.15 * fs_;
+      d.syncCorr = std::clamp(diff / (beatsPerFrame * T), -0.03, 0.03);
+      if (std::fabs(diff) < 1e-5) d.syncCorr = 0;
+    } else {
+      d.syncCorr = 0;
+    }
+  }
+  // Per-tick coefficient updates (only when a target moved).
+  for (int c = 0; c < cfg_.activeDecks; ++c) {
+    auto& ch = ch_[c];
+    for (int b = 0; b < 2; ++b) {
+      const double db = ch.midDb[b].tick();
+      if (db != ch.midApplied[b]) {
+        ch.mid[b].setPeaking(fs_, b == 0 ? kLoMidHz : kHiMidHz, kMidQ, db);
+        ch.midApplied[b] = db;
+      }
+    }
+  }
+  for (int f = 0; f < kNumFilters; ++f) {
+    auto& fr = filters_[f];
+    const double cut = std::exp(fr.cutoff.tick());
+    const double res = fr.res.tick();
+    if (cut != fr.appliedCut || res != fr.appliedRes) {
+      const double q = 0.5 + res * res * 9.5;  // 0.5 .. 10
+      for (int c = 0; c < kMaxDecks; ++c) ch_[c].svf[f].set(fs_, cut, q);
+      fr.appliedCut = cut;
+      fr.appliedRes = res;
+    }
+  }
+}
+
+void Engine::renderDeck(DeckRt& d, uint32_t n) {
+  float* buf = d.buf;
+  std::memset(buf, 0, sizeof(float) * 2 * n);
+  if (!d.pcm) return;
+  const double step = deckStep(d);
+  const double len = double(d.pcm->frames);
+  for (uint32_t i = 0; i < n; ++i) {
+    float l = 0.f, r = 0.f;
+    if (d.state == DeckState::Playing) {
+      float g = 1.f;
+      if (d.fadeIn > 0) { g = float(d.fadeInTotal - d.fadeIn + 1) / float(d.fadeInTotal); --d.fadeIn; }
+      if (d.pos >= 0.0 && d.pos < len) {
+        l = readSinc(d.pcm, d.pos, 0) * g;
+        r = readSinc(d.pcm, d.pos, 1) * g;
+      }
+      d.pos += step;
+      if (d.loopActive && d.pos >= d.loopEnd && d.loopEnd > d.loopStart) {
+        // Half-open [start,end): wrap by exact loop length; crossfade continuation (no time shift).
+        const double wrapped = d.pos - (d.loopEnd - d.loopStart);
+        startTail(d);
+        d.fadeInTotal = d.fadeIn = d.tail.total;
+        d.pos = wrapped;
+      } else if (d.pos >= len) {
+        d.pos = len;
+        d.state = DeckState::Paused;
+        d.endReached = true;
+        d.cuePreview = false;
+      }
+    }
+    if (d.tail.active) {
+      const float g = float(d.tail.remaining) / float(d.tail.total);
+      if (d.tail.pos >= 0.0 && d.tail.pos < len) {
+        l += readSinc(d.pcm, d.tail.pos, 0) * g;
+        r += readSinc(d.pcm, d.tail.pos, 1) * g;
+      }
+      d.tail.pos += step;
+      if (--d.tail.remaining <= 0) d.tail.active = false;
+    }
+    buf[i * 2] = l;
+    buf[i * 2 + 1] = r;
+  }
+}
+
+void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
+  const int nd = cfg_.activeDecks;
+  for (int i = 0; i < nd; ++i) renderDeck(decks_[i], n);
+  const uint32_t oc = cfg_.outputChannels;
+  float cmax[kMaxDecks][2] = {};
+  float mmax[2] = {0, 0}, qmax[2] = {0, 0};
+
+  for (uint32_t f = 0; f < n; ++f) {
+    double mL = 0, mR = 0, cL = 0, cR = 0;
+    const double xp = xfPos_.tick();
+    const double tt = (xp + 1.0) * 0.5;
+    double gA, gB;
+    switch (xfCurve_) {
+      case 1: gA = tt <= 0.96 ? 1.0 : (1.0 - tt) / 0.04; gB = tt >= 0.04 ? 1.0 : tt / 0.04; break;  // sharp
+      case 2: gA = std::min(1.0, 2.0 * (1.0 - tt)); gB = std::min(1.0, 2.0 * tt); break;            // full-centre
+      default: gA = std::cos(tt * dsp::kPi * 0.5); gB = std::sin(tt * dsp::kPi * 0.5); break;       // constant power
+    }
+    for (int c = 0; c < nd; ++c) {
+      auto& ch = ch_[c];
+      const DeckRt& d = decks_[c];
+      const double trim = ch.trim.tick(), fader = ch.fader.tick();
+      const double lo = ch.loGain.tick(), hi = ch.hiGain.tick();
+      if (!d.pcm) continue;
+      double s[2] = {d.buf[f * 2], d.buf[f * 2 + 1]};
+      for (int k = 0; k < 2; ++k) {
+        double x = s[k] * trim;
+        // LO isolator (LR4 split at 180 Hz)
+        const double l1 = ch.loLP[1].process(k, ch.loLP[0].process(k, x));
+        const double h1 = ch.loHP[1].process(k, ch.loHP[0].process(k, x));
+        x = lo * l1 + h1;
+        x = ch.mid[0].process(k, x);
+        x = ch.mid[1].process(k, x);
+        // HI isolator (LR4 split at 3 kHz)
+        const double l2 = ch.hiLP[1].process(k, ch.hiLP[0].process(k, x));
+        const double h2 = ch.hiHP[1].process(k, ch.hiHP[0].process(k, x));
+        x = l2 + hi * h2;
+        if (ch.filterAssign > 0) {
+          const int fi = ch.filterAssign - 1;
+          if (filters_[fi].mask) x = ch.svf[fi].process(k, x, filters_[fi].mask);
+        }
+        s[k] = x;
+      }
+      cmax[c][0] = std::max(cmax[c][0], float(std::fabs(s[0])));
+      cmax[c][1] = std::max(cmax[c][1], float(std::fabs(s[1])));
+      if (ch.cue) { cL += s[0]; cR += s[1]; }  // pre-fader cue tap (post EQ/filter)
+      double g = fader;
+      if (ch.xfAssign == 1) g *= gA;
+      else if (ch.xfAssign == 2) g *= gB;
+      mL += s[0] * g;
+      mR += s[1] * g;
+    }
+    const double pg = previewGain_.tick();
+    if (previewPlaying_ && preview_) {
+      const double pstep = double(preview_->sampleRate) / fs_;
+      double pl = 0, pr = 0;
+      if (previewPos_ < double(preview_->frames)) {
+        pl = readSinc(preview_, previewPos_, 0) * pg;
+        pr = readSinc(preview_, previewPos_, 1) * pg;
+        previewPos_ += pstep;
+      } else {
+        previewPlaying_ = false;
+      }
+      if (previewRoute_ == 1) { mL += pl; mR += pr; } else { cL += pl; cR += pr; }
+    }
+    if (recordTap_) {
+      recordTap_[(offset + f) * 2] = float(mL);
+      recordTap_[(offset + f) * 2 + 1] = float(mR);
+    }
+    const double mg = masterGain_.tick();
+    const double oL = mL * mg, oR = mR * mg;
+    const double mix = cueMix_.tick(), cg = cueGain_.tick();
+    const double hL = (cL * (1.0 - mix) + oL * mix) * cg;
+    const double hR = (cR * (1.0 - mix) + oR * mix) * cg;
+    mmax[0] = std::max(mmax[0], float(std::fabs(oL)));
+    mmax[1] = std::max(mmax[1], float(std::fabs(oR)));
+    qmax[0] = std::max(qmax[0], float(std::fabs(hL)));
+    qmax[1] = std::max(qmax[1], float(std::fabs(hR)));
+
+    float* o = out + size_t(offset + f) * oc;
+    float v[4] = {float(oL), float(oR), float(hL), float(hR)};
+    for (float& x : v) if (!std::isfinite(x)) { x = 0.f; ++nonFinite_; }
+    if (oc >= 4) {
+      const bool cueOnly = outputMode_ == OutputMode::StereoCue;
+      o[0] = cueOnly ? 0.f : v[0];
+      o[1] = cueOnly ? 0.f : v[1];
+      o[2] = v[2];
+      o[3] = v[3];
+      for (uint32_t k = 4; k < oc; ++k) o[k] = 0.f;
+    } else if (oc >= 2) {
+      switch (outputMode_) {
+        case OutputMode::StereoCue: o[0] = v[2]; o[1] = v[3]; break;
+        case OutputMode::SplitMono: o[0] = 0.5f * (v[2] + v[3]); o[1] = 0.5f * (v[0] + v[1]); break;
+        default: o[0] = v[0]; o[1] = v[1]; break;
+      }
+    } else {
+      o[0] = 0.5f * (v[0] + v[1]);
+    }
+  }
+  for (int c = 0; c < nd; ++c) {
+    decks_[c].mL.update(cmax[c][0], meterDecay_, n);
+    decks_[c].mR.update(cmax[c][1], meterDecay_, n);
+  }
+  mMasterL_.update(mmax[0], meterDecay_, n);
+  mMasterR_.update(mmax[1], meterDecay_, n);
+  mCueL_.update(qmax[0], meterDecay_, n);
+  mCueR_.update(qmax[1], meterDecay_, n);
+}
+
+void Engine::process(float* out, uint32_t frames) {
+  drainCommands();
+  uint32_t done = 0;
+  while (done < frames) {
+    while (pendingCount_ > 0 && pending_[0].atFrame <= int64_t(frame_)) {
+      const Command c = pending_[0];
+      --pendingCount_;
+      std::memmove(&pending_[0], &pending_[1], sizeof(Command) * size_t(pendingCount_));
+      apply(c, false);
+    }
+    if (frame_ % kControlTick == 0) controlTick();
+    const uint64_t nextTick = (frame_ / kControlTick + 1) * kControlTick;
+    uint64_t n = std::min<uint64_t>(frames - done, nextTick - frame_);
+    if (pendingCount_ > 0) n = std::min<uint64_t>(n, uint64_t(pending_[0].atFrame) - frame_);
+    renderSub(out, done, uint32_t(n));
+    done += uint32_t(n);
+    frame_ += n;
+  }
+  publishTelemetry();
+}
+
+void Engine::publishTelemetry() {
+  const uint32_t s = telSeq_.load(std::memory_order_relaxed);
+  telSeq_.store(s + 1, std::memory_order_release);
+  std::atomic_thread_fence(std::memory_order_release);
+  Telemetry& t = tel_;
+  t.engineFrame = frame_;
+  t.sampleRate = cfg_.sampleRate;
+  t.outputChannels = cfg_.outputChannels;
+  t.lastAppliedCommand = lastApplied_;
+  t.commandOverflows = overflows_ + overflowsHost_.load(std::memory_order_relaxed);
+  t.lateCommands = late_;
+  t.retireLeaks = retireLeaks_;
+  t.nonFiniteSamples = nonFinite_;
+  const int m = resolveMaster();
+  t.masterDeck = m;
+  t.outputMode = int32_t(outputMode_);
+  t.previewPlaying = previewPlaying_ ? 1 : 0;
+  t.previewPosition = previewPos_;
+  t.previewFrames = preview_ ? double(preview_->frames) : 0.0;
+  t.masterPeakL = mMasterL_.peak; t.masterPeakR = mMasterR_.peak;
+  t.cuePeakL = mCueL_.peak; t.cuePeakR = mCueR_.peak;
+  for (int i = 0; i < kMaxDecks; ++i) {
+    const DeckRt& d = decks_[i];
+    DeckTelemetry& o = t.decks[i];
+    o.state = int32_t(d.state);
+    o.hasTrack = d.pcm ? 1 : 0;
+    o.sync = d.sync;
+    o.isMaster = (i == m);
+    o.loopActive = d.loopActive;
+    o.endReached = d.endReached;
+    o.cuePreview = d.cuePreview;
+    o.gridValid = d.grid && d.grid->valid() && d.grid->confidence >= cfg_.syncMinConfidence;
+    o.position = d.pos;
+    o.trackFrames = d.pcm ? double(d.pcm->frames) : 0;
+    o.trackRate = d.pcm ? double(d.pcm->sampleRate) : 0;
+    o.rate = d.rate * (1.0 + d.nudge + d.syncCorr);
+    o.bpm = (d.pcm && d.grid && d.grid->valid())
+                ? 60.0 * double(d.pcm->sampleRate) / d.grid->beatLengthAt(d.pos) * o.rate : 0.0;
+    o.beat = (d.grid && d.grid->valid()) ? d.grid->beatAt(d.pos) : 0.0;
+    o.barPhase = (d.grid && d.grid->valid()) ? d.grid->barPhase(o.beat) : 0.0;
+    o.loopStart = d.loopStart;
+    o.loopEnd = d.loopEnd;
+    o.cuePoint = d.cuePoint;
+    o.peakL = d.mL.peak;
+    o.peakR = d.mR.peak;
+  }
+  std::atomic_thread_fence(std::memory_order_release);
+  telSeq_.store(s + 2, std::memory_order_release);
+}
+
+bool Engine::readTelemetry(Telemetry& out) const {
+  for (int attempt = 0; attempt < 64; ++attempt) {
+    const uint32_t a = telSeq_.load(std::memory_order_acquire);
+    if (a & 1u) continue;
+    std::memcpy(&out, &tel_, sizeof(Telemetry));
+    std::atomic_thread_fence(std::memory_order_acquire);
+    if (telSeq_.load(std::memory_order_acquire) == a) return true;
+  }
+  return false;
+}
+
+}  // namespace sm

@@ -1,0 +1,2 @@
+# Feature completion matrix
+All F01–F17 in MASTER_SPEC.md are **NOT IMPLEMENTED in the new production repository**. Legacy browser functionality is historical and not counted as production completion. For each feature track status (not started/in progress/implemented unverified/verified/blocked), build commit, test IDs, result artifact and limitations. Start updating during phase 00. Candidate architecture research is complete enough to begin qualification, not all empirical gates passed.

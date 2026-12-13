@@ -1,0 +1,14 @@
+# build outputs
+engine/build/
+host/target/
+apps/desktop/node_modules/
+apps/desktop/dist/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+*.part
+.DS_Store
+# local data / secrets never committed
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env

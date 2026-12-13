@@ -1,0 +1,24 @@
+SUBMOTIF phase 00 qualification
+submotif-engine 0.1.0 (dsp rev 1), ABI 1
+
+[devices] backend=default enumerated=1
+  #0 Discard all samples (playback) or generate zero samples (capture) backend=ALSA max_channels=0 native_rate=48000
+  open 4 ch failed: device open failed
+  open 2 ch failed: device open failed
+
+[devices] backend=null (forced) enumerated=1
+  #0 NULL Playback Device (default) backend=Null max_channels=0 native_rate=0
+  opened 'NULL Playback Device' 4 ch @ 48000 Hz backend=Null start=0
+  callbacks=1124 period=128 frames deadline=2.667 ms max=2.492 ms p99=0.075 ms p99.9=0.385 ms over_deadline=0 engine_frame=143872
+
+[engine] CPU per 128-frame block, 2 decks playing 44.1k->48k with EQ+filter (headless)
+  blocks=20000 median 25.9 us, p99 86.4 us, p99.9 163.2 us, max 1840.0 us (deadline 2666.7 us)
+
+[stretch] Signalsmith Stretch 1.4.0 (signalsmith-linear 0.6.4), presetDefault, stereo 48 kHz
+  ratio 0.84: out 457142 frames, tone 440.000 Hz (+0.00 cents), finite=yes, cpu 61.2x realtime, latency in/out 2880/2880
+  ratio 0.94: out 408510 frames, tone 440.000 Hz (-0.00 cents), finite=yes, cpu 55.4x realtime, latency in/out 2880/2880
+  ratio 0.97: out 395876 frames, tone 440.000 Hz (+0.00 cents), finite=yes, cpu 56.3x realtime, latency in/out 2880/2880
+  ratio 1.00: out 384000 frames, tone 440.000 Hz (-0.00 cents), finite=yes, cpu 64.3x realtime, latency in/out 2880/2880
+  ratio 1.03: out 372815 frames, tone 440.000 Hz (-0.00 cents), finite=yes, cpu 65.7x realtime, latency in/out 2880/2880
+  ratio 1.06: out 362264 frames, tone 440.000 Hz (+0.00 cents), finite=yes, cpu 53.6x realtime, latency in/out 2880/2880
+  ratio 1.16: out 331034 frames, tone 440.000 Hz (-0.00 cents), finite=yes, cpu 71.9x realtime, latency in/out 2880/2880

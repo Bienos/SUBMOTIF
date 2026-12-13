@@ -1,0 +1,25 @@
+# User experience and screen inventory
+Navigation: Projects, Library, Discover, Set (Journey/Timeline/Transition tabs), Booth, Learn; Artistic Identity via Library/Settings; integrations/device/security via Settings. No duplicate project or duplicate engine state. Persistent master transport and job status; rehearsal and live explicit modes. UI snapshot shows project revision, playback mode, output route, stale/verified state. Never start master playback from background recommendation.
+
+| Screen | Main content and interaction | Empty/error/loading |
+|---|---|---|
+| Projects | Create/import, recent, recover revision, offline status | Starter authorised demo or import; recoverable error |
+| Library | Virtualized searchable table; artist/title/version, BPM/key confidence, cues, analysis status; folders, crates; inspect grid | Incremental per-stage progress, missing/relink, manual edit |
+| Discover | Search by role or sonic intention, filters, source/provenance, available vs acquisition leads, audition | No matches, broader explicit criteria; no invented audio |
+| Set brief | Duration, style, equipment, crate, locked anchors, intent corridors, generate | Explain conflicts, cancel, retain previous set |
+| Journey | Overview with sections, anchors, duration and multidimensional corridors | Draft state, preview estimated vs verified |
+| Timeline | Deck lanes, waveform, clips, automation, boundaries, selected event inspector | Missing asset blocks affected render; stale grid flagged |
+| Transition | Outgoing/incoming waveform, sync, automation, A/B comparison, spectral and role diagnostics | Render in progress, retry/cancel, evidence status |
+| Booth | Full equipment, Mixer/Deck focus, performance, training overlays, cue/master routing | Audio-device setup, unavailable control explicit, muted reconnect |
+| Learn | Practical tasks, A/B audio examples, explanation with provenance; no neural prediction | Offline core lessons, accessible text alternatives |
+| Identity | Profiles, favourite sounds, explicit feedback, evidence/confidence, reset | Untrained defaults, optional comparisons |
+| Settings | Device, sample rate, buffer, output channel test, MIDI, storage, integrations, privacy, licence | Safe config validation, reconnect, diagnostics export |
+
+## End-to-end flow
+Import folder -> stage waveform/grid -> confirm questionable grids -> choose crate/brief -> lock start/end or sections -> generate proposed journey -> select section -> audition alternatives A/B with matched monitor gain -> accept revision -> edit cue/automation -> regenerate only selection -> validate constraints -> rehearse snapshot in Booth -> preflight rights/available assets -> render/export permitted format. Preview must preserve master independence; if no cue outputs, stop/rehearse or explicitly use master audition. No automatic changes to performance snapshot. All edits previewable, undoable, revision-aware. Multi-select lock and inspect dependency closure; show affected range before repair. Stale revision gives explicit compare/retry.
+
+## Layout and semantic zoom
+Desktop 1440x900 reference: top 52px transport/nav, 240–320px left crate (collapsible), right 300–360px inspector, central flexible timeline, bottom 96–180px audition. On 1024x768 collapse panels into drawers; keep transport and master/cue visible. At narrow screens focus one deck/mixer and allow scrolling; no phone professional qualification. Zoom stages: journey chapters (minutes), sections (clip outlines), track waveforms, transition automation, beat/bar grid, control detail. Time anchor under pointer retained when zoom; timeline uses virtualized visible tracks and min/max waveform tiles; beat grid derived from revisions; zoom never reanalyses or edits. Controls drag vertical, shift fine, reset deliberate, keyboard arrows and exact entry, optional mouse wheel only focused; faders use stable hit area; jog edge vs touch region distinct. MIDI maps same control IDs, takeover indication. Labels never only colour; accessible name/value/state for controls, logical keyboard focus and screen reader alternatives to canvas; no keyboard traps. Disable conflicting shortcuts while typing. Space play/pause in current context, Cmd/Ctrl+Z undo project, Esc cancel transient preview, +/- timeline zoom; configurable, avoid OS conflicts. Performance mode no auto-modal dialogs, confirm destructive action out of playback path.
+
+## UX qualification
+On authorised reference material, test 5–8 DJs of varying experience as usability pilot; not statistically conclusive. Tasks import and correct grid, generate 60min set with locks, compare transitions, replace section, cue incoming silently, export. Record task completion/time/error and subjective ease; proposed gate all critical routing/lock/export tasks complete without assistance for at least 80% of pilot and zero silent destructive edits; revise based on pilot. Test keyboard-only, reduced motion, contrast and focus visibility, 1024/1440/1920 layouts. Verify every control on screen against registry; hide unimplemented features. Do not claim user testing completed.

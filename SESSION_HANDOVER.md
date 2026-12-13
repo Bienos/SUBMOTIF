@@ -1,0 +1,2 @@
+# Session handover template
+Current phase / build commit: NOT STARTED. Scope completed: research only. Next phase: 00 qualification. At every development session record date, objective, files changed, decisions/versions, actual commands and outcomes, tests passed/failed/blocked, measured performance and environment, open critical issues, feature status, known debt, next exact action. Do not overwrite historical evidence. See STATUS.md for current research gaps.

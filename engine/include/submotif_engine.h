@@ -1,0 +1,131 @@
+/* SUBMOTIF engine C ABI. Narrow, exception-free boundary used by the Rust host.
+ * Threading: sm_engine_send / pop_ack / telemetry / collect may be called from any
+ * host thread. sm_engine_process is called by exactly one thread (device callback or
+ * offline renderer). Nothing here may be called from inside a device callback except
+ * via the engine itself. */
+#ifndef SUBMOTIF_ENGINE_H
+#define SUBMOTIF_ENGINE_H
+#include <stddef.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define SM_ABI_VERSION 1
+#define SM_MAX_DECKS 4
+
+typedef struct sm_engine sm_engine;
+typedef struct sm_pcm sm_pcm;
+typedef struct sm_grid sm_grid;
+typedef struct sm_device sm_device;
+
+enum sm_cmd_type {
+  SM_CMD_NOP = 0, SM_CMD_LOAD, SM_CMD_UNLOAD, SM_CMD_SET_GRID, SM_CMD_PLAY, SM_CMD_PAUSE, SM_CMD_TOGGLE_PLAY,
+  SM_CMD_SEEK, SM_CMD_SET_RATE, SM_CMD_NUDGE, SM_CMD_CUE_DOWN, SM_CMD_CUE_UP, SM_CMD_SET_CUE_POINT,
+  SM_CMD_LOOP_BEATS, SM_CMD_LOOP_SET, SM_CMD_LOOP_EXIT, SM_CMD_RELOOP, SM_CMD_BEAT_JUMP, SM_CMD_SET_SYNC,
+  SM_CMD_SET_MASTER, SM_CMD_PARAM, SM_CMD_PREVIEW_LOAD, SM_CMD_PREVIEW_PLAY, SM_CMD_PREVIEW_STOP, SM_CMD_PANIC
+};
+enum sm_param {
+  SM_P_CH_TRIM_DB = 0, SM_P_CH_EQ_LO_DB, SM_P_CH_EQ_LOMID_DB, SM_P_CH_EQ_HIMID_DB, SM_P_CH_EQ_HI_DB, SM_P_CH_FADER,
+  SM_P_CH_CUE, SM_P_CH_FILTER_ASSIGN, SM_P_CH_XF_ASSIGN, SM_P_XF_POS, SM_P_XF_CURVE, SM_P_FILTER_MASK,
+  SM_P_FILTER_CUTOFF_HZ, SM_P_FILTER_RESONANCE, SM_P_MASTER_DB, SM_P_CUE_DB, SM_P_CUE_MIX, SM_P_OUTPUT_MODE,
+  SM_P_PREVIEW_DB, SM_P_PREVIEW_ROUTE, SM_P_COUNT
+};
+#define SM_FLAG_QUANTIZE 1u
+#define SM_FLAG_ABSOLUTE 2u
+
+typedef struct sm_command {
+  uint64_t id;       /* host id, echoed in acks (0 = no ack) */
+  int64_t at_frame;  /* with SM_FLAG_ABSOLUTE: engine frame */
+  uint32_t flags;
+  uint16_t type;     /* sm_cmd_type */
+  uint16_t target;   /* deck / channel / filter index */
+  uint16_t param;    /* sm_param for SM_CMD_PARAM */
+  double value, value2;
+  sm_pcm* pcm;       /* LOAD / PREVIEW_LOAD: ownership of one reference moves to engine on accept */
+  sm_grid* grid;     /* LOAD / SET_GRID: same */
+} sm_command;
+
+typedef struct sm_ack { uint64_t id; int64_t frame; int32_t status; int32_t reason; } sm_ack;
+
+typedef struct sm_deck_telemetry {
+  int32_t state, has_track, sync, is_master, loop_active, end_reached, cue_preview, grid_valid;
+  double position, track_frames, track_rate, rate, bpm, beat, bar_phase, loop_start, loop_end, cue_point;
+  float peak_l, peak_r;
+} sm_deck_telemetry;
+
+typedef struct sm_telemetry {
+  uint64_t engine_frame;
+  uint32_t sample_rate, output_channels;
+  uint64_t last_applied_command;
+  uint64_t command_overflows, late_commands, retire_leaks, nonfinite_samples;
+  int32_t master_deck, output_mode, preview_playing, pad;
+  double preview_position, preview_frames;
+  float master_peak_l, master_peak_r, cue_peak_l, cue_peak_r;
+  sm_deck_telemetry decks[SM_MAX_DECKS];
+} sm_telemetry;
+
+typedef struct sm_engine_config {
+  uint32_t sample_rate, output_channels;
+  int32_t active_decks;
+  double sync_min_confidence;
+} sm_engine_config;
+
+typedef struct sm_device_info {
+  char name[256];
+  int32_t index, is_default, max_channels, pad;
+  uint32_t native_rate;
+  char backend[32];
+} sm_device_info;
+
+typedef struct sm_device_stats {
+  uint64_t callbacks, over_deadline;
+  double max_ms, p99_ms, p999_ms, deadline_ms;
+  uint32_t sample_rate, channels, buffer_frames, pad;
+} sm_device_stats;
+
+uint32_t sm_abi_version(void);
+const char* sm_engine_version(void);
+
+/* Decoded source audio (off audio thread). */
+sm_pcm* sm_pcm_decode(const char* path, double max_seconds, char* err, size_t err_len);
+sm_pcm* sm_pcm_from_interleaved(const float* lr, uint64_t frames, uint32_t sample_rate);
+void sm_pcm_info(const sm_pcm* p, uint64_t* frames, uint32_t* sample_rate, uint32_t* source_channels);
+const float* sm_pcm_data(const sm_pcm* p); /* interleaved stereo float32 */
+void sm_pcm_retain(sm_pcm* p);
+void sm_pcm_release(sm_pcm* p);
+/* bits: 16, 24 (TPDF dither for 16 only) or 32 (float). Returns 0 on success. */
+int sm_pcm_write_wav(const sm_pcm* p, const char* path, int bits);
+
+sm_grid* sm_grid_create(const double* beats, const int32_t* beat_in_bar, size_t n, int32_t beats_per_bar,
+                        double confidence);
+void sm_grid_retain(sm_grid* g);
+void sm_grid_release(sm_grid* g);
+
+sm_engine* sm_engine_create(const sm_engine_config* cfg);
+void sm_engine_destroy(sm_engine* e);
+int sm_engine_send(sm_engine* e, const sm_command* c); /* 1 accepted, 0 queue full */
+int sm_engine_pop_ack(sm_engine* e, sm_ack* out);
+int sm_engine_telemetry(sm_engine* e, sm_telemetry* out);
+void sm_engine_collect(sm_engine* e);
+void sm_engine_process(sm_engine* e, float* out, uint32_t frames, float* record_tap_lr);
+
+/* Offline render with a separate engine instance and the same DSP core. Commands must
+ * carry SM_FLAG_ABSOLUTE frames (pre-roll included). Returns a new stereo PCM handle of
+ * total_frames - preroll_frames frames, or NULL with err. */
+sm_pcm* sm_render(const sm_engine_config* cfg, const sm_command* cmds, size_t n_cmds, uint64_t total_frames,
+                  uint64_t preroll_frames, uint32_t block_frames, char* err, size_t err_len);
+
+/* Audio devices via miniaudio. use_null_backend=1 selects the silent null backend. */
+int sm_device_list(sm_device_info* out, int max, int use_null_backend);
+sm_device* sm_device_open(int index, uint32_t sample_rate, uint32_t channels, uint32_t buffer_frames,
+                          int use_null_backend, sm_device_info* opened, char* err, size_t err_len);
+int sm_device_start(sm_device* d, sm_engine* e);
+void sm_device_stop(sm_device* d);
+void sm_device_close(sm_device* d);
+void sm_device_stats_get(sm_device* d, sm_device_stats* out);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
