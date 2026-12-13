@@ -27,8 +27,12 @@ fn title_artist(path: &Path) -> (String, Option<String>) {
     }
 }
 
+/// Untrusted-input bounds (SECURITY.md): files considered per import and bytes per audio file.
+pub const MAX_IMPORT_FILES: usize = 50_000;
+pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
 fn walk(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
-    if depth > 16 { return; }
+    if depth > 16 || out.len() >= MAX_IMPORT_FILES { return; }
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for e in rd.flatten() {
         let p = e.path();
@@ -38,6 +42,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
             if p.file_name().map(|n| n.to_string_lossy().starts_with('.')).unwrap_or(false) { continue; }
             walk(&p, out, depth + 1);
         } else if ft.is_file() {
+            if out.len() >= MAX_IMPORT_FILES { return; }
             out.push(p);
         }
     }
@@ -51,10 +56,17 @@ pub fn import_path(db: &Db, root: &Path) -> Result<ImportReport> {
     }
     files.sort();
     let mut rep = ImportReport::default();
+    if files.len() >= MAX_IMPORT_FILES { rep.errors.push(format!("stopped after {MAX_IMPORT_FILES} files; import sub-folders separately")); }
     for f in files {
         rep.scanned += 1;
         let ext = f.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         if !SUPPORTED.contains(&ext.as_str()) { rep.unsupported += 1; continue; }
+        match std::fs::metadata(&f) {
+            Ok(m) if m.len() == 0 => { rep.errors.push(format!("{}: empty file", f.display())); continue; }
+            Ok(m) if m.len() > MAX_FILE_BYTES => { rep.errors.push(format!("{}: larger than 2 GiB", f.display())); continue; }
+            Err(e) => { rep.errors.push(format!("{}: {e}", f.display())); continue; }
+            _ => {}
+        }
         let (hash, bytes) = match sha256_file(&f) {
             Ok(x) => x,
             Err(e) => { rep.errors.push(format!("{}: {e}", f.display())); continue; }

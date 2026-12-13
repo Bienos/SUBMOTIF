@@ -90,3 +90,52 @@ pub fn fmt_mmss(t: f64) -> String {
     let (h, m, s) = (t / 3600, (t / 60) % 60, t % 60);
     if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
 }
+
+/// Validates a destination chosen in the save dialog before the host writes to it (defence in depth:
+/// the webview only ever passes paths, it cannot write files itself). Refuses relative paths, wrong
+/// extensions, missing folders, symlinked destinations and anything inside the app's own data folder
+/// (so an export can never overwrite the live library or its blobs).
+pub fn checked_output_path(dest: &str, exts: &[&str], protected: &std::path::Path) -> crate::Result<std::path::PathBuf> {
+    use crate::HostError;
+    let p = std::path::PathBuf::from(dest);
+    if !p.is_absolute() { return Err(HostError::invalid("choose a destination with the save dialog")); }
+    let ext = p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
+    if !exts.contains(&ext.as_str()) { return Err(HostError::invalid(format!("file must end with .{}", exts[0]))); }
+    let parent = p.parent().filter(|d| d.is_dir()).ok_or_else(|| HostError::invalid("destination folder does not exist"))?;
+    if std::fs::symlink_metadata(&p).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
+        return Err(HostError::invalid("destination is a link; choose a regular file"));
+    }
+    let canon_parent = parent.canonicalize()?;
+    if let Ok(prot) = protected.canonicalize() {
+        if canon_parent.starts_with(&prot) { return Err(HostError::invalid("cannot write into SUBMOTIF's own data folder; choose another folder")); }
+    }
+    Ok(canon_parent.join(p.file_name().ok_or_else(|| HostError::invalid("file name"))?))
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+    #[test]
+    fn output_paths_are_checked() {
+        let base = std::env::temp_dir().join(format!("submotif-paths-{}", new_id()));
+        let data = base.join("data");
+        let out = base.join("out");
+        std::fs::create_dir_all(data.join("blobs")).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        let ok = checked_output_path(out.join("set.wav").to_str().unwrap(), &["wav"], &data).unwrap();
+        assert!(ok.ends_with("set.wav"));
+        assert!(checked_output_path("set.wav", &["wav"], &data).is_err(), "relative");
+        assert!(checked_output_path(out.join("set.exe").to_str().unwrap(), &["wav"], &data).is_err(), "extension");
+        assert!(checked_output_path(out.join("nope/set.wav").to_str().unwrap(), &["wav"], &data).is_err(), "missing folder");
+        assert!(checked_output_path(data.join("library.sqlite").to_str().unwrap(), &["sqlite"], &data).is_err(), "live library");
+        assert!(checked_output_path(data.join("blobs/x.json").to_str().unwrap(), &["json"], &data).is_err(), "data subfolder");
+        let sneaky = format!("{}/../data/library.sqlite", out.display());
+        assert!(checked_output_path(&sneaky, &["sqlite"], &data).is_err(), "traversal into data folder");
+        #[cfg(unix)] {
+            std::fs::write(base.join("victim.txt"), b"keep").unwrap();
+            std::os::unix::fs::symlink(base.join("victim.txt"), out.join("link.txt")).unwrap();
+            assert!(checked_output_path(out.join("link.txt").to_str().unwrap(), &["txt"], &data).is_err(), "symlink");
+        }
+        std::fs::remove_dir_all(&base).ok();
+    }
+}

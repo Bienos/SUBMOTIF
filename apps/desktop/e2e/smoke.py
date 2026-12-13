@@ -66,6 +66,8 @@ try:
     shot("01-empty-library")
     info = invoke("app_info")
     check("analyser available", info["analyzer_found"], info["engine"])
+    if os.environ.get("EXPECT_ANALYZER"):
+        check("packaged analyser sidecar is the one in use", info["analyzer_path"] == os.environ["EXPECT_ANALYZER"], info["analyzer_path"])
 
     rep = invoke("import_folder", {"path": FIX})
     check("import adds fixtures", len(rep["added"]) >= 6, json.dumps({k: (len(v) if isinstance(v, list) else v) for k, v in rep.items()}))
@@ -212,6 +214,19 @@ try:
     click("//section[@aria-label='Taste profile']//button[normalize-space()='Reset…']")
     click("//section[@aria-label='Taste profile']//button[normalize-space()='Delete']")
     check("taste profile reset deletes profile and recorded choices", wait(lambda: (lambda v: v["profile"]["version"] == 0 and v["observations"] == 0)(invoke("get_profile")), 5))
+    live_db = os.path.join(info["data_dir"], "library.sqlite")
+    try:
+        invoke("backup", {"dest": live_db}); guarded = False
+    except RuntimeError as e:
+        guarded = "own data folder" in str(e)
+    check("exports can never overwrite the live library", guarded and os.path.getsize(live_db) > 0)
+    for bad in ["relative.wav", os.path.join(OUT, "x.exe"), os.path.join(OUT, "missing", "x.wav")]:
+        try:
+            invoke("render_set", {"project_id": pid, "dest": bad}); ok_bad = False
+        except RuntimeError:
+            ok_bad = True
+        if not ok_bad: break
+    check("invalid export destinations are refused", ok_bad)
     bk = os.path.join(OUT, "library-backup.sqlite")
     b = invoke("backup", {"dest": bk})
     n_crates = len(invoke("list_crates"))

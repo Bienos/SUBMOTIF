@@ -71,6 +71,9 @@ pub fn run_analyzer(file: &Path, grid: Option<(f64, f64, f64)>, timeout: Duratio
 fn fnum(v: &Value) -> Option<f64> { v.as_f64().filter(|x| x.is_finite()) }
 
 /// Validates untrusted worker output; returns (frames, rate).
+/// Shorter decodes (e.g. a header promising audio that is not there) are refused, not listed as tracks.
+pub const MIN_TRACK_SECONDS: f64 = 5.0;
+
 fn validate(v: &Value) -> Result<(f64, f64)> {
     if v["schema"].as_i64() != Some(1) { return Err(HostError::new("worker", "unsupported analysis schema")); }
     if v["status"].as_str() != Some("ok") {
@@ -78,6 +81,9 @@ fn validate(v: &Value) -> Result<(f64, f64)> {
     }
     let frames = fnum(&v["decode"]["frames"]).filter(|f| *f > 0.0).ok_or_else(|| HostError::new("worker", "bad frame count"))?;
     let rate = fnum(&v["decode"]["sample_rate"]).filter(|r| (8000.0..=384000.0).contains(r)).ok_or_else(|| HostError::new("worker", "bad sample rate"))?;
+    if frames / rate < MIN_TRACK_SECONDS {
+        return Err(HostError::new("too_short", format!("only {:.2} s of audio; at least {MIN_TRACK_SECONDS:.0} s are needed", frames / rate)));
+    }
     let g = &v["grid"];
     if matches!(g["status"].as_str(), Some("estimated") | Some("user_verified")) {
         let beats = g["beats"].as_array().ok_or_else(|| HostError::new("worker", "grid beats missing"))?;

@@ -406,7 +406,7 @@ TEST(quantized_play_lands_on_master_beat) {
   CHECK(first + 10000 == 23040, "deck B started at %ld, expected 23040", first + 10000);
 }
 
-TEST(cdj_cue_behaviour) {
+TEST(cue_button_behaviour) {
   std::unique_ptr<Engine> e(stereoEngine());
   e->send(load(0, sine(200, 10)));
   e->send(cmd(Cmd::Seek, 0, 48000));

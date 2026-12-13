@@ -12,3 +12,4 @@ apps/desktop/src-tauri/gen/
 *.sqlite-wal
 *.sqlite-shm
 .env
+apps/desktop/src-tauri/binaries/

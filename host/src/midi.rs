@@ -38,7 +38,7 @@ pub enum SourceKind { Cc, Note }
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum DeckAction {
     PlayPause,
-    /// Momentary: press = cue down, release = cue up (CDJ-style).
+    /// Momentary: press = cue down, release = cue up (media-player cue button).
     Cue,
     Sync,
     Keylock,

@@ -145,6 +145,16 @@ impl Db {
     fn migrate(&self) -> Result<()> {
         self.conn.execute_batch("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL, migration_hash TEXT NOT NULL);")?;
         let current: i64 = self.conn.query_row("SELECT COALESCE(MAX(version),0) FROM schema_migrations", [], |r| r.get(0))?;
+        let latest = MIGRATIONS.iter().map(|m| m.0).max().unwrap_or(0);
+        // Downgrade protection: an older app never writes to a library created by a newer one.
+        if current > latest {
+            return Err(HostError::new("unsupported", format!("this library was written by a newer SUBMOTIF (schema {current} > {latest}); install the newer version or restore a backup")));
+        }
+        // Upgrade safety: keep a copy of the library before changing its schema.
+        if current > 0 && current < latest {
+            std::fs::create_dir_all(self.root.join("backups"))?;
+            self.backup_to(&self.root.join("backups").join(format!("pre-migrate-v{current}-{}.sqlite", &crate::util::new_id()[..8])))?;
+        }
         for (v, sql) in MIGRATIONS {
             if *v <= current { continue; }
             let tx = self.conn.unchecked_transaction()?;

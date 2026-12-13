@@ -2,7 +2,7 @@
 //! raw filesystem or shell access; long work runs off the UI thread.
 use serde::Serialize;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use submotif_host::analysis::{self, AnalysisEvent, AnalysisQueue, GridOp};
@@ -44,25 +44,20 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'sta
 
 fn models(db: &Mutex<Db>) -> Result<Vec<TrackModel>> { TrackModel::load_all_ready(&db.lock().unwrap()) }
 
-fn export_path(dest: &str, exts: &[&str]) -> Result<PathBuf> {
-    let p = PathBuf::from(dest);
-    if !p.is_absolute() { return Err(HostError::invalid("choose a destination with the save dialog")); }
-    let ext = p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
-    if !exts.contains(&ext.as_str()) { return Err(HostError::invalid(format!("file must end with .{}", exts[0]))); }
-    if !p.parent().is_some_and(Path::is_dir) { return Err(HostError::invalid("destination folder does not exist")); }
-    Ok(p)
+fn export_path(app: &App, dest: &str, exts: &[&str]) -> Result<PathBuf> {
+    submotif_host::util::checked_output_path(dest, exts, &app.data_dir)
 }
 
 // ------------------------------------------------------------------ app / library
 
 #[derive(Serialize)]
-struct AppInfo { engine: String, sqlite: String, data_dir: String, analyzer_found: bool, planner: &'static str, audio_warning: Option<String>, controls: Vec<live::ControlDef>, recipes: Vec<transitions::RecipeInfo> }
+struct AppInfo { engine: String, sqlite: String, data_dir: String, analyzer_found: bool, analyzer_path: String, planner: &'static str, audio_warning: Option<String>, controls: Vec<live::ControlDef>, recipes: Vec<transitions::RecipeInfo> }
 
 #[tauri::command]
 fn app_info(app: State<'_, App>) -> AppInfo {
     AppInfo {
         engine: engine::engine_version(), sqlite: app.db.lock().unwrap().sqlite_version(), data_dir: app.data_dir.to_string_lossy().into(),
-        analyzer_found: analysis::analyzer_path().exists(), planner: planner::PLANNER_VERSION, audio_warning: app.live_warning.lock().unwrap().clone(),
+        analyzer_found: analysis::analyzer_path().exists(), analyzer_path: analysis::analyzer_path().to_string_lossy().into(), planner: planner::PLANNER_VERSION, audio_warning: app.live_warning.lock().unwrap().clone(),
         controls: live::registry(), recipes: transitions::ALL.iter().map(|r| transitions::info(*r)).collect(),
     }
 }
@@ -284,7 +279,7 @@ fn save_profile(app: State<'_, App>, base_version: u32, profile: Profile) -> R<P
 
 #[tauri::command(rename_all = "snake_case")]
 fn taste_export(app: State<'_, App>, dest: String) -> R<()> {
-    let p = export_path(&dest, &["json"])?;
+    let p = export_path(&app, &dest, &["json"])?;
     let text = profile::export(&app.db.lock().unwrap())?;
     let tmp = p.with_extension("part");
     std::fs::write(&tmp, text)?;
@@ -317,7 +312,7 @@ fn undo(app: State<'_, App>, project_id: String, base_rev: String) -> R<String> 
 
 #[tauri::command(rename_all = "snake_case")]
 async fn render_set(window: tauri::Window, app: State<'_, App>, project_id: String, dest: String) -> R<project::RenderReport> {
-    let dest = export_path(&dest, &["wav"])?;
+    let dest = export_path(&app, &dest, &["wav"])?;
     let db = app.db.clone();
     let (_, snap) = project::head(&db.lock().unwrap(), &project_id)?;
     if snap.placements.is_empty() { return Err(HostError::invalid("project has no set yet")); }
@@ -347,7 +342,7 @@ fn export_text(app: State<'_, App>, project_id: String, kind: String, dest: Stri
         "project" => (project::export_portable(&d, &project_id)?, &["submotif"]),
         _ => return Err(HostError::invalid("export kind")),
     };
-    let p = export_path(&dest, exts)?;
+    let p = export_path(&app, &dest, exts)?;
     let tmp = p.with_extension("part");
     std::fs::write(&tmp, text)?;
     std::fs::rename(&tmp, &p)?;
@@ -367,7 +362,7 @@ fn import_project(app: State<'_, App>, path: String) -> R<project::PortableImpor
 
 #[tauri::command(rename_all = "snake_case")]
 fn backup(app: State<'_, App>, dest: String) -> R<submotif_host::db::BackupInfo> {
-    let p = export_path(&dest, &["sqlite"])?;
+    let p = export_path(&app, &dest, &["sqlite"])?;
     app.db.lock().unwrap().backup_to(&p)
 }
 
