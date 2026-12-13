@@ -119,6 +119,18 @@ try:
     click("//button[starts-with(normalize-space(), 'Prefer this')]")
     lt = wait(lambda: invoke("get_profile")["learned_transition"], 10)
     check("A/B comparison recorded and the preference model reports its status", lt and lt["pairs"] >= 1 and not lt["active"], lt and lt["reason"])
+    invoke("audition_stop")
+    nav("Learn")
+    btn = "//section[@data-lesson='bass']//div[@data-label='B']//button[normalize-space()='▶ Play B']"
+    find(btn, 60)
+    ls = invoke("lessons")
+    click(btn)
+    tel = wait(lambda: (lambda t: t if t.get("preview_playing") else None)(invoke("telemetry")), 120, 0.3)
+    check("Learn: A/B lessons built from the library and an example plays",
+          tel and all(l["unavailable"] is None for l in ls if l["id"] in ("bass", "phrase")),
+          "; ".join(f"{l['id']}: " + (l["unavailable"] or ", ".join(f"{m['name']} A {m['a']:.2f} B {m['b']:.2f}" for m in l["measures"])) for l in ls))
+    shot("05-learn-listen")
+    invoke("audition_stop")
 
     nav("Set")
     set_value("//input[@aria-label='New project name']", "Smoke set")

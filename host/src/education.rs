@@ -1,0 +1,172 @@
+//! Guided listening lessons (roadmap A8). Each lesson builds an A/B pair of real transitions from the
+//! user's own analysed library that differ in exactly one technique, plus the model measurements that
+//! explain the difference. The UI renders both through the normal preview path (the host revalidates
+//! every proposal), so the learner hears what the Transition lab and Set Maker actually do.
+//! Measurements are computational models of the material, not judgements of taste.
+use serde::Serialize;
+
+use crate::features::TrackModel;
+use crate::schedule;
+use crate::transitions::{self, entry_bars, exit_bars, Junction, Proposal, Recipe};
+
+const MAX_RATE: f64 = 0.08;
+/// bound the pair search on large libraries (lessons need a good example, not the global optimum)
+const MAX_TRACKS: usize = 40;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Example {
+    pub label: &'static str,
+    pub from_id: String,
+    pub to_id: String,
+    pub from_title: String,
+    pub to_title: String,
+    pub proposal: Proposal,
+    pub listen_for: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Measure {
+    pub name: &'static str,
+    pub a: Option<f64>,
+    pub b: Option<f64>,
+    /// which direction the model treats as cleaner ("lower" | "higher")
+    pub better: &'static str,
+    pub explain: &'static str,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Lesson {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub idea: &'static str,
+    pub examples: Vec<Example>,
+    pub measures: Vec<Measure>,
+    /// why the lesson cannot be built from this library (examples empty)
+    pub unavailable: Option<String>,
+}
+
+fn usable(m: &TrackModel) -> bool { m.bpm.is_some() && m.grid_qualified() }
+
+fn proposal(a: &TrackModel, b: &TrackModel, recipe: Recipe, n: u32, exit: i64, entry: i64) -> Option<Proposal> {
+    let (ba, bb) = (a.bpm?, b.bpm?);
+    let (ra, rb) = (1.0, ba / bb);
+    let j = Junction { recipe, exit_bar: exit, entry_bar: entry, overlap_bars: n };
+    let issues = transitions::feasibility(a, b, &j, rb, MAX_RATE);
+    if schedule::has_errors(&issues) { return None; }
+    let estimate = transitions::estimate(a, b, &j, ra, rb, MAX_RATE);
+    Some(Proposal { junction: j, rate_out: ra, rate_in: rb, estimate, issues })
+}
+
+fn example(label: &'static str, a: &TrackModel, b: &TrackModel, p: Proposal, listen_for: &str) -> Example {
+    Example { label, from_id: a.id.clone(), to_id: b.id.clone(), from_title: a.title.clone(), to_title: b.title.clone(),
+              proposal: p, listen_for: listen_for.to_string() }
+}
+
+/// Ordered pairs of usable tracks within tempo reach, closest tempo first.
+fn pairs(models: &[TrackModel]) -> Vec<(&TrackModel, &TrackModel)> {
+    let ts: Vec<&TrackModel> = models.iter().filter(|m| usable(m)).take(MAX_TRACKS).collect();
+    let mut v = Vec::new();
+    for a in &ts {
+        for b in &ts {
+            if a.id == b.id { continue; }
+            let r = a.bpm.unwrap() / b.bpm.unwrap();
+            if (r - 1.0).abs() <= MAX_RATE { v.push((*a, *b, (r.ln()).abs())); }
+        }
+    }
+    v.sort_by(|x, y| x.2.partial_cmp(&y.2).unwrap().then_with(|| x.0.title.cmp(&y.0.title)).then_with(|| x.1.title.cmp(&y.1.title)));
+    v.into_iter().map(|(a, b, _)| (a, b)).collect()
+}
+
+fn unavailable(id: &'static str, title: &'static str, idea: &'static str, why: &str) -> Lesson {
+    Lesson { id, title, idea, examples: vec![], measures: vec![], unavailable: Some(why.to_string()) }
+}
+
+const NEED: &str = "Add and analyse at least two tracks within 8% tempo of each other, with confirmed beat grids.";
+
+fn bass_lesson(ps: &[(&TrackModel, &TrackModel)]) -> Lesson {
+    let (id, title) = ("bass", "One bass at a time");
+    let idea = "Two kick drums and basslines sounding together blur the low end, even when the level is kept \
+                steady. A bass exchange keeps one low end at a time and swaps them on the beat.";
+    for (a, b) in ps {
+        let (Some(&x), Some(&e)) = (exit_bars(a, 16, 16).first(), entry_bars(b, 16).first()) else { continue };
+        let (Some(pa), Some(pb)) = (proposal(a, b, Recipe::Blend, 16, x, e), proposal(a, b, Recipe::BassSwap, 16, x, e)) else { continue };
+        let col = |p: &Proposal| p.estimate.masking.as_ref().map(|m| m.collision);
+        if !(col(&pb).unwrap_or(1.0) < col(&pa).unwrap_or(0.0)) { continue; }
+        let measures = vec![
+            Measure { name: "Band collision", a: col(&pa), b: col(&pb), better: "lower",
+                      explain: "critical-band model of the overlap with each technique's EQ: shared frequency regions, low bands weighted double" },
+        ];
+        return Lesson { id, title, idea, measures, unavailable: None, examples: vec![
+            example("A", a, b, pa, "Blend: the incoming low end fades in across the second half, so for several bars both basslines play together (each lowered to keep the level steady); listen for a less defined kick and bass."),
+            example("B", a, b, pb, "Bass exchange: the incoming bass is held back, then swaps in one beat at the phrase; the low end stays clean."),
+        ] };
+    }
+    unavailable(id, title, idea, NEED)
+}
+
+fn phrase_lesson(ps: &[(&TrackModel, &TrackModel)]) -> Lesson {
+    let (id, title) = ("phrase", "Change on the phrase");
+    let idea = "Electronic music is built in 8- and 16-bar phrases. A change that lands on a phrase boundary \
+                sounds intended; the same change four bars off sounds like a mistake, even when the beats match.";
+    let fit = |p: &Proposal| p.estimate.anticipation.as_ref().map(|r| r.phrase_fit);
+    for (a, b) in ps {
+        for &x in exit_bars(a, 16, 16).iter().take(3) {
+            for &e in entry_bars(b, 16).iter().take(2) {
+                let Some(pa) = proposal(a, b, Recipe::BassSwap, 16, x, e) else { continue };
+                // the same transition moved four bars (later, or earlier near the end of the track): same
+                // technique and overlap, but the changes land mid-phrase
+                for d in [4i64, -4] {
+                    let Some(pb) = proposal(a, b, Recipe::BassSwap, 16, x + d, e + d.max(0)) else { continue };
+                    if !(fit(&pa).unwrap_or(0.0) > fit(&pb).unwrap_or(0.0) + 0.2) { continue; }
+                    let when = if d > 0 { "Four bars late" } else { "Four bars early" };
+                    return Lesson { id, title, idea, unavailable: None,
+                        measures: vec![Measure { name: "Phrase fit", a: fit(&pa), b: fit(&pb), better: "higher",
+                                                 explain: "share of the exit, swap and entry points that fall on 8/16-bar phrase boundaries" }],
+                        examples: vec![
+                            example("A", a, b, pa, "On the phrase: the incoming starts and the bass swaps where both tracks expect a change."),
+                            example("B", a, b, pb, &format!("{when}: identical technique, but the changes land mid-phrase; listen for the swap arriving at an unexpected moment.")),
+                        ] };
+                }
+            }
+        }
+    }
+    unavailable(id, title, idea, if ps.is_empty() { NEED } else { "No pair in this library has room to move the same transition off the phrase (tracks too short around their exit points)." })
+}
+
+fn groove_lesson(ps: &[(&TrackModel, &TrackModel)]) -> Lesson {
+    let (id, title) = ("groove", "Interlocking grooves");
+    let idea = "Percussion from two tracks can interlock (hats and shakers on different sixteenths) or collide \
+                (on the same ones, getting louder and busier). Layering works best with parts that interlock.";
+    let mut best: Option<(f64, &TrackModel, &TrackModel, Proposal)> = None;
+    let mut worst: Option<(f64, &TrackModel, &TrackModel, Proposal)> = None;
+    for (a, b) in ps {
+        let (Some(&x), Some(&e)) = (exit_bars(a, 16, 16).first(), entry_bars(b, 16).first()) else { continue };
+        let Some(p) = proposal(a, b, Recipe::PercussionFirst, 16, x, e) else { continue };
+        let Some(hc) = p.estimate.groove.as_ref().map(|g| g.high_collision) else { continue };
+        if best.as_ref().is_none_or(|v| hc < v.0) { best = Some((hc, a, b, p.clone())); }
+        if worst.as_ref().is_none_or(|v| hc > v.0) { worst = Some((hc, a, b, p)); }
+    }
+    let (Some(lo), Some(hi)) = (best, worst) else { return unavailable(id, title, idea, NEED) };
+    if hi.0 - lo.0 < 0.1 {
+        return unavailable(id, title, idea, "The analysed grooves in this library are too similar to give a contrast; add percussion tools or tracks with different hat patterns.");
+    }
+    let g = |p: &Proposal| p.estimate.groove.as_ref().map(|g| g.high_collision);
+    let d = |p: &Proposal| p.estimate.groove.as_ref().map(|g| g.combined_density);
+    Lesson { id, title, idea, unavailable: None,
+        measures: vec![
+            Measure { name: "High-band collision", a: g(&lo.3), b: g(&hi.3), better: "lower",
+                      explain: "share of upper-percussion hits landing on the same sixteenth steps" },
+            Measure { name: "Combined density", a: d(&lo.3), b: d(&hi.3), better: "lower",
+                      explain: "onsets per beat of both tracks together during the overlap" },
+        ],
+        examples: vec![
+            example("A", lo.1, lo.2, lo.3, "Interlocking: the incoming percussion fills gaps between the outgoing hits."),
+            example("B", hi.1, hi.2, hi.3, "Colliding: hits land on the same steps; listen for a busier, flatter top end."),
+        ] }
+}
+
+/// All lessons for the current library. Pure function of the analysed models.
+pub fn lessons(models: &[TrackModel]) -> Vec<Lesson> {
+    let ps = pairs(models);
+    vec![bass_lesson(&ps), phrase_lesson(&ps), groove_lesson(&ps)]
+}

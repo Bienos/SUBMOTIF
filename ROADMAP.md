@@ -29,7 +29,8 @@ all feasible advanced functionality sequentially; external verification gaps are
    prepared with outstanding permissions listed.
 7. **A7 Source separation (research build)** — DONE: `experimental/separation` (Spleeter 4-stem MIT weights, ONNX
    Runtime), excluded from release builds by the SBOM guard; commercial assessment in ADR-056.
-8. **A8 Education**, **A9 Design/UX**, **A10 Cross-platform CI**.
+8. **A8 Education** — DONE: Learn → Listen and compare (A/B lessons from the user's library, ADR-057).
+9. **A9 Design/UX**, **A10 Cross-platform CI**.
 
 Commercial release gates (signing, hardware, legal, WCAG) stay in COMMERCIAL/RELEASE_READINESS.md and do not
 block this work.

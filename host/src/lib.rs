@@ -2,6 +2,7 @@
 //! SQLite library, the analysis worker, the planner and project revisions.
 pub mod analysis;
 pub mod db;
+pub mod education;
 pub mod engine;
 pub mod error;
 pub mod features;

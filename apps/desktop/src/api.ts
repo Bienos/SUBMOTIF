@@ -41,6 +41,9 @@ export interface Estimate { families: [string, number][]; missing: string[]; key
   anticipation: { phrase_fit: number; build_release: boolean; risk: number } | null }
 export interface Development { novelty: (number | null)[]; familiarity: (number | null)[]; tension: (number | null)[]; notes: string[] }
 export interface Proposal { junction: Junction; rate_out: number; rate_in: number; estimate: Estimate; issues: Issue[] }
+export interface LessonExample { label: string; from_id: string; to_id: string; from_title: string; to_title: string; proposal: Proposal; listen_for: string }
+export interface LessonMeasure { name: string; a: number | null; b: number | null; better: "lower" | "higher"; explain: string }
+export interface Lesson { id: string; title: string; idea: string; examples: LessonExample[]; measures: LessonMeasure[]; unavailable: string | null }
 export interface Metrics { peak_dbfs: number; clipped_samples: number; nonfinite_samples: number; bar_rms_db: number[]; bar_low_db: number[]; overlap_bars: [number, number]; max_bar_step_db: number; loudness_change_db: number; low_excess_db: number; dip_db: number; stereo_correlation: number; alignment_p95_ms: number | null; gates: Issue[]; status: string }
 export interface DeckSegment { id: string; deck: number; asset_id: string; source_start: number; source_end: number; source_rate: number; out_start: number; out_end: number; rate: number }
 export interface Automation { frame: number; target: number; control: string; value: number; owner: string }
@@ -116,6 +119,7 @@ export const api = {
   renderTransition: (from_id: string, to_id: string, proposal: Proposal) => invoke<Preview>("render_transition", { from_id, to_id, proposal }),
   audition: (cache_key: string, to_master: boolean, from_s: number) => invoke<void>("audition", { cache_key, to_master, from_s }),
   auditionStop: () => invoke<void>("audition_stop"),
+  lessons: () => invoke<Lesson[]>("lessons"),
   listProjects: () => invoke<ProjectInfo[]>("list_projects"),
   createProject: (name: string) => invoke<string>("create_project", { name }),
   getProject: (project_id: string) => invoke<ProjectView>("get_project", { project_id }),

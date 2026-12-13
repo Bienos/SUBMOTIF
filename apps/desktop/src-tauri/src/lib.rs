@@ -332,6 +332,12 @@ async fn discover_mode(app: State<'_, App>, seed_id: String, mode: retrieval::Mo
     blocking(move || Ok(retrieval::discover_mode(&models(&db)?, &seed_id, mode, max_rate_change, 12))).await
 }
 
+#[tauri::command]
+async fn lessons(app: State<'_, App>) -> R<Vec<submotif_host::education::Lesson>> {
+    let db = app.db.clone();
+    blocking(move || Ok(submotif_host::education::lessons(&models(&db)?))).await
+}
+
 // ------------------------------------------------------------------ taste profile (explicit only)
 
 #[derive(Serialize)]
@@ -649,7 +655,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

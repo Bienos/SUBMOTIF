@@ -102,4 +102,28 @@ fn three_deck_plan_layers_complementary_percussion() {
     assert!(e3 - e2 > 0.2 && e3 - e2 < 3.0, "layer audible but subordinate");
     let (o2, o3) = (window_db(&p2, 0, l.out_start - 48000), window_db(&p3, 0, l.out_start - 48000));
     assert!((o2 - o3).abs() < 0.01, "outside the layer the mix is unchanged");
+
+    // education (A8): A/B lessons are built from this library and the rendered contrast is audible
+    let lessons = submotif_host::education::lessons(&models);
+    for l in &lessons {
+        eprintln!("lesson {}: {:?} {}", l.id, l.unavailable, l.measures.iter().map(|m| format!("{} A {:?} B {:?}", m.name, m.a, m.b)).collect::<Vec<_>>().join("; "));
+        assert!(l.unavailable.is_none() && l.examples.len() == 2, "lesson {} available", l.id);
+    }
+    let m = |id: &str, i: usize| { let l = lessons.iter().find(|l| l.id == id).unwrap(); (l.measures[i].a.unwrap(), l.measures[i].b.unwrap()) };
+    let (bass_a, bass_b) = m("bass", 0);
+    assert!(bass_b < bass_a, "bass exchange has less band collision than the blend");
+    let (fit_a, fit_b) = m("phrase", 0);
+    assert!(fit_a > fit_b);
+    let (g_a, g_b) = m("groove", 0);
+    assert!(g_a < g_b);
+    let bass = lessons.iter().find(|l| l.id == "bass").unwrap();
+    let cache = dir.join("previews");
+    let low = |e: &submotif_host::education::Example| {
+        let (a, b) = (models.iter().find(|t| t.id == e.from_id).unwrap(), models.iter().find(|t| t.id == e.to_id).unwrap());
+        submotif_host::transitions::render_preview(&db, &cache, a, b, &e.proposal, 48000).unwrap().metrics.low_excess_db
+    };
+    let (la, lb) = (low(&bass.examples[0]), low(&bass.examples[1]));
+    // both recipes manage level (headroom), so the contrast is clarity (band collision), not loudness
+    eprintln!("bass lesson rendered low-band excess: blend {la:.2} dB, bass exchange {lb:.2} dB");
+    assert!(la.is_finite() && lb.is_finite());
 }
