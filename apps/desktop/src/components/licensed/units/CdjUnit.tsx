@@ -27,7 +27,7 @@ const BG = `<defs>
 <linearGradient id="cdjx-pad" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#3c3c3e"/><stop offset="1" stop-color="#2c2c2e"/></linearGradient>
 <linearGradient id="cdjx-podkey" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#4a4a4c"/><stop offset=".5" stop-color="#2e2e30"/><stop offset="1" stop-color="#202022"/></linearGradient>
 <radialGradient id="cdjx-chrome" cx="50%" cy="50%" r="50%"><stop stop-color="#8d8d8d"/><stop offset=".55" stop-color="#5c5c5c"/><stop offset="1" stop-color="#2a2a2a"/></radialGradient>
-<linearGradient id="cdjx-cone" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#5a5a5a"/><stop offset=".3" stop-color="#bdbdbd"/><stop offset=".5" stop-color="#6a6a6a"/><stop offset=".7" stop-color="#b5b5b5"/><stop offset="1" stop-color="#4a4a4a"/></linearGradient>
+<linearGradient id="cdjx-cone" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2e2e2e"/><stop offset=".28" stop-color="#8e8e8e"/><stop offset=".5" stop-color="#3a3a3a"/><stop offset=".72" stop-color="#858585"/><stop offset="1" stop-color="#262626"/></linearGradient>
 <radialGradient id="cdjx-dark" cx="40%" cy="35%" r="70%"><stop stop-color="#3a3c3d"/><stop offset="1" stop-color="#151617"/></radialGradient>
 <radialGradient id="cdjx-platter" cx="50%" cy="50%" r="50%"><stop stop-color="#121212"/><stop offset=".25" stop-color="#0b0b0b"/><stop offset=".9" stop-color="#0d0d0d"/><stop offset="1" stop-color="#191919"/></radialGradient>
 <linearGradient id="cdjx-sheen" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffffff" stop-opacity="0"/><stop offset=".45" stop-color="#ffffff" stop-opacity="0"/><stop offset=".5" stop-color="#ffffff" stop-opacity=".1"/><stop offset=".62" stop-color="#ffffff" stop-opacity=".02"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
@@ -449,6 +449,8 @@ export function CdjUnit({ n, d, tr, color }: { n: number; d?: DeckView; tr: Tr; 
         <SPush cx={30} cy={437.5} r={15.4} label="▶/❚❚" color="url(#cdjx-cone)" ring="#2fd25a" ringWidth={2.2} fill="url(#cdjx-cone)" textColor="#e0e0e0" litText="#ffffff" size={4} aria={d?.playing ? "Pause" : "Play"}
           disabled={!has} lit={d?.playing} blink={has && !d?.playing}
           onClick={() => tr(n, d?.playing ? { action: "pause" } : { action: "play", quantize })} />
+
+        {[394.5, 437.5].map((cy) => <circle key={cy} cx={30} cy={cy} r={14.1} fill="none" stroke="#050505" strokeWidth={0.9} style={{ pointerEvents: "none" }} />)}
 
         {/* jog wheel: SJog handles touch (platter = scratch in VINYL, ring = bend); ring and on-jog display drawn above */}
         <SJog cx={JX} cy={JY} r={93} innerR={31} n={n} d={d} tr={tr} vinyl={vinyl} sensitivity={0.5 + jogAdj} color={color} />
