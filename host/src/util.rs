@@ -83,3 +83,10 @@ pub fn canonical_json(v: &serde_json::Value) -> String {
 pub fn finite(x: f64) -> bool {
     x.is_finite()
 }
+
+/// 0:00 / 12:34 / 1:02:03 style time for user-facing messages.
+pub fn fmt_mmss(t: f64) -> String {
+    let t = t.max(0.0) as u64;
+    let (h, m, s) = (t / 3600, (t / 60) % 60, t % 60);
+    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
+}

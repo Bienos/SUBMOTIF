@@ -26,4 +26,5 @@ See STATUS.md "Known issues" and "Blocked".
 Done in phase 08 so far: set gain staging (ADR-045 §8), deck keylock (ADR-046, 23/23 engine tests).
 MIDI input + learn (ADR-047, midir approved by the user), 4-deck Booth, portable projects (ADR-048).
 Verified backup + guarded restore (DB03 slice).
-Next: long-set soak (2 h render + memory, F14); preferences/profiles (F15).
+2 h soak (tests/soak.rs, ignored by default) and overlap headroom fix.
+Next: preferences/profiles (F15); planner play-length preference (2 h set used all 64 tracks); then phase 09.

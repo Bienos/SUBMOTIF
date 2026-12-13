@@ -1,0 +1,8 @@
+[soak] generated 64 fixtures in 33.3s
+[soak] analysed 64 tracks (207 min of audio) in 28.5s with 4 workers; qualified grids 64
+[soak] plan status estimated candidates 2 expanded 293726 in 8951 ms (wall 9.0s) diag []
+[soak] candidate: 64 tracks, 115.2 min, score 0.627
+[soak] render 115.2 min in 69.9s (98.8x realtime) peak -0.85 dBFS clipped 0 nonfinite 0 status full_render_verified issues []
+[soak] peak RSS before render 346 MB, after 525 MB; WAV 1990 MB
+[soak] quietest 0.5 s window -33.0 dB at 92.6 min
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 149.67s

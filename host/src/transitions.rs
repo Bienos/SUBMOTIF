@@ -219,6 +219,20 @@ pub fn propose(a: &TrackModel, b: &TrackModel, opt: &ProposeOptions) -> Vec<Prop
 
 /// Synthesises the incoming segment and recipe automation after an outgoing segment.
 /// Returns (incoming segment without end, overlap window, outgoing source end).
+/// While both channels are fully in (blend / bass swap / filter recipes) each sits lower so the summed
+/// level stays close to the louder track instead of rising (and coherent kicks no longer peak). The amount
+/// comes from the analysed bar levels of both tracks in the overlap: equal levels → −3 dB, one side
+/// ≥ 10 dB quieter → ≈ 0 dB (no extra dip when the outgoing is already in a breakdown).
+pub fn overlap_headroom(a: &TrackModel, b: &TrackModel, j: &Junction) -> f64 {
+    let n = j.overlap_bars as i64;
+    let ea = TrackModel::bar_mean(&a.bars.rms_db, j.exit_bar + n / 4, j.exit_bar + 3 * n / 4);
+    let eb = TrackModel::bar_mean(&b.bars.rms_db, j.entry_bar + n / 4, j.entry_bar + 3 * n / 4);
+    let (Some(ea), Some(eb)) = (ea, eb) else { return std::f64::consts::FRAC_1_SQRT_2 };
+    let hi = ea.max(eb);
+    let bump_db = 10.0 * (10f64.powf((ea - hi) / 10.0) + 10f64.powf((eb - hi) / 10.0)).log10();  // 0..3.01 dB
+    10f64.powf(-bump_db / 20.0).clamp(std::f64::consts::FRAC_1_SQRT_2, 1.0)
+}
+
 pub fn apply(o: &Outgoing, a: &TrackModel, b: &TrackModel, j: &Junction, rate_in: f64, deck_in: u16, fs: f64, owner: &str, auto: &mut Vec<Automation>) -> Result<(DeckSegment, (i64, i64), f64)> {
     let n = j.overlap_bars as i64;
     let xa = a.bar_frame(j.exit_bar).ok_or_else(|| HostError::invalid("exit bar"))?;
@@ -230,6 +244,7 @@ pub fn apply(o: &Outgoing, a: &TrackModel, b: &TrackModel, j: &Junction, rate_in
     let (da, db) = (o.deck, deck_in);
     let half = n as f64 / 2.0;
     let q3 = n as f64 * 0.75;
+    let hr = overlap_headroom(a, b, j);
     let neutral = |auto: &mut Vec<Automation>, d: u16, f: i64| {
         for c in [Control::EqLo, Control::EqLoMid, Control::EqHiMid, Control::EqHi] { set(auto, owner, d, c, f, 0.0); }
         set(auto, owner, d, Control::FilterAssign, f, 0.0);
@@ -240,18 +255,22 @@ pub fn apply(o: &Outgoing, a: &TrackModel, b: &TrackModel, j: &Junction, rate_in
     match j.recipe {
         Recipe::Blend => {
             set(auto, owner, db, Control::EqLo, t0, -80.0);
-            ramp(auto, owner, db, Control::Fader, bf(0.0), bf(half), 0.0, 1.0, Curve::EqualPowerIn);
+            ramp(auto, owner, db, Control::Fader, bf(0.0), bf(half), 0.0, hr, Curve::EqualPowerIn);
+            ramp(auto, owner, da, Control::Fader, bf(n as f64 / 4.0), bf(half), 1.0, hr, Curve::Linear);
             ramp(auto, owner, db, Control::EqLo, bf(half), t1, 0.0, 1.0, Curve::Gain);
             ramp(auto, owner, da, Control::EqLo, bf(half), t1, 1.0, 0.0, Curve::Gain);
-            ramp(auto, owner, da, Control::Fader, bf(q3), t1, 1.0, 0.0, Curve::EqualPowerOut);
+            ramp(auto, owner, da, Control::Fader, bf(q3), t1, hr, 0.0, Curve::EqualPowerOut);
+            ramp(auto, owner, db, Control::Fader, bf(q3), t1, hr, 1.0, Curve::Linear);
         }
         Recipe::BassSwap => {
             set(auto, owner, db, Control::EqLo, t0, -80.0);
-            ramp(auto, owner, db, Control::Fader, bf(0.0), bf(half), 0.0, 1.0, Curve::EqualPowerIn);
+            ramp(auto, owner, db, Control::Fader, bf(0.0), bf(half), 0.0, hr, Curve::EqualPowerIn);
+            ramp(auto, owner, da, Control::Fader, bf(n as f64 / 4.0), bf(half), 1.0, hr, Curve::Linear);
             let s = bf(half);
             ramp(auto, owner, da, Control::EqLo, s, s + beat, 1.0, 0.0, Curve::Gain);
             ramp(auto, owner, db, Control::EqLo, s, s + beat, 0.0, 1.0, Curve::Gain);
-            ramp(auto, owner, da, Control::Fader, bf(q3), t1, 1.0, 0.0, Curve::EqualPowerOut);
+            ramp(auto, owner, da, Control::Fader, bf(q3), t1, hr, 0.0, Curve::EqualPowerOut);
+            ramp(auto, owner, db, Control::Fader, bf(q3), t1, hr, 1.0, Curve::Linear);
         }
         Recipe::PercussionFirst => {
             set(auto, owner, db, Control::EqLo, t0, -80.0);
@@ -272,10 +291,12 @@ pub fn apply(o: &Outgoing, a: &TrackModel, b: &TrackModel, j: &Junction, rate_in
             set(auto, owner, 0, Control::FilterMask, t0, 4.0);
             set(auto, owner, da, Control::FilterAssign, t0, 1.0);
             set(auto, owner, db, Control::EqLo, t0, -80.0);
-            ramp(auto, owner, db, Control::Fader, bf(0.0), bf(half), 0.0, 1.0, Curve::EqualPowerIn);
+            ramp(auto, owner, db, Control::Fader, bf(0.0), bf(half), 0.0, hr, Curve::EqualPowerIn);
+            ramp(auto, owner, da, Control::Fader, bf(n as f64 / 4.0), bf(half), 1.0, hr, Curve::Linear);
             ramp(auto, owner, 0, Control::FilterCutoff, bf(half), t1, 20.0, 1200.0, Curve::Exponential);
             ramp(auto, owner, db, Control::EqLo, bf(half), bf(q3), 0.0, 1.0, Curve::Gain);
-            ramp(auto, owner, da, Control::Fader, bf(q3), t1, 1.0, 0.0, Curve::EqualPowerOut);
+            ramp(auto, owner, da, Control::Fader, bf(q3), t1, hr, 0.0, Curve::EqualPowerOut);
+            ramp(auto, owner, db, Control::Fader, bf(q3), t1, hr, 1.0, Curve::Linear);
             // neutralise before release so the next assignment starts clean
             set(auto, owner, 0, Control::FilterMask, t1, 0.0);
             set(auto, owner, 0, Control::FilterCutoff, t1, 20.0);

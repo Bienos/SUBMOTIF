@@ -50,5 +50,15 @@ missing waveform blobs are counted and degrade to "no waveform" (track still usa
 E2E smoke **26/26**: restore refused while a deck plays; restore through the app returns the crate list
 to the backup and keeps the safety copy.
 
+## Long-set soak (F14) — `cargo test --release --test soak -- --ignored --nocapture` (`phase08_soak.txt`)
+64 synthetic tracks (124–130 BPM, circle-of-fifths keys, 4 layouts), 207 min of audio:
+generate 33 s; analyse 28.5 s (4 workers); plan 115.2 min / 64 tracks in 9.0 s (293 726 states);
+render 115.2 min in 69.9 s (98.8× realtime), peak −0.85 dBFS, 0 clipped, 0 non-finite, exact frame
+count, `full_render_verified`; quietest 0.5 s window −33.0 dB; peak RSS 525 MB (whole process).
+The first run **failed honestly**: 2 clipped samples (+0.19 dBFS) in a 32-bar bass swap → overlap
+headroom (ADR-045 §9). Probe (`SUBMOTIF_SOAK_PROBE=1`): plans found for 10/20/30/45/60/90/120 min.
+Limits: the 2 h set uses all 64 tracks (≈1.8 min each) because the planner favours short plays;
+a 6 h soak was not run; synthetic material only.
+
 NOT RUN / BLOCKED: AE08 keylock listening comparison, real-device callback timing (PERF01–05), MIDI ports/latency (no hardware),
 2 h/6 h soak.

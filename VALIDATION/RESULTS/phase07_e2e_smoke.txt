@@ -2,7 +2,7 @@ note: document.visibilityState = visible (hidden => WebKit throttles timers unde
 PASS app starts on Library with empty state
 PASS analyser available  [submotif-engine 0.1.0 (dsp rev 1)]
 PASS import adds fixtures  [{"scanned": 6, "added": 6, "duplicates": 0, "relinked": 0, "unsupported": 0, "errors": 0}]
-PASS background analysis completes  [6.2s]
+PASS background analysis completes  [5.2s]
 PASS library table shows BPM and key
 PASS inspector shows grid tools and marker
 PASS grid correction creates verified revision
@@ -13,16 +13,16 @@ PASS regenerate keeps locked opening
 PASS undo moves head back
 PASS full set renders and passes gates  [504s peak -1.44 dBFS]
 PASS cue sheet exported
-PASS portable project exports and re-imports as a new project  [4 tracks, 1119183 bytes, locks re-hashed 1]
+PASS portable project exports and re-imports as a new project  [4 tracks, 1828632 bytes, locks re-hashed 1]
 PASS malformed project file refused  [import_project: {'retryable': False, 'code': 'invalid_input', 'message': 'not a ]
-PASS deck plays on engine clock  [1.50s advanced]
+PASS deck plays on engine clock  [1.51s advanced]
 PASS key lock engages on a playing deck  [150 ms look-ahead]
 PASS 4-deck Booth: deck 3 loads and plays  [Delta]
 PASS MIDI status is reported honestly  [MIDI unavailable: MIDI support could not be initialized]
 PASS MIDI learn arms and cancels
 PASS Booth knobs show host values after navigating away and back  [host -2.15 ui -2.15]
 PASS restore refused while a deck is playing
-PASS backup restores the library (safety copy kept)  [6 tracks, 2 projects, safety pre-restore-20261213T104001Z-aee2c190.sqlite]
+PASS backup restores the library (safety copy kept)  [6 tracks, 2 projects, safety pre-restore-20261213T110143Z-d7d2279c.sqlite]
 PASS notifications expire on their own
 PASS no uncaught UI errors
 26 passed, 0 failed

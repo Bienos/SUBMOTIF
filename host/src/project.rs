@@ -226,11 +226,21 @@ pub fn render_wav(db: &Mutex<Db>, s: &Snapshot, models: &[TrackModel], dest: &st
     let issues = schedule::validate(&s.schedule, &frames, max_rate, 2);
     if schedule::has_errors(&issues) { return Err(HostError::invalid(format!("schedule invalid: {}", issues[0].message))); }
     let mut loader = crate::transitions::DbLoader { db, models: models.iter().map(|t| (t.id.clone(), t.clone())).collect() };
+    // RIFF/WAV caps data at 4 GiB (≈ 6 h 12 min at 48 kHz 24-bit stereo): refuse before rendering, not after.
+    if (s.duration_frames.max(0) as u64) * 6 > u32::MAX as u64 - 36 {
+        return Err(HostError::invalid("set is longer than a single WAV file allows (about 6 h at 48 kHz/24-bit); split the export"));
+    }
     let mut w = schedule::WavWriter::create(dest, s.project_rate_hz)?;
     let (mut peak, mut clipped, mut nonfinite, mut done) = (0f32, 0u64, 0u64, 0u64);
+    let mut first_clip: Option<u64> = None;
     let total = s.schedule.total_frames.max(1) as f64;
     schedule::render_stream(&s.schedule, &mut loader, 0, s.schedule.total_frames, 0, &mut |b: &[f32]| {
-        for &x in b { if !x.is_finite() { nonfinite += 1; } else { peak = peak.max(x.abs()); if x.abs() >= 0.999 { clipped += 1; } } }
+        for (k, &x) in b.iter().enumerate() {
+            if !x.is_finite() { nonfinite += 1; } else {
+                peak = peak.max(x.abs());
+                if x.abs() >= 0.999 { clipped += 1; first_clip.get_or_insert(done + k as u64 / 2); }
+            }
+        }
         done += b.len() as u64 / 2;
         if done % (48000 * 10) < 512 { progress(done as f64 / total); }
         w.write(b)
@@ -238,7 +248,13 @@ pub fn render_wav(db: &Mutex<Db>, s: &Snapshot, models: &[TrackModel], dest: &st
     let n = w.finish()?;
     let mut gates = issues;
     if nonfinite > 0 { gates.push(schedule::Issue { severity: "error", code: "nonfinite", message: format!("{nonfinite} non-finite samples") }); }
-    if clipped > 0 { gates.push(schedule::Issue { severity: "error", code: "clipping", message: format!("{clipped} samples at full scale; lower channel trims") }); }
+    if let (true, Some(f)) = (clipped > 0, first_clip) {
+        let t = f as f64 / s.project_rate_hz.max(1) as f64;
+        // name the transition (if any) that was sounding at the first clipped sample
+        let at = s.placements.iter().rev().find(|p| p.start_s <= t).map(|p| format!(" near “{}”", p.title)).unwrap_or_default();
+        gates.push(schedule::Issue { severity: "error", code: "clipping",
+            message: format!("{clipped} samples at full scale, first at {}{at}; lower channel trims — no limiter is applied", crate::util::fmt_mmss(t)) });
+    }
     let status = if schedule::has_errors(&gates) { "failed_gate" } else { "full_render_verified" };
     Ok(RenderReport { path: dest.to_string_lossy().into_owned(), frames: n, peak_dbfs: 20.0 * (peak.max(1e-9) as f64).log10(), clipped_samples: clipped, nonfinite_samples: nonfinite, status, issues: gates })
 }
