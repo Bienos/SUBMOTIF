@@ -871,10 +871,10 @@ export function CdjUnit({ n, d, tr, color, decks }: { n: number; d?: DeckView; t
         <SKnob x={297.5} y={119.5} r={10.4} aria={listPage ? "Rotary selector (cursor)" : grid ? "Rotary selector (beatgrid)" : "Rotary selector (waveform zoom)"}
           value={rotVal} min={rotMin} max={rotMax} def={listPage ? cursor : grid ? gridAcc : 8}
           onChange={(x) => {
-            const v = Math.round(x);
+            const v = x > rotVal ? Math.max(Math.round(x), rotVal + 1) : x < rotVal ? Math.min(Math.round(x), rotVal - 1) : rotVal;  // detented: every move is ≥ one click
             if (listPage) setCursor(Math.max(0, Math.min(rows.length - 1, v)));
             else if (grid) { const dlt = v - gridAcc; setGridAcc(v); if (dlt) gridOp({ op: "shift", frames: (dlt * sr) / 1000 }); }
-            else setZoom(v);
+            else setZoom(Math.max(2, Math.min(32, v)));
           }}
           format={(x) => (listPage ? `item ${Math.round(x) + 1} of ${rows.length}` : grid ? `grid ${Math.round(x)} ms` : `zoom ${Math.round(x)} beats`)}
           skirt="#0b0b0c" ring="#2a2a2a" tick="none" face="url(#cdjx-cone)" capFill="url(#cdjx-cone)" capScale={1.2} pointer="#f0f0f0" />

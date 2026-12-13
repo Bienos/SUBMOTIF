@@ -714,7 +714,7 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
                   <div style={S.row}><span style={S.lab}>LEVEL</span><b>{dbFmt(v("trim", c, 0)).replace(" dB", "")}</b></div>
                   <div style={S.row}><span style={S.lab}>LP/HP</span><b>{Math.abs(col) < 0.02 ? "OFF" : `${col < 0 ? "LP" : "HP"} ${Math.round(Math.abs(col) * 100)}`}</b></div>
                   <div style={S.row}><span style={S.lab}>FADER</span><b>{Math.round(v("fader", c, 1) * 100)}%</b></div>
-                  <div style={{ flex: 1, minHeight: 2, background: "#15181b", position: "relative", borderRadius: 0.5 }}>
+                  <div style={{ height: 2.2, background: "#15181b", position: "relative", borderRadius: 0.5 }}>
                     <div style={{ position: "absolute", left: 0, bottom: 0, top: 0, width: `${bar(pk(c)) * 100}%`, borderRadius: 0.5, background: "linear-gradient(to right,#5fd34a 0%,#c9e83a 70%,#ffd94a 85%,#ff4646 100%)" }} />
                   </div>
                 </>}

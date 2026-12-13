@@ -3,15 +3,17 @@
 // the official 950 × 1200 top-down product image (panel spans x 122…828, y 43…1163) and converted with X()/Y()/L(),
 // plus the front panel (crossfader / channel-curve / mic / aux / phones) drawn as a band below it from the front photo
 // and the operating-instructions drawing (front face 643 px = 267 mm, converted with FX()/FY()/FL()).
-// Bound: TRIM, HI/MID/LOW (active EQ profile), FILTER (colour FX = FILTER), channel faders (+ per-fader REVERSE, on-screen),
-// meters + CLIP, MAGVEL crossfader, crossfader CURVE, crossfader REVERSE (swaps each channel's A/B side), CH 1/2 CURVE
-// (one engine fader curve, so the two knobs are linked), MASTER LEVEL, headphones LEVEL / MIXING and the headphones cue
-// fader (CH 1 · both · CH 2). The touch screen shows read-only deck status. Performance pads, pad modes, loop, browse,
-// beat/software FX, FX paddles, sampler, Smooth Echo, booth, mic/aux and input selection are drawn but disabled.
-import { KeyboardEvent, ReactNode, useEffect, useState } from "react";
-import { fmtTime } from "../../../api";
+// Behaviour follows the operating instructions (Serato DJ Pro mode): CH 1 drives deck 0 and CH 2 deck 1 — browse/load,
+// loop keys, the eight Serato pad modes (hot cue, roll, saved loop, pitch play, slicer loop, gate cue, cue loop, auto
+// loop, transport, combo pads), beat FX (select keys, beat ◀▶, TAP, LEVEL/DEPTH, FX paddles: up = LOCK ON, down = ON),
+// Smooth Echo, fader/crossfader start, booth, and the touch screen pages (waveform, browse, touch FX, FX setting).
+// Mic/AUX inputs, the input selectors, the DJ-software sampler / Scratch Bank / Flip and software FX units stay disabled.
+// Behaviour table: scratchpad behaviour/lic-djms11.md.
+import { CSSProperties, KeyboardEvent, ReactNode, useEffect, useRef, useState } from "react";
+import { api, Crate, CueInfo, DeckView, errText, fmtTime, TrackDetail, TrackSummary, TransportCmd } from "../../../api";
+import { useApp } from "../../../ctx";
 import { Label, SFader, SKnob, SPush, SScreen, Unit } from "../../rig/Svg";
-import { MixerProps, NA, dbFmt } from "./common";
+import { MixerProps, NA, S, dbFmt } from "./common";
 
 // --- reference-pixel → millimetre mapping -------------------------------------------------------------------------
 const K = 267 / 706;                          // mm per top-view pixel (panel width 267 mm = 706 px)
@@ -201,9 +203,6 @@ function buildBg(): string {
     s.push(tx(lx, 485, "LOCK", 3.1), tx(lx, 495.5, "ON", 3.1), tx(lx, 539, "ON", 3.1));
     s.push(`<rect x="${f(X(p0))}" y="${f(Y(480))}" width="${f(L(78.5))}" height="${f(L(65))}" rx="2.6" fill="url(#s11-paddle)" stroke="#2a2a2a" stroke-width=".4"/>`);
     s.push(`<rect x="${f(X(p0 + 4))}" y="${f(Y(484))}" width="${f(L(70.5))}" height="${f(L(57))}" rx="1.9" fill="#101010"/>`);
-    s.push(`<rect x="${f(X(p0 + 8))}" y="${f(Y(488))}" width="${f(L(62.5))}" height="${f(L(47))}" rx="1.4" fill="url(#s11-lever)" stroke="#000" stroke-width=".3"/>`);
-    s.push(`<rect x="${f(X(p0 + 12))}" y="${f(Y(511.5))}" width="${f(L(54.5))}" height="${f(L(9))}" rx=".6" fill="#05070a" stroke="#3a3a3a" stroke-width=".3"/>`);
-    s.push(`<rect x="${f(X(p0 + 14))}" y="${f(Y(514))}" width="${f(L(50.5))}" height="${f(L(4.5))}" rx=".4" fill="#0d4fc0"/>`);
     // PARAMETER 1 / 2
     const pa = MIR(166, c), pb = MIR(254.5, c), pl = Math.min(pa, pb);
     s.push(tx(pl + 44.25, 549, "PARAMETER 1", 3.3), box(pl + 35, 561, pl + 53.5, 578, "#2a2a2a", "#111", 0.4, 0.3), plate(pl + 1, 585, pl + 87, 595, "◀ PARAMETER 2 ▶", 2.8));
@@ -227,7 +226,6 @@ function buildBg(): string {
   ["12", "9", "6", "3", "0", "−3", "−6", "−15", "−24"].forEach((v, i) => s.push(tx(460.5, ROWS[i], v, 2.5), tx(490.5, ROWS[i], v, 2.5)));
   s.push(tx(460.5, 990.5, "dB", 2.5), tx(490.5, 990.5, "dB", 2.5));
   // ---- crossfader
-  s.push(tx(475.5, 1036, "MAGVEL FADER PRO", 3.1, { ls: 0.2 }));
   // fader grooves (slot = travel + cap length)
   for (const fc of [365.75, 584.25]) s.push(box(fc - 4.75, 858.5, fc + 4.75, 991.5, "#030303", "#3a3a3a", 1.2, 0.4));
   s.push(box(403, 1086, 548.5, 1094, "#030303", "#3a3a3a", 1.2, 0.4), box(726, 886.5, 792.5, 891.5, "#030303", "#3a3a3a", 0.8, 0.35));
@@ -332,8 +330,6 @@ const GKEY = { fill: "#262626", ring: "#555555", ringWidth: 0.6, textColor: "#ed
 const ORANGE = { fill: "#0c0702", ring: "#ff9921", ringWidth: 1.25, textColor: "#ffaa2a" };
 const BLUE = { fill: "#0b1220", ring: "#1791ff", ringWidth: 1.25, textColor: "#3aa2ff" };
 const RED = { fill: "#160909", ring: "#fd5555", ringWidth: 1.25, textColor: "#ff6d6d" };
-const MODES: [string, string][] = [["HOT CUE", "#f4e600"], ["ROLL", "#35e035"], ["SAVED LOOP", "#1f5dff"], ["SAMPLER", "#ff4a4a"]];
-const PADS = ["#b8604f", "#bf7c54", "#3c86b4", "#bea44d", "#4fa45b", "#ac74b4", "#36a4ad", "#7d74b6"];
 const DEAD = (why: string) => ({ disabled: true, title: NA(why) });
 
 /** Two-position vertical slide/toggle switch (front panel REVERSE). */
@@ -381,9 +377,317 @@ function Leds({ x, peak, label, ys }: { x: number; peak: number; label: string; 
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const FREV = "s11.fader_reverse";
+const clampN = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
+const dim = (hex: string, k: number) => {
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255, m = (x: number) => Math.round(26 + (x - 26) * k);
+  return `rgb(${m(r)},${m(g)},${m(b)})`;
+};
+
+// --- beat FX (engine types available on the S11's BEAT FX SELECT keys) ---------------------------------------------------
+const BEATS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16];
+const REV_PCT = [1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+const beatTxt = (b: number) => (b >= 1 ? String(b) : b === 0.75 ? "3/4" : `1/${Math.round(1 / b)}`);
+type FxDef = { id: number; min: number; max: number; pct?: boolean };
+const FXT: Record<string, FxDef> = {
+  ECHO: { id: 1, min: 1 / 32, max: 16 }, DELAY: { id: 0, min: 1 / 32, max: 4 }, SPIRAL: { id: 3, min: 1 / 16, max: 16 }, HELIX: { id: 15, min: 1 / 16, max: 16 },
+  REVERB: { id: 4, min: 0, max: 0, pct: true }, "VINYL BRAKE": { id: 14, min: 1 / 16, max: 16 }, FLANGER: { id: 6, min: 1 / 16, max: 16 }, PHASER: { id: 7, min: 1 / 16, max: 16 },
+  TRANS: { id: 10, min: 1 / 16, max: 16 }, ROLL: { id: 11, min: 1 / 16, max: 16 },
+};
+const FX_NAMES = Object.keys(FXT);
+const SLOT_DEFAULT = ["ECHO", "BACK SPIN", "FLANGER", "REVERB", "VINYL BRAKE", "PHASER"];
+const SLOT_KEY = "s11.beatfx_slots";
+const fxValues = (name: string | null) => { const d = name ? FXT[name] : null; return !d ? BEATS : d.pct ? REV_PCT : BEATS.filter((b) => b >= d.min - 1e-9 && b <= d.max + 1e-9); };
+const fxTime = (name: string | null, val: number) => (name && FXT[name]?.pct ? val / 100 : val);
+
+// --- pad modes (Serato DJ Pro layout printed on the unit) ----------------------------------------------------------------
+type Mode = "hotcue" | "roll" | "savedloop" | "sampler" | "pitchplay" | "slicer" | "savedflip" | "scratchbank" | "gatecue" | "cueloop" | "autoloop" | "transport";
+const MKEY: { label: string; col: string; base: Mode; shift: Mode; twice: Mode }[] = [
+  { label: "HOT CUE", col: "#f4e600", base: "hotcue", shift: "pitchplay", twice: "gatecue" },
+  { label: "ROLL", col: "#35e035", base: "roll", shift: "slicer", twice: "cueloop" },
+  { label: "SAVED LOOP", col: "#1f5dff", base: "savedloop", shift: "savedflip", twice: "autoloop" },
+  { label: "SAMPLER", col: "#ff4a4a", base: "sampler", shift: "scratchbank", twice: "transport" },
+];
+const MODE_NAME: Record<Mode, string> = { hotcue: "HOT CUE", roll: "ROLL", savedloop: "SAVED LOOP", sampler: "SAMPLER", pitchplay: "PITCH PLAY", slicer: "SLICER LOOP",
+  savedflip: "SAVED FLIP", scratchbank: "SCRATCH BANK", gatecue: "GATE CUE", cueloop: "CUE LOOP", autoloop: "AUTO LOOP", transport: "TRANSPORT" };
+const NOPAD: Partial<Record<Mode, string>> = {
+  sampler: "DJ-software sampler slots — SUBMOTIF has no sample player",
+  savedflip: "Serato Flip recordings (no SUBMOTIF equivalent)",
+  scratchbank: "Serato Scratch Bank slots (no SUBMOTIF equivalent)",
+};
+const HC = ["#ff4b3a", "#ff9330", "#2f8cff", "#ffd640", "#3fdc5c", "#d070ff", "#2fe0ea", "#8b7bff"];
+const ROLL_START = [1 / 32, 1 / 16, 1 / 8, 1 / 4];
+const PP_RANGES = [[4, 5, 6, 7, 0, 1, 2, 3], [0, 1, 2, 3, -4, -3, -2, -1], [-3, -2, -1, 0, -7, -6, -5, -4]];  // up, middle, down
+const PP_NAMES = ["UP", "MIDDLE", "DOWN"];
+const SLICE_DOM = [2, 4, 8, 16, 32, 64], SLICE_Q = [1 / 8, 1 / 4, 1 / 2, 1];
+const TRANSPORT_FN = ["pitch bend −", "pitch bend +", "pitch nudge − (SHIFT: reset)", "pitch nudge + (SHIFT: reset)", "key lock", "sync (SHIFT: off)", "temp cue (SHIFT: previous track)", "play/stop (SHIFT: stutter)"];
+type Trig = "CROSSFADER" | "CH FADER" | "HOT CUE" | "GATE CUE" | "LOAD";
+type Notify = (m: string, k?: any) => void;
+
+/** One deck's performance section (pads, pad modes, PARAMETER, loop keys) driven through the transport API. */
+function useDeck(c: number, d: DeckView | undefined, live: boolean, shift: boolean, unshift: () => void, notify: Notify, echo: (w: Trig, c: number) => void, set: S) {
+  const [detail, setDetail] = useState<TrackDetail | null>(null);
+  const reload = () => { if (d?.asset_id) api.trackDetail(d.asset_id).then((x) => setDetail(x ?? null)).catch(() => setDetail(null)); else setDetail(null); };
+  useEffect(() => { reload(); }, [d?.asset_id]);
+  const [top, setTop] = useState<Mode>("hotcue");
+  const [bottom, setBottom] = useState<Mode | null>(null);
+  const held = useRef<number | null>(null);
+  const [rollRange, setRollRange] = useState(2);
+  const [autoBeats, setAutoBeats] = useState(4);
+  const [loopIn, setLoopIn] = useState<number | null>(null);
+  const [active, setActive] = useState<number | null>(null);
+  const ownSlip = useRef(false);
+  const cueSampler = useRef(false);
+  const [cueLoopPad, setCueLoopPad] = useState<number | null>(null);
+  const [autoPad, setAutoPad] = useState<number | null>(null);
+  const [pp, setPp] = useState({ range: 1, off: 0, cue: -1 });
+  const [slice, setSlice] = useState<{ dom: number; q: number; start: number | null }>({ dom: 2, q: 3, start: null });
+  const skey = `s11.savedloops.${d?.asset_id ?? ""}`;
+  const [saved, setSaved] = useState<([number, number] | null)[]>(Array(8).fill(null));
+  useEffect(() => { try { const j = JSON.parse(localStorage.getItem(skey) ?? "null"); setSaved(Array.isArray(j) && j.length === 8 ? j : Array(8).fill(null)); } catch { setSaved(Array(8).fill(null)); } }, [skey]);
+  const store = (nx: ([number, number] | null)[]) => { setSaved(nx); if (d?.asset_id) localStorage.setItem(skey, JSON.stringify(nx)); };
+  const has = live && !!d?.has_track;
+  const sr = detail?.sample_rate ?? (d && d.position_s > 0 ? d.position_frames / d.position_s : 44100);
+  const g = detail?.grid;
+  const fpb = g?.frames_per_beat ?? null;
+  const pos = d?.position_frames ?? 0;
+  const snap = (fr: number) => { if (!g?.beats?.length) return fr; let b = g.beats[0]; for (const x of g.beats) if (Math.abs(x - fr) < Math.abs(b - fr)) b = x; return b; };
+  const run = async (...cmds: TransportCmd[]) => { try { for (const x of cmds) await api.transport(c, x); } catch (e) { notify(errText(e), "err"); } };
+  const cues = detail?.cues ?? [];
+  const hot: (CueInfo | undefined)[] = Array.from({ length: 8 }, (_, i) => cues.find((q) => q.hotcue_slot === i));
+  const loopA = (d?.loop_start_s ?? 0) * sr, loopB = (d?.loop_end_s ?? 0) * sr;
+  const loopOn = !!d?.loop_active;
+  const near = (s: [number, number]) => loopOn && Math.abs(s[0] - loopA) < sr * 0.02 && Math.abs(s[1] - loopB) < sr * 0.02;
+  const slotOfLoop = saved.findIndex((s) => !!s && near(s));
+  const modeOf = (i: number): Mode => (bottom && i >= 4 ? bottom : top);
+  const mainMode = top;
+  const play = (): TransportCmd => ({ action: "play", quantize: false });
+
+  const resize = (k: number) => {
+    if (!loopOn) return false;
+    const len = (loopB - loopA) * k;
+    if (len < sr * 0.004 || loopA + len > (d?.duration_s ?? 0) * sr) return true;
+    run({ action: "loop_set", start: loopA, end: loopA + len });
+    if (slotOfLoop >= 0) { const nx = [...saved]; nx[slotOfLoop] = [loopA, loopA + len]; store(nx); }
+    return true;
+  };
+  const moveLoop = (dir: number) => {
+    if (!loopOn || !fpb) return;
+    const beats = (loopB - loopA) / fpb;
+    run({ action: "beat_jump", beats: dir * beats });
+    if (slotOfLoop >= 0) { const nx = [...saved]; const dl = dir * (loopB - loopA); nx[slotOfLoop] = [loopA + dl, loopB + dl]; store(nx); }
+  };
+  const setDomain = (dom: number) => {
+    if (!fpb || !has) { setSlice((s) => ({ ...s, dom, start: null })); return; }
+    const start = snap(pos);
+    setSlice((s) => ({ ...s, dom, start }));
+    run({ action: "loop_set", start, end: start + SLICE_DOM[dom] * fpb });
+  };
+  const changeMode = (m: Mode, b: Mode | null = null) => {
+    if (top === "slicer" && m !== "slicer" && has) run({ action: "loop_exit" });
+    setTop(m); setBottom(b); setActive(null);
+    if (m === "slicer") { if (!fpb && has) notify("Slicer Loop needs a track with a beat grid", "warn"); setDomain(slice.dom); }
+  };
+  const modeDown = (k: number) => {
+    const mk = MKEY[k], h = held.current;
+    held.current = k;
+    if (h != null && h !== k) { changeMode(MKEY[h].base, mk.base); return; }  // combo pads: first key top row, second key bottom row
+    if (shift) { unshift(); changeMode(mk.shift); return; }
+    if (top === mk.base && !bottom) changeMode(mk.twice);
+    else if (top === mk.twice) changeMode(mk.base);
+    else changeMode(mk.base);
+  };
+  const modeUp = (k: number) => { if (held.current === k) held.current = null; };
+  const modeLit = (k: number) => { const mk = MKEY[k]; return [top, bottom].some((m) => m === mk.base || m === mk.shift || m === mk.twice); };
+  const modeBlink = (k: number) => { const mk = MKEY[k]; return [top, bottom].some((m) => m === mk.shift || m === mk.twice); };
+
+  const param = (dir: -1 | 1) => {
+    const m = mainMode;
+    if (m === "roll") setRollRange((r) => clampN(r + dir, 0, 3));
+    else if (m === "autoloop") { if (shift && loopOn) { unshift(); moveLoop(dir); } else if (!resize(dir < 0 ? 0.5 : 2)) setRollRange((r) => clampN(r + dir, 0, 3)); }
+    else if (m === "savedloop" || m === "cueloop") resize(dir < 0 ? 0.5 : 2);
+    else if (m === "pitchplay") { if (shift) { unshift(); setPp((p) => ({ ...p, off: clampN(p.off + dir, -5, 5) })); } else setPp((p) => ({ ...p, range: clampN(p.range - dir, 0, 2) })); }
+    else if (m === "slicer") { if (shift) { unshift(); setDomain(clampN(slice.dom + dir, 0, SLICE_DOM.length - 1)); } else setSlice((s) => ({ ...s, q: clampN(s.q + dir, 0, 3) })); }
+  };
+  const paramTitle = ({ roll: `Roll range ${beatTxt(ROLL_START[rollRange])}–${beatTxt(ROLL_START[rollRange] * 128)}`, autoloop: "Loop length ½ / ×2 (SHIFT: move loop); no loop: pad range",
+    savedloop: "Loop length ½ / ×2", cueloop: "Loop length ½ / ×2", pitchplay: `Pitch range ${PP_NAMES[pp.range]} (SHIFT: ±1 semitone, offset ${pp.off})`,
+    slicer: `Quantize ${beatTxt(SLICE_Q[slice.q])} (SHIFT: domain ${SLICE_DOM[slice.dom]} beats)` } as Partial<Record<Mode, string>>)[mainMode] ?? "No PARAMETER function in this pad mode";
+
+  const callHot = (q: CueInfo) => { run({ action: "seek", frame: q.frame }, ...(d?.playing ? [] : [play()])); echo("HOT CUE", c); };
+  const setHot = async (i: number) => { if (!d?.asset_id) return; try { await api.setHotcue(d.asset_id, i, snap(pos)); reload(); } catch (e) { notify(errText(e), "err"); } };
+  const padDown = async (i: number) => {
+    if (!has) return;
+    const m = modeOf(i), q = hot[i];
+    switch (m) {
+      case "hotcue":
+        if (shift && q) { unshift(); try { await api.deleteCue(q.id); reload(); } catch (e) { notify(errText(e), "err"); } }
+        else if (q) callHot(q); else setHot(i);
+        return;
+      case "gatecue":
+        if (q) { setActive(i); run({ action: "seek", frame: q.frame }, play()); } else setHot(i);
+        return;
+      case "pitchplay": {
+        if (shift) { unshift(); if (q) setPp((p) => ({ ...p, cue: i })); return; }
+        set("key_shift", c, clampN(PP_RANGES[pp.range][i] + pp.off, -12, 12));
+        const tq = hot[pp.cue] ?? hot.find(Boolean);
+        if (tq) run({ action: "seek", frame: tq.frame }, play());
+        return;
+      }
+      case "roll": case "slicer": {
+        if (m === "slicer" && (!fpb || slice.start == null)) { notify("Slicer Loop needs a track with a beat grid", "warn"); return; }
+        ownSlip.current = !d?.slip;
+        setActive(i);
+        const pre: TransportCmd[] = ownSlip.current ? [{ action: "slip", on: true }] : [];
+        if (m === "roll") run(...pre, { action: "loop", beats: ROLL_START[rollRange] * 2 ** i });
+        else { const sec = (SLICE_DOM[slice.dom] * fpb!) / 8, a = slice.start! + i * sec; run(...pre, { action: "loop_set", start: a, end: a + sec * SLICE_Q[slice.q] }); }
+        return;
+      }
+      case "savedloop": {
+        const s = saved[i];
+        if (shift && s) { unshift(); run({ action: "loop_set", start: s[0], end: s[1] }, { action: "seek", frame: s[0] }); }
+        else if (s) run(near(s) ? { action: "loop_exit" } : { action: "loop_set", start: s[0], end: s[1] });
+        else if (loopOn) { const nx = [...saved]; nx[i] = [loopA, loopB]; store(nx); }
+        else notify("Saved Loop: start a loop first, then press a pad to save it", "info");
+        return;
+      }
+      case "cueloop":
+        if (shift && q) { unshift(); run({ action: "seek", frame: q.frame }, ...(d?.playing ? [] : [play()])); return; }
+        if (cueLoopPad === i && loopOn) { setCueLoopPad(null); run({ action: "loop_exit" }); return; }
+        setCueLoopPad(i);
+        if (q) run({ action: "seek", frame: q.frame }, { action: "loop", beats: autoBeats });
+        else { await setHot(i); run({ action: "loop", beats: autoBeats }); }
+        return;
+      case "autoloop": {
+        if (autoPad === i && loopOn) { setAutoPad(null); run({ action: "loop_exit" }); return; }
+        setAutoPad(i); run({ action: "loop", beats: ROLL_START[rollRange] * 2 ** i });
+        return;
+      }
+      case "transport":
+        if (i === 0 || i === 1) { setActive(i); run({ action: "nudge", amount: i ? 0.04 : -0.04 }); }
+        else if (i === 2 || i === 3) { if (shift) { unshift(); run({ action: "rate", rate: 1 }); } else run({ action: "rate", rate: clampN((d?.rate ?? 1) + (i === 3 ? 0.001 : -0.001), 0.25, 3) }); }
+        else if (i === 4) { if (shift) { unshift(); notify(NA("Serato DVS playback modes"), "warn"); } else run({ action: "keylock", on: !d?.keylock }); }
+        else if (i === 5) { if (shift) unshift(); run({ action: "sync", on: !shift }); }
+        else if (i === 6) {
+          if (shift) {
+            unshift();
+            if ((d?.position_s ?? 0) > 1) run({ action: "seek", frame: 0 });
+            else { try { const l = (await api.listTracks("")) ?? []; const k = l.findIndex((x) => x.id === d?.asset_id); if (k > 0) await api.loadDeck(c, l[k - 1].id); } catch (e) { notify(errText(e), "err"); } }
+          } else { setActive(6); cueSampler.current = false; run({ action: "cue_down" }); }
+        } else if (i === 7) {
+          if (shift) { unshift(); run({ action: "seek", frame: (d?.cue_s ?? 0) * sr }, play()); }
+          else if (active === 6) { cueSampler.current = true; run(play()); }
+          else run(d?.playing ? { action: "pause" } : play());
+        }
+        return;
+      default:
+    }
+  };
+  const padUp = (i: number) => {
+    if (active !== i) return;
+    const m = modeOf(i);
+    setActive(null);
+    const post: TransportCmd[] = ownSlip.current ? [{ action: "slip", on: false }] : [];
+    if (m === "roll") run({ action: "loop_exit" }, ...post);
+    else if (m === "slicer") run({ action: "loop_exit" }, ...post, ...(slice.start != null && fpb ? [{ action: "loop_set", start: slice.start, end: slice.start + SLICE_DOM[slice.dom] * fpb } as TransportCmd] : []));
+    else if (m === "gatecue") { run({ action: "pause" }); echo("GATE CUE", c); }
+    else if (m === "transport") { if (i < 2) run({ action: "nudge", amount: 0 }); if (i === 6 && !cueSampler.current) run({ action: "cue_up" }); }
+  };
+  /** Pad LED colour + function text for the hover title. */
+  const padView = (i: number): { fill: string; lit: boolean; title: string; dead?: string } => {
+    const m = modeOf(i), q = hot[i], on = active === i;
+    if (NOPAD[m]) return { fill: "#262626", lit: false, title: "", dead: NOPAD[m] };
+    switch (m) {
+      case "hotcue": case "gatecue": case "cueloop": return { fill: q ? (on || (m === "cueloop" && cueLoopPad === i && loopOn) ? "#ffffff" : HC[i]) : "#262626", lit: !!q,
+        title: `${MODE_NAME[m]} ${i + 1}: ${q ? (m === "hotcue" ? "call (SHIFT+pad deletes)" : m === "gatecue" ? "plays while held" : "loop from this cue (again: cancel)") : "set at the playhead"}` };
+      case "pitchplay": { const st = clampN(PP_RANGES[pp.range][i] + pp.off, -12, 12); return { fill: st === 0 ? "#f0e8ff" : dim("#b05cff", 0.45 + Math.min(1, Math.abs(st) / 8) * 0.55), lit: true,
+        title: `Pitch Play ${st > 0 ? "+" : ""}${st} semitones from hot cue ${pp.cue >= 0 ? pp.cue + 1 : "(first set)"}; SHIFT+pad selects the hot cue` }; }
+      case "roll": case "autoloop": { const b = ROLL_START[rollRange] * 2 ** i, act = on || (m === "autoloop" && autoPad === i && loopOn);
+        return { fill: act ? "#ffffff" : dim(m === "roll" ? "#35e035" : "#1f8fff", 0.55), lit: true, title: `${MODE_NAME[m]} ${beatTxt(b)} beat${b > 1 ? "s" : ""}` }; }
+      case "savedloop": { const s = saved[i]; return { fill: s ? (near(s) ? "#ffffff" : "#2f6bff") : "#262626", lit: !!s, title: s ? `Saved loop ${i + 1}: activate / cancel (SHIFT: play from loop start)` : `Saved loop ${i + 1}: empty — press during a loop to save it` }; }
+      case "slicer": { const st = slice.start, sec = fpb ? (SLICE_DOM[slice.dom] * fpb) / 8 : 0, cur = st != null && sec ? Math.floor((pos - st) / sec) : -1;
+        return { fill: on ? "#ffffff" : cur === i ? "#40e0d0" : dim("#40e0d0", 0.4), lit: true, title: `Slicer section ${i + 1} of ${SLICE_DOM[slice.dom]} beats (quantize ${beatTxt(SLICE_Q[slice.q])})` }; }
+      case "transport": { const lit = i === 4 ? !!d?.keylock : i === 5 ? !!d?.sync : i === 7 ? !!d?.playing : on;
+        return { fill: lit ? ["#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffb000", "#2f8cff", "#ff9330", "#3fdc5c"][i] : "#4a4a4a", lit, title: `Transport: ${TRANSPORT_FN[i]}` }; }
+    }
+    return { fill: "#262626", lit: false, title: "" };
+  };
+  // loop section
+  const autoLoop = () => { if (!has) return; if (shift) { unshift(); run(loopOn ? { action: "loop_exit" } : { action: "reloop" }); } else run(loopOn ? { action: "loop_exit" } : { action: "loop", beats: autoBeats }); };
+  const half = () => {
+    if (shift) { unshift(); if (mainMode === "savedloop" && loopOn) moveLoop(-1); else if (has) { setLoopIn(snap(pos)); notify(`Deck ${c + 1}: loop in set`, "info"); } return; }
+    if (!resize(0.5)) setAutoBeats((b) => Math.max(1 / 32, b / 2));
+  };
+  const dbl = () => {
+    if (shift) { unshift(); if (mainMode === "savedloop" && loopOn) moveLoop(1); else if (has && loopIn != null && pos > loopIn + 16) run({ action: "loop_set", start: loopIn, end: pos }); return; }
+    if (!resize(2)) setAutoBeats((b) => Math.min(32, b * 2));
+  };
+  return { detail, has, sr, top, bottom, modeDown, modeUp, modeLit, modeBlink, param, paramTitle, padDown, padUp, padView, autoLoop, half, dbl, autoBeats, loopOn, mainMode };
+}
+
+/** BROWSE rotary encoder with push: drag / wheel / arrows step the cursor, click or Enter pushes. */
+function Encoder({ cx, cy, r, aria, onStep, onPush, title }: { cx: number; cy: number; r: number; aria: string; onStep: (d: number) => void; onPush: () => void; title: string }) {
+  const [ang, setAng] = useState(0);
+  const drag = useRef<{ y: number; moved: boolean } | null>(null);
+  const step = (d: number) => { setAng((a) => a + d * 15); onStep(d); };
+  const tr = r * 0.86, teeth = Math.round((2 * Math.PI * tr) / 1.15);
+  return (
+    <g role="slider" tabIndex={0} aria-label={aria} aria-valuetext={title} className="s-knob" style={{ cursor: "ns-resize", touchAction: "none" }}
+      onPointerDown={(e) => { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* */ } drag.current = { y: e.clientY, moved: false }; }}
+      onPointerMove={(e) => { const s = drag.current; if (!s) return; const dy = e.clientY - s.y; if (Math.abs(dy) >= 9) { step(dy > 0 ? 1 : -1); s.y = e.clientY; s.moved = true; } }}
+      onPointerUp={() => { const s = drag.current; drag.current = null; if (s && !s.moved) onPush(); }} onPointerCancel={() => (drag.current = null)}
+      onWheel={(e) => step(e.deltaY > 0 ? 1 : -1)}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowDown" || e.key === "ArrowRight") { step(1); e.preventDefault(); }
+        if (e.key === "ArrowUp" || e.key === "ArrowLeft") { step(-1); e.preventDefault(); }
+        if (e.key === "Enter" || e.key === " ") { onPush(); e.preventDefault(); }
+      }}>
+      <title>{title}</title>
+      <circle cx={cx} cy={cy} r={r} fill="url(#s11-skirt)" stroke="#3a3a3a" strokeWidth={0.7} />
+      <circle cx={cx} cy={cy} r={tr} fill="none" stroke="#000" strokeWidth={r * 0.12} strokeDasharray={`${f((2 * Math.PI * tr) / teeth / 2)} ${f((2 * Math.PI * tr) / teeth / 2)}`} opacity={0.6}
+        transform={`rotate(${ang} ${cx} ${cy})`} />
+      <circle cx={cx} cy={cy} r={r * 0.73} fill="url(#s11-ke)" stroke="#08090a" strokeWidth={1} />
+    </g>
+  );
+}
+
+type Pad = "off" | "lock" | "mom";
+/** FX paddle (effect lever): up = LOCK ON (stays), centre = off, down = ON while held (springs back). */
+function Paddle({ p0, state, onSet, lit, aria, title }: { p0: number; state: Pad; onSet: (s: Pad) => void; lit: boolean; aria: string; title: string }) {
+  const dy = state === "lock" ? -L(9) : state === "mom" ? L(9) : 0;
+  const x = X(p0 + 8), y = Y(488) + dy, w = L(62.5), h = L(47);
+  return (
+    <g role="slider" tabIndex={0} aria-label={aria} aria-valuetext={state === "lock" ? "LOCK ON" : state === "mom" ? "ON" : "off"} aria-valuemin={-1} aria-valuemax={1}
+      aria-valuenow={state === "lock" ? 1 : state === "mom" ? -1 : 0} style={{ cursor: "pointer", touchAction: "none" }}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowUp") { onSet(state === "lock" ? "off" : "lock"); e.preventDefault(); }
+        if (e.key === "ArrowDown" && !e.repeat) { onSet("mom"); e.preventDefault(); }
+      }}
+      onKeyUp={(e) => { if (e.key === "ArrowDown" && state === "mom") onSet("off"); }}>
+      <title>{title}</title>
+      <rect x={x} y={y} width={w} height={h} rx={1.4} fill="url(#s11-lever)" stroke="#000" strokeWidth={0.3} />
+      <rect x={X(p0 + 12)} y={Y(511.5) + dy} width={L(54.5)} height={L(9)} rx={0.6} fill="#05070a" stroke="#3a3a3a" strokeWidth={0.3} />
+      <rect x={X(p0 + 14)} y={Y(514) + dy} width={L(50.5)} height={L(4.5)} rx={0.4} fill={lit ? "#2f86ff" : "#0d3f9a"} filter={lit ? "url(#glow)" : undefined} />
+      <rect x={X(p0)} y={Y(480)} width={L(78.5)} height={L(32.5)} fill="transparent" onClick={() => onSet(state === "lock" ? "off" : "lock")} />
+      <rect x={X(p0)} y={Y(512.5)} width={L(78.5)} height={L(32.5)} fill="transparent"
+        onPointerDown={(e) => { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* */ } onSet("mom"); }}
+        onPointerUp={() => onSet("off")} onPointerCancel={() => onSet("off")} />
+    </g>
+  );
+}
+
+const crossGains = (x: number, curve: number) => {
+  const tt = (x + 1) / 2;
+  if (curve === 1) return [tt <= 0.96 ? 1 : (1 - tt) / 0.04, tt >= 0.04 ? 1 : tt / 0.04];
+  if (curve === 2) return [Math.min(1, 2 * (1 - tt)), Math.min(1, 2 * tt)];
+  return [Math.cos((tt * Math.PI) / 2), Math.sin((tt * Math.PI) / 2)];
+};
+const SORTS = ["TRACK", "SONG", "ARTIST", "BPM", "KEY"] as const;
+type Page = "wave" | "browse" | "menu" | "fx" | "touchfx";
 
 export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
+  const app = useApp();
+  const notify: Notify = (m, k) => app?.notify?.(m, k);
   const live = (c: number) => c < n;
+  const decks = t?.decks ?? [];
   const a0 = v("xf_assign", 0, 0), a1 = v("xf_assign", 1, 0);
   const ready = !!t?.controls;
   // The S11 has no crossfader-assign switches: CH 1 is always on side A and CH 2 on side B (REVERSE swaps them).
@@ -402,96 +706,370 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
   const cue0 = v("cue", 0, 0) > 0.5, cue1 = v("cue", 1, 0) > 0.5;
   const cuePos = cue0 && !cue1 ? 0 : cue1 && !cue0 ? 1 : 0.5;
   const setCue = (x: number) => { const z = x < 0.3 ? 0 : x > 0.7 ? 2 : 1; if (n > 0) set("cue", 0, z !== 2 ? 1 : 0); if (n > 1) set("cue", 1, z !== 0 ? 1 : 0); };
-  const pads = DEAD("performance pads drive DJ-software deck functions (hot cues, rolls, sampler) and the mixer has no deck transport — use the player");
-  const loop = DEAD("loop keys drive the deck transport — use the player's loop section");
-  const browse = DEAD("library browsing on the mixer — load decks from the SUBMOTIF library or by drag-and-drop on a player");
-  const beat = DEAD("beat FX (not built yet)");
-  const soft = DEAD("software FX slots of a DJ application");
   const mic = DEAD("microphone input");
-  const decks = t?.decks ?? [];
+  const soft = DEAD("software FX units of a DJ application (SUBMOTIF has one beat FX engine, used by BEAT FX SELECT)");
 
-  const screen: ReactNode = (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", padding: "1.2px 1.4px", boxSizing: "border-box", gap: 1.2, fontFamily: "Inter, Arial, sans-serif" }}
-      title="Status only: the S11 touch keys (key lock, SYNC, menus) control a DJ application's decks">
+  // ---- SHIFT (latching: lit until the next shifted action) ----
+  const [shift, setShift] = useState(false);
+  const unshift = () => setShift(false);
+
+  // ---- Smooth Echo ----
+  const [seOn, setSeOn] = useState(false);
+  const [se, setSe] = useState<{ trig: Trig; beats: number; level: number }>({ trig: "CROSSFADER", beats: 1, level: 0.6 });
+  const [seFire, setSeFire] = useState<{ bits: number; id: number } | null>(null);
+  const seTimer = useRef<number | null>(null);
+  const master = decks.find((d, i) => i < n && d?.is_master && d.has_track);
+  const fxBpmSet = v("beat_fx_bpm", 0, 0);
+  const fxBpm = fxBpmSet > 0 ? fxBpmSet : master?.bpm ? master.bpm * (master.rate || 1) : 120;
+  const echo = (w: Trig, c: number) => {
+    if (!seOn || se.trig !== w || !live(c)) return;
+    if (seTimer.current) window.clearTimeout(seTimer.current);
+    const id = Date.now();
+    setSeFire({ bits: 1 << c, id });
+    seTimer.current = window.setTimeout(() => setSeFire((s) => (s?.id === id ? null : s)), (4 * se.beats * 60000) / Math.max(40, fxBpm));
+  };
+  useEffect(() => () => { if (seTimer.current) window.clearTimeout(seTimer.current); }, []);
+
+  const dk = [useDeck(0, decks[0], live(0), shift, unshift, notify, echo, set), useDeck(1, decks[1], live(1), shift, unshift, notify, echo, set)];
+
+  // ---- beat FX ----
+  const [slots, setSlots] = useState<string[]>(() => { try { const j = JSON.parse(localStorage.getItem(SLOT_KEY) ?? "null"); return Array.isArray(j) && j.length === 6 ? j : SLOT_DEFAULT; } catch { return SLOT_DEFAULT; } });
+  const saveSlots = (s: string[]) => { setSlots(s); localStorage.setItem(SLOT_KEY, JSON.stringify(s)); };
+  const [fxSel, setFxSel] = useState<number | null>(() => { const ty = v("beat_fx_type", 0, -1); const k = slots.findIndex((s) => FXT[s]?.id === ty); return k >= 0 ? k : null; });
+  const fxName = fxSel != null && FXT[slots[fxSel]] ? slots[fxSel] : null;
+  const vals = fxValues(fxName);
+  const [beatIdx, setBeatIdx] = useState<Record<string, number>>({});
+  const bi = clampN(beatIdx[fxName ?? ""] ?? (FXT[fxName ?? ""]?.pct ? 5 : vals.indexOf(1)), 0, vals.length - 1);
+  const beatVal = vals[bi];
+  const depth = v("beat_fx_depth", 0, 0.5);
+  const [depthKnob, setDepthKnob] = useState(depth);
+  const [pads, setPads] = useState<[Pad, Pad]>(["off", "off"]);
+  const [touchCh, setTouchCh] = useState<[boolean, boolean]>([true, false]);
+  const [touch, setTouch] = useState<{ x: number; y: number } | null>(null);
+  const padBits = pads.reduce((b, p, c) => (p !== "off" && live(c) ? b | (1 << c) : b), 0);
+  const touchBits = touch ? touchCh.reduce((b, on, c) => (on && live(c) ? b | (1 << c) : b), 0) : 0;
+  const tVals = touch ? vals[clampN(Math.floor(touch.x * vals.length), 0, vals.length - 1)] : beatVal;
+  const chBits = Array.from({ length: Math.min(n, 2) }, (_, c) => 1 << c).reduce((a, b) => a | b, 0);
+  const want: Record<string, number> = fxName && (padBits || touchBits)
+    ? { beat_fx_type: FXT[fxName].id, beat_fx_time: fxTime(fxName, touch ? tVals : beatVal), beat_fx_depth: touch ? touch.y : depthKnob, beat_fx_target: padBits | touchBits, beat_fx_on: 1 }
+    : seOn && seFire ? { beat_fx_type: 1, beat_fx_time: se.beats, beat_fx_depth: se.level, beat_fx_target: seFire.bits, beat_fx_on: 1 }
+      : seOn ? { beat_fx_type: 1, beat_fx_time: se.beats, beat_fx_depth: se.level, beat_fx_target: chBits || 1, beat_fx_on: 0 }
+        : { ...(fxName ? { beat_fx_type: FXT[fxName].id, beat_fx_time: fxTime(fxName, beatVal) } : {}), beat_fx_depth: depthKnob, beat_fx_on: 0 };
+  const wantKey = JSON.stringify(want);
+  useEffect(() => { for (const [id, x] of Object.entries(want)) if (Math.abs(v(id, 0, -999) - x) > 1e-6) set(id, 0, x); }, [wantKey]);
+  const selectFx = (k: number) => { if (fxSel === k) setFxSel(null); else setFxSel(k); };
+  // TAP tempo / BEAT ◀ ▶
+  const taps = useRef<number[]>([]);
+  const tapHeld = useRef(false);
+  const tapDown = () => {
+    tapHeld.current = true;
+    if (shift) { unshift(); set("beat_fx_bpm", 0, 0); taps.current = []; return; }
+    const now = performance.now(), ts = taps.current;
+    if (ts.length && now - ts[ts.length - 1] > 2000) ts.length = 0;
+    ts.push(now); if (ts.length > 8) ts.shift();
+    if (ts.length >= 2) { const bpm = 60000 / ((ts[ts.length - 1] - ts[0]) / (ts.length - 1)); if (bpm >= 40 && bpm <= 300) set("beat_fx_bpm", 0, Math.round(bpm * 10) / 10); }
+  };
+  const beatKey = (dir: -1 | 1) => {
+    if (tapHeld.current) { const fine = shift; if (shift) unshift(); set("beat_fx_bpm", 0, clampN(Math.round((fxBpm + dir * (fine ? 0.1 : 1)) * 10) / 10, 40, 300)); return; }
+    if (shift) { unshift(); notify(NA("FX Bank presets (unit setting)"), "warn"); return; }
+    setBeatIdx((m) => ({ ...m, [fxName ?? ""]: clampN(bi + dir, 0, vals.length - 1) }));
+  };
+
+  // ---- fader / crossfader start (SHIFT) and Smooth Echo triggers ----
+  const startDeck = (c: number) => { const d = decks[c]; if (!d?.has_track) return; const sr = dk[c].sr; api.transport(c, { action: "seek", frame: d.cue_s * sr }).then(() => api.transport(c, { action: "play", quantize: false })).catch((e) => notify(errText(e), "err")); };
+  const backCue = (c: number) => { const d = decks[c]; if (!d?.has_track) return; if (d.playing) api.transport(c, { action: "cue_down" }).then(() => api.transport(c, { action: "cue_up" })).catch((e) => notify(errText(e), "err")); else api.transport(c, { action: "set_cue", frame: d.position_frames }).catch((e) => notify(errText(e), "err")); };
+  const faderMove = (c: number, x: number) => {
+    const prev = v("fader", c, 1);
+    if (shift && decks[c]?.has_track) { if (prev <= 0.01 && x > 0.01) { unshift(); startDeck(c); } else if (prev > 0.01 && x <= 0.01) { unshift(); backCue(c); } }
+    set("fader", c, x);
+  };
+  const chGain = (c: number, x: number) => { const g = crossGains(x, xc); const a = v("xf_assign", c, 0); return a === 1 ? g[0] : a === 2 ? g[1] : 1; };
+  const xfMove = (x: number) => {
+    const prev = v("xf_pos", 0, 0);
+    if (shift) for (let c = 0; c < Math.min(n, 2); c++) { const p = chGain(c, prev), q = chGain(c, x); if (p <= 0.001 && q > 0.001) { unshift(); startDeck(c); } else if (p > 0.001 && q <= 0.001) { unshift(); backCue(c); } }
+    set("xf_pos", 0, x);
+  };
+  const f0 = v("fader", 0, 1), f1 = v("fader", 1, 1), xp = v("xf_pos", 0, 0);
+  const prevMix = useRef<{ f: number[]; g: number[] } | null>(null);
+  useEffect(() => {
+    const now = { f: [f0, f1], g: [chGain(0, xp), chGain(1, xp)] };
+    const p = prevMix.current; prevMix.current = now;
+    if (!p || !seOn) return;
+    for (let c = 0; c < Math.min(n, 2); c++) {
+      if (p.f[c] > 0.02 && now.f[c] <= 0.02) echo("CH FADER", c);
+      if (p.g[c] > 0.01 && now.g[c] <= 0.01) echo("CROSSFADER", c);
+    }
+  }, [f0, f1, xp, a0, a1, xc]);
+
+  // ---- browse ----
+  const [page, setPage] = useState<Page>("wave");
+  const [prevPage, setPrevPage] = useState<Page>("wave");
+  const [pane, setPane] = useState<"crates" | "lib">("lib");
+  const [tracks, setTracks] = useState<TrackSummary[] | null>(null);
+  const [crates, setCrates] = useState<Crate[]>([]);
+  const [crateIdx, setCrateIdx] = useState(0);
+  const [cursor, setCursor] = useState(0);
+  const [sort, setSort] = useState<{ k: number; asc: boolean }>({ k: 0, asc: true });
+  const [lastBrowse, setLastBrowse] = useState(0);
+  const fetchLib = () => {
+    api.listTracks("").then((l) => setTracks(l ?? [])).catch((e) => { setTracks([]); notify(errText(e), "err"); });
+    api.listCrates().then((l) => setCrates(l ?? [])).catch(() => setCrates([]));
+  };
+  const crateList = [{ id: "*", name: "All tracks", members: [] as string[] }, ...crates];
+  const crate = crateList[clampN(crateIdx, 0, crateList.length - 1)];
+  const lib = (() => {
+    const base = (tracks ?? []).filter((x) => crate.id === "*" || crate.members.includes(x.id)).map((x, i) => ({ x, i }));
+    const key = SORTS[sort.k];
+    const val = (e: { x: TrackSummary; i: number }): string | number => key === "SONG" ? e.x.title.toLowerCase() : key === "ARTIST" ? (e.x.artist ?? "").toLowerCase() : key === "BPM" ? e.x.bpm ?? 0 : key === "KEY" ? e.x.camelot ?? "" : e.i;
+    base.sort((a, b) => { const p = val(a), q = val(b); return (p < q ? -1 : p > q ? 1 : 0) * (sort.asc ? 1 : -1); });
+    return base.map((e) => e.x);
+  })();
+  const sel = lib[clampN(cursor, 0, Math.max(0, lib.length - 1))];
+  const touchBrowse = () => { setLastBrowse(Date.now()); if (page !== "browse") { setPage("browse"); if (!tracks) fetchLib(); } };
+  useEffect(() => { if (page !== "browse") return; const h = window.setTimeout(() => setPage("wave"), 20000); return () => window.clearTimeout(h); }, [page, lastBrowse]);
+  const browseStep = (d: number) => {
+    const wasOpen = page === "browse";
+    touchBrowse();
+    if (!wasOpen) return;
+    if (pane === "crates") { setCrateIdx((k) => clampN(k + d, 0, crateList.length - 1)); setCursor(0); } else setCursor((k) => clampN(k + d, 0, Math.max(0, lib.length - 1)));
+  };
+  const browsePush = () => { touchBrowse(); if (pane === "crates") setPane("lib"); };
+  const back = () => { if (shift) { unshift(); return; } touchBrowse(); setPane((p) => (p === "crates" ? "lib" : "crates")); };
+  const lastLoad = useRef<[number, number]>([0, 0]);
+  const loadTo = async (c: number, id?: string) => {
+    if (!live(c)) return;
+    if (shift) { unshift(); notify(NA("Serato Prepare pane"), "warn"); return; }
+    const now = Date.now(), other = decks[1 - c];
+    try {
+      if (!id && now - lastLoad.current[c] < 700 && other?.has_track && other.asset_id) {  // Instant Doubles
+        lastLoad.current[c] = 0;
+        await api.loadDeck(c, other.asset_id);
+        await api.transport(c, { action: "seek", frame: other.position_frames });
+        if (other.playing) await api.transport(c, { action: "play", quantize: false });
+        return;
+      }
+      lastLoad.current[c] = now;
+      let target = id ?? sel?.id;
+      if (!target && !tracks) { const l = (await api.listTracks("")) ?? []; setTracks(l); target = l[0]?.id; }
+      if (!target) { notify("The library is empty — import music in Library", "warn"); return; }
+      await api.loadDeck(c, target);
+      echo("LOAD", c);
+    } catch (e) { notify(errText(e), "err"); }
+  };
+  const swipe = useRef<{ x: number; id: string } | null>(null);
+
+  // ---- screen ----
+  const btn = (on: boolean, txt: ReactNode, onClick?: () => void, title?: string, extra: CSSProperties = {}) => (
+    <button type="button" title={title} disabled={!onClick} onClick={onClick}
+      style={{ flex: 1, minHeight: 6.6, borderRadius: 0.6, border: "0.3px solid #3a4048", background: on ? "#1d6ed8" : "#262a30", color: onClick ? (on ? "#fff" : "#c9d0d6") : "#5a6066",
+        fontSize: 2.9, fontWeight: 800, padding: 0, cursor: onClick ? "pointer" : "not-allowed", fontFamily: "inherit", ...extra }}>{txt}</button>
+  );
+  const fxBar = (
+    <div role="button" tabIndex={0} title="Effect display — touch for MENU" onClick={() => { if (page === "menu") setPage(prevPage); else { setPrevPage(page); setPage("menu"); } }}
+      style={{ borderTop: "0.3px solid #2b3036", paddingTop: 0.6, cursor: "pointer", color: "#e6e8ea" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <span style={{ fontSize: 2.3, border: "0.25px solid #cfd3d6", padding: "0 0.5px", borderRadius: 0.3 }}>{seOn ? "SE" : "C"}</span>
+        <span style={{ flex: 1, textAlign: "center", fontSize: 4.2, fontWeight: 700 }}>{fxName ?? "—"}</span>
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 0.8, fontSize: 3.4, fontWeight: 700 }}>
+        <span style={{ fontSize: 2.2, background: "#cfd3d6", color: "#000", padding: "0 0.5px", borderRadius: 0.3 }}>{fxBpmSet > 0 ? "TAP" : "AUTO"}</span>
+        <span>{fxBpm.toFixed(1)}</span><span style={{ color: "#7b8288" }}>◂</span><span>{fxName && FXT[fxName].pct ? `${beatVal}%` : beatTxt(beatVal)}</span><span style={{ color: "#7b8288" }}>▸</span>
+        <span style={{ flex: 1, textAlign: "right", fontSize: 2.6 }}>{["FILTER", "CRUSH", "NOISE", "SWEEP", "SPACE", "DUB ECHO"][v("color_fx", 0, 0)] ?? "FILTER"}</span>
+        <span style={{ fontSize: 3.6 }}>≡</span>
+      </div>
+    </div>
+  );
+  const wave = (
+    <>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1.2 }}>
         {[0, 1].map((c) => {
           const d = decks[c];
           const bpm = d?.has_track && d.bpm ? (d.bpm * (d.rate || 1)).toFixed(1) : "—";
-          const chip = (on: boolean | undefined, txt: string) => (
-            <span style={{ flex: 1, height: 7.6, borderRadius: 0.6, background: on ? "#1d6ed8" : "#262a30", color: on ? "#fff" : "#8a929a", fontSize: 3.0, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{txt}</span>
-          );
+          const tr = (cmd: TransportCmd) => api.transport(c, cmd).catch((e) => notify(errText(e), "err"));
+          const kl = btn(!!d?.keylock, "KEY", live(c) && d?.has_track ? () => tr({ action: "keylock", on: !d?.keylock }) : undefined, "Key lock on/off");
+          const sy = btn(!!d?.sync, "SYNC", live(c) && d?.has_track ? () => { tr({ action: "sync", on: !shift }); if (shift) unshift(); } : undefined, "SYNC on (SHIFT+SYNC: off)");
           return (
             <div key={c} style={{ display: "flex", flexDirection: "column", gap: 0.8, opacity: live(c) ? 1 : 0.35 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: 4.6, fontWeight: 700, color: "#f2f2f2" }}>
-                <span style={{ fontSize: 2.9, color: d?.loop_active ? "#ffb02a" : "#7b8288" }}>{c ? "CH2" : "CH1"}</span><span>{bpm}</span>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: 4.4, fontWeight: 700, color: "#f2f2f2" }}>
+                {c ? <><span>{bpm}</span><span style={{ fontSize: 3.2, color: dk[c].loopOn ? "#ffb02a" : "#c9ccd0" }}>↻{beatTxt(dk[c].autoBeats)}</span></>
+                  : <><span style={{ fontSize: 3.2, color: dk[c].loopOn ? "#ffb02a" : "#c9ccd0" }}>↻{beatTxt(dk[c].autoBeats)}</span><span>{bpm}</span></>}
               </div>
-              <div style={{ display: "flex", gap: 0.8 }}>{c ? <>{chip(d?.sync, "SYNC")}{chip(d?.keylock, "KEY")}</> : <>{chip(d?.keylock, "KEY")}{chip(d?.sync, "SYNC")}</>}</div>
+              <div style={{ display: "flex", gap: 0.8 }}>{c ? <>{sy}{kl}</> : <>{kl}{sy}</>}</div>
             </div>
           );
         })}
       </div>
-      <div style={{ flex: 1, display: "grid", gridTemplateColumns: "3.6px 1fr 1fr 3.6px", gap: 1, minHeight: 0, position: "relative" }}>
+      <div style={{ flex: 1, display: "grid", gridTemplateColumns: "3.6px 1fr 1fr 3.6px", gap: 1, minHeight: 0 }}>
         {[0, 1].map((c) => {
           const d = decks[c];
           const frac = d?.has_track ? Math.min(1, (d.position_s ?? 0) / Math.max(1, d.duration_s ?? 1)) : 0;
-          const bar = (
+          return [
             <div key={`b${c}`} style={{ gridColumn: c ? 4 : 1, gridRow: 1, background: "#1a1d20", position: "relative", borderRadius: 0.4 }}>
               <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: `${frac * 100}%`, background: c ? "#4b5d70" : "#705a4b" }} />
               <div style={{ position: "absolute", left: -0.4, right: -0.4, top: `${frac * 100}%`, height: 0.5, background: "#fff" }} />
-            </div>
-          );
-          const body = (
+            </div>,
             <div key={`t${c}`} style={{ gridColumn: c ? 3 : 2, gridRow: 1, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "1px 0.6px", background: "#0b0d10", borderRadius: 0.4, overflow: "hidden" }}>
               <span style={{ fontSize: 3.0, color: "#d6dadd", lineHeight: 1.15, wordBreak: "break-word", maxHeight: 26, overflow: "hidden" }}>{d?.has_track ? d.title ?? "Untitled" : live(c) ? "No track" : "—"}</span>
+              <span style={{ fontSize: 2.5, color: "#9aa3aa" }}>{MODE_NAME[dk[c].top]}{dk[c].bottom ? ` / ${MODE_NAME[dk[c].bottom!]}` : ""}</span>
               <span style={{ fontSize: 3.8, color: "#f4f6f8", fontVariantNumeric: "tabular-nums" }}>{d?.has_track ? fmtTime(d.position_s) : ""}</span>
               <span style={{ fontSize: 2.8, color: "#8b949b" }}>{d?.has_track ? `−${fmtTime(Math.max(0, (d.duration_s ?? 0) - (d.position_s ?? 0)))}` : ""}{d?.playing ? "  ▶" : ""}</span>
-            </div>
-          );
-          return [bar, body];
+            </div>,
+          ];
         })}
       </div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderTop: "0.3px solid #2b3036", paddingTop: 0.8, fontSize: 3.2, color: "#cfd3d6" }}>
-        <span style={{ fontSize: 2.4, border: "0.25px solid #cfd3d6", padding: "0 0.6px", borderRadius: 0.3 }}>DJM-S11</span>
-        <span style={{ fontWeight: 700 }}>FILTER</span>
-        <span style={{ fontSize: 2.7, color: "#8b949b" }}>{[0, 1].map((c) => { const x = v("color", c, 0); return Math.abs(x) < 0.03 ? "—" : `${x < 0 ? "L" : "H"}${Math.round(Math.abs(x) * 100)}`; }).join(" · ")}</span>
+    </>
+  );
+  const rows = 11, first = clampN((pane === "lib" ? cursor : crateIdx) - 5, 0, Math.max(0, (pane === "lib" ? lib.length : crateList.length) - rows));
+  const browsePage = (
+    <>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1, fontSize: 2.5, color: "#c9ccd0" }}>
+        {[0, 1].map((c) => <span key={c} style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c + 1}: {decks[c]?.has_track ? decks[c]!.title : "—"}</span>)}
+      </div>
+      <div style={{ display: "flex", gap: 0.8, alignItems: "center", fontSize: 2.7 }}>
+        <span style={{ flex: 1, fontWeight: 700, color: pane === "crates" ? "#ffb02a" : "#e6e8ea" }}>{pane === "crates" ? "CRATES" : crate.name}</span>
+        {btn(false, `${SORTS[sort.k]} ${sort.asc ? "▲" : "▼"}`, () => { setLastBrowse(Date.now()); setSort((s) => (s.asc ? { ...s, asc: false } : { k: (s.k + 1) % SORTS.length, asc: true })); }, "Sort item / order", { flex: "0 0 17px" })}
+      </div>
+      <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 0.3 }}
+        title={pane === "lib" ? "Swipe a track left to load deck 1, right to load deck 2" : "Crates"}>
+        {tracks == null ? <span style={{ fontSize: 2.8, color: "#8b949b" }}>Loading library…</span> : pane === "crates"
+          ? crateList.slice(first, first + rows).map((x, k) => (
+            <div key={x.id} onClick={() => { setLastBrowse(Date.now()); setCrateIdx(first + k); setCursor(0); setPane("lib"); }}
+              style={{ fontSize: 2.9, padding: "0.5px 0.8px", background: first + k === crateIdx ? "#1d6ed8" : "#111418", borderRadius: 0.4, cursor: "pointer" }}>{x.name}</div>))
+          : lib.length === 0 ? <span style={{ fontSize: 2.8, color: "#8b949b" }}>No tracks</span>
+            : lib.slice(first, first + rows).map((x, k) => (
+              <div key={x.id} style={{ display: "flex", gap: 0.8, fontSize: 2.7, padding: "0.5px 0.8px", background: first + k === cursor ? "#1d6ed8" : "#111418", borderRadius: 0.4, cursor: "pointer", touchAction: "none" }}
+                onPointerDown={(e) => { swipe.current = { x: e.clientX, id: x.id }; setCursor(first + k); setLastBrowse(Date.now()); }}
+                onPointerUp={(e) => { const s = swipe.current; swipe.current = null; if (!s) return; const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); const dx = (e.clientX - s.x) / Math.max(1, r.width); if (dx < -0.25) loadTo(0, s.id); else if (dx > 0.25) loadTo(1, s.id); }}>
+                <span style={{ flex: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{x.title}</span>
+                <span style={{ color: "#c9ccd0" }}>{x.bpm ? x.bpm.toFixed(0) : ""}</span><span style={{ color: "#9aa3aa", width: 4 }}>{x.camelot ?? ""}</span>
+              </div>))}
+      </div>
+    </>
+  );
+  const menuItem = (label: string, go?: () => void, why?: string) => btn(false, label, go, why ? NA(why) : undefined, { minHeight: 9 });
+  const menuPage = (
+    <div style={{ flex: 1, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1.2, alignContent: "start" }}>
+      {menuItem("UTILITY", undefined, "unit Utility settings")}
+      {menuItem("BROWSE", () => { setPage("browse"); setLastBrowse(Date.now()); if (!tracks) fetchLib(); })}
+      {menuItem("FX SETTING", () => setPage("fx"))}
+      {menuItem("TOUCH MIDI", undefined, "MIDI output")}
+      {menuItem("TOUCH FX", () => setPage("touchfx"))}
+      {menuItem("DECK 3", undefined, "decks 3/4 — this two-channel mixer runs decks 1 and 2")}
+      {menuItem("DECK 4", undefined, "decks 3/4 — this two-channel mixer runs decks 1 and 2")}
+      {menuItem("WAVEFORM", () => setPage("wave"))}
+    </div>
+  );
+  const sel2: CSSProperties = { fontSize: 2.6, background: "#111418", color: "#e6e8ea", border: "0.3px solid #3a4048", borderRadius: 0.4, minWidth: 0, flex: 1, height: 4.6, padding: 0 };
+  const cfx = v("color_fx", 0, 0);
+  const fxPage = (
+    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 0.9, fontSize: 2.6, overflow: "hidden" }}>
+      <b style={{ fontSize: 2.8 }}>FILTER</b>
+      <div style={{ display: "flex", gap: 0.6, flexWrap: "wrap" }}>
+        {([["FILTER", 0], ["DUB ECHO", 5], ["NOISE", 2], ["PITCH", -1], ["WIDE FILTER", -1]] as [string, number][]).map(([l, id]) =>
+          btn(cfx === id, l, id >= 0 ? () => set("color_fx", 0, id) : undefined, id < 0 ? NA(`${l} is not in the colour FX engine`) : undefined, { flex: "1 0 30%", fontSize: 2.4 }))}
+      </div>
+      <label style={{ display: "flex", gap: 1, alignItems: "center" }}>{cfx === 5 ? "Feedback" : cfx === 2 ? "Noise vol." : "Resonance"}
+        <input type="range" min={0} max={1} step={0.01} value={v("color_res", 0, 0.3)} onChange={(e) => set("color_res", 0, Number(e.target.value))} style={{ flex: 1, height: 3 }} /></label>
+      <b style={{ fontSize: 2.8 }}>BEAT FX SELECT</b>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 0.6 }}>
+        {slots.map((s, k) => (
+          <select key={k} aria-label={`Beat FX select key ${k + 1}`} value={s} style={sel2} onChange={(e) => { const nx = [...slots]; nx[k] = e.target.value; saveSlots(nx); }}>
+            {k === 1 && <option value="BACK SPIN" disabled>BACK SPIN</option>}
+            {FX_NAMES.map((x) => <option key={x} value={x}>{x}</option>)}
+          </select>
+        ))}
+      </div>
+      <b style={{ fontSize: 2.8 }}>SMOOTH ECHO</b>
+      <div style={{ display: "flex", gap: 0.6 }}>
+        <select aria-label="Smooth Echo trigger" value={se.trig} style={sel2} onChange={(e) => setSe((s) => ({ ...s, trig: e.target.value as Trig }))}>
+          {["CROSSFADER", "CH FADER", "HOT CUE", "GATE CUE", "LOAD"].map((x) => <option key={x}>{x}</option>)}
+          <option disabled>SILENT CUE</option>
+        </select>
+        <select aria-label="Smooth Echo beats" value={se.beats} style={sel2} onChange={(e) => setSe((s) => ({ ...s, beats: Number(e.target.value) }))}>
+          {[1 / 4, 1 / 2, 3 / 4, 1, 2, 4].map((b) => <option key={b} value={b}>{beatTxt(b)} BEAT</option>)}
+        </select>
+      </div>
+      <label style={{ display: "flex", gap: 1, alignItems: "center" }}>LEVEL
+        <input type="range" aria-label="Smooth Echo level" min={0} max={1} step={0.01} value={se.level} onChange={(e) => setSe((s) => ({ ...s, level: Number(e.target.value) }))} style={{ flex: 1, height: 3 }} /></label>
+    </div>
+  );
+  const padRef = useRef<HTMLDivElement>(null);
+  const touchAt = (e: React.PointerEvent) => { const r = padRef.current!.getBoundingClientRect(); setTouch({ x: clampN((e.clientX - r.left) / r.width, 0, 0.999), y: clampN(1 - (e.clientY - r.top) / r.height, 0, 1) }); };
+  const touchPage = (
+    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 1 }}>
+      <div style={{ display: "flex", gap: 0.8 }}>
+        {[0, 1].map((c) => btn(touchCh[c], `CH ${c + 1}`, live(c) ? () => setTouchCh((s) => (c ? [s[0], !s[1]] : [!s[0], s[1]])) : undefined))}
+      </div>
+      <div ref={padRef} title={fxName ? `Touch FX: ${fxName} — left/right beat, up/down level` : "Select a BEAT FX first"}
+        style={{ flex: 1, background: touch ? "#13305e" : "#0d1520", border: "0.3px solid #2f6cf0", borderRadius: 0.6, position: "relative", touchAction: "none", cursor: fxName ? "crosshair" : "not-allowed" }}
+        onPointerDown={(e) => { if (!fxName) return; try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* */ } touchAt(e); }}
+        onPointerMove={(e) => { if (touch) touchAt(e); }} onPointerUp={() => setTouch(null)} onPointerCancel={() => setTouch(null)}>
+        {vals.map((b, k) => <span key={k} style={{ position: "absolute", bottom: 0.4, left: `${((k + 0.5) / vals.length) * 100}%`, transform: "translateX(-50%)", fontSize: 1.9, color: "#6a7a90" }}>{fxName && FXT[fxName].pct ? b : beatTxt(b)}</span>)}
+        {touch && <div style={{ position: "absolute", left: `${touch.x * 100}%`, top: `${(1 - touch.y) * 100}%`, width: 4, height: 4, margin: -2, borderRadius: 2, background: "#fff" }} />}
+        <span style={{ position: "absolute", top: 0.6, left: 0.8, fontSize: 2.6, color: "#c9d0d6" }}>{fxName ?? "No BEAT FX selected"}</span>
       </div>
     </div>
   );
+  const screen: ReactNode = (
+    <div style={{ display: "flex", flexDirection: "column", height: "100%", padding: "1.2px 1.4px", boxSizing: "border-box", gap: 1.2, fontFamily: "Inter, Arial, sans-serif" }}>
+      {page === "browse" ? browsePage : page === "menu" ? menuPage : page === "fx" ? fxPage : page === "touchfx" ? touchPage : wave}
+      {fxBar}
+    </div>
+  );
 
+  const FXK = [[139.5, 428.5], [181, 428.5], [223.5, 428.5], [139.5, 484], [181, 484], [223.5, 484]];
+  const PRINT = ["ECHO", "BACK|SPIN", "FLANGER", "REVERB", "VINYL|BRAKE", "PHASER"];
+  const ROWS9 = [864.5, 879, 893.5, 908, 922, 936.5, 950.5, 965, 979.5];
   return (
     <Unit w={W} h={H} bg={BG} label="Mixer" className="lic-unit">
-      {/* ---- centre: booth / master / screen / bank / level-depth / shift */}
-      <TK x={423.5} y={92} r={20} aria="Booth level" value={0} min={0} max={1} def={0} {...DEAD("booth output")} />
+      {/* ---- centre: booth / master / screen / beat / tap / level-depth / shift */}
+      <TK x={423.5} y={92} r={20} aria="Booth level" value={v("booth_db", 0, 0)} min={-60} max={6} def={0} centre={0} at={0.91} format={dbFmt}
+        title={`Booth level: ${dbFmt(v("booth_db", 0, 0))} — Booth output: interface outputs 5/6`} onChange={(x) => set("booth_db", 0, x)} />
       <TK x={525} y={92} r={20} aria="Master level" value={v("master_db", 0, 0)} min={-60} max={6} def={0} centre={0} at={(60 + 135) / 270} format={dbFmt}
         onChange={(x) => set("master_db", 0, x)} />
       <SScreen x={X(406)} y={Y(140)} w={L(139)} h={L(252.5)}>{screen}</SScreen>
-      <SPush {...key(402.5, 427.5, 440, 451)} {...GKEY} label="◀" size={3.2} aria="Beat FX bank left" {...beat} />
-      <SPush {...key(449, 427.5, 502.5, 451)} {...GKEY} label="TAP" size={3.2} aria="Beat FX tap" {...beat} />
-      <SPush {...key(511, 427.5, 549, 451)} {...GKEY} label="▶" size={3.2} aria="Beat FX bank right" {...beat} />
-      <TK x={475} y={507.5} r={18} aria="Beat FX level/depth" value={0.5} min={0} max={1} def={0.5} {...beat} />
-      <SPush {...key(449, 557.5, 502.5, 580)} {...GKEY} label="" size={2.9} aria="Shift" {...DEAD("SHIFT layer of the S11's DJ-software controls")} />
-      <rect x={X(461)} y={Y(563)} width={L(29)} height={L(11)} rx={0.3} fill={GREY} style={{ pointerEvents: "none" }} />
+      <SPush {...key(402.5, 427.5, 440, 451)} {...GKEY} label="◀" size={3.2} aria="Beat FX beat left" title="BEAT ◀ (TAP held: BPM −1, +SHIFT −0.1; SHIFT: FX bank)" onClick={() => beatKey(-1)} />
+      <SPush {...key(449, 427.5, 502.5, 451)} {...GKEY} label="TAP" size={3.2} aria="Beat FX tap" title="TAP tempo (SHIFT+TAP: AUTO BPM)" onDown={tapDown} onUp={() => (tapHeld.current = false)} />
+      <SPush {...key(511, 427.5, 549, 451)} {...GKEY} label="▶" size={3.2} aria="Beat FX beat right" title="BEAT ▶ (TAP held: BPM +1, +SHIFT +0.1; SHIFT: FX bank)" onClick={() => beatKey(1)} />
+      <TK x={475} y={507.5} r={18} aria="Beat FX level/depth" value={depthKnob} min={0} max={1} def={0.5} format={pct} onChange={setDepthKnob} />
+      <SPush {...key(449, 557.5, 502.5, 580)} {...GKEY} label="" size={2.9} aria="Shift" lit={shift} color="#e8e8e8" title="SHIFT (latches until the next shifted action)" onClick={() => setShift((s) => !s)} />
+      <rect x={X(461)} y={Y(563)} width={L(29)} height={L(11)} rx={0.3} fill={shift ? "#ffffff" : GREY} style={{ pointerEvents: "none" }} />
       <Label x={X(475.5)} y={Y(568.5) + 1.05} size={2.9} fill="#151515" weight={700}>SHIFT</Label>
 
+      {/* ---- beat FX select (left) / software FX select (right) */}
+      {FXK.map(([x0, y0], k) => {
+        const name = slots[k], ok = !!FXT[name], [p, q] = PRINT[k].split("|");
+        return <SPush key={`bfx${k}`} {...key(x0, y0, x0 + 35.5, y0 + 27)} {...BLUE} size={2.5} aria={`Beat FX select ${name}`} lit={fxSel === k} color="#3aa2ff" litText="#ffffff"
+          label={q ? two(x0, x0 + 35.5, p, q, 2.4) : p}
+          {...(ok ? { onClick: () => selectFx(k), title: `BEAT FX: ${name}${name !== PRINT[k].replace("|", " ") ? " (assigned in FX SETTING)" : ""} — press again to deselect` }
+            : { disabled: true, title: NA(`${name} is not in the beat FX engine — assign another effect to this key in MENU › FX SETTING`) })} />;
+      })}
+      {[692.5, 735, 777.5].map((x0, i) => [0, 1].map((row) => {
+        const y0 = row ? 484 : 428.5;
+        return <SPush key={`sfx${i}${row}`} {...key(x0, y0, x0 + 35.5, y0 + 27)} {...BLUE} size={2.6} aria={`Software FX ${row + 1} slot ${i + 1}`}
+          label={[<tspan key="a" x={X(x0 + 17.75)} dy={-1.6} fontSize={2.3}>{`FX${row + 1}`}</tspan>, <tspan key="b" x={X(x0 + 17.75)} dy={3.5} fontSize={3.2}>{i + 1}</tspan>]} {...soft} />;
+      }))}
+
       {[0, 1].map((c) => {
-        const cx = CH[c], o = OUT[c], on = live(c);
+        const cx = CH[c], o = OUT[c], on = live(c), D = dk[c];
         const off = DEAD("channel not in use");
         const fc = c ? 584.25 : 365.75;
-        const p0 = c ? 564 : 309.5;
-        const fxk = c ? [692.5, 735, 777.5] : [139.5, 181, 223.5];
         const pa = Math.min(MIR(166, c), MIR(254.5, c));
         return (
           <g key={c} role="group" aria-label={`Channel ${c + 1}`}>
             <TK x={198.7 + (c ? 549 : 0)} y={95} r={18.5} fin="select" aria={`Channel ${c + 1} input selector`} value={0.415} min={0} max={1} def={0.415}
               {...DEAD("input selector — the channel plays its SUBMOTIF deck")} />
             {/* browse / back / load */}
-            <TK x={198.7 + o} y={186.7} r={23.5} fin="enc" aria={`Deck ${c + 1} browse`} value={0.5} min={0} max={1} def={0.5} {...browse} />
-            <SPush {...key(153.7 + o, 243.3, 186 + o, 266.7)} {...GKEY} label="BACK" size={2.9} aria={`Deck ${c + 1} back`} {...browse} />
-            <SPush {...key(196 + o, 235, 243.7 + o, 275)} {...GKEY} fill="#303030" label="LOAD" size={3.2} aria={`Deck ${c + 1} load`} {...browse} />
+            <Encoder cx={X(198.7 + o)} cy={Y(186.7)} r={L(23.5)} aria={`Deck ${c + 1} browse`} onStep={browseStep} onPush={browsePush}
+              title={page === "browse" ? (pane === "lib" ? `Track: ${sel?.title ?? "—"}` : `Crate: ${crate.name}`) : "BROWSE: turn to open the library on the touch screen"} />
+            <SPush {...key(153.7 + o, 243.3, 186 + o, 266.7)} {...GKEY} label="BACK" size={2.9} aria={`Deck ${c + 1} back`} title="BACK: crates pane ⇄ library pane" onClick={back} />
+            <SPush {...key(196 + o, 235, 243.7 + o, 275)} {...GKEY} fill="#303030" label="LOAD" size={3.2} aria={`Deck ${c + 1} load`}
+              title={`LOAD the selected track on deck ${c + 1} (press twice: Instant Doubles)`} {...(on ? { onClick: () => loadTo(c) } : off)} />
             {/* loop */}
-            <SPush {...key(153.7 + o, 307.7, 243.7 + o, 329.3)} {...ORANGE} label="AUTO LOOP" size={3.1} aria={`Deck ${c + 1} auto loop`} {...loop} />
-            <SPush {...key(153.7 + o, 352.3, 190.3 + o, 374)} {...ORANGE} label="1/2X" size={3} aria={`Deck ${c + 1} loop 1/2X`} {...loop} />
-            <SPush {...key(208 + o, 352.3, 243.3 + o, 374)} {...ORANGE} label="2X" size={3} aria={`Deck ${c + 1} loop 2X`} {...loop} />
+            <SPush {...key(153.7 + o, 307.7, 243.7 + o, 329.3)} {...ORANGE} color="#ff9921" litText="#1a0d00" lit={D.loopOn} label="AUTO LOOP" size={3.1} aria={`Deck ${c + 1} auto loop`}
+              title={`AUTO LOOP ${beatTxt(D.autoBeats)} beats (SHIFT: loop on/off)`} {...(on ? { onClick: D.autoLoop } : off)} />
+            <SPush {...key(153.7 + o, 352.3, 190.3 + o, 374)} {...ORANGE} label="1/2X" size={3} aria={`Deck ${c + 1} loop 1/2X`} title="1/2X (SHIFT: loop in)" {...(on ? { onClick: D.half } : off)} />
+            <SPush {...key(208 + o, 352.3, 243.3 + o, 374)} {...ORANGE} label="2X" size={3} aria={`Deck ${c + 1} loop 2X`} title="2X (SHIFT: loop out)" {...(on ? { onClick: D.dbl } : off)} />
             {/* channel strip */}
             <TK x={cx} y={94.4} r={19.6} fin="silver" aria={`Channel ${c + 1} trim`} value={v("trim", c, 0)} min={-24} max={12} def={0} centre={0} format={dbFmt}
               {...(on ? { onChange: (x: number) => set("trim", c, x) } : off)} />
@@ -502,58 +1080,59 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
                 format={(x) => (b.kill && x <= floor ? "kill" : dbFmt(x))} {...(on ? { onChange: (x: number) => set(b.control, c, b.kill && x <= floor ? -80 : x) } : off)} />;
             })}
             <TK x={cx - 0.25} y={396.3} r={19} fin="spun" aria={`Channel ${c + 1} filter`} value={v("color", c, 0)} min={-1} max={1} def={0}
-              format={(x) => (Math.abs(x) < 0.03 ? "off" : `${x < 0 ? "LPF" : "HPF"} ${Math.round(Math.abs(x) * 100)}`)}
-              {...(on ? { onChange: (x: number) => { if (v("color_fx", 0, 0) !== 0) set("color_fx", 0, 0); set("color", c, x); } } : off)} />
-            {/* FX select keys */}
-            {fxk.map((x0, i) => [0, 1].map((row) => {
-              const y0 = row ? 484 : 428.5, l = c ? `FX${row + 1}|${i + 1}` : [["ECHO", "BACK|SPIN", "FLANGER"], ["REVERB", "VINYL|BRAKE", "PHASER"]][row][i];
-              const [p, q] = l.split("|");
-              return <SPush key={`${i}${row}`} {...key(x0, y0, x0 + 35.5, y0 + 27)} {...BLUE} size={c ? 2.6 : 2.5} aria={c ? `Software FX ${row + 1} slot ${i + 1}` : `Beat FX select ${l.replace("|", " ")}`}
-                label={q ? (c ? [<tspan key="a" x={X(x0 + 17.75)} dy={-1.6} fontSize={2.3}>{p}</tspan>, <tspan key="b" x={X(x0 + 17.75)} dy={3.5} fontSize={3.2}>{q}</tspan>] : two(x0, x0 + 35.5, p, q, 2.4)) : p}
-                {...(c ? soft : beat)} />;
-            }))}
-            <g role="slider" aria-label={`Channel ${c + 1} FX paddle`} aria-disabled="true" className="dead">
-              <title>{NA(c ? "FX paddle for software FX of a DJ application" : "FX paddle (beat FX not built yet)")}</title>
-              <rect x={X(p0)} y={Y(480)} width={L(78.5)} height={L(65)} rx={2.6} fill="transparent" />
-            </g>
+              format={(x) => `${["FILTER", "CRUSH", "NOISE", "SWEEP", "SPACE", "DUB ECHO"][v("color_fx", 0, 0)] ?? "FILTER"} ${Math.abs(x) < 0.03 ? "off" : `${x < 0 ? "◀" : "▶"} ${Math.round(Math.abs(x) * 100)}`}`}
+              {...(on ? { onChange: (x: number) => set("color", c, x) } : off)} />
+            {/* FX paddle */}
+            <Paddle p0={c ? 564 : 309.5} state={pads[c]} lit={!!fxName && pads[c] !== "off" && on} aria={`Channel ${c + 1} FX paddle`}
+              title={on ? `Effect lever CH ${c + 1}: up = LOCK ON, hold down = ON — applies ${fxName ?? "the selected BEAT FX"} to CH ${c + 1}` : NA("channel not in use")}
+              onSet={(s) => on && setPads((p) => (c ? [p[0], s] : [s, p[1]]))} />
             {/* parameter, pad modes, pads */}
-            <SPush {...key(pa, 559, pa + 35, 580)} {...RED} label="◀" size={3.2} aria={`Deck ${c + 1} parameter left`} {...pads} />
-            <SPush {...key(pa + 53.5, 559, pa + 88.5, 580)} {...RED} label="▶" size={3.2} aria={`Deck ${c + 1} parameter right`} {...pads} />
-            {MODES.map(([m, col], i) => {
+            <SPush {...key(pa, 559, pa + 35, 580)} {...RED} label="◀" size={3.2} aria={`Deck ${c + 1} parameter left`} title={`PARAMETER ◀: ${D.paramTitle}`} {...(on ? { onClick: () => D.param(-1) } : off)} />
+            <SPush {...key(pa + 53.5, 559, pa + 88.5, 580)} {...RED} label="▶" size={3.2} aria={`Deck ${c + 1} parameter right`} title={`PARAMETER ▶: ${D.paramTitle}`} {...(on ? { onClick: () => D.param(1) } : off)} />
+            {MKEY.map((mk, i) => {
               const x0 = (c ? 496 : 153) + i * 79.6;
-              return <SPush key={m} {...key(x0, 608.5, x0 + 64.5, 626, 0.8)} fill={m === "SAVED LOOP" ? "#0a2f78" : "#141414"} ring={col} ringWidth={1.25} textColor={m === "SAVED LOOP" ? "#5d8dff" : col}
-                label={m} size={3.2} aria={`Deck ${c + 1} pad mode ${m}`} {...pads} />;
+              return <SPush key={mk.label} {...key(x0, 608.5, x0 + 64.5, 626, 0.8)} fill={mk.label === "SAVED LOOP" ? "#0a2f78" : "#141414"} ring={mk.col} ringWidth={1.25}
+                textColor={mk.label === "SAVED LOOP" ? "#5d8dff" : mk.col} color={mk.col} litText="#0b0b0b" lit={D.modeLit(i)} blink={D.modeBlink(i)}
+                label={mk.label} size={3.2} aria={`Deck ${c + 1} pad mode ${mk.label}`}
+                title={`${MODE_NAME[mk.base]} (SHIFT: ${MODE_NAME[mk.shift]}; press twice: ${MODE_NAME[mk.twice]}; hold + another mode key: combo pads)`}
+                {...(on ? { onDown: () => D.modeDown(i), onUp: () => D.modeUp(i) } : off)} />;
             })}
-            {PADS.map((col, i) => {
+            {Array.from({ length: 8 }, (_, i) => {
               const x0 = (c ? 493.5 : 150.5) + (i % 4) * 79.25, y0 = i < 4 ? 651 : 720;
-              return <SPush key={i} {...key(x0, y0, x0 + 70, y0 + 59, 1.6)} fill={col} ring="#050505" ringWidth={0.5} label="" aria={`Deck ${c + 1} performance pad ${i + 1}`} {...pads} />;
-            })}
-            {PADS.map((_, i) => {
-              const x0 = (c ? 493.5 : 150.5) + (i % 4) * 79.25, y0 = i < 4 ? 651 : 720;
-              return <rect key={`g${i}`} x={X(x0 + 2)} y={Y(y0 + 2)} width={L(66)} height={L(55)} rx={1.4} fill="url(#s11-padglow)" opacity={0.8} style={{ pointerEvents: "none" }} />;
+              const pv = D.padView(i);
+              const usable = on && D.has && !pv.dead;
+              const why = !on ? NA("channel not in use") : pv.dead ? NA(pv.dead) : !D.has ? `Load a track on deck ${c + 1} first` : pv.title;
+              return (
+                <g key={i}>
+                  <SPush {...key(x0, y0, x0 + 70, y0 + 59, 1.6)} fill={pv.fill} ring="#050505" ringWidth={0.5} label="" aria={`Deck ${c + 1} performance pad ${i + 1}`} title={why}
+                    {...(usable ? { onDown: () => D.padDown(i), onUp: () => D.padUp(i) } : { disabled: true })} />
+                  {pv.lit && <rect x={X(x0 + 2)} y={Y(y0 + 2)} width={L(66)} height={L(55)} rx={1.4} fill="url(#s11-padglow)" opacity={0.8} style={{ pointerEvents: "none" }} />}
+                </g>
+              );
             })}
             {/* meter + fader */}
-            <Leds x={c ? 502 : 448} peak={on ? decks[c]?.peak ?? 0 : 0} label={`Channel ${c + 1} level`} ys={[864.5, 879, 893.5, 908, 922, 936.5, 950.5, 965, 979.5]} />
+            <Leds x={c ? 502 : 448} peak={on ? decks[c]?.peak ?? 0 : 0} label={`Channel ${c + 1} level`} ys={ROWS9} />
             <SFader x={X(fc) - 0.3} y={Y(873.5)} w={0.6} h={L(103)} aria={`Fader ${c + 1}`} value={v("fader", c, 1)} min={0} max={1} def={1} invert={frev[c]}
               capw={L(54)} caph={L(30)} tickSide="none" capFill="url(#s11-chrome)" capLine="#ffffff" slotFill="#050505"
-              format={(x) => `${pct(x)}${frev[c] ? " (reverse)" : ""}`} onChange={on ? (x) => set("fader", c, x) : undefined} />
+              format={(x) => `${pct(x)}${frev[c] ? " (reverse)" : ""}`} onChange={on ? (x) => faderMove(c, x) : undefined} />
           </g>
         );
       })}
 
       {/* ---- master meters + clip */}
-      <Leds x={470.5} peak={t?.master_peak?.[0] ?? 0} label="Master level left" ys={[864.5, 879, 893.5, 908, 922, 936.5, 950.5, 965, 979.5]} />
-      <Leds x={479.5} peak={t?.master_peak?.[1] ?? 0} label="Master level right" ys={[864.5, 879, 893.5, 908, 922, 936.5, 950.5, 965, 979.5]} />
+      <Leds x={470.5} peak={t?.master_peak?.[0] ?? 0} label="Master level left" ys={ROWS9} />
+      <Leds x={479.5} peak={t?.master_peak?.[1] ?? 0} label="Master level right" ys={ROWS9} />
       <g role="img" aria-label={clip ? "Master clip" : "Master clip indicator"}><Label x={X(475)} y={Y(851.5) + 0.85} size={2.4} weight={800} fill={clip ? "#ff3a2a" : "#5a1410"}>CLIP</Label></g>
 
       {/* ---- sampler / smooth echo */}
-      <TK x={179.5} y={832.5} r={15} aria="Sampler volume" value={0.5} min={0} max={1} def={0.5} {...DEAD("DJ-software sampler")} />
-      <SPush {...key(163.5, 878, 195.5, 898.5)} {...BLUE} label="ON" size={3} aria="Smooth Echo on" {...DEAD("Smooth Echo (not built yet)")} />
+      <TK x={179.5} y={832.5} r={15} aria="Sampler volume" value={0.5} min={0} max={1} def={0.5} {...DEAD("DJ-software sampler — SUBMOTIF has no sample player")} />
+      <SPush {...key(163.5, 878, 195.5, 898.5)} {...BLUE} color="#3aa2ff" litText="#ffffff" lit={seOn} label="ON" size={3} aria="Smooth Echo on"
+        title={`SMOOTH ECHO ${seOn ? "ON" : "OFF"} — trigger ${se.trig}, ${beatTxt(se.beats)} beat echo (settings: MENU › FX SETTING)`} onClick={() => { setSeOn((s) => !s); setSeFire(null); }} />
 
       {/* ---- crossfader */}
-      <SFader x={X(417)} y={Y(1090) - 0.3} w={L(116.5)} h={0.6} horizontal capw={L(21)} caph={L(55)} aria="Crossfader position" value={v("xf_pos", 0, 0)} min={-1} max={1} def={0}
+      <SFader x={X(417)} y={Y(1090) - 0.3} w={L(116.5)} h={0.6} horizontal capw={L(21)} caph={L(55)} aria="Crossfader position" value={xp} min={-1} max={1} def={0}
         centerDetent tickSide="none" capFill="url(#s11-chromeh)" capLine="#ffffff" slotFill="#060606"
-        format={(x) => (Math.abs(x) < 0.01 ? "centre" : x < 0 ? `CH 1 side ${pct(-x)}` : `CH 2 side ${pct(x)}`)} onChange={(x) => set("xf_pos", 0, x)} />
+        format={(x) => (Math.abs(x) < 0.01 ? "centre" : x < 0 ? `CH 1 side ${pct(-x)}` : `CH 2 side ${pct(x)}`)} onChange={xfMove} />
 
       {/* ---- headphones */}
       <TK x={727.5} y={831} r={16.5} aria="Headphone level" value={v("cue_db", 0, 0)} min={-60} max={6} def={0} centre={0} at={0.91} format={dbFmt} onChange={(x) => set("cue_db", 0, x)} />
@@ -575,17 +1154,17 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
         <FKn x={325} y={71.5} r={15.5} aria="Crossfader feeling adjust" value={0.5} min={0} max={1} def={0.5} {...DEAD("mechanical fader tension (physical hardware only)")} />
         <Toggle x={FX(382)} y={FY(57)} w={FL(14)} h={FL(24)} on={xfRev} aria="Crossfader reverse" onToggle={n > 0 ? toggleXfRev : undefined}
           title={`Crossfader REVERSE (hamster): ${xfRev ? "ON — CH 1 on the right, CH 2 on the left" : "OFF"}`} />
-<Steps3 pos={XC_U[xc] ?? 0} pick={(u) => { const z = u < 1 / 3 ? 0 : u < 2 / 3 ? 2 : 1; if (z !== xc) set("xf_curve", 0, z); }}>
-        <FKn x={452.5} y={71.5} r={15.5} aria="Crossfader curve" value={XC_U[xc] ?? 0} min={0} max={1} def={0}
-          format={(u) => (u < 1 / 3 ? "smooth (constant power)" : u < 2 / 3 ? "constant (full centre)" : "sharp cut")}
-          onChange={(u) => { const z = u < 1 / 3 ? 0 : u < 2 / 3 ? 2 : 1; if (z !== xc) set("xf_curve", 0, z); }} />
+        <Steps3 pos={XC_U[xc] ?? 0} pick={(u) => { const z = u < 1 / 3 ? 0 : u < 2 / 3 ? 2 : 1; if (z !== xc) set("xf_curve", 0, z); }}>
+          <FKn x={452.5} y={71.5} r={15.5} aria="Crossfader curve" value={XC_U[xc] ?? 0} min={0} max={1} def={0}
+            format={(u) => (u < 1 / 3 ? "smooth (constant power)" : u < 2 / 3 ? "constant (full centre)" : "sharp cut")}
+            onChange={(u) => { const z = u < 1 / 3 ? 0 : u < 2 / 3 ? 2 : 1; if (z !== xc) set("xf_curve", 0, z); }} />
         </Steps3>
         {[0, 1].map((c) => (
           <g key={c}>
-<Steps3 pos={FC_U[fcv] ?? 0.5} pick={(u) => { const z = u < 1 / 3 ? 1 : u < 2 / 3 ? 0 : 2; if (z !== fcv) set("fader_curve", 0, z); }}>
-            <FKn x={c ? 452.5 : 325} y={145} r={15.5} aria={`Channel ${c + 1} fader curve`} value={FC_U[fcv] ?? 0.5} min={0} max={1} def={0.5}
-              format={(u) => `${u < 1 / 3 ? "slow start" : u < 2 / 3 ? "linear" : "fast start"} (one curve for both channels)`}
-              onChange={(u) => { const z = u < 1 / 3 ? 1 : u < 2 / 3 ? 0 : 2; if (z !== fcv) set("fader_curve", 0, z); }} />
+            <Steps3 pos={FC_U[fcv] ?? 0.5} pick={(u) => { const z = u < 1 / 3 ? 1 : u < 2 / 3 ? 0 : 2; if (z !== fcv) set("fader_curve", 0, z); }}>
+              <FKn x={c ? 452.5 : 325} y={145} r={15.5} aria={`Channel ${c + 1} fader curve`} value={FC_U[fcv] ?? 0.5} min={0} max={1} def={0.5}
+                format={(u) => `${u < 1 / 3 ? "slow start" : u < 2 / 3 ? "linear" : "fast start"} (one curve for both channels)`}
+                onChange={(u) => { const z = u < 1 / 3 ? 1 : u < 2 / 3 ? 0 : 2; if (z !== fcv) set("fader_curve", 0, z); }} />
             </Steps3>
             <Toggle x={FX(c ? 397.5 : 367.5)} y={FY(137.5)} w={FL(10)} h={FL(18)} on={frev[c]} aria={`Channel ${c + 1} fader reverse`} onToggle={() => flipFader(c)}
               title={`CH ${c + 1} fader REVERSE: ${frev[c] ? "ON — fader works upside down" : "OFF"} (on-screen fader)`} />

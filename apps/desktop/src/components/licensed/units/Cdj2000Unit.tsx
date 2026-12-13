@@ -556,6 +556,7 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const countdown = nextMem && d?.grid_valid ? (() => { const b = Math.max(0, Math.floor((nextMem.frame - pos) / fpb)); return `${Math.floor(b / 4)}.${(b % 4) + 1}`; })() : "--.-";
   const leverY = slipRev ? 230.6 : lever === "rev" ? 241.8 : 236.2;
   const capY = 278.6 + ((Math.max(-range, Math.min(range, pitch)) + range) / (2 * range)) * 100;
+  const sum = detail?.summary;
   const trackNo = d?.asset_id ? lib.indexOf(d.asset_id) + 1 : 0;
   const inBar = (x?: { beat: number; grid_valid: boolean }) => (x?.grid_valid ? ((x.beat % 4) + 4) % 4 : null);
   const screenBtn: CSSProperties = { background: "none", border: 0, padding: 0, minHeight: 0, color: "inherit", fontFamily: "inherit", cursor: "pointer", lineHeight: 1 };
@@ -636,10 +637,10 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
               </div>
             </> : (
               <div style={{ height: 42.2, overflow: "auto", fontSize: 3, padding: "0 0.8px" }} aria-label={`${page} screen`}>
-                {page === "info" && (detail ? <>
-                  {([["TITLE", detail.summary.title], ["ARTIST", detail.summary.artist ?? "—"], ["BPM", detail.summary.bpm?.toFixed(2) ?? "—"], ["KEY", `${detail.summary.key ?? "—"} ${detail.summary.camelot ? `(${detail.summary.camelot})` : ""}`],
-                    ["TIME", fmtTime(detail.summary.duration_s ?? d?.duration_s)], ["FORMAT", `${detail.summary.format ?? "—"} ${detail.summary.source_rate ? `${(detail.summary.source_rate / 1000).toFixed(1)} kHz` : ""}`],
-                    ["LOUDNESS", detail.summary.lufs != null ? `${detail.summary.lufs.toFixed(1)} LUFS` : "—"], ["CUES", `${hot.filter(Boolean).length} hot · ${mems.length} memory`], ["TAG", tagged ? "in Tag list" : "—"]] as [string, string][]).map(([k, v]) =>
+                {page === "info" && (detail?.summary || d?.has_track ? <>
+                  {([["TITLE", sum?.title ?? d?.title ?? "—"], ["ARTIST", sum?.artist ?? "—"], ["BPM", (sum?.bpm ?? d?.bpm)?.toFixed(2) ?? "—"], ["KEY", `${sum?.key ?? "—"} ${sum?.camelot ? `(${sum.camelot})` : ""}`],
+                    ["TIME", fmtTime(sum?.duration_s ?? d?.duration_s)], ["FORMAT", `${sum?.format ?? "—"} ${sum?.source_rate ? `${(sum.source_rate / 1000).toFixed(1)} kHz` : ""}`],
+                    ["LOUDNESS", sum?.lufs != null ? `${sum.lufs.toFixed(1)} LUFS` : "—"], ["CUES", `${hot.filter(Boolean).length} hot · ${mems.length} memory`], ["TAG", tagged ? "in Tag list" : "—"]] as [string, string][]).map(([k, v]) =>
                     <div key={k} style={row}><small style={{ width: 18, color: "#9aa0a6", fontSize: 2.4 }}>{k}</small><span>{v}</span></div>)}
                 </> : <div style={row}>No track loaded</div>)}
                 {page === "link" && (others.length ? others.map(({ x, i }) =>
