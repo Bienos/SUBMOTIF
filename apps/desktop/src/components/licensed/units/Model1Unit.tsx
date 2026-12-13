@@ -1,83 +1,327 @@
-// LICENSED SKIN (compiled only with SUBMOTIF_LICENSED_SKINS=1). True-scale six-channel analogue mixer after its user
-// guide: per channel AUX 1/2 (+PRE), LINE/PHONO/DSUB, DRIVE, CONTOUR (HPF, LPF), SCULPT (FREQ, CUT/BOOST), FILTER,
-// CUE A / CUE B, 60 mm fader; master filter (HPF, LPF, HPF RES, ON), returns with rotary level, mix levels, master EQ,
-// booth, headphones. Engine EQ profile 5 = contour + sculpt; the master filter is shared filter 1 (HPF + LP stage).
-// Channels 5–6, returns, sends, CUE B, master EQ and booth are disabled with the reason. No crossfader on this unit.
-import { Label, SFader, SKnob, SMeter, SPush, Unit } from "../../rig/Svg";
-import { DeadKnob, MixerProps, NA, dbFmt, hzFmt, panel, strip } from "./common";
+// LICENSED SKIN (compiled only with SUBMOTIF_LICENSED_SKINS=1). True-scale six-channel rotary mixer, laid out after the
+// "Front Panel Overview" drawing of its user guide (positions measured in mm on the drawing, panel 320 × 360 mm top face;
+// the spec sheet's 320 × 370 mm is the overall chassis) and coloured after the product photo: matte black panel, white
+// legends, black knobs (white stripe / red stripe / white top / white-ring styles), white and clear key caps.
+// Left: RETURN 1/2, MASTER FILTER, CUE B. Six channels: AUX, TRIM + DRIVE, CONTOUR LPF, SCULPT, CONTOUR HPF, FILTER,
+// CUE A/B, meter + fader. Right: MASTER (meters, 1, 2, EQ), BOOTH, CUE A. No crossfader on this unit.
+// Live bindings: per channel trim, drive, contour_lp/contour_hp, sculpt_hz/sculpt_db, filter_assign 1, cue, fader, meter;
+// master filter 0 (filter_cutoff HPF, filter_lp LPF, filter_res, filter_mode ON); master "1" = master_db; CUE A section
+// SOURCE = cue_mix, LEVEL = cue_db, SPLIT CUE = output_mode 3. Everything else is drawn but disabled with the reason.
+import { SFader, SKnob, SPush, Unit } from "../../rig/Svg";
+import { MixerProps, NA, dbFmt, hzFmt } from "./common";
 
-const W = 320, H = 370;
-const CX = (c: number) => 26 + c * 39;
-const BG = panel(W, H, [0, 1, 2, 3, 4, 5].map((c) => strip(CX(c) - 18, 22, 36, 340)).join("")
-  + `<rect x="244" y="22" width="70" height="340" rx="1.5" fill="#1a1d20" stroke="#363a3c" stroke-width=".7"/>`);
-const logK = (hz: number) => Math.log10(hz);
+const W = 320, H = 360;
+const PANEL = "#1b1b19", LG = "#e9ebe7", LN = "#d2d4d0", DIM = "#8f928c";
+const L = (c: number) => 52.6 + c * 36;  // left edge of channel c's strip (36 mm pitch)
+const f = (n: number) => +n.toFixed(2);
+
+// ---------- static artwork (panel print) ----------
+type TO = { a?: "start" | "middle" | "end"; w?: number; i?: boolean; fill?: string; rot?: number };
+/** Legend centred vertically on y (baseline = y + 0.36·size). */
+const tx = (x: number, y: number, s: number, str: string, o: TO = {}) =>
+  `<text x="${f(x)}" y="${f(y + s * 0.36)}" font-size="${s}" fill="${o.fill ?? LG}" text-anchor="${o.a ?? "middle"}" font-weight="${o.w ?? 700}"${o.i ? ` font-style="italic"` : ""}${o.rot ? ` transform="rotate(${o.rot} ${f(x)} ${f(y)})"` : ""}>${str}</text>`;
+const bi = (x: number, y: number, str: string, s = 3, a: TO["a"] = "middle") => tx(x, y, s, str, { i: true, a, w: 800 });
+const sc = (x: number, y: number, str: string, a: TO["a"] = "middle") => tx(x, y, 2.6, str, { a });
+/** Section box with its title set into the top rule. */
+const box = (x: number, y: number, w: number, h: number, title?: string, ts = 3.2) => {
+  let s = `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="2.2" fill="none" stroke="${LN}" stroke-width=".45"/>`;
+  if (title) {
+    const tw = title.length * ts * 0.66 + 2.4;
+    s += `<rect x="${f(x + w / 2 - tw / 2)}" y="${f(y - 1)}" width="${f(tw)}" height="2" fill="${PANEL}"/>` + tx(x + w / 2, y, ts, title, { w: 800 });
+  }
+  return s;
+};
+const dots = (d: string) => `<path d="${d}" fill="none" stroke="${LN}" stroke-width=".75" stroke-linecap="round" stroke-dasharray="0 1.55"/>`;
+const line = (d: string, w = 0.45) => `<path d="${d}" fill="none" stroke="${LN}" stroke-width="${w}"/>`;
+const badge = (x: number, y: number, str: string, w = 7) =>
+  `<rect x="${f(x - w / 2)}" y="${f(y - 1.3)}" width="${f(w)}" height="2.6" rx=".7" fill="${LG}"/>` + tx(x, y, 2.3, str, { fill: PANEL, w: 800 });
+const screw = (x: number, y: number) => `<circle cx="${x}" cy="${y}" r="2.5" fill="#121211" stroke="#55574f" stroke-width=".5"/><circle cx="${x}" cy="${y}" r="1.5" fill="url(#m1-screw)"/>`;
+const led = (x: number, y: number) => `<circle cx="${f(x)}" cy="${f(y)}" r="1.5" fill="#232321" stroke="#4a4b46" stroke-width=".3"/>`;
+const jack = (x: number, y: number, r: number) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#0b0b0a" stroke="#8a8c86" stroke-width=".6"/><circle cx="${x}" cy="${y}" r="${f(r * 0.62)}" fill="#000" stroke="#3a3b37" stroke-width=".3"/>`;
+/** Arc on the knob scale (deg clockwise from 12 o'clock), e.g. the DRIVE sector of a return trim. */
+const arc = (cx: number, cy: number, r: number, a0: number, a1: number, w: number) => {
+  const p = (a: number) => `${f(cx + r * Math.sin((a * Math.PI) / 180))} ${f(cy - r * Math.cos((a * Math.PI) / 180))}`;
+  return `<path d="M${p(a0)}A${r} ${r} 0 0 1 ${p(a1)}" fill="none" stroke="${LG}" stroke-width="${w}"/>`;
+};
+const MLEDS = ["PK", "+9", "+6", "+3", "0", "-3", "-6", "-9", "-12", "-25"];
+
+const DEFS = `<defs>
+<radialGradient id="m1-knob" cx="38%" cy="30%" r="75%"><stop stop-color="#4b4b48"/><stop offset=".55" stop-color="#232321"/><stop offset="1" stop-color="#0c0c0b"/></radialGradient>
+<radialGradient id="m1-cap" cx="40%" cy="32%" r="75%"><stop stop-color="#3b3b38"/><stop offset="1" stop-color="#141413"/></radialGradient>
+<radialGradient id="m1-wcap" cx="38%" cy="32%" r="72%"><stop stop-color="#ffffff"/><stop offset=".6" stop-color="#e4e6e2"/><stop offset="1" stop-color="#a3a5a0"/></radialGradient>
+<radialGradient id="m1-rcap" cx="50%" cy="50%" r="50%"><stop stop-color="#2c2c2a"/><stop offset=".76" stop-color="#1a1a19"/><stop offset=".78" stop-color="#f3f4f0"/><stop offset=".93" stop-color="#e8e9e5"/><stop offset=".95" stop-color="#1a1a19"/></radialGradient>
+<radialGradient id="m1-clear" cx="40%" cy="32%" r="75%"><stop stop-color="#c9d0cf" stop-opacity=".9"/><stop offset=".55" stop-color="#7d8584" stop-opacity=".85"/><stop offset="1" stop-color="#3b4141"/></radialGradient>
+<radialGradient id="m1-wkey" cx="40%" cy="32%" r="75%"><stop stop-color="#ffffff"/><stop offset=".7" stop-color="#e9ebe6"/><stop offset="1" stop-color="#b8bab4"/></radialGradient>
+<linearGradient id="m1-fcap" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#3e3e3b"/><stop offset=".5" stop-color="#1f1f1d"/><stop offset="1" stop-color="#0d0d0c"/></linearGradient>
+<radialGradient id="m1-screw" cx="40%" cy="35%" r="70%"><stop stop-color="#5a5b56"/><stop offset="1" stop-color="#1c1c1a"/></radialGradient>
+</defs>`;
+
+function channelArt(c: number) {
+  const l = L(c), X = (d: number) => l + d;
+  let s = box(l, 13.3, 34.9, 51.2, "AUX");
+  s += bi(X(5.7), 17.8, "1") + sc(X(17.5), 18.6, "0") + sc(X(8.5), 32.4, "OFF") + sc(X(18.6), 32.4, "+12");
+  s += bi(X(5.7), 47.8, "2") + sc(X(17.5), 47.8, "0") + sc(X(8.5), 61.1, "OFF") + sc(X(18.6), 61.1, "+12");
+  s += bi(X(26), 39.7, "PRE", 2.6) + bi(X(26), 42.5, "FADE", 2.6);
+  if (c === 5) s += `<g stroke="${LG}" stroke-width=".35">${[0, 45, 90, 135, 180, 225, 270, 315].map((a) => {
+    const r = (a * Math.PI) / 180; return `<path d="M${f(X(26) + Math.cos(r) * 0.9)} ${f(27.6 + Math.sin(r) * 0.9)}L${f(X(26) + Math.cos(r) * 1.6)} ${f(27.6 + Math.sin(r) * 1.6)}"/>`;
+  }).join("")}</g><circle cx="${f(X(26))}" cy="27.6" r=".55" fill="${LG}"/>`;
+  if (c >= 2 && c <= 4) s += tx(X(17.5), 67.3, 2.5, "RED = RIAA", { w: 700 });
+  s += bi(X(6.7), 73.3, "TRIM") + sc(X(12.9), 75.5, "-6") + sc(X(7.9), 89.9, "OFF") + sc(X(18.3), 89.9, "+10");
+  s += c >= 2 && c <= 4 ? bi(X(26.2), 81.4, "LINE/", 2.5) + bi(X(26.2), 84, "PHONO/", 2.5) + bi(X(26.2), 86.6, "DSUB", 2.5)
+    : bi(X(26.2), 82.2, "LINE/", 2.6) + bi(X(26.2), 84.9, "DSUB", 2.6);
+  s += bi(X(18.2), 94, "DRIVE", 2.7);
+  s += tx(X(7.7), 100.1, 2.8, "CONTOUR", { w: 800 }) + bi(X(26.7), 103.6, "LPF") + sc(X(5.6), 123.6, "500Hz") + badge(X(23.9), 123.3, "FLAT");
+  s += box(l, 128.1, 34.9, 58.4, "SCULPT", 2.9);
+  s += sc(X(13.9), 131.2, "1kHz") + bi(X(27.3), 132.5, "FREQ") + tx(X(2.4), 142.5, 2.4, "150Hz", { rot: -90 }) + sc(X(29.4), 142.7, "3.5kHz")
+    + sc(X(5.4), 153.5, "70Hz") + sc(X(22.3), 153.5, "7kHz");
+  s += badge(X(13.8), 160.3, "0", 2.4) + bi(X(26.2), 160.6, "CUT /") + bi(X(26.2), 163.6, "BOOST") + sc(X(6.7), 183.8, "-20") + sc(X(20.4), 183.8, "+8");
+  s += tx(X(7.7), 190.3, 2.8, "CONTOUR", { w: 800 }) + bi(X(26.7), 193.8, "HPF") + badge(X(3.8), 214.1, "FLAT") + sc(X(22), 214.1, "1kHz");
+  // FILTER legend, CUE A / CUE B legends (the round keys sit beside them)
+  s += `<rect x="${f(X(16.4))}" y="221.9" width="15.3" height="5.4" rx="2.7" fill="${PANEL}" stroke="${LN}" stroke-width=".45"/>` + tx(X(24), 224.6, 3, "FILTER", { w: 800 });
+  s += `<rect x="${f(X(4.8))}" y="233.1" width="9.1" height="10" rx="1.6" fill="${PANEL}" stroke="${LN}" stroke-width=".45"/>` + tx(X(9.35), 235, 1.9, "CUE", { w: 800 }) + tx(X(9.35), 240.4, 6.6, "A", { w: 900 });
+  s += `<rect x="${f(X(18.65))}" y="246.6" width="9" height="12.3" rx="1.6" fill="${PANEL}" stroke="${LN}" stroke-width=".45"/>` + tx(X(23.15), 248.7, 1.9, "CUE", { w: 800 }) + tx(X(23.15), 254.4, 6.6, "B", { w: 900 });
+  s += tx(X(7.9), 262.9, 3.2, `CH.${c + 1}`, { w: 800 });
+  MLEDS.forEach((m, i) => { s += led(X(8.3), 269.5 + i * 5) + tx(X(10.6), 269.5 + i * 5, 2.7, m, { a: "start", w: 800 }); });
+  // fader: rings, slot, scale
+  s += [262.6, 342.5].map((y) => `<circle cx="${f(X(23.5))}" cy="${y}" r="2.25" fill="none" stroke="${LN}" stroke-width=".45"/><circle cx="${f(X(23.5))}" cy="${y}" r="1.35" fill="#2a2a28" stroke="${LN}" stroke-width=".3"/>`).join("");
+  s += `<rect x="${f(X(22))}" y="266.6" width="3" height="71.9" rx="1" fill="#050505" stroke="${LN}" stroke-width=".4"/>`;
+  s += `<g stroke="${LN}" stroke-width=".35">${Array.from({ length: 29 }, (_, i) => `<path d="M${f(X(28.4))} ${f(267.2 + i * 2.53)}h${i % 4 === 0 ? 2.9 : 2.1}"/>`).join("")}</g>`;
+  // strip separator (solid / dashed around the cue rows / solid)
+  const sx = f(X(35.5));
+  s += line(`M${sx} 66V127M${sx} 187.5V221`, 0.55) + `<path d="M${sx} 228V253" stroke="${LN}" stroke-width=".55" stroke-dasharray="3 1.6 .6 1.6"/>` + line(`M${sx} 255V345.4`, 0.55);
+  return s;
+}
+
+function panelArt() {
+  let s = DEFS + `<g style="user-select:none;pointer-events:none">`;
+  s += `<rect x="0" y="0" width="${W}" height="${H}" rx="3" fill="${PANEL}" stroke="#3b3c37" stroke-width=".8"/>`;
+  s += [[7.25, 7.5], [75, 6], [260, 6], [312.25, 7.5], [6, 60], [313.5, 60.6], [6.25, 179.5], [313.5, 180.6], [6.25, 299.9], [313.5, 299.6], [7.25, 351.75], [60, 352.9], [260, 352.9], [312, 352]]
+    .map(([x, y]) => screw(x, y)).join("");
+  s += tx(167.5, 6.8, 3.4, "MODEL 1", { w: 800, fill: DIM });
+  // master-filter bus line and cue dotted links, under the legends
+  s += line(`M44.4 224.6H${f(L(5) + 31.7)}`, 0.6);
+  s += dots(`M${f(L(0) + 13.9)} 239.4H267.2V300.5H272.25`);
+  s += dots(`M44.4 313H51V251.6H${f(L(5) + 27.65)}`);
+  for (let c = 0; c < 6; c++) s += channelArt(c);
+  // RETURN 1 / RETURN 2
+  ([[12.9, "RETURN 1"], [102.5, "RETURN 2"]] as [number, string][]).forEach(([y0, t], k) => {
+    const o = y0 - 12.9;
+    s += box(11.25, y0, 33.5, k ? 70.1 : 74, t, 3.1);
+    s += bi(18.5, 20.4 + o, "TRIM") + sc(30, 17.4 + o, "0") + sc(25, 32.25 + o, "OFF") + sc(38.9, 32.25 + o, "DRIVE") + arc(30, 25 + o, 6.9, 100, 158, 1.1);
+    s += bi(17.25, 40.2 + o, "CUE");
+    const ly = k ? [138, 143, 148, 153.25] : [50, 55, 60, 65];
+    ["PK", "+6", "0", "-15"].forEach((m, i) => { s += led(25.25, ly[i]) + tx(28.3, ly[i], 2.7, m, { a: "start", w: 800 }); });
+    const lv = k ? 164.5 : 76.9;
+    s += bi(18.1, lv - 4.4, "LEVEL") + sc(25, lv + 7.1, "OFF") + sc(34.3, lv + 7.1, "0");
+  });
+  s += bi(30.4, 91, "RETURN", 2.6, "start") + bi(30.4, 93.9, "1-2 LOW", 2.6, "start") + bi(30.4, 96.8, "CUT", 2.6, "start")
+    + line(`M36.6 97.7h1.6l2.2-2.4h2.4`, 0.4) + line(`M44.75 88.5V100`, 0.55);
+  s += ["RETURN", "1-2 TO", "MASTER", "FILTER"].map((t, i) => bi(32.1, 175.3 + i * 2.9, t, 2.6, "start")).join("") + line(`M44.75 172.6V186H40`, 0.55);
+  // MASTER FILTER
+  s += box(11.25, 189.6, 33.15, 103, "MASTER FILTER", 2.9);
+  s += bi(16.9, 195.3, "HPF", 2.8) + bi(16.9, 198.5, "RES", 2.8) + sc(22.75, 214, "MIN") + sc(38.6, 214, "MAX");
+  s += line(`M19.2 203H13.75V263H16.5`, 0.45);
+  s += bi(18.5, 223.9, "LPF") + sc(21.4, 243.6, "500Hz") + badge(39.4, 243.6, "FLAT");
+  s += bi(18.5, 254.3, "HPF") + badge(20, 274, "FLAT") + sc(38.6, 273.6, "1kHz");
+  s += ["MASTER", "FILTER", "ON"].map((t, i) => bi(32.1, 282 + i * 2.9, t, 2.6, "start")).join("");
+  // CUE B
+  s += dots(`M11.9 354V297.2Q11.9 295.25 13.9 295.25H42.4Q44.4 295.25 44.4 297.2V337L13 354`);
+  s += bi(19.4, 298.9, "LEVEL") + sc(25, 314.5, "OFF") + sc(35, 314.5, "0");
+  s += `<rect x="6.25" y="314.9" width="10.65" height="15" rx="2" fill="${PANEL}"/>` + dots(`M8.25 314.9H14.9Q16.9 314.9 16.9 316.9V327.9Q16.9 329.9 14.9 329.9H8.25Q6.25 329.9 6.25 327.9V316.9Q6.25 314.9 8.25 314.9`);
+  s += tx(11.6, 318.4, 2.1, "CUE", { w: 800 }) + tx(11.6, 324.7, 7.2, "B", { w: 900 });
+  s += jack(26.25, 326.75, 5.2) + bi(23.1, 334.9, "CUE B", 2.8) + jack(22.9, 341.75, 2.5);
+  // MASTER
+  s += box(271.6, 5.6, 34.65, 194.65, "MASTER", 3.1);
+  s += jack(278.5, 16.9, 2.75) + bi(286.8, 11.9, "RECORD", 2.7) + bi(286.8, 15.1, "OUT", 2.7);
+  s += bi(280.75, 22.1, "LEFT", 2.7) + bi(297.3, 22.1, "RIGHT", 2.7);
+  MLEDS.forEach((m, i) => { const y = 25.25 + i * 5.07; s += led(281, y) + led(297.5, y) + tx(289.1, y, 2.7, m, { w: 800 }); });
+  s += bi(296, 76.9, "1") + sc(279.1, 91.9, "OFF") + sc(291.2, 91.3, "+6");
+  s += sc(290.75, 93.9, "0") + bi(296.3, 96.3, "2") + sc(279.1, 110.6, "OFF") + sc(292.2, 110.6, "+12");
+  ([[124.5, "EQ HF"], [149.9, "EQ MF"], [174.9, "EQ LF"]] as [number, string][]).forEach(([y, t]) => {
+    s += badge(285.9, y - 12.25, "0", 2.4) + bi(298.3, y - 8.9, t) + sc(279.1, y + 11, "-20") + sc(292.9, y + 11, "+6");
+  });
+  s += line(`M298.5 125.25H304V174.25H298.5`, 0.45);
+  s += bi(295, 194, "EQ ON");
+  // BOOTH
+  s += box(271.6, 203, 34.65, 59, "BOOTH", 3.1);
+  s += bi(298.2, 207.4, "EQ HF") + sc(280, 222.4, "-10") + sc(291.6, 222.4, "+10");
+  s += bi(298.2, 226.5, "EQ LF") + sc(280, 241.5, "-10") + sc(291.6, 241.5, "+10");
+  s += bi(296.3, 244.9, "LEVEL") + sc(280.4, 260.5, "OFF") + sc(290.6, 260.5, "10");
+  s += line(`M296 214.25H303.5V253H296`, 0.45);
+  // CUE A
+  s += dots(`M272.25 354V266.9Q272.25 264.9 274.25 264.9H304.25Q306.25 264.9 306.25 266.9V303`) + dots(`M306.25 319.5L273.5 354`);
+  s += bi(286.4, 269, "SPLIT", 2.8, "start") + bi(286.4, 272.4, "CUE", 2.8, "start");
+  s += bi(296.6, 277.8, "SOURCE") + sc(279.1, 295.5, "CUE") + sc(292.8, 295.5, "MIX");
+  s += bi(296.6, 299.6, "LEVEL") + sc(280.75, 313, "OFF") + sc(290.2, 313, "0");
+  s += dots(`M302.75 304.25H309Q311 304.25 311 306.25V317.25Q311 319.25 309 319.25H302.75Q300.75 319.25 300.75 317.25V306.25Q300.75 304.25 302.75 304.25`);
+  s += tx(305.9, 307.9, 2.1, "CUE", { w: 800 }) + tx(305.9, 314.3, 7.2, "A", { w: 900 });
+  s += jack(282.25, 326.75, 5.2) + bi(282.9, 334.9, "CUE A", 2.8) + jack(279.1, 341.75, 2.5);
+  return s + "</g>";
+}
+const BG = panelArt();
+
+// ---------- controls ----------
+/** Piecewise taper between printed scale points: knob position p∈[0,1] ↔ engine value (log segments for Hz). */
+function taper(ps: number[], vs: number[], log = false) {
+  const g = (v: number) => (log ? Math.log10(v) : v), ig = (y: number) => (log ? 10 ** y : y);
+  return {
+    v(p: number) {
+      let i = 0;
+      while (i < ps.length - 2 && p > ps[i + 1]) i++;
+      const t = (p - ps[i]) / (ps[i + 1] - ps[i]);
+      return ig(g(vs[i]) + t * (g(vs[i + 1]) - g(vs[i])));
+    },
+    p(v: number) {
+      const y = g(Math.min(Math.max(v, vs[0]), vs[vs.length - 1]));
+      for (let i = 0; i < vs.length - 1; i++) if (y <= g(vs[i + 1])) return ps[i] + ((y - g(vs[i])) / (g(vs[i + 1]) - g(vs[i]))) * (ps[i + 1] - ps[i]);
+      return 1;
+    },
+  };
+}
+const TRIM = taper([0, 0.5, 1], [-24, -6, 10]);                                   // OFF(engine floor −24 dB) … −6 at top … +10
+const SC_HZ = taper([0, 1 / 6, 0.5, 5 / 6, 1], [70, 150, 1000, 3500, 7000], true); // 70 Hz · 150 Hz (9 o'clock) · 1 kHz (top) · 3.5 kHz · 7 kHz
+const SC_DB = taper([0, 0.5, 1], [-20, 0, 8]);                                     // asymmetric, 0 at the top detent
+const C_LP = taper([0, 1], [500, 20000], true);                                    // 500 Hz … FLAT
+const C_HP = taper([0, 1], [20, 1000], true);                                      // FLAT … 1 kHz
+const M_HP = taper([0, 1], [20, 1000], true);
+const M_LP = taper([0, 1], [500, 20000], true);
+const MASTER = taper([0, 0.8, 1], [-60, 0, 6]);                                    // OFF … +6
+const LEVEL = taper([0, 0.85, 1], [-60, 0, 6]);                                    // OFF … 0 (+6 at the end stop)
+
+type Kind = "stripe" | "red" | "white" | "ring" | "clear";
+const TICK = "#d9dbd6";
+/** A knob in one of the unit's cap styles; position p∈[0,1]. Disabled when `why` is given or no `on`. */
+function K({ kind, x, y, r, aria, p = 0.5, def = 0.5, fmt, on, why }: { kind: Kind; x: number; y: number; r: number; aria: string; p?: number; def?: number; fmt?: (p: number) => string; on?: (p: number) => void; why?: string }) {
+  const finish = {
+    stripe: { face: "url(#m1-knob)", capFill: "url(#m1-cap)", pointer: "#f4f5f1", capScale: 1 },
+    red: { face: "url(#m1-knob)", capFill: "url(#m1-cap)", pointer: "#d8403a", capScale: 1 },
+    white: { face: "url(#m1-knob)", capFill: "url(#m1-wcap)", pointer: "#1b1b19", capScale: 0.92 },
+    ring: { face: "url(#m1-knob)", capFill: "url(#m1-rcap)", pointer: "#f4f5f1", capScale: 1.12 },
+    clear: { face: "url(#m1-clear)", capFill: "url(#m1-clear)", pointer: "#e9ece9", capScale: 0.7 },
+  }[kind];
+  return <SKnob x={x} y={y} r={r} aria={aria} value={p} min={0} max={1} def={def} format={fmt} skirt="transparent" ring="none"
+    tick={kind === "clear" ? "none" : TICK} {...finish} {...(on && !why ? { onChange: on } : { disabled: true, title: NA(why ?? "not in use") })} />;
+}
+/** Round key cap (white or clear), lit = LED on. */
+function Key({ cx, cy, r, aria, kind = "white", lit = false, color = "#ffb21c", onClick, why }: { cx: number; cy: number; r: number; aria: string; kind?: "white" | "clear"; lit?: boolean; color?: string; onClick?: () => void; why?: string }) {
+  return <SPush cx={cx} cy={cy} r={r} label="" aria={aria} lit={lit} color={color} ring={lit ? color : "#6d6f6a"} ringWidth={0.5}
+    fill={kind === "white" ? "url(#m1-wkey)" : "url(#m1-clear)"} {...(onClick && !why ? { onClick } : { disabled: true, title: NA(why ?? "not in use") })} />;
+}
+/** Ten round LEDs as printed (PK, +9 … −25). Display calibration: legend 0 = −18 dBFS, PK = −3 dBFS and above. */
+const THR = [-3, -9, -12, -15, -18, -21, -24, -27, -30, -43];
+const LEDC = ["#f4f6ff", "#ff3b30", "#ff3b30", "#ff9a1f", "#ff9a1f", "#3fd65e", "#3fd65e", "#3fd65e", "#3fd65e", "#3fd65e"];
+function Meter({ x, y, peak, label, step = 5 }: { x: number; y: number; peak: number; label: string; step?: number }) {
+  const db = 20 * Math.log10(Math.max(peak, 1e-6));
+  return (
+    <g role="meter" aria-label={label} aria-valuemin={-60} aria-valuemax={0} aria-valuenow={Math.round(Math.max(db, -60))} style={{ pointerEvents: "none" }}>
+      {THR.map((t, i) => db >= t && <circle key={i} cx={x} cy={f(y + i * step)} r={1.3} fill={LEDC[i]} />)}
+    </g>
+  );
+}
+/** Socket with its reason (not a control in SUBMOTIF). */
+const Socket = ({ x, y, r, label, why }: { x: number; y: number; r: number; label: string; why: string }) =>
+  <g role="img" aria-label={label} aria-disabled><title>{NA(why)}</title><circle cx={x} cy={y} r={r} fill="transparent" /></g>;
 
 export function Model1Unit({ n, v, set, t }: MixerProps) {
   const mask = v("filter_mode", 0, 0);
   const split = v("output_mode", 0, 0) === 3;
+  const pct = (p: number) => `${Math.round(p * 100)}%`;
   return (
     <Unit w={W} h={H} bg={BG} label="Mixer" className="lic-unit">
-      <Label x={10} y={15} size={9} fill="#eceef0" anchor="start" weight={800}>MODEL 1</Label>
-      <Label x={W - 10} y={15} size={5} fill="#8d9396" anchor="end">6 CHANNEL ANALOGUE DJ MIXER</Label>
+      {/* ---- six channel strips ---- */}
       {[0, 1, 2, 3, 4, 5].map((c) => {
-        const x = CX(c), live = c < n;
-        const off = { disabled: true, title: NA(c >= 4 ? "channels 5–6 (the engine has four decks)" : "channel not in use") };
+        const l = L(c), X = (d: number) => l + d, live = c < n;
+        const why = live ? undefined : c >= 4 ? "channels 5–6 (the engine has four decks)" : "channel not in use";
         const fa = v("filter_assign", c, 0) === 1;
+        const cue = v("cue", c, 0) > 0.5;
+        const drive = v("drive", c, 0);
+        const on = (fn: (p: number) => void) => (live ? fn : undefined);
         return (
           <g key={c} role="group" aria-label={`Channel ${c + 1}`}>
-            <Label x={x} y={29} size={3.8} fill="#8d9396">AUX</Label>
-            <DeadKnob x={x - 8} y={36} r={5.5} label="1" why="aux sends" labelBelow={3.6} />
-            <DeadKnob x={x + 8} y={36} r={5.5} label="2" why="aux sends" labelBelow={3.6} />
-            <SPush x={x - 15} y={49} w={30} h={8} label="LINE/PH/DSUB" size={3.4} disabled title={NA("input select — the channel plays its deck")} />
-            <SKnob x={x} y={70} r={8} label="DRIVE" labelBelow={4.4} ring="#6a3a36" aria={`Channel ${c + 1} drive`} value={v("drive", c, 0)} min={0} max={1} def={0}
-              format={(y) => (y < 0.01 ? "clean" : `${Math.round(y * 100)}%`)} {...(live ? { onChange: (y: number) => set("drive", c, y) } : off)} />
-            <Label x={x} y={96} size={4.4} fill="#8fb4c6" weight={700}>CONTOUR</Label>
-            <SKnob x={x} y={108} r={9} label="HPF" labelBelow={4.4} aria={`Channel ${c + 1} contour high-pass`} value={logK(v("contour_hp", c, 20))} min={logK(20)} max={logK(2000)} def={logK(20)}
-              format={(y) => (10 ** y < 21 ? "flat" : hzFmt(10 ** y))} {...(live ? { onChange: (y: number) => set("contour_hp", c, 10 ** y) } : off)} />
-            <SKnob x={x} y={134} r={9} label="LPF" labelBelow={4.4} aria={`Channel ${c + 1} contour low-pass`} value={logK(v("contour_lp", c, 20000))} min={logK(200)} max={logK(20000)} def={logK(20000)}
-              format={(y) => (10 ** y > 19500 ? "flat" : hzFmt(10 ** y))} {...(live ? { onChange: (y: number) => set("contour_lp", c, 10 ** y) } : off)} />
-            <Label x={x} y={160} size={4.4} fill="#c6a98f" weight={700}>SCULPT</Label>
-            <SKnob x={x} y={172} r={9} label="FREQ" labelBelow={4.4} aria={`Channel ${c + 1} sculpt frequency`} value={logK(v("sculpt_hz", c, 1000))} min={logK(50)} max={logK(8000)} def={3}
-              format={(y) => hzFmt(10 ** y)} {...(live ? { onChange: (y: number) => set("sculpt_hz", c, 10 ** y) } : off)} />
-            <SKnob x={x} y={198} r={9} label="CUT/BOOST" labelBelow={4.4} aria={`Channel ${c + 1} sculpt cut/boost`} value={v("sculpt_db", c, 0)} min={-20} max={8} def={0}
-              format={dbFmt} {...(live ? { onChange: (y: number) => set("sculpt_db", c, y) } : off)} />
-            <SPush x={x - 14} y={216} w={28} h={9} label="FILTER" size={4.4} color="#5ec8f2" lit={fa} aria={`Channel ${c + 1} to master filter`}
-              {...(live ? { onClick: () => set("filter_assign", c, fa ? 0 : 1) } : off)} />
-            <SPush x={x - 15} y={229} w={14} h={9} label="A" size={4.6} color="#ffb21c" lit={v("cue", c, 0) > 0.5} aria={`Channel ${c + 1} cue`}
-              {...(live ? { onClick: () => set("cue", c, v("cue", c, 0) > 0.5 ? 0 : 1) } : off)} />
-            <SPush x={x + 1} y={229} w={14} h={9} label="B" size={4.6} disabled title={NA("second cue system")} />
-            <Label x={x} y={250} size={4.2}>CUE</Label>
-            <SMeter x={x + 9} y={258} w={3.2} h={60} n={10} peak={live ? t?.decks?.[c]?.peak ?? 0 : 0} label={`Channel ${c + 1} level`} />
-            <SFader x={x - 3} y={258} w={6} h={60} aria={`Fader ${c + 1}`} value={v("fader", c, 1)} min={0} max={1} def={1} capw={16} caph={11}
-              format={(y) => `${Math.round(y * 100)}%`} onChange={live ? (y) => set("fader", c, y) : undefined} />
-            <Label x={x} y={340} size={6.5} weight={800} fill="#f1f3f5">{c + 1}</Label>
+            <K kind="stripe" x={X(13.6)} y={25.5} r={6.5} aria={`Channel ${c + 1} aux 1`} why={why ?? "aux sends"} />
+            <K kind="stripe" x={X(13.6)} y={54.3} r={6.5} aria={`Channel ${c + 1} aux 2`} why={why ?? "aux sends"} />
+            <Key cx={X(26)} cy={34.5} r={3.4} aria={`Channel ${c + 1} aux 1 pre fade`} why={why ?? "aux sends"} />
+            {c === 5 && <Key cx={X(26.1)} cy={21.3} r={3.4} kind="clear" aria="Lamp key" why="lamp key (hardware-only)" />}
+            <K kind="red" x={X(13.5)} y={82.4} r={6} aria={`Channel ${c + 1} trim`} p={TRIM.p(v("trim", c, 0))} def={TRIM.p(0)} why={why}
+              fmt={(p) => dbFmt(TRIM.v(p))} on={on((p) => set("trim", c, TRIM.v(p)))} />
+            <Key cx={X(25.8)} cy={76.8} r={3.25} aria={`Channel ${c + 1} input select`} why={why ?? "input select — the channel plays its deck"} />
+            {/* DRIVE: on the hardware a separate small rotary with a clear shaft that glows red as headroom is reduced (manual p. 5/9);
+                here it is bound 1:1 to the engine's `drive` control (0 = clean … 1 = maximum drive), the glow follows the value. */}
+            <K kind="clear" x={X(26.7)} y={93.6} r={4.8} aria={`Channel ${c + 1} drive`} p={drive} def={0} why={why}
+              fmt={(p) => (p < 0.01 ? "clean" : pct(p))} on={on((p) => set("drive", c, p))} />
+            {drive > 0.01 && <circle cx={X(26.7)} cy={93.6} r={3.4} fill="#ff3a2a" opacity={0.25 + drive * 0.55} style={{ pointerEvents: "none" }} />}
+            <K kind="ring" x={X(13.5)} y={112.4} r={12} aria={`Channel ${c + 1} contour low-pass`} p={C_LP.p(v("contour_lp", c, 20000))} def={1} why={why}
+              fmt={(p) => (p > 0.995 ? "flat" : hzFmt(C_LP.v(p)))} on={on((p) => set("contour_lp", c, p > 0.995 ? 20000 : C_LP.v(p)))} />
+            <K kind="white" x={X(13.9)} y={142.5} r={10.6} aria={`Channel ${c + 1} sculpt frequency`} p={SC_HZ.p(v("sculpt_hz", c, 1000))} def={0.5} why={why}
+              fmt={(p) => hzFmt(SC_HZ.v(p))} on={on((p) => set("sculpt_hz", c, SC_HZ.v(p)))} />
+            <K kind="white" x={X(13.9)} y={172.5} r={10.6} aria={`Channel ${c + 1} sculpt cut/boost`} p={SC_DB.p(v("sculpt_db", c, 0))} def={0.5} why={why}
+              fmt={(p) => dbFmt(SC_DB.v(p))} on={on((p) => set("sculpt_db", c, Math.abs(p - 0.5) < 0.012 ? 0 : SC_DB.v(p)))} />
+            <K kind="ring" x={X(13.5)} y={203.5} r={12} aria={`Channel ${c + 1} contour high-pass`} p={C_HP.p(v("contour_hp", c, 20))} def={0} why={why}
+              fmt={(p) => (p < 0.005 ? "flat" : hzFmt(C_HP.v(p)))} on={on((p) => set("contour_hp", c, p < 0.005 ? 20 : C_HP.v(p)))} />
+            <Key cx={X(9.15)} cy={224.6} r={5.25} kind="clear" color="#5ec8f2" lit={fa} aria={`Channel ${c + 1} to master filter`} why={why}
+              onClick={live ? () => set("filter_assign", c, fa ? 0 : 1) : undefined} />
+            <Key cx={X(23.15)} cy={239.4} r={5.25} lit={cue} aria={`Channel ${c + 1} cue`} why={why}
+              onClick={live ? () => set("cue", c, cue ? 0 : 1) : undefined} />
+            <Key cx={X(9.15)} cy={251.6} r={5.25} aria={`Channel ${c + 1} cue B`} why={why ?? "second cue system (CUE B)"} />
+            <Meter x={X(8.3)} y={269.5} peak={live ? t?.decks?.[c]?.peak ?? 0 : 0} label={`Channel ${c + 1} level`} />
+            <SFader x={X(22)} y={278.5} w={3} h={46.6} aria={`Fader ${c + 1}`} value={v("fader", c, 1)} min={0} max={1} def={1} capw={12} caph={23}
+              tickSide="none" capFill="url(#m1-fcap)" capLine="#f2f3ef" slotFill="#050505"
+              format={pct} onChange={live ? (y) => set("fader", c, y) : undefined} />
           </g>
         );
       })}
-      {/* master section: master filter, returns, mix, monitor */}
-      <Label x={279} y={32} size={5.2} weight={700} fill="#c9ccd0">MASTER FILTER</Label>
-      <SKnob x={262} y={50} r={10} label="HPF" labelBelow={4.4} aria="Master filter high-pass" value={logK(v("filter_cutoff", 0, 30))} min={logK(30)} max={logK(1000)} def={logK(30)}
-        format={(y) => hzFmt(10 ** y)} onChange={(y) => { set("filter_cutoff", 0, 10 ** y); if (mask !== 4 && mask !== 0) set("filter_mode", 0, 4); }} />
-      <SKnob x={296} y={50} r={10} label="LPF" labelBelow={4.4} aria="Master filter low-pass" value={logK(v("filter_lp", 0, 20000))} min={logK(500)} max={logK(20000)} def={logK(20000)}
-        format={(y) => (10 ** y > 19500 ? "flat" : hzFmt(10 ** y))} onChange={(y) => set("filter_lp", 0, 10 ** y)} />
-      <SKnob x={262} y={82} r={7} label="HPF RES" labelBelow={4.2} aria="Master filter resonance" value={v("filter_res", 0, 0.2)} min={0} max={1} def={0.2}
-        format={(y) => `${Math.round(y * 100)}%`} onChange={(y) => set("filter_res", 0, y)} />
-      <SPush x={282} y={76} w={28} h={10} label="ON" size={5} color="#5ec8f2" lit={mask !== 0} aria="Master filter on" onClick={() => set("filter_mode", 0, mask ? 0 : 4)} />
-      <Label x={279} y={110} size={5} weight={700} fill="#c9ccd0">RETURNS</Label>
-      <DeadKnob x={262} y={124} r={7} label="RTN 1" why="return inputs" />
-      <DeadKnob x={296} y={124} r={7} label="RTN 2" why="return inputs" />
-      <Label x={279} y={152} size={5} weight={700} fill="#c9ccd0">MIX</Label>
-      <SKnob x={262} y={168} r={10} label="MIX 1" labelBelow={4.4} aria="Master level" cap="silver" value={v("master_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt} onChange={(x) => set("master_db", 0, x)} />
-      <DeadKnob x={296} y={168} r={9} label="MIX 2" why="second mix output" />
-      <SMeter x={262} y={192} w={4} h={44} n={10} peak={t?.master_peak?.[0] ?? 0} label="Master level" />
-      <SMeter x={269} y={192} w={4} h={44} n={10} peak={t?.master_peak?.[1] ?? 0} label="Master level right" />
-      {["HI", "MID", "LO"].map((l, i) => <DeadKnob key={l} x={292} y={198 + i * 18} r={6} label={l} why="master EQ (not built yet)" labelBelow={3.8} />)}
-      <Label x={279} y={262} size={5} weight={700} fill="#c9ccd0">HEADPHONES</Label>
-      <SKnob x={262} y={278} r={8} label="BLEND" labelBelow={4.4} aria="Cue/master mix" value={v("cue_mix", 0, 0)} min={0} max={1} def={0} format={(x) => (x < 0.02 ? "CUE" : x > 0.98 ? "MIX" : `${Math.round(x * 100)}%`)} onChange={(x) => set("cue_mix", 0, x)} />
-      <SKnob x={296} y={278} r={8} label="LEVEL" labelBelow={4.4} aria="Headphone level" value={v("cue_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt} onChange={(x) => set("cue_db", 0, x)} />
-      <SPush x={250} y={300} w={58} h={10} label="SPLIT" size={4.6} lit={split} aria="Split cue" onClick={() => set("output_mode", 0, split ? 0 : 3)} />
-      <Label x={279} y={326} size={5} weight={700} fill="#c9ccd0">BOOTH</Label>
-      <DeadKnob x={279} y={342} r={8} why="booth output" />
+
+      {/* ---- left column: returns, master filter, CUE B ---- */}
+      <g role="group" aria-label="Returns">
+        {[0, 1].map((k) => {
+          const o = k * 89.6, lv = k ? 164.5 : 76.9;
+          return <g key={k}>
+            <K kind="red" x={30} y={25 + o} r={6.8} aria={`Return ${k + 1} trim`} why="return inputs" />
+            <Key cx={26} cy={k ? 127.75 : 40} r={3.4} aria={`Return ${k + 1} cue`} why="return inputs" />
+            <K kind="red" x={30} y={lv} r={7.2} aria={`Return ${k + 1} level`} why="return inputs" />
+          </g>;
+        })}
+        <Key cx={26} cy={95} r={3.4} kind="clear" aria="Return 1-2 low cut" why="return inputs" />
+        <Key cx={25.9} cy={178.9} r={5.4} kind="clear" aria="Return 1-2 to master filter" why="return inputs" />
+      </g>
+      <g role="group" aria-label="Master filter">
+        <K kind="white" x={30} y={203} r={10.6} aria="Master filter resonance" p={v("filter_res", 0, 0.2)} def={0.2} fmt={pct} on={(p) => set("filter_res", 0, p)} />
+        <K kind="ring" x={30.5} y={233} r={11.5} aria="Master filter low-pass" p={M_LP.p(v("filter_lp", 0, 20000))} def={1}
+          fmt={(p) => (p > 0.995 ? "flat" : hzFmt(M_LP.v(p)))} on={(p) => set("filter_lp", 0, p > 0.995 ? 20000 : M_LP.v(p))} />
+        <K kind="ring" x={30} y={263} r={10.5} aria="Master filter high-pass" p={M_HP.p(v("filter_cutoff", 0, 20))} def={0}
+          fmt={(p) => (p < 0.005 ? "flat" : hzFmt(M_HP.v(p)))}
+          on={(p) => { set("filter_cutoff", 0, M_HP.v(p)); if (mask !== 4 && mask !== 0) set("filter_mode", 0, 4); }} />
+        <Key cx={25.6} cy={284.5} r={5.25} kind="clear" color="#5ec8f2" lit={mask !== 0} aria="Master filter on" onClick={() => set("filter_mode", 0, mask ? 0 : 4)} />
+      </g>
+      <g role="group" aria-label="Cue B">
+        <K kind="red" x={30} y={305.5} r={7.2} aria="Cue B level" why="second cue system (CUE B)" />
+        <Socket x={26.25} y={326.75} r={5.2} label="Cue B headphones" why="second headphone output (CUE B)" />
+      </g>
+
+      {/* ---- right column: master, booth, CUE A ---- */}
+      <g role="group" aria-label="Master">
+        <Socket x={278.5} y={16.9} r={2.75} label="Record out" why="record output socket" />
+        <Meter x={281} y={25.25} step={5.07} peak={t?.master_peak?.[0] ?? 0} label="Master level left" />
+        <Meter x={297.5} y={25.25} step={5.07} peak={t?.master_peak?.[1] ?? 0} label="Master level right" />
+        <K kind="red" x={286} y={83.1} r={8.2} aria="Master level" p={MASTER.p(v("master_db", 0, 0))} def={MASTER.p(0)}
+          fmt={(p) => dbFmt(MASTER.v(p))} on={(p) => set("master_db", 0, MASTER.v(p))} />
+        <K kind="red" x={286} y={101.9} r={7.7} aria="Master 2 level" why="second mix output" />
+        {[["HF", 124.5], ["MF", 149.9], ["LF", 174.9]].map(([b, y]) =>
+          <K key={b} kind="white" x={285.75} y={y as number} r={10.6} aria={`Master EQ ${b}`} why="master EQ" />)}
+        <Key cx={281.6} cy={194} r={5.25} kind="clear" aria="Master EQ on" why="master EQ" />
+      </g>
+      <g role="group" aria-label="Booth">
+        <K kind="stripe" x={286} y={213.6} r={8} aria="Booth EQ HF" why="booth output" />
+        <K kind="stripe" x={286} y={231.1} r={8} aria="Booth EQ LF" why="booth output" />
+        <K kind="red" x={286} y={253} r={7.2} aria="Booth level" why="booth output" />
+      </g>
+      <g role="group" aria-label="Cue A">
+        <Key cx={282.25} cy={270.75} r={3.75} lit={split} aria="Split cue" onClick={() => set("output_mode", 0, split ? 0 : 3)} />
+        <K kind="red" x={286} y={286.75} r={8} aria="Cue/master mix" p={v("cue_mix", 0, 0)} def={0}
+          fmt={(p) => (p < 0.02 ? "CUE" : p > 0.98 ? "MIX" : pct(p))} on={(p) => set("cue_mix", 0, p)} />
+        <K kind="red" x={286} y={306.1} r={7.2} aria="Headphone level" p={LEVEL.p(v("cue_db", 0, 0))} def={LEVEL.p(0)}
+          fmt={(p) => dbFmt(LEVEL.v(p))} on={(p) => set("cue_db", 0, LEVEL.v(p))} />
+      </g>
     </Unit>
   );
 }
