@@ -39,6 +39,8 @@ export function Label({ x, y, children, size = 5.8, fill = "#a1a5a8", anchor = "
 export function SKnob(p: {
   x: number; y: number; r?: number; label?: string; aria?: string; value: number; min: number; max: number; def: number; onChange?: (v: number) => void;
   format?: (v: number) => string; floor?: number; cap?: "dark" | "silver"; ring?: string; disabled?: boolean; title?: string; labelBelow?: number;
+  /** Finish overrides (any SVG paint, e.g. a unit's own gradient url): skirt, knurled body, cap, pointer, tick marks ("none" hides), label. */
+  skirt?: string; face?: string; capFill?: string; pointer?: string; tick?: string; labelFill?: string; labelSize?: number; capScale?: number;
 }) {
   const r = p.r ?? 11;
   const drag = useRef<{ y: number; v: number } | null>(null);
@@ -68,17 +70,17 @@ export function SKnob(p: {
         if (e.key === "Enter") set(p.def);
       }}>
       <title>{p.title ?? `${p.label ?? p.aria ?? ""}: ${live ? fmt(p.value) : "not available"}`}</title>
-      <circle cx={p.x} cy={p.y} r={r} fill="#0d1011" stroke={p.ring ?? "#363a3d"} strokeWidth={0.7} />
-      {ticks.map((a) => {
+      <circle cx={p.x} cy={p.y} r={r} fill={p.skirt ?? "#0d1011"} stroke={p.ring ?? "#363a3d"} strokeWidth={0.7} />
+      {p.tick !== "none" && ticks.map((a) => {
         const c = Math.cos(rad(a)), s = Math.sin(rad(a));
-        return <line key={a} x1={p.x + c * (r - 2)} y1={p.y + s * (r - 2)} x2={p.x + c * r} y2={p.y + s * r} stroke="#878d90" strokeWidth={0.6} />;
+        return <line key={a} x1={p.x + c * (r - 2)} y1={p.y + s * (r - 2)} x2={p.x + c * r} y2={p.y + s * r} stroke={p.tick ?? "#878d90"} strokeWidth={0.6} />;
       })}
-      <circle cx={p.x} cy={p.y} r={r * 0.73} fill="url(#knob)" stroke="#08090a" strokeWidth={1} />
-      <circle cx={p.x} cy={p.y} r={r * 0.55} fill={p.cap === "silver" ? "url(#capsilver)" : "url(#cap)"} stroke="#5b5e61" strokeWidth={0.4} />
+      <circle cx={p.x} cy={p.y} r={r * 0.73} fill={p.face ?? "url(#knob)"} stroke="#08090a" strokeWidth={1} />
+      <circle cx={p.x} cy={p.y} r={r * 0.55 * (p.capScale ?? 1)} fill={p.capFill ?? (p.cap === "silver" ? "url(#capsilver)" : "url(#cap)")} stroke="#5b5e61" strokeWidth={0.4} />
       <g transform={`rotate(${ang} ${p.x} ${p.y})`}>
-        <path d={`M${p.x} ${p.y - r * 0.55}v${r * 0.39}`} stroke={p.cap === "silver" ? "#1b1d1f" : "#d2d3d2"} strokeWidth={Math.max(1.2, r * 0.16)} strokeLinecap="round" />
+        <path d={`M${p.x} ${p.y - r * 0.7}v${r * 0.5}`} stroke={p.pointer ?? (p.cap === "silver" ? "#1b1d1f" : "#d2d3d2")} strokeWidth={Math.max(1.1, r * 0.14)} strokeLinecap="round" />
       </g>
-      {p.label && <Label x={p.x} y={p.y + r + (p.labelBelow ?? 6)}>{p.label}</Label>}
+      {p.label && <Label x={p.x} y={p.y + r + (p.labelBelow ?? 6)} fill={p.labelFill} size={p.labelSize}>{p.label}</Label>}
     </g>
   );
 }
@@ -88,12 +90,14 @@ export function SPush(p: {
   x?: number; y?: number; w?: number; h?: number; rx?: number; cx?: number; cy?: number; r?: number; label: ReactNode; aria?: string;
   lit?: boolean; blink?: boolean; color?: string; ring?: string; onClick?: (e: React.MouseEvent) => void; onDown?: () => void; onUp?: () => void;
   disabled?: boolean; title?: string; size?: number; textColor?: string;
+  /** Finish overrides: unlit face paint, ring width, text colour when lit. */
+  fill?: string; ringWidth?: number; litText?: string;
 }) {
   const live = !p.disabled && !!(p.onClick || p.onDown);
   const col = p.color ?? "#e9f2ff";
   const round = p.r != null;
   const tx = round ? p.cx! : p.x! + p.w! / 2, ty = round ? p.cy! + (p.size ?? 6) * 0.35 : p.y! + p.h! / 2 + (p.size ?? 6) * 0.35;
-  const fill = p.lit ? col : round ? "#1d2525" : "#25292d";
+  const fill = p.lit ? col : p.fill ?? (round ? "#1d2525" : "#25292d");
   return (
     <g className={`s-push${live ? "" : " dead"}${p.blink ? " blink" : ""}`} role="button" tabIndex={live ? 0 : -1} aria-label={p.aria ?? (typeof p.label === "string" ? p.label : undefined)}
       aria-pressed={p.lit} aria-disabled={!live}
@@ -109,9 +113,9 @@ export function SPush(p: {
       style={{ ["--led" as any]: col }}>
       {p.title && <title>{p.title}</title>}
       {round
-        ? <circle cx={p.cx} cy={p.cy} r={p.r} fill={fill} stroke={p.ring ?? col} strokeWidth={1.5} filter={p.lit ? "url(#glow)" : undefined} className="s-face" />
-        : <rect x={p.x} y={p.y} width={p.w} height={p.h} rx={p.rx ?? 2} fill={fill} stroke={p.lit ? col : p.ring ?? "#54585b"} strokeWidth={0.7} filter={p.lit ? "url(#glow)" : undefined} className="s-face" />}
-      <text x={tx} y={ty} fontSize={p.size ?? 6} fill={p.lit ? "#0b0c0d" : p.textColor ?? (round ? col : "#c2c8cb")} textAnchor="middle" fontWeight={700}
+        ? <circle cx={p.cx} cy={p.cy} r={p.r} fill={fill} stroke={p.ring ?? col} strokeWidth={p.ringWidth ?? 1.5} filter={p.lit ? "url(#glow)" : undefined} className="s-face" />
+        : <rect x={p.x} y={p.y} width={p.w} height={p.h} rx={p.rx ?? 2} fill={fill} stroke={p.lit ? col : p.ring ?? "#54585b"} strokeWidth={p.ringWidth ?? 0.7} filter={p.lit ? "url(#glow)" : undefined} className="s-face" />}
+      <text x={tx} y={ty} fontSize={p.size ?? 6} fill={p.lit ? p.litText ?? "#0b0c0d" : p.textColor ?? (round ? col : "#c2c8cb")} textAnchor="middle" fontWeight={700}
         style={{ pointerEvents: "none", userSelect: "none" }}>{p.label}</text>
     </g>
   );
@@ -121,6 +125,8 @@ export function SPush(p: {
 export function SFader(p: {
   x: number; y: number; w: number; h: number; horizontal?: boolean; capw?: number; caph?: number; ticks?: number; aria: string;
   value: number; min: number; max: number; def: number; onChange?: (v: number) => void; invert?: boolean; format?: (v: number) => string; centerDetent?: boolean; tickSide?: "left" | "right" | "none";
+  /** Finish overrides: cap paint, cap line colour, slot paint, tick colour. */
+  capFill?: string; capLine?: string; slotFill?: string; tick?: string;
 }) {
   const ref = useRef<SVGRectElement>(null);
   const live = !!p.onChange;
@@ -157,21 +163,22 @@ export function SFader(p: {
       }}>
       <title>{`${p.aria}: ${live ? fmt(p.value) : "not available"}`}</title>
       {p.tickSide !== "none" && Array.from({ length: nt + 1 }, (_, i) => p.horizontal
-        ? <path key={i} d={`M${p.x + (i / nt) * p.w} ${p.y - 6}v3`} stroke="#85888a" strokeWidth={0.6} />
-        : <path key={i} d={`M${p.tickSide === "right" ? p.x + p.w + 4 : p.x - 8} ${p.y + (i / nt) * p.h}h4`} stroke="#85888a" strokeWidth={0.6} />)}
-      <rect ref={ref} x={p.x} y={p.y} width={p.w} height={p.h} rx={Math.min(p.w, p.h) / 2.5} fill="#050607" stroke="#45494c" strokeWidth={0.7} />
+        ? <path key={i} d={`M${p.x + (i / nt) * p.w} ${p.y - 6}v3`} stroke={p.tick ?? "#85888a"} strokeWidth={0.6} />
+        : <path key={i} d={`M${p.tickSide === "right" ? p.x + p.w + 4 : p.x - 8} ${p.y + (i / nt) * p.h}h4`} stroke={p.tick ?? "#85888a"} strokeWidth={0.6} />)}
+      <rect ref={ref} x={p.x} y={p.y} width={p.w} height={p.h} rx={Math.min(p.w, p.h) / 2.5} fill={p.slotFill ?? "#050607"} stroke="#45494c" strokeWidth={0.7} />
       <rect x={p.horizontal ? p.x - capw / 2 : p.x + p.w / 2 - capw} y={p.horizontal ? p.y - caph / 2 : p.y - caph / 2} width={p.horizontal ? p.w + capw : capw * 2}
         height={p.horizontal ? p.h + caph : p.h + caph} fill="transparent" />
       <g transform={`translate(${cx - capw / 2} ${cy - caph / 2})`}>
-        <rect width={capw} height={caph} rx={1.5} fill="url(#cap)" stroke="#070809" strokeWidth={0.7} />
-        {p.horizontal ? <path d={`M${capw / 2} 2v${caph - 4}`} stroke="#d0d2d3" strokeWidth={1} /> : <path d={`M2 ${caph / 2}h${capw - 4}`} stroke="#d0d2d3" strokeWidth={1} />}
+        <rect width={capw} height={caph} rx={1.5} fill={p.capFill ?? "url(#cap)"} stroke="#070809" strokeWidth={0.7} />
+        {p.horizontal ? <path d={`M${capw / 2} 2v${caph - 4}`} stroke={p.capLine ?? "#d0d2d3"} strokeWidth={1} /> : <path d={`M2 ${caph / 2}h${capw - 4}`} stroke={p.capLine ?? "#d0d2d3"} strokeWidth={1} />}
       </g>
     </g>
   );
 }
 
 /** LED level meter (dBFS from a linear peak), bottom-up, with peak hold. */
-export function SMeter({ x, y, w, h, n = 12, peak, label }: { x: number; y: number; w: number; h: number; n?: number; peak: number; label: string }) {
+export function SMeter({ x, y, w, h, n = 12, peak, label, dots, off, colors }: { x: number; y: number; w: number; h: number; n?: number; peak: number; label: string;
+  /** round LEDs (centred in w), unlit colour, and [green, amber, red] colours */ dots?: boolean; off?: string; colors?: [string, string, string] }) {
   const db = 20 * Math.log10(Math.max(peak, 1e-6));
   const [hold, setHold] = useState({ db: -120, at: 0 });
   useEffect(() => { if (db >= hold.db || Date.now() - hold.at > 1500) setHold({ db, at: Date.now() }); }, [Math.round(db * 2)]);
@@ -181,8 +188,12 @@ export function SMeter({ x, y, w, h, n = 12, peak, label }: { x: number; y: numb
     <g role="meter" aria-label={label} aria-valuemin={-60} aria-valuemax={0} aria-valuenow={Math.round(Math.max(db, -60))}>
       {Array.from({ length: n }, (_, i) => {
         const t = th(i), on = db >= t, held = !on && hold.db >= t && hold.db < th(i + 1);
-        const col = t >= 0 ? "#ff3b30" : t >= -9 ? "#f0c02e" : "#3ee07a";
-        return <rect key={i} x={x} y={y + h - (i + 1) * segH + 0.4} width={w} height={segH - 0.8} rx={0.3} fill={on ? col : held ? col : "#262d2b"} opacity={held ? 0.55 : 1} />;
+        const [g, a, r] = colors ?? ["#3ee07a", "#f0c02e", "#ff3b30"];
+        const col = t >= 0 ? r : t >= -9 ? a : g;
+        const fill = on || held ? col : off ?? "#262d2b";
+        return dots
+          ? <circle key={i} cx={x + w / 2} cy={y + h - (i + 0.5) * segH} r={Math.min(w, segH) / 2 - 0.3} fill={fill} opacity={held ? 0.55 : 1} />
+          : <rect key={i} x={x} y={y + h - (i + 1) * segH + 0.4} width={w} height={segH - 0.8} rx={0.3} fill={fill} opacity={held ? 0.55 : 1} />;
       })}
     </g>
   );
