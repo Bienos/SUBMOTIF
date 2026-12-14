@@ -690,7 +690,7 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
       if (e.key === "ArrowDown" && !e.repeat) { e.preventDefault(); setPad(c, p === 1 ? 0 : 2); }
     };
     return (
-      <g key={`pdl${c}`} role="slider" aria-label={`Lock FX toggle deck ${c + 1}`} aria-valuetext={["centre (off)", "latched on", "momentary on"][p]} aria-disabled={!ok}
+      <g key={`pdl${c}`} role="slider" aria-label={`Lock FX toggle deck ${c + 1}`} aria-valuetext={`${["centre (off)", "latched on", "momentary on"][p]}${sounding ? ` — ${FX_NAMES[effOf(c)!]} on` : ""}`} aria-disabled={!ok}
         tabIndex={ok ? 0 : -1} className={ok ? "" : "dead"} onKeyDown={ok ? keyDown : undefined}
         onKeyUp={ok ? (e) => { if (e.key === "ArrowDown" && p === 2) setPad(c, 0); } : undefined}>
         <title>{ok ? `LOCK FX toggle deck ${c + 1}: push away (upper half) to latch, pull and hold (lower half) for momentary — applies the selected effect to deck ${c + 1}` : NA("channel not in use")}</title>
@@ -783,7 +783,7 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
     <div style={{ flex: 1, height: 1.5, border: "0.25px solid #c9d0d3", position: "relative" }}><div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${x * 100}%`, background: "#eef3f5" }} /></div>
   </div>;
   const bpmCell = (c: number) => <span style={{ padding: "0 0.6px", border: `0.3px solid ${focus === c ? "#eef3f5" : "transparent"}`, fontWeight: 800 }}>
-    {focus === c && c === 0 ? "▸" : ""}{(fxBpm(c) || 0).toFixed(1)}{fxd[c].bpm ? "*" : ""}{focus === c && c === 1 ? "◂" : ""}</span>;
+    {focus === c && c === 0 ? "▸" : ""}{fxBpm(c) ? fxBpm(c).toFixed(1) : "---"}{fxd[c].bpm ? "*" : ""}{focus === c && c === 1 ? "◂" : ""}</span>;
   const secLabel = (c: number) => { const ty = effOf(c); return ty === 14 ? "LENGTH" : "DEPTH"; };
   const divCell = (c: number) => { const ty = effOf(c); return ty === 4 || ty === 5 ? `DEC ${Math.round(fxd[c].decay * 100)}` : ty === 13 ? `${fxd[c].decay * 2 - 1 > 0 ? "+" : ""}${Math.round((fxd[c].decay * 2 - 1) * 100)}%` : ty === 14 ? "—" : divText(c); };
   const fxPage = () => (
