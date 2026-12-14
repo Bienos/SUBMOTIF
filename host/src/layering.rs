@@ -104,8 +104,11 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
     let mut out: Vec<Layer> = Vec::new();
     let mut taken: Vec<String> = used.to_vec();
     let mut busy: [Vec<(i64, i64)>; 4] = Default::default();
+    // a fade-out ending (planner Ending::FadeOut, automation owner "end") takes the whole mix out:
+    // no layer may still be sounding once it starts
+    let fade_at = sched.automation.iter().filter(|a| a.owner == "end").map(|a| a.frame).min().unwrap_or(i64::MAX);
     // bridges first: continuity matters most where the foundation changes hands
-    for b in bridges(models, &main, &taken, o, fs) {
+    for b in bridges(models, &main, &taken, o, fs).into_iter().filter(|b| b.out_end <= fade_at) {
         if out.len() >= o.max_layers { break; }
         if taken.contains(&b.asset_id) { continue; }
         place(models, sched, &mut out, &mut busy, &mut taken, b, o, fs);
@@ -116,7 +119,7 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
         if base.groove.is_none() || base.bars.accent_high.is_empty() { continue; }
         // solo span of this segment: after the previous segment ends, before the next one starts
         let solo_start = main.iter().filter(|o2| o2.out_start < g.out_start).map(|o2| o2.out_end).max().unwrap_or(g.out_start).max(g.out_start);
-        let solo_end = main.get(gi + 1).map(|n| n.out_start).unwrap_or(g.out_end).min(g.out_end);
+        let solo_end = main.get(gi + 1).map(|n| n.out_start).unwrap_or(g.out_end).min(g.out_end).min(fade_at);
         // base bars inside the solo span, first phrase start after a margin
         let bar_out = |k: i64| base.bar_frame(k).map(|f| out_frame(g, f, fs));
         let first_bar = (0..base.bar_count()).find(|&k| bar_out(k).is_some_and(|f| f >= solo_start as f64)).unwrap_or(i64::MAX);

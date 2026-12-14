@@ -77,6 +77,17 @@ fn three_deck_plan_layers_complementary_percussion() {
         if l.kind == "solo" { assert!((l.out_start..l.out_end).step_by(4800).all(|f| active(f) == 1), "solo layer only over a single playing track"); }
     }
 
+    // a short three-deck set that has to close with a fade: every layer is over before the fade starts
+    let mut short = brief.clone();
+    short.duration_s = 200.0; short.tolerance_s = 20.0; short.start = None;
+    let cs = planner::plan(&models, &short).unwrap().candidates.remove(0);
+    let fade_at = cs.schedule.automation.iter().filter(|a| a.owner == "end").map(|a| a.frame).min();
+    eprintln!("short three-deck: ending {:?}, fade at {:?}, layers {:?}", cs.ending, fade_at.map(|f| f as f64 / 48000.0),
+        cs.layers.iter().map(|l| (l.title.as_str(), l.kind.as_str(), l.out_start as f64 / 48000.0, l.out_end as f64 / 48000.0)).collect::<Vec<_>>());
+    assert!(matches!(cs.ending, planner::Ending::FadeOut { .. }) && cs.issues.is_empty());
+    assert!(!cs.layers.is_empty(), "the short set still gets a complementary layer");
+    assert!(cs.layers.iter().all(|l| l.out_end <= fade_at.unwrap()), "no layer plays into the closing fade");
+
     // render both through the project path and compare the layer window
     let d = db.lock().unwrap();
     let (pid, base) = project::create(&d, "Multi", 48000).unwrap();

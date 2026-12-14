@@ -7,6 +7,9 @@ import { Timeline } from "../components/Timeline";
 import { DevelopmentChart } from "../components/DevelopmentChart";
 import { PreviewPanel } from "./Lab";
 
+/** Pace presets: desired bars per track (a soft target; minimum play length still applies). */
+const PACES: [string, number | null, string][] = [["auto", null, "Auto"], ["quick", 48, "Quick mix (~48 bars per track)"], ["club", 96, "Club (~96 bars)"], ["extended", 160, "Extended (~160 bars)"]];
+
 const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["open", "Open (no energy goal)"]];
 
 export default function SetScreen() {
@@ -159,6 +162,10 @@ function Project({ id }: { id: string }) {
           <label className="field">Decks<select value={brief.max_decks ?? 2} onChange={(e) => setBrief({ ...brief, max_decks: Number(e.target.value) })}
             title="3–4 decks: adds percussion/texture layers from unused tracks where they complement the playing track">
             <option value={2}>2 (classic)</option><option value={3}>3 (+ layers)</option><option value={4}>4 (+ layers)</option></select></label>
+          <label className="field">Pace<select value={PACES.find((x) => x[1] === (brief.target_play_bars ?? null))?.[0] ?? "auto"} onChange={(e) => setBrief({ ...brief, target_play_bars: PACES.find((x) => x[0] === e.target.value)?.[1] ?? null })}
+            title="How long each track plays before the next one takes over (soft target)">{PACES.map(([k, , l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+          <label className="field" title="If the last track's natural end would overshoot the length, close earlier with a fade on a phrase boundary">
+            <span><input type="checkbox" checked={brief.fade_end ?? true} onChange={(e) => setBrief({ ...brief, fade_end: e.target.checked })} /> Fade-out ending allowed</span></label>
           <label className="field">Tempo range<select value={brief.max_rate_change} onChange={(e) => setBrief({ ...brief, max_rate_change: Number(e.target.value) })}>{[0.03, 0.06, 0.08, 0.1].map((x) => <option key={x} value={x}>±{x * 100}%</option>)}</select></label>
           <label className="field">Seed<input type="number" value={brief.seed} onChange={(e) => setBrief({ ...brief, seed: Number(e.target.value) })} /></label>
           <button className="btn primary" disabled={!!busy || tracks.length < 2} onClick={() => generate(false)}>Generate</button>
@@ -170,6 +177,7 @@ function Project({ id }: { id: string }) {
 
       {plan && <section className="panel" aria-label="Generated alternatives">
         <div className="row"><h2 style={{ margin: 0 }}>Proposals</h2><span className="muted">{plan.result.expanded_states} options evaluated in {plan.result.elapsed_ms} ms · nothing changes until you accept</span></div>
+        {plan.result.diagnostics.length > 0 && <p className="text2" style={{ margin: "4px 0" }}>{plan.result.diagnostics.join(" · ")}</p>}
         {plan.profile && <p className="text2" style={{ margin: "4px 0" }}>{plan.profile.neutral ? "Taste profile: neutral (not applied)." :
           `Taste profile v${plan.profile.version} applied: ${plan.profile.favourites} favourite(s) preferred on ties` +
           (plan.profile.excluded ? ` · ${plan.profile.excluded} avoided track(s) excluded` : "") +
@@ -178,10 +186,11 @@ function Project({ id }: { id: string }) {
           ` · at least ${plan.profile.min_play_bars} bars per track` + (plan.profile.notes.length ? ` · ${plan.profile.notes.join("; ")}` : "")}</p>}
         <div className="row" style={{ margin: "8px 0" }}>
           {plan.result.candidates.map((c, i) => <button key={c.id} className="btn" aria-pressed={c.id === cand} onClick={() => setCand(c.id)}>
-            Option {i + 1}: {c.steps.length} tracks · {fmtTime(c.duration_s)} · mean {c.transition_mean.toFixed(2)} · weakest {(1 - c.worst_transition).toFixed(2)}</button>)}
+            Option {i + 1}: {c.steps.length} tracks · {fmtTime(c.duration_s)} · mean {c.transition_mean.toFixed(2)} · weakest {(1 - c.worst_transition).toFixed(2)}{i > 0 ? ` · ${Math.round(c.shared_with_first * 100)}% same tracks as option 1` : ""}</button>)}
         </div>
         {candidate && <>
           <Timeline label="Proposed set timeline" schedule={candidate.schedule} titles={candTitle} />
+          <p className="text2" style={{ margin: "4px 0" }}>About {Math.round(candidate.mean_play_bars)} bars per track · {candidate.ending.kind === "fade_out" ? `ends with a ${candidate.ending.bars}-bar fade from bar ${candidate.ending.bar + 1} of the last track` : "the last track plays out"}</p>
           {candidate.development && <DevelopmentChart dev={candidate.development} titles={candidate.steps.map((s) => s.title)} />}
           <ol style={{ margin: "8px 0", paddingLeft: 20 }}>
             {candidate.steps.map((s, i) => <li key={i}>{fmtTime(s.start_s)} <b>{s.title}</b> {s.junction ? <span className="text2">— {RECIPE_NAMES[s.junction.recipe]} {s.junction.overlap_bars} bars, est. {s.estimate?.score.toFixed(2)}</span> : <span className="text2">— opens</span>}{s.estimate && s.estimate.notes.length > 0 && <div className="muted why" style={{ fontSize: 12 }}>{s.estimate.notes.join(" · ")}</div>} <span className="muted num">({((s.rate - 1) * 100).toFixed(1)}%)</span></li>)}

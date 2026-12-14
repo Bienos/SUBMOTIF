@@ -11,7 +11,7 @@ Verification is on Linux with synthetic fixtures and the null audio device unles
 | F05 | Structure, cues, passages, features | implemented unverified on real music | fixtures only | groove features heuristic |
 | F06 | Local retrieval/discovery | verified (slice) | `set_maker.rs` | no embeddings |
 | F07 | Transition recipes + rendered preview | verified (slice) | `set_maker.rs`, E2E smoke | 5 recipes, no loop-assisted |
-| F08 | Set generation, duration, anchors, alternatives | verified (slice) | planner oracle tests, E2E | constant master tempo (ADR-045) |
+| F08 | Set generation, duration, anchors, alternatives | verified (slice); pace target, phrase-aligned fade-out endings and alternatives that differ in ≥ 1/3 of their tracks (ADR-068) implemented and tested on fixtures | planner oracle tests, `set_maker.rs` quick-mix render, `multideck.rs`, E2E | constant master tempo (ADR-045); local library only (catalogue sources need provider agreements, R44 §3); pace presets and fade costs not checked by listening |
 | F09 | Lock, regenerate, undo, immutable revisions | verified | `set_maker.rs`, E2E | — |
 | F10 | Library/timeline/lab/booth shared state | implemented, smoke-verified | E2E 16/16 | no focus views; WCAG audit not run |
 | F11 | Projects, backup, exports | in progress | WAV/cue sheet/M3U/backup; portable project verified (ADR-048, bit-identical re-render) | restore verified (integrity, schema guard, automatic safety copy, refusal while busy); relink UI missing |

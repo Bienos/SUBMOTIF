@@ -56,11 +56,28 @@ pub struct Brief {
     /// None = no pacing preference (monotony and abrupt jumps are still discouraged).
     #[serde(default)]
     pub novelty_target: Option<f64>,
+    /// Pace: desired bars each track plays (entry to the middle of its outgoing overlap). None = no preference.
+    /// A soft term (see PACE_WEIGHT): it steers exit choice, it never overrides feasibility.
+    #[serde(default)]
+    pub target_play_bars: Option<i64>,
+    /// When the last track's natural end overshoots the duration window, the set may close earlier with a
+    /// fade on a phrase boundary of that track (short sets, exact lengths). false = always play out.
+    #[serde(default = "d_true")]
+    pub fade_end: bool,
 }
 
 /// Preference bonus per favourite track / preferred technique. Small on purpose: it reorders
 /// near-equal candidates but cannot beat a materially better estimated transition.
 pub const PREFERENCE_BONUS: f64 = 0.03;
+/// Weight of the pace term: |ln(played bars / target)| capped at 1, per transition (joins the journey mean).
+/// Large enough that an explicit pace beats the structure family's preference for outro exits (mixing out of
+/// a core section costs ≈0.10 there); a 1.33× deviation costs 0.07, a 2.5× deviation 0.23.
+pub const PACE_WEIGHT: f64 = 0.25;
+/// Alternatives must differ in at least a third of their tracks (of the shorter option).
+pub const MIN_ALTERNATIVE_DISTANCE: f64 = 1.0 / 3.0;
+/// Fade-out endings: bars tried (longest first) and the cost against a natural ending.
+const FADE_END_BARS: [u32; 2] = [16, 8];
+fn d_true() -> bool { true }
 fn d_tol() -> f64 { 60.0 }
 fn d_rate() -> f64 { 0.06 }
 fn d_beam() -> usize { 24 }
@@ -129,6 +146,20 @@ pub struct Candidate {
     pub development: crate::models::Development,
     /// third/fourth-deck layers added over solo spans (empty for two-deck briefs)
     pub layers: Vec<crate::layering::Layer>,
+    /// how the set closes: the last track plays out, or fades on a phrase boundary
+    pub ending: Ending,
+    /// share of this option's tracks that also appear in option 1 (0 for option 1 itself)
+    pub shared_with_first: f64,
+    /// mean bars played per track (entry to the middle of the outgoing overlap; last track to its end/fade)
+    pub mean_play_bars: f64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Ending {
+    PlayOut,
+    /// fader ramps to silence over `bars` starting at `bar` of the last track
+    FadeOut { bar: i64, bars: u32 },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -156,6 +187,9 @@ struct St {
     pref: f64,
     /// Ctx::cap of the tracks already used (for the remaining-duration bound)
     used_cap: f64,
+    /// fade-out ending (bar, bars) on the last track; None = it plays out
+    close: Option<(i64, u32)>,
+    end_pen: f64,
 }
 
 struct Ctx<'a> {
@@ -164,7 +198,7 @@ struct Ctx<'a> {
     master: f64,
     emin: f64,
     erange: f64,
-    cache: HashMap<(usize, i64, usize), Vec<(Junction, Estimate)>>,
+    cache: HashMap<(usize, i64, i64, usize), Vec<(Junction, Estimate)>>,
     /// models::signature per model index (None without analysis v2)
     sigs: Vec<Option<Vec<f64>>>,
     /// admissible upper bound of output seconds each pool track can add (full length, minus an 8-bar overlap)
@@ -197,8 +231,38 @@ impl Ctx<'_> {
         let x = ((t0 + t1) * 0.5 / self.brief.duration_s).clamp(0.0, 1.0);
         match corridor_at(&self.brief.energy_corridor, x) { Some((l, h)) => (l - e).max(0.0).max(e - h), None => 0.0 }
     }
-    fn junctions(&mut self, from: usize, exit_min: i64, to: usize) -> Vec<(Junction, Estimate)> {
-        let key = (from, exit_min, to);
+    /// Pace term for a track that plays `bars`: 0 without a target.
+    fn pace_penalty(&self, bars: i64) -> f64 {
+        match self.brief.target_play_bars { Some(t) if t > 0 && bars > 0 => PACE_WEIGHT * (bars as f64 / t as f64).ln().abs().min(1.0), _ => 0.0 }
+    }
+    /// Fade-out endings of track `i` (entered at `entry`, sounding since `t0`) that land the set inside
+    /// [lo, hi]: phrase-aligned starts after the minimum play, best two by cost. Cost: small fixed price
+    /// against a natural ending, more outside an outro/breakdown, plus distance from the requested length.
+    fn fade_closes(&self, i: usize, entry: i64, in_n: i64, t0: f64, lo: f64, hi: f64) -> Vec<(i64, u32, f64)> {
+        let t = &self.m[i];
+        let first = entry + self.brief.min_play_bars.max(in_n + 4);
+        let Some(f_entry) = t.bar_frame(entry) else { return vec![] };
+        let mut v: Vec<(i64, u32, f64)> = Vec::new();
+        for n in FADE_END_BARS {
+            for x in first..=(t.bar_count() - n as i64) {
+                let seg = t.segment_at(x);
+                if (x - seg.map(|s| s.start_bar).unwrap_or(0)).rem_euclid(8) != 0 { continue; }
+                let Some(f_end) = t.bar_frame(x + n as i64) else { continue };
+                let total = t0 + self.dur(i, f_entry, f_end.min(t.frames));
+                if total < lo || total > hi { continue; }
+                // a fade is a compromise: inside an outro/breakdown it is cheap, inside a core section it costs
+                // about as much as a weak transition, so a natural ending that fits the window wins
+                let place = match seg.map(|s| s.label.as_str()) { Some("outro" | "breakdown" | "texture") => 0.04, _ => 0.10 };
+                v.push((x, n, place + 0.02 * ((total - self.brief.duration_s).abs() / self.brief.tolerance_s.max(1.0)).min(1.0)));
+            }
+            if !v.is_empty() { break; }
+        }
+        v.sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap().then(a.0.cmp(&b.0)));
+        v.truncate(2);
+        v
+    }
+    fn junctions(&mut self, from: usize, from_entry: i64, exit_min: i64, to: usize) -> Vec<(Junction, Estimate)> {
+        let key = (from, from_entry, exit_min, to);
         if let Some(v) = self.cache.get(&key) { return v.clone(); }
         let (a, b) = (&self.m[from], &self.m[to]);
         let (ra, rb) = (self.rate(from), self.rate(to));
@@ -209,7 +273,12 @@ impl Ctx<'_> {
                 // offer early, middle and late exits so long plays exist as options (long sets need them)
                 let xs = transitions::exit_bars(a, exit_min, n);
                 let mut pick: Vec<i64> = [0, xs.len() / 2, xs.len().saturating_sub(1)].iter().filter_map(|&i| xs.get(i).copied()).collect();
-                pick.dedup();
+                // pace: also offer the exit that plays this track closest to the requested length
+                if let Some(t) = self.brief.target_play_bars {
+                    let want = from_entry + t - n as i64 / 2;
+                    if let Some(&x) = xs.iter().min_by_key(|&&x| (x - want).abs()) { pick.push(x); }
+                }
+                pick.sort(); pick.dedup();
                 for x in pick {
                     for e in transitions::entry_bars(b, n).into_iter().take(2) {
                         let j = Junction { recipe: r, exit_bar: x, entry_bar: e, overlap_bars: n };
@@ -244,7 +313,13 @@ impl Ctx<'_> {
 fn q(s: &St) -> f64 {
     let n = (s.steps.len() - 1).max(1) as f64;
     let tm = if s.steps.len() > 1 { s.tsum / n } else { 0.5 };
-    tm - 0.15 * s.worst - (if s.jn > 0.0 { s.jpen / s.jn } else { 0.0 }) + s.pref / s.steps.len() as f64
+    tm - 0.15 * s.worst - (if s.jn > 0.0 { s.jpen / s.jn } else { 0.0 }) + s.pref / s.steps.len() as f64 - s.end_pen
+}
+
+/// Share of the shorter sequence's tracks that the other one does not contain (0 = same tracks, 1 = disjoint).
+fn track_distance(a: &St, b: &St) -> f64 {
+    let inter = a.steps.iter().filter(|x| b.steps.iter().any(|y| y.0 == x.0)).count() as f64;
+    1.0 - inter / a.steps.len().min(b.steps.len()).max(1) as f64
 }
 
 /// Deterministic tie-break from the seed.
@@ -315,7 +390,7 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
         used[s] = true;
         let entry = prefix.first().map(|p| p.1).unwrap_or_else(|| transitions::entry_bars(&models[s], 16).first().copied().unwrap_or(0));
         let fav0 = if brief.favourites.contains(&models[s].id) { PREFERENCE_BONUS } else { 0.0 };
-        let mut st = St { steps: vec![(s, entry, None)], last_start: 0.0, used, tsum: 0.0, worst: 0.0, jpen: 0.0, jn: 0.0, pref: fav0, used_cap: cx.cap[s] };
+        let mut st = St { steps: vec![(s, entry, None)], last_start: 0.0, used, tsum: 0.0, worst: 0.0, jpen: 0.0, jn: 0.0, pref: fav0, used_cap: cx.cap[s], close: None, end_pen: 0.0 };
         // replay locked prefix transitions exactly
         let mut ok = true;
         for p in prefix.iter().skip(1) {
@@ -345,22 +420,34 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
             let in_n = jin.as_ref().map(|j| j.0.overlap_bars as i64).unwrap_or(0);
             // close here: last track plays to its end
             let total = s.last_start + cx.end_of(l, le);
-            if total >= lo && total <= hi && (end.is_none() || end == Some(l)) && s.steps.len() > 1 {
+            let may_close = (end.is_none() || end == Some(l)) && s.steps.len() > 1;
+            if may_close && total >= lo && total <= hi {
                 let mut c = s.clone();
                 let jp = cx.journey(l, le, lt.bar_count(), s.last_start, total);
                 c.jpen += jp; c.jn += 1.0;
                 complete.push(c);
+            } else if may_close && total > hi && brief.fade_end {
+                // the natural end overshoots the window: close earlier with a fade on a phrase boundary
+                for (x, n, pen) in cx.fade_closes(l, le, in_n, s.last_start, lo, hi) {
+                    let mut c = s.clone();
+                    let t_end = s.last_start + cx.dur(l, lt.bar_frame(le).unwrap_or(0.0), lt.bar_frame(x + n as i64).unwrap_or(lt.frames).min(lt.frames));
+                    c.jpen += cx.journey(l, le, x + n as i64, s.last_start, t_end) + cx.pace_penalty(x + n as i64 / 2 - le);
+                    c.jn += 1.0;
+                    c.close = Some((x, n));
+                    c.end_pen = pen;
+                    complete.push(c);
+                }
             }
             if end == Some(l) { continue; }
             let exit_min = le + brief.min_play_bars.max(in_n + 4);
             for &c in &pool {
                 if s.used[c] { continue; }
                 let is_end = end == Some(c);
-                for (j, est) in cx.junctions(l, exit_min, c) {
+                for (j, est) in cx.junctions(l, le, exit_min, c) {
                     expanded += 1;
                     let t_exit = s.last_start + cx.dur(l, lt.bar_frame(le).unwrap_or(0.0), lt.bar_frame(j.exit_bar).unwrap_or(0.0));
                     // the incoming must still be able to finish within the window
-                    let min_after = if is_end { cx.end_of(c, j.entry_bar) } else { cx.dur(c, 0.0, models[c].bar_frames() * (brief.min_play_bars as f64 + 8.0)) };
+                    let min_after = if is_end && !brief.fade_end { cx.end_of(c, j.entry_bar) } else { cx.dur(c, 0.0, models[c].bar_frames() * (brief.min_play_bars as f64 + 8.0)) };
                     if t_exit + min_after > hi { continue; }
                     if is_end && t_exit + cx.end_of(c, j.entry_bar) < lo { continue; }
                     // admissible remaining-duration bound: even playing every unused track in full could not reach `lo`
@@ -372,7 +459,8 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
                     n.worst = n.worst.max(est.worst);
                     if brief.favourites.contains(&models[c].id) { n.pref += PREFERENCE_BONUS; }
                     if brief.preferred_recipes.contains(&j.recipe) { n.pref += PREFERENCE_BONUS; }
-                    n.jpen += cx.journey(l, le, j.exit_bar + j.overlap_bars as i64, s.last_start, t_exit) + cx.development_penalty(&s.steps, c);
+                    n.jpen += cx.journey(l, le, j.exit_bar + j.overlap_bars as i64, s.last_start, t_exit) + cx.development_penalty(&s.steps, c)
+                        + cx.pace_penalty(j.exit_bar + j.overlap_bars as i64 / 2 - le);
                     n.jn += 1.0;
                     n.steps.push((c, j.entry_bar, Some((j, est))));
                     n.last_start = t_exit;
@@ -403,22 +491,34 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
         beam = next;
     }
     complete.sort_by(|a, b| q(b).partial_cmp(&q(a)).unwrap());
-    // alternatives must differ in at least a third of their tracks
-    let mut chosen: Vec<St> = Vec::new();
-    for c in complete {
-        let set_c: Vec<usize> = c.steps.iter().map(|s| s.0).collect();
-        let distinct = chosen.iter().all(|o| {
-            let so: Vec<usize> = o.steps.iter().map(|s| s.0).collect();
-            let inter = set_c.iter().filter(|x| so.contains(x)).count() as f64;
-            let uni = (set_c.len() + so.len()) as f64 - inter;
-            1.0 - inter / uni >= 0.33 || so != set_c
-        });
-        if distinct { chosen.push(c); }
-        if chosen.len() >= brief.alternatives.max(1) { break; }
+    // Alternatives are different sets, not re-timings of one: each must differ from every option already
+    // chosen in at least a third of its tracks. Only when the pool cannot supply that (small crates) do
+    // other orders of largely the same tracks fill the remaining places — never the same order twice.
+    let want = brief.alternatives.max(1);
+    let seq = |s: &St| -> Vec<usize> { s.steps.iter().map(|x| x.0).collect() };
+    let mut chosen: Vec<usize> = Vec::new();
+    for i in 0..complete.len() {
+        if chosen.len() >= want { break; }
+        if chosen.iter().all(|&o| track_distance(&complete[i], &complete[o]) >= MIN_ALTERNATIVE_DISTANCE - 1e-9) { chosen.push(i); }
+    }
+    let clearly_different = chosen.len();
+    for i in 0..complete.len() {
+        if chosen.len() >= want { break; }
+        if chosen.contains(&i) { continue; }
+        let si = seq(&complete[i]);
+        if chosen.iter().all(|&o| seq(&complete[o]) != si) { chosen.push(i); }
+    }
+    if clearly_different < chosen.len() {
+        diag.push(format!("only {clearly_different} clearly different set(s) fit this brief; option(s) {}–{} reuse most of the same tracks in another order (a larger pool gives more variety)", clearly_different + 1, chosen.len()));
     }
     let mut candidates = Vec::new();
-    for (k, s) in chosen.iter().enumerate() {
-        candidates.push(build_candidate(&cx, s, k, brief)?);
+    for (k, &i) in chosen.iter().enumerate() {
+        let mut c = build_candidate(&cx, &complete[i], k, brief)?;
+        if k > 0 {
+            let first = &complete[chosen[0]];
+            c.shared_with_first = complete[i].steps.iter().filter(|x| first.steps.iter().any(|y| y.0 == x.0)).count() as f64 / complete[i].steps.len() as f64;
+        }
+        candidates.push(c);
     }
     let status = if !candidates.is_empty() { "estimated" } else { "no_solution_within_budget" };
     if candidates.is_empty() { diag.push("no sequence met duration/anchor/tempo constraints; widen tolerance, tempo range or pool".into()); }
@@ -441,7 +541,8 @@ fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidat
         }
         out
     };
-    let mut sched = build_schedule(m, &steps, fs as u32)?;
+    let ending = match s.close { Some((bar, bars)) => Ending::FadeOut { bar, bars }, None => Ending::PlayOut };
+    let mut sched = build_schedule(m, &steps, fs as u32, ending)?;
     let decks = brief.max_decks.clamp(2, 4);
     let used: Vec<String> = steps.iter().map(|s| s.asset_id.clone()).collect();
     // excluded tracks (explicit avoid, user exclusions) are never layer material either
@@ -454,21 +555,28 @@ fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidat
     let jp = if s.jn > 0.0 { s.jpen / s.jn } else { 0.0 };
     let tracks: Vec<&TrackModel> = s.steps.iter().map(|x| &m[x.0]).collect();
     let played: Vec<(i64, i64)> = s.steps.iter().enumerate().map(|(i, x)| {
-        let exit = s.steps.get(i + 1).and_then(|n| n.2.as_ref()).map(|j| j.0.exit_bar + j.0.overlap_bars as i64).unwrap_or(m[x.0].bar_count());
+        let exit = s.steps.get(i + 1).and_then(|n| n.2.as_ref()).map(|j| j.0.exit_bar + j.0.overlap_bars as i64)
+            .unwrap_or_else(|| s.close.map(|(b, n)| b + n as i64).unwrap_or(m[x.0].bar_count()));
         (x.1, exit)
     }).collect();
     let development = crate::models::development(&tracks, &played);
+    // audible share of each track: up to the middle of its outgoing overlap
+    let mean_play_bars = s.steps.iter().enumerate().map(|(i, x)| {
+        let out = s.steps.get(i + 1).and_then(|n| n.2.as_ref()).map(|j| j.0.exit_bar + j.0.overlap_bars as i64 / 2).unwrap_or(played[i].1);
+        (out - x.1) as f64
+    }).sum::<f64>() / s.steps.len() as f64;
     Ok(Candidate {
         id: format!("cand-{k}"), status: if schedule::has_errors(&issues) { "failed" } else { "estimated" },
         duration_s: sched.total_frames as f64 / fs, master_bpm: cx.master,
         transition_mean: s.tsum / n, worst_transition: s.worst, journey_penalty: jp, score: q(s), schedule: sched, issues, steps, development, layers,
+        ending, shared_with_first: 0.0, mean_play_bars,
     })
 }
 
 /// Builds the output schedule for an ordered list of steps (alternating decks).
 pub use crate::transitions::{auto_trim_db, TARGET_LUFS, TRUE_PEAK_CEILING_DBTP};
 
-pub fn build_schedule(m: &[TrackModel], steps: &[Step], fs: u32) -> Result<Schedule> {
+pub fn build_schedule(m: &[TrackModel], steps: &[Step], fs: u32, ending: Ending) -> Result<Schedule> {
     let fsf = fs as f64;
     let find = |id: &str| m.iter().find(|t| t.id == id).ok_or_else(|| HostError::not_found("track"));
     let mut auto = Vec::new();
@@ -490,7 +598,16 @@ pub fn build_schedule(m: &[TrackModel], steps: &[Step], fs: u32) -> Result<Sched
         cur = nb;
     }
     let last = find(&cur.asset_id)?;
-    transitions::finish_segment(&mut cur, last.frames, fsf);
+    match ending {
+        Ending::PlayOut => transitions::finish_segment(&mut cur, last.frames, fsf),
+        Ending::FadeOut { bar, bars } => {
+            let (f0, f1) = (last.bar_frame(bar).ok_or_else(|| HostError::invalid("fade bar"))?, last.bar_frame(bar + bars as i64).ok_or_else(|| HostError::invalid("fade bar"))?.min(last.frames));
+            let o = Outgoing { deck: cur.deck, source_start: cur.source_start, out_start: cur.out_start, rate: cur.rate };
+            let t0 = transitions::out_frame(&o, last, f0, fsf).round() as i64;
+            transitions::finish_segment(&mut cur, f1, fsf);
+            schedule::ramp(&mut auto, "end", cur.deck, Control::Fader, t0, cur.out_end, 1.0, 0.0, schedule::Curve::EqualPowerOut);
+        }
+    }
     segs.push(cur);
     for sg in &segs {
         let t = find(&sg.asset_id)?;
@@ -538,6 +655,8 @@ pub(crate) mod tests {
             duration_s: 300.0, tolerance_s: 10.0, pool: None, start: Some("A".into()), end: Some("Z".into()), exclude: vec![], master_bpm: None,
             max_rate_change: 0.06, recipes: Some(vec![Recipe::BassSwap, Recipe::Blend]), energy_corridor: vec![], seed: 7, beam_width: 1,
             alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8,
+            // the SET_MAKER.md counterexample assumes tracks play out (a fade ending would rescue the dead end)
+            target_play_bars: None, fade_end: false,
         };
         (vec![a, b, z], brief)
     }
@@ -647,6 +766,85 @@ pub(crate) mod tests {
         assert_eq!(auto_trim_db(&t), -9.0);
         t.lufs = None;
         assert_eq!(auto_trim_db(&t), 0.0);            // unknown loudness: no correction
+    }
+
+    fn pool(n: usize, nbars: i64, exits: &[i64]) -> Vec<TrackModel> {
+        let segs = [(0, 16, "intro"), (16, nbars - 16, "core"), (nbars - 16, nbars, "outro")];
+        let mut cues: Vec<(i64, &str, f64)> = vec![(0, "entry", 0.9)];
+        cues.extend(exits.iter().map(|&x| (x, "exit", 0.9)));
+        (0..n).map(|i| synth(&format!("T{i:02}"), nbars, &segs, &cues)).collect()
+    }
+
+    #[test]
+    fn short_set_closes_with_a_fade_on_a_phrase() {
+        // 128-bar tracks (256 s). Two tracks that play out need at least 96 + 256 = 352 s, so a 5-minute
+        // set only exists if the last track may fade early.
+        let m = pool(5, 128, &[48, 96]);
+        let mut brief = counterexample().1;
+        brief.start = None; brief.end = None; brief.beam_width = 8; brief.alternatives = 1;
+        brief.duration_s = 300.0; brief.tolerance_s = 20.0;
+        assert!(plan(&m, &brief).unwrap().candidates.is_empty(), "playing out cannot fit 5 minutes");
+        brief.fade_end = true;
+        let r = plan(&m, &brief).unwrap();
+        assert_eq!(r.status, "estimated", "{:?}", r.diagnostics);
+        let c = &r.candidates[0];
+        let Ending::FadeOut { bar, bars } = c.ending else { panic!("expected a fade ending, got {:?}", c.ending) };
+        assert_eq!((bar - 16).rem_euclid(8), 0, "fade starts on an 8-bar phrase of the section");
+        assert_eq!(bars, 16);
+        assert!((c.duration_s - 300.0).abs() <= 20.0, "duration {}", c.duration_s);
+        assert!(c.issues.is_empty(), "{:?}", c.issues);
+        let last = c.schedule.segments.last().unwrap();
+        assert_eq!(last.out_end, c.schedule.total_frames);
+        let end: Vec<_> = c.schedule.automation.iter().filter(|a| a.owner == "end").collect();
+        assert!(end.first().unwrap().value > 0.99 && end.last().unwrap().value.abs() < 1e-9 && end.last().unwrap().frame == c.schedule.total_frames);
+        assert!(end.iter().all(|a| a.target == last.deck && a.control == Control::Fader));
+        // a brief whose natural end fits keeps playing out (default beam: a width of 8 prunes every
+        // core-exit route at depth one, leaving only routes that need a fade)
+        brief.duration_s = 352.0; brief.tolerance_s = 10.0; brief.beam_width = 24;
+        assert_eq!(plan(&m, &brief).unwrap().candidates[0].ending, Ending::PlayOut);
+    }
+
+    #[test]
+    fn alternatives_are_different_sets_not_retimings() {
+        // 64-bar tracks: three play 96 + 96 + 128 = 320 s
+        let mut brief = counterexample().1;
+        brief.start = None; brief.end = None; brief.beam_width = 24; brief.alternatives = 3;
+        brief.duration_s = 320.0; brief.tolerance_s = 15.0;
+        let ids = |c: &Candidate| c.steps.iter().map(|s| s.asset_id.clone()).collect::<Vec<_>>();
+        let big = plan(&pool(12, 64, &[48]), &brief).unwrap();
+        assert_eq!(big.candidates.len(), 3);
+        for (i, a) in big.candidates.iter().enumerate() {
+            for b in &big.candidates[i + 1..] {
+                let shared = ids(a).iter().filter(|x| ids(b).contains(x)).count();
+                assert!(shared * 3 <= ids(a).len().min(ids(b).len()) * 2, "options share too many tracks: {:?} / {:?}", ids(a), ids(b));
+            }
+        }
+        assert_eq!(big.candidates[0].shared_with_first, 0.0);
+        assert!(big.candidates[1].shared_with_first <= 2.0 / 3.0 + 1e-9);
+        assert!(!big.diagnostics.iter().any(|d| d.contains("clearly different")));
+        // a pool of exactly three tracks has one set; the other options are its other orders, and it says so
+        let small = plan(&pool(3, 64, &[48]), &brief).unwrap();
+        assert_eq!(small.candidates.len(), 3);
+        assert!(small.diagnostics.iter().any(|d| d.contains("only 1 clearly different")), "{:?}", small.diagnostics);
+        assert_eq!(small.candidates[1].shared_with_first, 1.0);
+        let orders: std::collections::HashSet<Vec<String>> = small.candidates.iter().map(ids).collect();
+        assert_eq!(orders.len(), 3, "never the same order twice");
+    }
+
+    #[test]
+    fn pace_target_steers_play_length() {
+        // identical transitions everywhere, so only the pace term separates early and late exits
+        let m = pool(14, 128, &[40, 64, 96]);
+        let mut brief = counterexample().1;
+        brief.start = None; brief.end = None; brief.beam_width = 24; brief.alternatives = 1; brief.fade_end = true;
+        brief.duration_s = 900.0; brief.tolerance_s = 40.0;
+        brief.target_play_bars = Some(48);
+        let quick = plan(&m, &brief).unwrap().candidates.remove(0);
+        brief.target_play_bars = Some(104);
+        let long = plan(&m, &brief).unwrap().candidates.remove(0);
+        assert!(quick.steps.len() > long.steps.len(), "quick {} tracks, long {}", quick.steps.len(), long.steps.len());
+        assert!(quick.mean_play_bars < long.mean_play_bars, "{} vs {}", quick.mean_play_bars, long.mean_play_bars);
+        assert!(quick.issues.is_empty() && long.issues.is_empty());
     }
 
     #[test]

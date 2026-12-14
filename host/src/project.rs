@@ -203,6 +203,10 @@ pub fn cue_sheet(s: &Snapshot) -> String {
         let how = p.junction.map(|j| format!("{:?} over {} bars (exit bar {}, entry bar {})", j.recipe, j.overlap_bars, j.exit_bar + 1, j.entry_bar + 1)).unwrap_or_else(|| "start".into());
         o.push_str(&format!("{:>2}. {}  {}  [{:+.1}%]  {}\n", i + 1, ts(p.start_s), p.title, (p.rate - 1.0) * 100.0, how));
     }
+    // fade-out ending (planner Ending::FadeOut): automation owned by "end"
+    if let Some(f0) = s.schedule.automation.iter().filter(|a| a.owner == "end").map(|a| a.frame).min() {
+        o.push_str(&format!("    {}  fade out to the end of the set\n", ts(f0 as f64 / s.project_rate_hz.max(1) as f64)));
+    }
     if !s.layers.is_empty() {
         o.push_str("\nLayers (extra decks):\n");
         for l in &s.layers {

@@ -87,7 +87,7 @@ fn set_maker_end_to_end() {
     let brief = planner::Brief {
         duration_s: 540.0, tolerance_s: 45.0, pool: None, start: Some(a.id.clone()), end: Some(by("Epsilon").id.clone()), exclude: vec![],
         master_bpm: None, max_rate_change: 0.06, recipes: None, energy_corridor: planner::journey_preset("warm_up"), seed: 42,
-        beam_width: 24, alternatives: 3, min_play_bars: 32, time_budget_ms: 8000, project_rate: 48000, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8,
+        beam_width: 24, alternatives: 3, min_play_bars: 32, time_budget_ms: 8000, project_rate: 48000, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8, target_play_bars: None, fade_end: true,
     };
     let t = std::time::Instant::now();
     let r = planner::plan(&models, &brief).unwrap();
@@ -158,6 +158,33 @@ fn set_maker_end_to_end() {
     for (k, w) in data.chunks(win * 2).enumerate() { let e = w.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / w.len() as f64; let db = 10.0 * (e + 1e-20).log10(); if db < -45.0 { eprintln!("quiet window at {:.1}s: {db:.1} dB (len {})", k as f64 * 0.5, w.len() / 2); } worst = worst.min(db); }
     eprintln!("quietest 0.5 s window {worst:.1} dB");
     assert!(worst > -45.0, "unexpected gap in rendered set");
+
+    // short quick mix (2.5 min, ~40 bars per track): fixture tracks play ~3 min each, so the set can only
+    // fit by closing with a fade on a phrase boundary of the last track; it must render cleanly and end silent
+    let mut qb = brief.clone();
+    qb.start = None; qb.end = None; qb.energy_corridor = vec![]; qb.duration_s = 150.0; qb.tolerance_s = 15.0;
+    qb.target_play_bars = Some(40); qb.alternatives = 2;
+    let rq = planner::plan(&models, &qb).unwrap();
+    assert_eq!(rq.status, "estimated", "{:?}", rq.diagnostics);
+    let cq = &rq.candidates[0];
+    eprintln!("quick mix: {} tracks {:.1}s ending {:?} mean play {:.1} bars", cq.steps.len(), cq.duration_s, cq.ending, cq.mean_play_bars);
+    assert!(cq.issues.is_empty(), "{:?}", cq.issues);
+    assert!((cq.duration_s - 150.0).abs() <= 15.0);
+    let planner::Ending::FadeOut { bars, .. } = cq.ending else { panic!("expected a fade ending: {:?}", cq.ending) };
+    let qsnap = { let d = db.lock().unwrap(); let (qp, _) = project::create(&d, "Quick", 48000).unwrap(); let (_, base) = project::head(&d, &qp).unwrap();
+                  project::snapshot_from_candidate(&base, cq, &models, &qb) };
+    let qwav = dir.join("quick.wav");
+    let rq = project::render_wav(&db, &qsnap, &models, &qwav, &|_| {}, &|| false).unwrap();
+    assert_eq!(rq.status, "full_render_verified", "{:?}", rq.issues);
+    assert_eq!(rq.frames as i64, qsnap.duration_frames);
+    let qpcm = submotif_host::engine::Pcm::decode(qwav.to_str().unwrap(), 0.0).unwrap();
+    let rms_db = |a: usize, b: usize| { let w = &qpcm.data()[a * 2..b * 2]; 10.0 * (w.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / w.len() as f64 + 1e-20).log10() };
+    let n = qpcm.frames() as usize;
+    let fade_len = (bars as f64 * 4.0 * 60.0 / cq.master_bpm * 48000.0) as usize;
+    let before = rms_db(n - fade_len - 48000, n - fade_len);
+    let tail = rms_db(n - 2400, n);
+    eprintln!("quick mix fade: {before:.1} dB before the fade, {tail:.1} dB in the last 50 ms");
+    assert!(before > -30.0 && tail < before - 30.0, "the set ends with an audible fade to silence");
 
     // portable project: lock the opening, export, import into another library, render identically
     let (pid_rev, mut locked) = { let d = db.lock().unwrap(); project::head(&d, &pid).unwrap() };
