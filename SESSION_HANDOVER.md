@@ -88,3 +88,15 @@ desktop `cargo check` and `tsc --noEmit` clean. App UI smoke (release build, Xvf
 and runner; the app path must be absolute). New UI steps: unlock all → lock a middle track → regenerate →
 proposal marks it 🔒 → accept (lock follows the track) → undo ×3 back to the same revision. Not run: 2 h soak; planner latency with many locked runs on long
 real libraries.
+
+### 14 Dec 2026 — Set screen redesign
+Set screen rebuilt within DESIGN_SYSTEM.md (same palette, system fonts, no gradients/glow). New
+`components/SetMap.tsx` replaces `Timeline.tsx` + `DevelopmentChart.tsx`: one time-aligned view, tension
+and novelty drawn over the tracks as they play, deck lanes with pinned labels, fits the window (zoom +/−/Fit,
+keys + − 0). Header shows tracks/length/tempo/locked/status/revision as a stat line; exports grouped; brief
+is a form grid with a one-line summary when collapsed; proposals compared side by side with a miniature of
+each set; running order with lock markers; the inspector shows "About this set" (brief, transition quality,
+render state) when nothing is selected, and layer details when a layer clip is selected. All previous
+information kept. Verified: tsc, vite build, release build, app smoke 48/48 (selectors unchanged),
+screenshots reviewed at 1600×1000. Not verified: narrow windows below ~860 px beyond the CSS breakpoints,
+macOS/Windows WebViews.
