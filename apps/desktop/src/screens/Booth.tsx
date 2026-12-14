@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, errText, TransportCmd } from "../api";
+import { UnitBoundary } from "../components/UnitBoundary";
 import { useApp, useTelemetry } from "../ctx";
 import { HwDefs } from "../components/hardware/Hw";
 import { PlayerFace } from "../components/hardware/PlayerFace";
@@ -110,9 +111,9 @@ export default function Booth() {
     if (m === "sm-r4" || m === "lic-model1" || m === "lic-mp2015") for (let c = 0; c < 4; c++) set("xf_assign", c, 0);  // no crossfader on a rotary mixer
     setMixerModel(m); localStorage.setItem("booth.mixer", m);
   };
-  const mixer = mixerModel.startsWith("lic-") && LicMixer ? <Suspense fallback={null}><LicMixer model={mixerModel} n={nDecks} v={v} set={set} t={t} profile={profile} /></Suspense>
+  const mixer = mixerModel.startsWith("lic-") && LicMixer ? <UnitBoundary name={mixerModel}><Suspense fallback={null}><LicMixer model={mixerModel} n={nDecks} v={v} set={set} t={t} profile={profile} /></Suspense></UnitBoundary>
     : <MixerFace model={(MIXERS.some((m) => m.id === mixerModel) ? mixerModel : "sm-a4") as MixerModel} n={nDecks} v={v} set={set} t={t} profile={profile} profiles={info?.eq_profiles ?? []} deckColors={colors} />;
-  const deck = (i: number, compact?: boolean) => playerModel.startsWith("lic-") && LicPlayer ? <Suspense fallback={null}><LicPlayer model={playerModel} n={i} d={decks[i]} tr={tr} color={colors[i]} decks={decks} /></Suspense>
+  const deck = (i: number, compact?: boolean) => playerModel.startsWith("lic-") && LicPlayer ? <UnitBoundary name={playerModel}><Suspense fallback={null}><LicPlayer model={playerModel} n={i} d={decks[i]} tr={tr} color={colors[i]} decks={decks} /></Suspense></UnitBoundary>
     : playerModel === "sm-tt" ? <TurntableFace n={i} d={decks[i]} tr={tr} color={colors[i]} compact={compact} />
     : <PlayerFace n={i} d={decks[i]} tr={tr} color={colors[i]} compact={compact} />;
   // Each unit keeps its natural proportions; the whole rig scales to the window like a photo of a real booth
@@ -165,7 +166,7 @@ export default function Booth() {
       <div ref={wrapRef} className="hw-rig-wrap">
         {ctrl && LicController ? (
           <div ref={rigRef} className="hw-rig two" style={{ zoom: rigZoom } as React.CSSProperties}>
-            <Suspense fallback={null}><LicController model={ctrl.id} n={nDecks} v={v} set={set} t={t} profile={profile} decks={decks} tr={tr} colors={colors} /></Suspense>
+            <UnitBoundary name={ctrl.id}><Suspense fallback={null}><LicController model={ctrl.id} n={nDecks} v={v} set={set} t={t} profile={profile} decks={decks} tr={tr} colors={colors} /></Suspense></UnitBoundary>
           </div>
         ) : nDecks === 2 ? (
           <div ref={rigRef} className="hw-rig two" style={{ zoom: rigZoom } as React.CSSProperties}>{deck(0)}{mixer}{deck(1)}</div>
