@@ -1,5 +1,5 @@
 # Session handover — 14 Dec 2026
-Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
+Branch `claude/beat-fx-types-32-plus-0pbw02` (the branch named in the task, `claude/serene-wright-27agbu`, exists neither locally nor on the remote, so the session worked on the branch it was configured for). Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
 no Windows host (Wine broken here).
 
 ## 14 Dec 2026 — licensed units
@@ -19,9 +19,38 @@ no Windows host (Wine broken here).
 - ADR-067: two beat FX units (target 0/1 on every beat FX control), TIMEWARP, ENIGMA JET, STRETCH, BIT CRUSH,
   REV ROLL, BEAT BREAK, HELIX speed, HELIX OUT/FILL OUT per the REV7 manual, active-loop flag in the library
   (migration 5). Real app: 344/349 (0 fail), new-feature checks 10/10.
-- Not verified: behaviour against physical units; listening; hardware MIDI. Still missing: X1850 Scratch and PUMPER,
-  ONE-SHOT SPIN/BRAKE, KILL, FADER PITCH, FADER SYNTH scale, HP/LP FILTER fine fluctuation, MOBIUS falling, more than
-  two effects at once (SEVENTY Multi FX, Serato multi mode), factory BEATBREAK patterns (not published).
+- **ADR-068 (this session's last list):** Beat FX types 32–42 (kBeatTypes 43: SCRATCH, PUMPER, ONE-SHOT SPIN/BRAKE, KILL, FADER PITCH,
+  RESO GATE, PITCH VERB, DISTORTION, DUCK DOWN, BACK SPIN fade-out), FADER SYNTH with scale + base level, cyclic BACK SPIN / VINYL BRAKE,
+  falling MOBIUS, HP/LP fine fluctuation, truly infinite ECHO HOLD, wet LPF, **eight chainable FX units** with their own tempo, colour FX 9
+  TIME GATER, telemetry ABI 4 (`mix_peak`, `cue_bus_peak`); all 38 units re-wired (BEAT BREAK lists/editors only with published patterns,
+  ACTIVE LOOP markers only where a manual describes one, NA entries reviewed). Details: DECISIONS/ADR-068.md.
+
+### Works (verified here)
+- `engine_tests` 43/43; `cd host && cargo test -q --release` (see the command output recorded in ADR-068's Verification table); `tsc` 0 errors.
+- Real app (licensed build, Xvfb + tauri-driver): `smoke.py` 46/46; `licensed_controls.py` 344/349 (5 n/a), 0 failed; `licensed_newfeatures.py` 10/10;
+  `licensed_newfeatures_adr068.py` 218/218 (after fixing 3 real defects found by the first run, 205/218); full sweep 2972 controls, 553 re-tested,
+  0 without effect (VALIDATION/RESULTS/skins/realapp_sweep.md).
+- Plain build contains no skins; SBOM guard PASS.
+
+### Implemented, not fully verified
+- The sound of every new effect (only synthetic-signal checks in `engine_tests`), TIME GATER (S4 manual has no description; modelled on the
+  published Traktor Gater wording), the note sets of the JAPANESE / CHINESE / HAWAIIAN / RYUKYU scales (manuals give names only),
+  RESO GATE / PITCH VERB / DISTORTION character, SCRATCH / PUMPER (X1850 PRIME guide), 8-unit chains on real music, DJM-S7 (follows the S11) and DDJ-FLX10
+  (follows REV7/FLX10 data) behaviour, SC6000 loop shading geometry (our design, labelled), CDJ-2000NXS2 active-loop marker (inferred from the XZ manual),
+  Super Fast Search ×3 factor (not in the manual, labelled).
+
+### Still missing (and why)
+- **Factory BEAT BREAK patterns**: not published. X1850 prints 3 examples (used as presets); PRIME 4+/GO+ prints 3 of 10 patterns (those 3 only);
+  SEVENTY-TWO prints none (16 user patterns at the neutral 0x1111, only 11–16 persist, as the guide says). The "4 main beats always sound" rule is not forced by the engine.
+- **ACTIVE LOOP marker** on CDJ-3000 / 3000X / RX3 / OPUS-QUAD: their manuals describe the function, not the look → none drawn.
+- **Manuals not obtained**: DJM-S7 (French edition only), DDJ-FLX10.
+- **Needs from engine/host (controls stay disabled with a reason)**: previewing a library track on the cue bus (Touch Cue / CUE(LINK)); `beat_fx_fine` for types
+  6/7/8/9 (V10 / A9 X-PAD); A9 limiter thresholds; more than 4 channels; per-channel L/R and pre-EQ peak telemetry; a grid-RESET command for the CdjUnit;
+  a gated-reverb type for the PX5 ATTACK GATE (reverb approximation); second cue/phones system; headphone pan and a summed CUE+MIX; 11 PRIME effects with no engine
+  equivalent (Swell Verb, Recycler, …) and PRIME Touch FX / Fader Echo.
+- **Hardware / external, unchanged**: microphones, line/phono inputs, USB/SD export, power, MIDI out, Serato software FX and sampler, licences for the replica skins, listening
+  studies, behaviour against the physical units.
+- FLX4 (FX units 1–4) and FLX10 pad FX (unit 1) share units if both skins were mounted together.
 
 ## State
 Phases 00–09 done earlier (qualified local Linux beta, ADR-044…050). Phase 10 (owner instruction of
