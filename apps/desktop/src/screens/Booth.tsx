@@ -66,6 +66,8 @@ export default function Booth() {
     return t?.controls?.[k] ?? loc?.v ?? def;
   };
   const set = useCallback((id: string, target: number, value: number) => {
+    // trim/gain knobs drawn from −24 dB: the bottom stop is off (−∞), like the real units' TRIM
+    if (id === "trim" && value <= -23.95) value = -80;
     setVals((s) => ({ ...s, [`${id}:${target}`]: { v: value, at: Date.now() } }));
     api.setControl(id, target, value).catch((e) => notify(errText(e), "err"));
   }, [notify]);
