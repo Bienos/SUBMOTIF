@@ -450,7 +450,7 @@ export function Mp2015Unit({ n, v, set, t, profile }: MixerProps) {
             on={(p) => { S.eq[i] = Math.abs(p - 0.5) < 0.012 ? 0 : EQ.v(p) <= KILL ? floor(b) : Math.max(b.min, Math.min(b.max, EQ.v(p))); forSubs(); bump(); }} />
         ))}
         {(() => { const pk = subs.reduce((a, c) => Math.max(a, (t?.decks?.[c]?.peak ?? 0) * MEM.ch[c].mix), 0);
-          return <Meter x={SX + 17.8} y={150.7} step={5.08} peak={pk} hold={hold("sub", pk)} label="Submix level" />; })()}
+          return <Meter x={SX + 17.8} y={150.7} step={5.08} peak={pk} hold={hold("sub", pk)} label="Submix meter" />; })()}
         <K x={257.4} y={243.3} fr={5.6} aria="Filter resonance" p={res} def={0.3} fmt={pct} note="all five sweep filters" on={setRes} />
         <Toggle3 x={222.8} y={249.6} lx={216.1} pos={S.fMode} aria="Submix filter type"
           onPick={(k) => { if (k !== S.fMode) { S.fMode = k; S.fPos = k === 0 ? 0 : k === 2 ? 1 : 0.5; const [mk, hz] = subFilter(S); set("filter_mode", 0, mk); if (mk) set("filter_cutoff", 0, hz); bump(); } }} />
