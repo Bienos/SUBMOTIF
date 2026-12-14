@@ -73,6 +73,12 @@ pub const PREFERENCE_BONUS: f64 = 0.03;
 /// Large enough that an explicit pace beats the structure family's preference for outro exits (mixing out of
 /// a core section costs ≈0.10 there); a 1.33× deviation costs 0.07, a 2.5× deviation 0.23.
 pub const PACE_WEIGHT: f64 = 0.25;
+/// Repeating the previous junction's recipe and overlap length (a set-level predictability cost: listeners notice
+/// repeated rule-based transitions, TIME 2025 survey; R44 §4). Doubled for a third identical transition in a row.
+pub const REPEAT_PENALTY: f64 = 0.04;
+/// Diversity pass: ranking cost per share of tracks reused from options already chosen (beam ranking only,
+/// never part of a candidate's reported score).
+pub const REUSE_WEIGHT: f64 = 0.15;
 /// Alternatives must differ in at least a third of their tracks (of the shorter option).
 pub const MIN_ALTERNATIVE_DISTANCE: f64 = 1.0 / 3.0;
 /// Fade-out endings: bars tried (longest first) and the cost against a natural ending.
@@ -190,6 +196,8 @@ struct St {
     /// fade-out ending (bar, bars) on the last track; None = it plays out
     close: Option<(i64, u32)>,
     end_pen: f64,
+    /// tracks also used by an option already chosen (only counted in diversity passes)
+    reuse: f64,
 }
 
 struct Ctx<'a> {
@@ -223,8 +231,18 @@ impl Ctx<'_> {
     }
     /// Output seconds between two source frames of track i.
     fn dur(&self, i: usize, a: f64, b: f64) -> f64 { (b - a) / self.rate(i) / self.m[i].sample_rate }
+    /// Sustained level of a passage on the pool's 0..1 scale: the median bar level, so a breakdown inside a track
+    /// (a planned dip) does not read as a lower-energy part of the set. The mean of dB values let one 16-bar
+    /// breakdown pull a 96-bar passage down by ≈2 dB, which made the journey term favour short plays (R44 §2).
     fn energy01(&self, i: usize, a: i64, b: i64) -> Option<f64> {
-        TrackModel::bar_mean(&self.m[i].bars.rms_db, a, b).map(|e| ((e - self.emin) / self.erange).clamp(0.0, 1.0))
+        let v = &self.m[i].bars.rms_db;
+        let (a, b) = (a.max(0) as usize, (b.max(0) as usize).min(v.len()));
+        if a >= b { return None; }
+        let mut x: Vec<f64> = v[a..b].iter().copied().filter(|e| e.is_finite()).collect();
+        if x.is_empty() { return None; }
+        x.sort_by(|p, q| p.partial_cmp(q).unwrap());
+        let e = if x.len() % 2 == 1 { x[x.len() / 2] } else { 0.5 * (x[x.len() / 2 - 1] + x[x.len() / 2]) };
+        Some(((e - self.emin) / self.erange).clamp(0.0, 1.0))
     }
     fn journey(&self, i: usize, a: i64, b: i64, t0: f64, t1: f64) -> f64 {
         let Some(e) = self.energy01(i, a, b) else { return 0.0 };
@@ -316,6 +334,9 @@ fn q(s: &St) -> f64 {
     tm - 0.15 * s.worst - (if s.jn > 0.0 { s.jpen / s.jn } else { 0.0 }) + s.pref / s.steps.len() as f64 - s.end_pen
 }
 
+/// Beam ranking: the set score minus the diversity-pass reuse cost (0 in the first pass).
+fn rank(s: &St) -> f64 { q(s) - REUSE_WEIGHT * s.reuse / s.steps.len() as f64 }
+
 /// Share of the shorter sequence's tracks that the other one does not contain (0 = same tracks, 1 = disjoint).
 fn track_distance(a: &St, b: &St) -> f64 {
     let inter = a.steps.iter().filter(|x| b.steps.iter().any(|y| y.0 == x.0)).count() as f64;
@@ -390,7 +411,7 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
         used[s] = true;
         let entry = prefix.first().map(|p| p.1).unwrap_or_else(|| transitions::entry_bars(&models[s], 16).first().copied().unwrap_or(0));
         let fav0 = if brief.favourites.contains(&models[s].id) { PREFERENCE_BONUS } else { 0.0 };
-        let mut st = St { steps: vec![(s, entry, None)], last_start: 0.0, used, tsum: 0.0, worst: 0.0, jpen: 0.0, jn: 0.0, pref: fav0, used_cap: cx.cap[s], close: None, end_pen: 0.0 };
+        let mut st = St { steps: vec![(s, entry, None)], last_start: 0.0, used, tsum: 0.0, worst: 0.0, jpen: 0.0, jn: 0.0, pref: fav0, used_cap: cx.cap[s], close: None, end_pen: 0.0, reuse: 0.0 };
         // replay locked prefix transitions exactly
         let mut ok = true;
         for p in prefix.iter().skip(1) {
@@ -408,13 +429,75 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
         if !ok { return Err(HostError::invalid("locked prefix incomplete")); }
         beam.push(st);
     }
+    let space = Space { pool: &pool, end, lo, hi, t_start };
+    let none = vec![false; models.len()];
+    let (mut complete, mut expanded, timed_out) = search(&mut cx, &space, beam.clone(), &none);
+    if timed_out { diag.push("time budget reached; returning best complete plans found".into()); }
+    complete.sort_by(|a, b| q(b).partial_cmp(&q(a)).unwrap());
+    // Alternatives are different sets, not re-timings of one: each must differ from every option already
+    // chosen in at least a third of its tracks. Only when the pool cannot supply that (small crates) do
+    // other orders of largely the same tracks fill the remaining places — never the same order twice.
+    let want = brief.alternatives.max(1);
+    let seq = |s: &St| -> Vec<usize> { s.steps.iter().map(|x| x.0).collect() };
+    let mut chosen: Vec<usize> = Vec::new();
+    for i in 0..complete.len() {
+        if chosen.len() >= want { break; }
+        if chosen.iter().all(|&o| track_distance(&complete[i], &complete[o]) >= MIN_ALTERNATIVE_DISTANCE - 1e-9) { chosen.push(i); }
+    }
+    // the beam tends to converge on one route: when that leaves fewer clearly different options than asked,
+    // search again with a ranking cost on the tracks of the options already chosen (anchors excepted)
+    let anchors: Vec<usize> = [start, end].into_iter().flatten().chain(prefix.iter().filter_map(|p| idx(&p.0))).collect();
+    let mut passes = 0;
+    while chosen.len() < want && !chosen.is_empty() && passes < want - 1 && t_start.elapsed().as_millis() < brief.time_budget_ms as u128 {
+        passes += 1;
+        let mut reuse = vec![false; models.len()];
+        for &o in &chosen { for x in &complete[o].steps { if !anchors.contains(&x.0) { reuse[x.0] = true; } } }
+        let init: Vec<St> = beam.iter().cloned().map(|mut st| { if reuse[st.steps[0].0] { st.reuse = 1.0; } st }).collect();
+        let (mut more, e, _) = search(&mut cx, &space, init, &reuse);
+        expanded += e;
+        more.sort_by(|a, b| rank(b).partial_cmp(&rank(a)).unwrap());
+        let Some(pick) = more.into_iter().find(|c| chosen.iter().all(|&o| track_distance(c, &complete[o]) >= MIN_ALTERNATIVE_DISTANCE - 1e-9)) else { break };
+        complete.push(pick);
+        chosen.push(complete.len() - 1);
+    }
+    let clearly_different = chosen.len();
+    for i in 0..complete.len() {
+        if chosen.len() >= want { break; }
+        if chosen.contains(&i) { continue; }
+        let si = seq(&complete[i]);
+        if chosen.iter().all(|&o| seq(&complete[o]) != si) { chosen.push(i); }
+    }
+    if clearly_different < chosen.len() {
+        diag.push(format!("only {clearly_different} clearly different set(s) fit this brief; option(s) {}–{} reuse most of the same tracks in another order (more tempo-reachable tracks, a wider tempo range or a longer time budget give more variety)", clearly_different + 1, chosen.len()));
+    }
+    let mut candidates = Vec::new();
+    for (k, &i) in chosen.iter().enumerate() {
+        let mut c = build_candidate(&cx, &complete[i], k, brief)?;
+        if k > 0 {
+            let first = &complete[chosen[0]];
+            c.shared_with_first = complete[i].steps.iter().filter(|x| first.steps.iter().any(|y| y.0 == x.0)).count() as f64 / complete[i].steps.len() as f64;
+        }
+        candidates.push(c);
+    }
+    let status = if !candidates.is_empty() { "estimated" } else { "no_solution_within_budget" };
+    if candidates.is_empty() { diag.push("no sequence met duration/anchor/tempo constraints; widen tolerance, tempo range or pool".into()); }
+    Ok(PlanResult { status, candidates, expanded_states: expanded, elapsed_ms: t_start.elapsed().as_millis(), planner: PLANNER_VERSION, diagnostics: diag })
+}
+
+/// The search space shared by every pass of one plan.
+struct Space<'a> { pool: &'a [usize], end: Option<usize>, lo: f64, hi: f64, t_start: Instant }
+
+/// One beam search from `init`; tracks flagged in `reuse` cost ranking (diversity passes). Returns the complete
+/// states found, the number of expansions and whether the time budget ran out.
+fn search(cx: &mut Ctx, sp: &Space, mut beam: Vec<St>, reuse: &[bool]) -> (Vec<St>, usize, bool) {
+    let (brief, models, pool, end, lo, hi) = (cx.brief, cx.m, sp.pool, sp.end, sp.lo, sp.hi);
     let mut complete: Vec<St> = Vec::new();
     let mut expanded = 0usize;
     let mut timed_out = false;
     while !beam.is_empty() {
         let mut next: Vec<St> = Vec::new();
         for s in &beam {
-            if t_start.elapsed().as_millis() as u64 > brief.time_budget_ms { timed_out = true; break; }
+            if sp.t_start.elapsed().as_millis() as u64 > brief.time_budget_ms { timed_out = true; break; }
             let (l, le, ref jin) = *s.steps.last().unwrap();
             let lt = &models[l];
             let in_n = jin.as_ref().map(|j| j.0.overlap_bars as i64).unwrap_or(0);
@@ -440,7 +523,7 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
             }
             if end == Some(l) { continue; }
             let exit_min = le + brief.min_play_bars.max(in_n + 4);
-            for &c in &pool {
+            for &c in pool {
                 if s.used[c] { continue; }
                 let is_end = end == Some(c);
                 for (j, est) in cx.junctions(l, le, exit_min, c) {
@@ -455,12 +538,16 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
                     let mut n = s.clone();
                     n.used[c] = true;
                     n.used_cap += cx.cap[c];
+                    if reuse[c] { n.reuse += 1.0; }
                     n.tsum += est.score;
                     n.worst = n.worst.max(est.worst);
                     if brief.favourites.contains(&models[c].id) { n.pref += PREFERENCE_BONUS; }
                     if brief.preferred_recipes.contains(&j.recipe) { n.pref += PREFERENCE_BONUS; }
+                    // predictability: the same recipe and overlap as the previous junction (and the one before)
+                    let same = |x: Option<&(Junction, Estimate)>| x.is_some_and(|(p, _)| p.recipe == j.recipe && p.overlap_bars == j.overlap_bars);
+                    let rep = if same(jin.as_ref()) { REPEAT_PENALTY * if s.steps.len() >= 2 && same(s.steps[s.steps.len() - 2].2.as_ref()) { 2.0 } else { 1.0 } } else { 0.0 };
                     n.jpen += cx.journey(l, le, j.exit_bar + j.overlap_bars as i64, s.last_start, t_exit) + cx.development_penalty(&s.steps, c)
-                        + cx.pace_penalty(j.exit_bar + j.overlap_bars as i64 / 2 - le);
+                        + cx.pace_penalty(j.exit_bar + j.overlap_bars as i64 / 2 - le) + rep;
                     n.jn += 1.0;
                     n.steps.push((c, j.entry_bar, Some((j, est))));
                     n.last_start = t_exit;
@@ -468,10 +555,10 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
                 }
             }
         }
-        if timed_out { diag.push("time budget reached; returning best complete plans found".into()); break; }
+        if timed_out { break; }
         // rank, then diversify: at most two states per (last track, entry bar)
         next.sort_by(|a, b| {
-            let (qa, qb) = (q(a) + jitter(brief.seed, a.steps.last().unwrap().0), q(b) + jitter(brief.seed, b.steps.last().unwrap().0));
+            let (qa, qb) = (rank(a) + jitter(brief.seed, a.steps.last().unwrap().0), rank(b) + jitter(brief.seed, b.steps.last().unwrap().0));
             qb.partial_cmp(&qa).unwrap()
         });
         // diversity: at most two states per (last track, entry bar, elapsed time) — time must be part of
@@ -490,39 +577,7 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
         }
         beam = next;
     }
-    complete.sort_by(|a, b| q(b).partial_cmp(&q(a)).unwrap());
-    // Alternatives are different sets, not re-timings of one: each must differ from every option already
-    // chosen in at least a third of its tracks. Only when the pool cannot supply that (small crates) do
-    // other orders of largely the same tracks fill the remaining places — never the same order twice.
-    let want = brief.alternatives.max(1);
-    let seq = |s: &St| -> Vec<usize> { s.steps.iter().map(|x| x.0).collect() };
-    let mut chosen: Vec<usize> = Vec::new();
-    for i in 0..complete.len() {
-        if chosen.len() >= want { break; }
-        if chosen.iter().all(|&o| track_distance(&complete[i], &complete[o]) >= MIN_ALTERNATIVE_DISTANCE - 1e-9) { chosen.push(i); }
-    }
-    let clearly_different = chosen.len();
-    for i in 0..complete.len() {
-        if chosen.len() >= want { break; }
-        if chosen.contains(&i) { continue; }
-        let si = seq(&complete[i]);
-        if chosen.iter().all(|&o| seq(&complete[o]) != si) { chosen.push(i); }
-    }
-    if clearly_different < chosen.len() {
-        diag.push(format!("only {clearly_different} clearly different set(s) fit this brief; option(s) {}–{} reuse most of the same tracks in another order (a larger pool gives more variety)", clearly_different + 1, chosen.len()));
-    }
-    let mut candidates = Vec::new();
-    for (k, &i) in chosen.iter().enumerate() {
-        let mut c = build_candidate(&cx, &complete[i], k, brief)?;
-        if k > 0 {
-            let first = &complete[chosen[0]];
-            c.shared_with_first = complete[i].steps.iter().filter(|x| first.steps.iter().any(|y| y.0 == x.0)).count() as f64 / complete[i].steps.len() as f64;
-        }
-        candidates.push(c);
-    }
-    let status = if !candidates.is_empty() { "estimated" } else { "no_solution_within_budget" };
-    if candidates.is_empty() { diag.push("no sequence met duration/anchor/tempo constraints; widen tolerance, tempo range or pool".into()); }
-    Ok(PlanResult { status, candidates, expanded_states: expanded, elapsed_ms: t_start.elapsed().as_millis(), planner: PLANNER_VERSION, diagnostics: diag })
+    (complete, expanded, timed_out)
 }
 
 fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidate> {
@@ -822,6 +877,12 @@ pub(crate) mod tests {
         assert_eq!(big.candidates[0].shared_with_first, 0.0);
         assert!(big.candidates[1].shared_with_first <= 2.0 / 3.0 + 1e-9);
         assert!(!big.diagnostics.iter().any(|d| d.contains("clearly different")));
+        // a narrow beam converges on one route; the diversity passes still find clearly different sets
+        let mut narrow = brief.clone(); narrow.beam_width = 2;
+        let nr = plan(&pool(12, 64, &[48]), &narrow).unwrap();
+        assert_eq!(nr.candidates.len(), 3);
+        assert!(nr.candidates.iter().skip(1).all(|c| c.shared_with_first <= 2.0 / 3.0 + 1e-9), "{:?}", nr.candidates.iter().map(ids).collect::<Vec<_>>());
+        assert!(!nr.diagnostics.iter().any(|d| d.contains("clearly different")), "{:?}", nr.diagnostics);
         // a pool of exactly three tracks has one set; the other options are its other orders, and it says so
         let small = plan(&pool(3, 64, &[48]), &brief).unwrap();
         assert_eq!(small.candidates.len(), 3);
@@ -845,6 +906,20 @@ pub(crate) mod tests {
         assert!(quick.steps.len() > long.steps.len(), "quick {} tracks, long {}", quick.steps.len(), long.steps.len());
         assert!(quick.mean_play_bars < long.mean_play_bars, "{} vs {}", quick.mean_play_bars, long.mean_play_bars);
         assert!(quick.issues.is_empty() && long.issues.is_empty());
+    }
+
+    #[test]
+    fn repeated_transition_is_discouraged() {
+        // identical tracks: without the repetition cost every junction would be the same best recipe and length
+        let m = pool(8, 128, &[40, 64, 96]);
+        let mut brief = counterexample().1;
+        brief.start = None; brief.end = None; brief.beam_width = 24; brief.alternatives = 1; brief.fade_end = true;
+        brief.recipes = Some(vec![Recipe::BassSwap, Recipe::Blend]); brief.duration_s = 900.0; brief.tolerance_s = 60.0;
+        let c = plan(&m, &brief).unwrap().candidates.remove(0);
+        let kinds: Vec<(Recipe, u32)> = c.steps.iter().filter_map(|s| s.junction.map(|j| (j.recipe, j.overlap_bars))).collect();
+        assert!(kinds.len() >= 3, "{kinds:?}");
+        assert!(kinds.windows(3).all(|w| !(w[0] == w[1] && w[1] == w[2])), "no three identical transitions in a row: {kinds:?}");
+        assert!(kinds.windows(2).any(|w| w[0] != w[1]), "{kinds:?}");
     }
 
     #[test]

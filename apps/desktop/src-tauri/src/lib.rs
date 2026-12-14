@@ -288,6 +288,24 @@ fn accept_candidate(app: State<'_, App>, token: String, candidate_id: String) ->
     Ok(rev)
 }
 
+/// Crate gaps for a shown option (R44 §5): pool shortfall and the missing piece at each weak transition.
+#[tauri::command(rename_all = "snake_case")]
+async fn plan_gaps(app: State<'_, App>, token: String, candidate_id: String) -> R<Vec<submotif_host::gaps::Gap>> {
+    let (brief, result) = {
+        let plans = app.plans.lock().unwrap();
+        let p = plans.get(&token).ok_or_else(|| HostError::not_found("plan (regenerate)"))?;
+        (p.brief.clone(), p.result.clone())
+    };
+    let c = result.candidates.iter().find(|c| c.id == candidate_id).cloned().ok_or_else(|| HostError::not_found("candidate"))?;
+    let db = app.db.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        let mut g = submotif_host::gaps::pool_gaps(&ms, &brief, &result);
+        g.extend(submotif_host::gaps::bridge_gaps(&ms, &c));
+        Ok(g)
+    }).await
+}
+
 // ------------------------------------------------------------------ discovery and catalogue (ADR-055)
 
 const ONLINE_KEY: &str = "online_metadata";
@@ -687,7 +705,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_info, import_folder, list_tracks, track_detail, reanalyze, correct_grid, set_hotcue, delete_cue, add_memory_cue, unload_deck, set_cue_active, list_crates, create_crate,
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
-            get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
+            get_project, generate_set, regenerate_after_locks, accept_candidate, plan_gaps, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
             import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])

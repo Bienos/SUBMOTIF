@@ -211,10 +211,12 @@ pub fn release_bars(t: &TrackModel) -> Vec<i64> {
     out
 }
 
+/// Phrase placement of a change: 16-bar boundaries are the most common DJ cue positions, then 8, then 4
+/// (EDM-CUE, Arguello et al. ISMIR 2024; Kim et al. ISMIR 2020 transition peaks every 8 bars).
 fn phrase_fit(t: &TrackModel, bar: i64) -> f64 {
     let start = t.segment_at(bar).map(|s| s.start_bar).unwrap_or(0);
     let d = (bar - start).rem_euclid(16);
-    if d % 8 == 0 { 1.0 } else if d % 4 == 0 { 0.5 } else { 0.0 }
+    if d == 0 { 1.0 } else if d % 8 == 0 { 0.8 } else if d % 4 == 0 { 0.4 } else { 0.0 }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]

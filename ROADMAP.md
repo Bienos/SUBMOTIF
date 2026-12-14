@@ -34,5 +34,16 @@ all feasible advanced functionality sequentially; external verification gaps are
 10. **A10 Cross-platform** — DONE as far as practical here: Windows (GNU) cross-build of engine, host, tests and
     desktop crate; manual-dispatch CI matrix (ADR-059). Pending: first CI dispatch, macOS/Windows runtime.
 
+## Set Maker after R44 (14 Dec 2026)
+Done: ADR-068 (pace, fade endings, distinct alternatives), ADR-069 (evidence-based scoring, diversity passes, crate
+gaps, corrected provider registry). Next, in dependency order (R44 §5.2):
+1. Opt-in master-tempo curve (per-beat ramps inside overlaps / slow rides in solo spans).
+2. Consonance on the overlapping audio instead of whole-track Camelot labels.
+3. Vocal/lead activity in analysis → 2-s overlap veto for transitions and layers.
+4. Deck roles for 4 decks (3 = percussion loops, 4 = texture/vocal) and short looped layers.
+5. Staggered per-band handover recipe + rendered flat-loudness check.
+6. Open-licence catalogue import (Internet Archive netlabels, ccMixter) with licence lineage and attribution.
+7. Tier-2 catalogue adapters (Beatport first) only after a partner agreement: plan with streams, render after purchase.
+
 Commercial release gates (signing, hardware, legal, WCAG) stay in COMMERCIAL/RELEASE_READINESS.md and do not
 block this work.

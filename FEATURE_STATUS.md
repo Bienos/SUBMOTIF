@@ -9,7 +9,7 @@ Verification is on Linux with synthetic fixtures and the null audio device unles
 | F03 | Shared RT/offline DSP + control registry | verified | `ae09_offline_reproducible_across_block_sizes`, `live::registry` used by UI | MIDI not mapped yet |
 | F04 | Grid proposals, confidence, manual correction | verified (fixtures) | analyzer_fixtures.py 5/5, grid ops in E2E | no held-out real-music accuracy |
 | F05 | Structure, cues, passages, features | implemented unverified on real music | fixtures only | groove features heuristic |
-| F06 | Local retrieval/discovery | verified (slice) | `set_maker.rs` | no embeddings |
+| F06 | Local retrieval/discovery | verified (slice); crate gaps (what the pool lacks, missing piece per weak transition, library tracks that already fit) implemented and unit-tested (ADR-069) | `set_maker.rs`, `gaps::tests` | no embeddings; catalogue search needs provider agreements (R44 §3) |
 | F07 | Transition recipes + rendered preview | verified (slice) | `set_maker.rs`, E2E smoke | 5 recipes, no loop-assisted |
 | F08 | Set generation, duration, anchors, alternatives | verified (slice); pace target, phrase-aligned fade-out endings and alternatives that differ in ≥ 1/3 of their tracks (ADR-068) implemented and tested on fixtures | planner oracle tests, `set_maker.rs` quick-mix render, `multideck.rs`, E2E | constant master tempo (ADR-045); local library only (catalogue sources need provider agreements, R44 §3); pace presets and fade costs not checked by listening |
 | F09 | Lock, regenerate, undo, immutable revisions | verified | `set_maker.rs`, E2E | — |

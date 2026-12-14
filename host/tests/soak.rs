@@ -71,6 +71,7 @@ fn two_hour_set_soak() {
         for m in std::env::var("SUBMOTIF_SOAK_PROBE_MIN").ok().map(|v| v.split(',').filter_map(|x| x.parse().ok()).collect::<Vec<f64>>()).unwrap_or(vec![10.0, 20.0, 30.0, 45.0, 60.0, 90.0, 120.0]) {
             let mut b = brief.clone(); b.duration_s = m * 60.0; b.tolerance_s = (m * 60.0 * 0.05).max(60.0);
             b.target_play_bars = std::env::var("SUBMOTIF_SOAK_PACE").ok().and_then(|v| v.parse().ok());
+            if let Ok(j) = std::env::var("SUBMOTIF_SOAK_JOURNEY") { b.energy_corridor = planner::journey_preset(&j); }
             let r = planner::plan(&models, &b).unwrap();
             eprintln!("[probe] {m} min: {} cands {} expanded {} {} ms tracks {:?} mean play {:?} bars ending {:?} shared {:?}", r.status, r.candidates.len(), r.expanded_states, r.elapsed_ms,
                 r.candidates.first().map(|c| c.steps.len()), r.candidates.first().map(|c| c.mean_play_bars.round()), r.candidates.first().map(|c| c.ending), r.candidates.get(1).map(|c| c.shared_with_first));

@@ -6,6 +6,7 @@ pub mod education;
 pub mod engine;
 pub mod error;
 pub mod features;
+pub mod gaps;
 mod ffi;
 pub mod layering;
 pub mod learning;

@@ -62,6 +62,7 @@ export interface Brief {
   /** allow closing with a phrase-aligned fade when the last track's natural end overshoots */
   fade_end?: boolean;
 }
+export interface Gap { kind: "pool" | "bridge"; before_step: number | null; tracks_needed: number | null; bpm_min: number; bpm_max: number; keys: string[]; wants: string[]; reason: string; library_fits: [string, string][] }
 export type Ending = { kind: "play_out" } | { kind: "fade_out"; bar: number; bars: number };
 export interface Step { asset_id: string; title: string; entry_bar: number; junction: Junction | null; estimate: Estimate | null; rate: number; start_s: number }
 export interface Candidate { id: string; status: string; steps: Step[]; duration_s: number; master_bpm: number; transition_mean: number; worst_transition: number; journey_penalty: number; score: number; schedule: Schedule; issues: Issue[]; development: Development; layers: Layer[]; ending: Ending; shared_with_first: number; mean_play_bars: number }
@@ -139,6 +140,7 @@ export const api = {
   getProject: (project_id: string) => invoke<ProjectView>("get_project", { project_id }),
   generateSet: (project_id: string, base_rev: string, brief: Brief, journey: string) => invoke<PlanView>("generate_set", { project_id, base_rev, brief, journey }),
   regenerateAfterLocks: (project_id: string, base_rev: string, seed: number) => invoke<PlanView>("regenerate_after_locks", { project_id, base_rev, seed }),
+  planGaps: (token: string, candidate_id: string) => invoke<Gap[]>("plan_gaps", { token, candidate_id }),
   acceptCandidate: (token: string, candidate_id: string) => invoke<string>("accept_candidate", { token, candidate_id }),
   lockPlacements: (project_id: string, base_rev: string, placement_ids: string[]) => invoke<string>("lock_placements", { project_id, base_rev, placement_ids }),
   unlockAll: (project_id: string, base_rev: string) => invoke<string>("unlock_all", { project_id, base_rev }),

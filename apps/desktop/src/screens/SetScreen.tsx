@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
-import { api, Brief, Candidate, Crate, errText, fmtTime, Insight, PlanView, Preview, ProjectInfo, ProjectView, Proposal, RECIPE_NAMES, TrackSummary } from "../api";
+import { api, Brief, Candidate, Crate, errText, fmtTime, Gap, Insight, PlanView, Preview, ProjectInfo, ProjectView, Proposal, RECIPE_NAMES, TrackSummary } from "../api";
 import { useApp } from "../ctx";
 import { Timeline } from "../components/Timeline";
 import { DevelopmentChart } from "../components/DevelopmentChart";
 import { PreviewPanel } from "./Lab";
 
-/** Pace presets: desired bars per track (a soft target; minimum play length still applies). */
-const PACES: [string, number | null, string][] = [["auto", null, "Auto"], ["quick", 48, "Quick mix (~48 bars per track)"], ["club", 96, "Club (~96 bars)"], ["extended", 160, "Extended (~160 bars)"]];
+/** Pace presets: desired bars per track (a soft target; minimum play length still applies). Club and Long bracket
+ *  published mix statistics: ≈17 tracks/h (Kim et al. 2020, house/trance) and ≈12.6 tracks/h (Sonnleitner et al.
+ *  2016, techno/house) — at 128 BPM 112 bars ≈ 3.5 min, 160 bars ≈ 5 min (RESEARCH/R44 §4). */
+const PACES: [string, number | null, string][] = [["club", 112, "Club (~112 bars, ≈17 tracks/h at 128)"], ["long", 160, "Long blends (~160 bars, ≈12/h)"], ["quick", 48, "Quick mix (~48 bars)"], ["auto", null, "No preference"]];
 
 const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["open", "Open (no energy goal)"]];
 
@@ -62,10 +64,11 @@ function Project({ id }: { id: string }) {
   const [preview, setPreview] = useState<{ p: Proposal; pv: Preview; from: string; to: string } | null>(null);
   const [master, setMaster] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
-  const [brief, setBrief] = useState<Brief>({ duration_s: 3600, tolerance_s: 120, exclude: [], max_rate_change: 0.06, energy_corridor: [], seed: 1, beam_width: 24, alternatives: 3, min_play_bars: 32, time_budget_ms: 10000, project_rate: 48000, start: null, end: null, pool: null });
+  const [brief, setBrief] = useState<Brief>({ duration_s: 3600, tolerance_s: 120, exclude: [], max_rate_change: 0.06, energy_corridor: [], seed: 1, beam_width: 24, alternatives: 3, min_play_bars: 32, time_budget_ms: 10000, project_rate: 48000, start: null, end: null, pool: null, target_play_bars: 112, fade_end: true });
   const [journey, setJourney] = useState("warm_up");
   const [crate, setCrate] = useState("");
   const [insight, setInsight] = useState<Insight | null>(null);
+  const [gaps, setGaps] = useState<Gap[] | null>(null);
 
   const load = () => api.getProject(id).then(setPv).catch((e) => notify(errText(e), "err"));
   useEffect(() => { load(); api.listTracks("").then((t) => setTracks(t.filter((x) => x.status === "ready"))); api.listCrates().then(setCrates); }, [id]);
@@ -80,6 +83,10 @@ function Project({ id }: { id: string }) {
   const title = (aid: string) => tracks.find((t) => t.id === aid)?.title ?? aid.slice(0, 8);
   const locked = useMemo(() => new Set(snap?.locks.flatMap((l) => l.placement_ids) ?? []), [snap]);
   const candidate: Candidate | undefined = plan?.result.candidates.find((c) => c.id === cand);
+  useEffect(() => {
+    setGaps(null);
+    if (plan && cand) api.planGaps(plan.token, cand).then(setGaps).catch(() => setGaps(null));
+  }, [plan?.token, cand]);
 
   const generate = async (regen: boolean) => {
     if (!pv) return;
@@ -197,6 +204,12 @@ function Project({ id }: { id: string }) {
           </ol>
           {candidate.layers.length > 0 && <div className="text2" style={{ margin: "4px 0 8px" }}><b>Layers</b> (extra decks, low end removed):
             <ul style={{ margin: "4px 0", paddingLeft: 20 }}>{candidate.layers.map((l) => <li key={l.segment_id}>{fmtTime(l.out_start / candidate.schedule.rate_hz)} <b>{l.title}</b> on deck {l.deck + 1}{l.kind === "bridge" ? ` — bridge into ${candidate.steps.find((s) => s.asset_id === l.bridge_to)?.title ?? "the next track"}` : ""}, {l.bars} bars at {l.gain_db.toFixed(0)} dB — {l.reasons.join("; ")}</li>)}</ul></div>}
+          {gaps && gaps.length > 0 && <div className="text2" style={{ margin: "4px 0 8px" }} aria-label="Crate gaps"><b>What would make this set stronger</b> (descriptions to search with, not specific recordings):
+            <ul style={{ margin: "4px 0", paddingLeft: 20 }}>{gaps.map((g, i) => <li key={i}>
+              {g.kind === "pool" ? <>About {g.tracks_needed} more track(s) at {g.bpm_min.toFixed(0)}–{g.bpm_max.toFixed(0)} BPM — {g.reason}</>
+                : <>Before <b>{candidate.steps[g.before_step ?? 0]?.title}</b>: a track at {g.bpm_min.toFixed(1)}–{g.bpm_max.toFixed(1)} BPM{g.keys.length ? ` in ${g.keys.join(" / ")}` : ""} with {g.wants.join("; ")} <span className="muted">({g.reason})</span></>}
+              {g.library_fits.length > 0 && <div className="muted">Already in your library, outside this set: {g.library_fits.map((x) => x[1]).join(", ")}</div>}
+            </li>)}</ul></div>}
           {candidate.issues.length > 0 && <div className="notice err">Validator: {candidate.issues.map((x) => x.message).join("; ")}</div>}
           <div className="row"><button className="btn primary" disabled={candidate.issues.length > 0} onClick={accept}>Accept this option</button><button className="btn" onClick={() => setPlan(null)}>Discard proposals</button></div>
         </>}

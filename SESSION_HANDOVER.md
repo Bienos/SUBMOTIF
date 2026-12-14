@@ -1,6 +1,28 @@
 # Session handover — 14 Dec 2026
-Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
-no Windows host (Wine broken here).
+Branch `claude/serene-wright-27agbu` (earlier sessions); this session `claude/adoring-ritchie-g91c1g`. Environment:
+Linux x86_64 container, no audio/MIDI hardware, no Mac, no Windows host (Wine broken here).
+
+## 14 Dec 2026 — Set Maker research (R44) and planner work (ADR-068, ADR-069)
+Owner asked: can the Set Maker use SoundCloud/Spotify/Beatport catalogues for ~1 h and shorter sets, how does the
+algorithm connect tracks on 2/3/4 decks, research and apply.
+- **Catalogues (R44 §3)**: every service streams full tracks into partner DJ apps, but only under partner contracts,
+  and none permits recording/rendering/exporting a mix with streamed tracks. Registry corrected in `providers.rs`
+  (`metadata_search`, `dj_streaming`, `render_export`; Deezer, Internet Archive netlabels, ccMixter added). No
+  network adapter added. Recommended order: local + crate gaps (built) → open-licence import (permitted, not built)
+  → Beatport partner "plan with streams, render after purchase" (needs agreement).
+- **Planner**: pace target (UI default Club 112 bars), phrase-aligned fade-out endings, alternatives that differ in
+  ≥ 1/3 of tracks plus diversity passes, median-level journey energy, repetition cost, 16 > 8 > 4-bar phrase fit,
+  slow-down-weighted stretch, key out of the worst-family term, crate gaps (`gaps.rs`, IPC `plan_gaps`, Set screen).
+- Measured on 40 synthetic tracks (R44 §2): 60-min wave set at Club pace 33 tracks/65 bars → 23 tracks/87 bars;
+  transitions no longer all Percussion-first.
+- Explainer page for the owner (interactive deck timeline, pipeline, scoring, providers) published as a private
+  artifact; not in the repo.
+- Verified here: unit 30/30; set_maker, multideck 2/2, library_analysis, live, security 4/4; release app smoke 46/46
+  (tauri-driver 2.2.0, Xvfb; smoke fixtures recreated as listed in the results file). Results:
+  VALIDATION/RESULTS/r44_set_maker.txt.
+- Not verified: listening quality of any weight; real music; provider statements behind pages that refused automated
+  reads. Pre-existing, seen in the smoke screenshot: percussion tools (e.g. "Tool - Shaker") can be chosen as main-
+  sequence tracks; a role filter for the main pool is a small next step (R44 §5.2 item 4).
 
 ## 14 Dec 2026 — licensed units
 - 38 licensed replica units (flag-gated, NOT LICENSED; rights holders in COMMERCIAL/LICENSED_SKINS.md). Engine gained beat FX

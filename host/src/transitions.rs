@@ -110,6 +110,16 @@ pub fn feasibility(a: &TrackModel, b: &TrackModel, j: &Junction, rate_in: f64, m
 
 fn low_lin(db: f64) -> f64 { 10f64.powf(db / 10.0) }
 
+/// Slowing a track is noticed sooner than speeding it up (discomfort at 0.852× vs 1.227×, Ishizaki et al.
+/// ISMIR 2009), so a slow-down counts this much more.
+pub const SLOWDOWN_WEIGHT: f64 = 1.5;
+/// Tempo-change risk in [0, 1]: proportional to the change, slow-downs weighted, 1 at the brief's limit.
+pub fn stretch_risk(rate_in: f64, max_rate_change: f64) -> f64 {
+    let x = rate_in - 1.0;
+    let s = if x < 0.0 { SLOWDOWN_WEIGHT * -x } else { x };
+    (s / max_rate_change.max(1e-6)).min(1.0)
+}
+
 pub fn estimate(a: &TrackModel, b: &TrackModel, j: &Junction, rate_a: f64, rate_in: f64, max_rate_change: f64) -> Estimate {
     let n = j.overlap_bars as i64;
     let mut fam: Vec<(String, f64)> = Vec::new();
@@ -132,7 +142,7 @@ pub fn estimate(a: &TrackModel, b: &TrackModel, j: &Junction, rate_a: f64, rate_
     let rel = key_relation(effective_key(a, rate_a, 0.15), effective_key(b, rate_in, 0.15));
     match rel.risk() { Some(r) => fam.push(("tonal".into(), r)), None => missing.push("tonal".into()) }
     // stretch: pitch/tempo change applied to the incoming
-    fam.push(("stretch".into(), ((rate_in - 1.0).abs() / max_rate_change.max(1e-6)).min(1.0)));
+    fam.push(("stretch".into(), stretch_risk(rate_in, max_rate_change)));
     // energy continuity across the handover (risk, not a fault: journey decides intent)
     let ea = TrackModel::bar_mean(&a.bars.rms_db, j.exit_bar - 4, j.exit_bar);
     let eb = TrackModel::bar_mean(&b.bars.rms_db, j.entry_bar + n, j.entry_bar + n + 4);
@@ -154,7 +164,10 @@ pub fn estimate(a: &TrackModel, b: &TrackModel, j: &Junction, rate_a: f64, rate_
     let anticipation = crate::models::anticipation(a, b, j);
     match &anticipation { Some(x) => fam.push(("anticipation".into(), x.risk)), None => missing.push("anticipation".into()) }
     let mean = fam.iter().map(|f| f.1).sum::<f64>() / fam.len().max(1) as f64;
-    let worst = fam.iter().map(|f| f.1).fold(0.0, f64::max);
+    // key is a soft preference: it counts in the mean but cannot be the single "worst" risk that sinks a
+    // transition (no significant key effect in real sets, Kell & Tzanetakis 2013; 0 % key clashes flagged by
+    // curators, Bittner et al. 2017; R44 §4)
+    let worst = fam.iter().filter(|f| f.0 != "tonal").map(|f| f.1).fold(0.0, f64::max);
     let mut e = Estimate {
         families: fam, missing, key_relation: rel, rate_in, pitch_shift_semitones: 12.0 * rate_in.log2(), alignment_p95_ms: align,
         low_clash, energy_step_db: step, masking, groove, anticipation, score: 1.0 - (0.8 * mean + 0.2 * worst), worst, notes: vec![],
@@ -553,4 +566,27 @@ pub fn render_preview(db: &Mutex<Db>, cache_dir: &std::path::Path, a: &TrackMode
     }
     let metrics = measure(&all, fs as f64, ov.0, ov.1, bar_len, p.estimate.alignment_p95_ms);
     Ok(Preview { path: path.to_string_lossy().into_owned(), schedule: sched, overlap: ov, metrics, cache_key: key, cached })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::planner::tests::synth;
+
+    #[test]
+    fn slowdown_costs_more_and_key_is_not_the_worst_risk() {
+        assert!(stretch_risk(0.97, 0.06) > stretch_risk(1.03, 0.06), "slowing by 3 % costs more than speeding up by 3 %");
+        assert_eq!(stretch_risk(1.0, 0.06), 0.0);
+        assert_eq!(stretch_risk(0.94, 0.06), 1.0);
+        // a distant key raises the mean but does not set the worst-risk term
+        let segs: &[(i64, i64, &str)] = &[(0, 16, "intro"), (16, 48, "core"), (48, 64, "outro")];
+        let a = synth("A", 64, segs, &[]);
+        let mut b = synth("B", 64, segs, &[]);
+        let j = Junction { recipe: Recipe::BassSwap, exit_bar: 48, entry_bar: 0, overlap_bars: 16 };
+        let same = estimate(&a, &b, &j, 1.0, 1.0, 0.06);
+        b.camelot = Some("10A".into());
+        let far = estimate(&a, &b, &j, 1.0, 1.0, 0.06);
+        assert_eq!(far.key_relation, KeyRelation::Distant);
+        assert!(far.score < same.score && far.worst < 1.0, "score {} → {}, worst {}", same.score, far.score, far.worst);
+    }
 }

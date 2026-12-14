@@ -47,17 +47,42 @@ pub fn registry() -> Vec<Provider> {
             capabilities: vec![c("library_browse", NotBuilt, "browse/search your own server"), c("stream_download", NotBuilt, "fetch your own files for local analysis")] },
         Provider { id: "bandcamp", name: "Bandcamp", outstanding: "confirm whether automated analysis/processing of purchased-collection audio is permitted (written confirmation)",
             capabilities: vec![c("purchased_collection", NeedsAgreement, "announced Subsonic access to purchased collections; processing scope unclear")] },
-        Provider { id: "beatport", name: "Beatport", outstanding: "partner agreement (programme restricts AI use of artwork, metadata and audio)",
-            capabilities: vec![c("store_link", Available, "search link only, opened by you"), c("metadata", NeedsAgreement, "partner programme"),
-                               c("audio_processing", NeedsAgreement, "streaming/DJ integration only by agreement")] },
-        Provider { id: "spotify", name: "Spotify", outstanding: "terms exclude mixing, AI ingestion and recording; only links are possible",
-            capabilities: vec![c("store_link", Available, "search link only"), c("audio_processing", NotPermitted, "no mixing/analysis of streamed audio")] },
-        Provider { id: "apple_music", name: "Apple Music", outstanding: "MusicKit excludes raw PCM/DJ processing",
-            capabilities: vec![c("store_link", Available, "search link only"), c("audio_processing", NotPermitted, "MusicKit playback only")] },
-        Provider { id: "tidal", name: "TIDAL", outstanding: "developer terms noncommercial / SDK playback only; DJ processing needs a separate contract",
-            capabilities: vec![c("store_link", Available, "search link only"), c("audio_processing", NeedsAgreement, "separate contract")] },
-        Provider { id: "soundcloud", name: "SoundCloud", outstanding: "API terms restrict caching, downloading, mixing and commercial use",
-            capabilities: vec![c("store_link", Available, "search link only"), c("audio_processing", NotPermitted, "no download/cache/mix")] },
+        // Streaming services (R44 §3, checked 14 Dec 2026). Full-track DJ streaming exists for all of them, but only
+        // through partner contracts; no provider lets any app record, render or export a mix containing streamed
+        // tracks, so a rendered set always needs locally owned audio (buy-then-render, as DJ.Studio does).
+        Provider { id: "beatport", name: "Beatport", outstanding: "Partner Portal agreement (API v4 answers 401 without partner credentials); terms of the partner contract are not public",
+            capabilities: vec![c("store_link", Available, "search link only, opened by you"),
+                               c("metadata_search", NeedsAgreement, "catalogue search with BPM/key/genre via API v4, partners only"),
+                               c("dj_streaming", NeedsAgreement, "full tracks in DJ apps for Advanced tier and up; offline locker (1000 tracks) from Professional"),
+                               c("render_export", NotPermitted, "streamed tracks cannot be recorded or exported; buy the files, then render")] },
+        Provider { id: "spotify", name: "Spotify", outstanding: "Partner tier is by invitation only; public Developer Policy forbids mixing, analysis and AI ingestion",
+            capabilities: vec![c("store_link", Available, "search link only"),
+                               c("metadata_search", NeedsAgreement, "Web API search (Business tier, KYB); no BPM/key since audio-features closed to new apps on 27 Nov 2024"),
+                               c("dj_streaming", NeedsAgreement, "Premium streaming in invited DJ partners only; no offline, stems, recording or bulk analysis"),
+                               c("audio_processing", NotPermitted, "no mixing/analysis of streamed audio under the public terms")] },
+        Provider { id: "apple_music", name: "Apple Music", outstanding: "\"DJ with Apple Music\" partner programme has no public application route; public MusicKit gives no audio",
+            capabilities: vec![c("store_link", Available, "search link only"),
+                               c("dj_streaming", NeedsAgreement, "partner DJ apps only; no stems, offline or recording"),
+                               c("audio_processing", NotPermitted, "MusicKit content may not be downloaded, modified or synchronised")] },
+        Provider { id: "tidal", name: "TIDAL", outstanding: "express written approval to mix or analyse; developer platform is non-commercial; users need the DJ Extension add-on",
+            capabilities: vec![c("store_link", Available, "search link only"),
+                               c("dj_streaming", NeedsAgreement, "DJ Extension add-on; offline 30 days in partner apps"),
+                               c("audio_processing", NeedsAgreement, "separate written approval; public terms forbid AI use")] },
+        Provider { id: "soundcloud", name: "SoundCloud", outstanding: "separate written agreement for DJ use of the Go+ catalogue; API registration needs an Artist Pro subscription; API terms bar caching, offline, AI input (incl. source separation)",
+            capabilities: vec![c("store_link", Available, "search link only"),
+                               c("metadata_search", NeedsAgreement, "public API exposes bpm/key_signature/genre, but commercial use is case by case"),
+                               c("dj_streaming", NeedsAgreement, "Go+/DJ plan in partner DJ apps"),
+                               c("audio_processing", NotPermitted, "no download/cache/mix/AI under the public API terms")] },
+        Provider { id: "deezer", name: "Deezer", outstanding: "API access only for developers Deezer selects; private non-commercial; no local copies; no AI use",
+            capabilities: vec![c("metadata_search", NeedsAgreement, "approval required; its bpm field is often empty or double-time"),
+                               c("audio_processing", NotPermitted, "30-s extracts in Deezer's widget only")] },
+        // Open-licence catalogues: permitted for CC0 / public domain / CC BY / CC BY-SA items with attribution
+        // (exclude ND; NC only for non-commercial use). Not built yet: needs download, licence lineage on the asset
+        // and attribution in exports (R44 §5).
+        Provider { id: "internet_archive", name: "Internet Archive netlabels", outstanding: "none for CC0/PD/BY/BY-SA items; descriptive User-Agent; attribution in every export",
+            capabilities: vec![c("open_licence_download", NotBuilt, "search by collection/subject/licence, download, analyse locally (no BPM/key in metadata)")] },
+        Provider { id: "ccmixter", name: "ccMixter", outstanding: "site terms not yet reviewed; attribution per CC licence",
+            capabilities: vec![c("open_licence_download", NotBuilt, "query API with bpm field and licence filter")] },
         Provider { id: "mixcloud", name: "Mixcloud", outstanding: "publishing integration not built; you clear rights for what you publish",
             capabilities: vec![c("publish_mix", NotBuilt, "upload a user-cleared mix")] },
     ]
@@ -89,7 +114,9 @@ mod tests {
         assert!(!allowed("musicbrainz", "metadata_lookup", false), "opt-in");
         assert!(allowed("musicbrainz", "metadata_lookup", true));
         assert!(!allowed("spotify", "audio_processing", true));
-        assert!(!allowed("beatport", "metadata", true), "needs agreement");
+        assert!(!allowed("beatport", "metadata_search", true), "needs agreement");
+        assert!(!allowed("spotify", "dj_streaming", true) && !allowed("soundcloud", "dj_streaming", true));
+        assert!(!allowed("beatport", "render_export", true), "no provider permits rendering streamed tracks");
         assert!(!allowed("unknown", "anything", true));
         assert!(!allowed("musicbrainz", "unknown_capability", true));
         assert!(store_links(Some("A & B"), "Track 1")[0].1.contains("A+%26+B+Track+1"));
