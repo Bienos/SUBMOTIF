@@ -9,8 +9,12 @@ no Windows host (Wine broken here).
 - Real-app verification with the licensed build (apps/desktop/e2e/licensed_controls.py + licensed_retest.py): 344/349 targeted
   checks pass (5 n/a), 2985 controls operated, every one without a visible result re-tested on a fresh unit; 0 dead controls.
   Results: VALIDATION/RESULTS/skins/realapp_sweep.md.
-- Not verified: behaviour against physical units; listening; hardware MIDI. Known engine gaps: FX cue path, separate submix
-  bus, deck unload, WASH OUT, beat FX feedback sub-parameter, trim −∞, slip hot cue, loop length stored with cues.
+- ADR-065 closed the listed engine gaps (beat FX CUE/preview, beat FX sub-parameter, submix bus, WASH OUT, slip hot
+  cue, eject, trim off, saved loops in the library — migration 4) and the units use them; engine 36/36, real-app
+  targeted 344/349 (5 n/a) + new-feature checks 7/7. Full sweep not re-run after that.
+- Not verified: behaviour against physical units; listening; hardware MIDI. Still missing: MP2015 submix meter
+  telemetry, Active Loop flag, effect sub-parameters with no engine counterpart (MOBIUS waveform, SHIMMER sparkle,
+  DJM-S11/S7/REV7 non-TRANS sub-parameters), per-channel colour FX types (one global type).
 
 ## State
 Phases 00–09 done earlier (qualified local Linux beta, ADR-044…050). Phase 10 (owner instruction of

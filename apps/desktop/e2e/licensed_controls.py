@@ -73,6 +73,10 @@ def load_decks():
 
 def mount(setup, player="sm-p3k", mixer="sm-a4"):
     inv("panic_stop"); reset_controls(); load_decks()
+    for dk in tel()["decks"][:2]:  # start every unit with hot cue A/1 free (units read cues when they mount)
+        if dk.get("asset_id"):
+            for c in inv("track_detail", {"id": dk["asset_id"]})["cues"]:
+                if c.get("hotcue_slot") == 0 and c.get("origin") == "user": inv("delete_cue", {"cue_id": c["id"]})
     js("localStorage.setItem('booth.setup', arguments[0]); localStorage.setItem('booth.player', arguments[1]); localStorage.setItem('booth.mixer', arguments[2]); localStorage.setItem('booth.decks','2');", setup, player, mixer)
     js("document.querySelectorAll('nav button').forEach(b => { if (b.textContent.trim() === 'Library') b.click(); })"); time.sleep(0.6)
     js("document.querySelectorAll('nav button').forEach(b => { if (b.textContent.trim() === 'Booth') b.click(); })")

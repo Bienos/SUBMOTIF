@@ -113,3 +113,12 @@ operated; each carries its reason.
   (tables in this folder, one file per model) and was not compared against hardware (none available here).
 - Keyboard steps of detented selector knobs are small (1/40 of the range), so a 3-position selector needs several presses;
   mouse drag works as expected.
+
+## 14 Dec 2026 (later) — after ADR-065 (FX CUE, sub-parameter, submix, WASH OUT, slip hot cue, eject, trim off, saved loops)
+
+Licensed build rebuilt. `e2e/licensed_controls.py --nosweep`: 344/349 targeted checks pass, 5 not applicable (same as
+before; the CDJ-3000X hot-cue check now frees slot A before mounting, since units read cues when they mount).
+`e2e/licensed_newfeatures.py`: 7/7 — DJM-A9 trim bottom stop sends −80 (off); MP2015 SUB key sets `submix`;
+X1850 WASH OUT key sets `color_fx` 6 and FX CUE sets `beat_fx_cue`; CDJ-3000X hot cue pressed during a loop stores a
+hot loop (frame 96000, loop end 144000); CDJ-3000X USB STOP ejects the paused deck; no JS errors.
+The full per-control sweep was not re-run after these changes.
