@@ -73,7 +73,7 @@ function deckArt(ox: number, right: boolean): string {
   const x = (v: number) => v + ox;
   const s: string[] = [];
   // jog bezel with the GRID ADJUST / SLIDE legend
-  s.push(`<circle cx="${x(JX)}" cy="${JY}" r="118" fill="#2c2c2d" stroke="#3e3e3f" stroke-width=".5"/>`);
+  s.push(`<circle cx="${x(JX)}" cy="${JY}" r="118" fill="#3a3a3b" fill-opacity=".25" stroke="#454546" stroke-width=".4"/>`);
   s.push(`<path id="flx-arc${right ? 1 : 0}" d="${ARC(x(JX), JY, 112.6, -46, -14)}" fill="none"/>`);
   s.push(`<text font-size="2.8" fill="#c8c8c8" font-weight="700"><textPath href="#flx-arc${right ? 1 : 0}">• GRID ADJUST / •• SLIDE</textPath></text>`);
   // ACTIVE PART row
@@ -128,8 +128,8 @@ function deckArt(ox: number, right: boolean): string {
   // tempo fader housing and scale
   s.push(`<rect x="${x(212)}" y="252.4" width="23.7" height="126.9" rx="2.6" fill="#0c0c0c" stroke="#3a3a3a" stroke-width=".6"/>`);
   s.push(`<rect x="${x(213.6)}" y="254" width="20.5" height="123.7" rx="1.8" fill="#151515" stroke="#2a2a2a" stroke-width=".4"/>`);
-  for (let i = 0; i <= 16; i++) {
-    const y = 268 + i * 6; const long = i % 4 === 0;
+  for (let i = 0; i <= 40; i++) {
+    const y = 266 + i * 2.45; const long = i % 5 === 0;
     s.push(LINE(x(long ? 215.3 : 216.3), y, x(221.7), y, "#bdbdbd", long ? 0.55 : 0.4), LINE(x(226.1), y, x(long ? 232.5 : 231.5), y, "#bdbdbd", long ? 0.55 : 0.4));
   }
   s.push(T(x(224.1), 373.6, "TEMPO", 2.5));
@@ -906,7 +906,7 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
         <JogTop cx={X(JX)} cy={JY} />
         {jogDisplay(side)}
         {/* SHIFT, 4 BEAT JUMP */}
-        <SPush x={X(13.2)} y={247.8} w={13.2} h={5.1} rx={0.6} label="SHIFT" size={2.3} fill="#d8d8d8" ring="#0a0a0a" ringWidth={0.4} textColor="#1a1a1a" color="#ffffff" litText="#000"
+        <SPush x={X(13.2)} y={247.8} w={13.2} h={5.1} rx={0.6} label="SHIFT" size={2.6} fill="#1a1a1a" ring="#c8c8c8" ringWidth={0.5} textColor="#e8e8e8" color="#ffffff" litText="#000"
           aria={`Deck ${deckNo} shift (press twice: digital marker)`} lit={S}
           onClick={() => {
             const now = Date.now();
@@ -923,7 +923,7 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
           aria={`Deck ${deckNo} play/pause`} blink={has && !d?.playing} disabled={!has} onClick={() => tx(side, d?.playing ? { action: "pause" } : { action: "play", quantize })} />
         {/* pad mode, page */}
         {([["hot", "kbd", "HOT CUE", 61.8], ["fx1", "fx2", "PAD FX1", 86], ["jump", "bloop", "BEAT JUMP", 110.3], ["sampler", "kshift", "SAMPLER", 134.6]] as [Mode | "sampler", Mode, string, number][]).map(([a, b, l, x]) =>
-          <g key={l}>{key(x, 298.4, 17.2, 7.1, l, ORANGE, { size: 2.3, lit: m === a || m === b, blink: m === b, aria: `Deck ${deckNo} ${l.toLowerCase()} mode (SHIFT: ${MODE_NAME[b].toLowerCase()})`,
+          <g key={l}>{key(x, 298.4, 17.2, 7.1, l, ORANGE, { size: 2.6, lit: m === a || m === b, blink: m === b, aria: `Deck ${deckNo} ${l.toLowerCase()} mode (SHIFT: ${MODE_NAME[b].toLowerCase()})`,
             onClick: (e: React.MouseEvent) => modeKey(a, b, e), ...(a === "sampler" ? { title: `SAMPLER: ${NA(SAMPLER_WHY)}; SHIFT: KEY SHIFT mode` } : {}) })}</g>)}
         {key(158.9, 298.4, 12.5, 7.1, "◀", RED, { size: 2.8, aria: `Deck ${deckNo} page back (hold: pad info; SHIFT: display mode)`, ...pageKey(-1) })}
         {key(174.4, 298.4, 12.5, 7.1, "▶", RED, { size: 2.8, aria: `Deck ${deckNo} page forward (hold: pad info; SHIFT: display mode)`, ...pageKey(1) })}

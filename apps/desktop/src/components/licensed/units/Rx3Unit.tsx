@@ -853,15 +853,21 @@ export function Rx3Unit({ n, v, set, t, profile, decks, tr, colors }: Controller
   useEffect(() => { libIds().catch(() => {}); }, []);
 
   // ---- fader ducking for RELEASE FX (MUTE / ECHO OUT / DUCKING): the fader cap stays where the hand left it
-  const [ducked, setDucked] = useState<(number | null)[]>([null, null]);
+  const duckRef = useRef<(number | null)[]>([null, null]);
   const phys = useRef<number[]>([1, 1]);
+  const vRef = useRef(v); vRef.current = v;
+  const [, bump] = useState(0);
   const duck = (k: number, level: number | null) => {
-    if (level == null) { set("fader", k, phys.current[k]); setDucked((x) => x.map((y, i) => (i === k ? null : y))); return; }
-    setDucked((x) => { if (x[k] == null) phys.current[k] = v("fader", k, 1); return x.map((y, i) => (i === k ? level : y)); });
-    set("fader", k, (ducked[k] == null ? v("fader", k, 1) : phys.current[k]) * level);
+    if (level == null) { if (duckRef.current[k] != null) set("fader", k, phys.current[k]); duckRef.current[k] = null; bump((x) => x + 1); return; }
+    const was = duckRef.current[k];
+    if (was == null) phys.current[k] = vRef.current("fader", k, 1);
+    duckRef.current[k] = level;
+    set("fader", k, phys.current[k] * level);
+    if (was == null) bump((x) => x + 1);
   };
+  const ducked = duckRef.current;
   const faderVal = (k: number) => (ducked[k] != null ? phys.current[k] : v("fader", k, 1));
-  const moveFader = (k: number, x: number) => { if (ducked[k] != null) { phys.current[k] = x; set("fader", k, x * (ducked[k] ?? 1)); } else set("fader", k, x); };
+  const moveFader = (k: number, x: number) => { const lv = duckRef.current[k]; if (lv != null) { phys.current[k] = x; set("fader", k, x * lv); bump((y) => y + 1); } else set("fader", k, x); };
 
   // ---- Instant Doubles: duplicate the other deck's track and position on deck k
   const instDoubles = async (k: number) => {
