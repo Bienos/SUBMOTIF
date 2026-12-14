@@ -248,11 +248,11 @@ const SLOT_NAMES = ["FX 1", "FX 2", "FX 3", "FLEX FX"];
 const BEAT_BREAK = 31;
 // BEAT BREAKER pattern list (guide: the pattern NUMBER is the Time parameter; SHIFT + press of the parameter knob edits it by
 // raising / lowering blocks; only patterns 11–16 are saved at power-off). The factory patterns are NOT published anywhere we
-// could find, so none are invented: the list starts with the three published examples (every beat, every 8th, every 16th) in
-// 1–3 and the default (every beat) everywhere else. Bit k = re-strike on 16th k of the bar; the engine always re-strikes the
+// could find (this guide prints no pattern or example at all), so none are invented: every pattern starts as the default
+// (a hit on each beat) and is user-editable. Bit k = re-strike on 16th k of the bar; the engine always re-strikes the
 // four main beats (bits 0, 4, 8, 12), so those blocks are fixed.
 const BB_MAIN = 0x1111;
-const BB_INIT = [0x1111, 0x5555, 0xffff, ...Array(13).fill(0x1111)] as number[];
+const BB_INIT = Array(16).fill(0x1111) as number[];
 const BB_EDIT = Array.from({ length: 16 }, (_, k) => k).filter((k) => k % 4);   // the 12 editable blocks
 const BB_STORE = "submotif.lic.rane72.beatbreaker";
 const loadBB = (): number[] => {
