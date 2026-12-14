@@ -10,7 +10,7 @@
 // (FX 1–3 / FLEX FX arm one effect per bank — SUBMOTIF has one beat-FX unit), BANK parameter encoders, DEPTH, the paddles
 // (latch / momentary), Touch FX and SHIFT+TAP tempo on the engine's beat FX; VIEW / BACK / LOAD-SCROLL / EFFECTS drive
 // the touch screen's Waveform, Library, Effects, Touch FX and menu pages. Mic, session I/O, deck source, sampler,
-// Backspin, click-flare Fader FX and device menus are drawn but disabled with the reason.
+// click-flare Fader FX and device menus are drawn but disabled with the reason.
 // The crossfader on this mixer always acts on both channels (no THRU), so a channel left on THRU is put on its side.
 // No manufacturer logos or wordmarks are reproduced; the model name is plain text.
 import { ComponentProps, useEffect, useRef, useState } from "react";
@@ -214,16 +214,19 @@ const frac = (b: number) => (b >= 1 ? `${b}` : `1/${Math.round(1 / b)}`);
 // PITCH PLAY layouts (pads 1–8, semitones) for the Up / Middle / Down ranges of the guide's diagrams
 const PITCH: number[][] = [[-3, -2, -1, 0, -7, -6, -5, -4], [0, 1, 2, 3, -4, -3, -2, -1], [4, 5, 6, 7, 0, 1, 2, 3]];
 const PITCH_RANGE = ["DOWN", "MIDDLE", "UP"];
-// PAD FX (top row selects, bottom row triggers sizes 1–4, shortest → longest)
+// PAD FX (top row selects, bottom row triggers sizes 1–4, shortest → longest). BACKSPIN = the engine's BACK SPIN (25): the
+// audio spins backwards and stops over the size in beats (the guide gives no beat values for the sizes: 1 / 2 / 4 / 8 as
+// for VINYL BRAKE).
 const PADFX: { name: string; type: number | null; sizes: number[] }[] = [
-  { name: "VINYL BRAKE", type: 14, sizes: [1, 2, 4, 8] }, { name: "BACKSPIN", type: null, sizes: [] },
+  { name: "VINYL BRAKE", type: 14, sizes: [1, 2, 4, 8] }, { name: "BACKSPIN", type: 25, sizes: [1, 2, 4, 8] },
   { name: "GATE", type: 10, sizes: [1 / 8, 1 / 4, 1 / 2, 1] }, { name: "ECHO", type: 1, sizes: [1 / 4, 1 / 2, 3 / 4, 1] }];
 // FADER FX pads 5–8: rhythmic gates (TRANS) at the pattern's rate; the click-flare pads 1–4 need a fader-pattern sequencer
 const FADERFX = [{ name: "TRANSFORMERS", beats: 1 / 4 }, { name: "2-TO-1 ALTERNATOR", beats: 1 / 2 }, { name: "TRI-FORMS", beats: 1 / 3 }, { name: "UZI", beats: 1 / 16 }];
 const SLICE_DOMAIN = [2, 4, 8, 16, 32];
 // Beat FX: SUBMOTIF has one beat-FX unit, so each bank's FX 1–3 / FLEX FX select (exclusively) which slot is armed.
 const FX_NAMES = ["DELAY", "ECHO", "PING PONG", "SPIRAL", "REVERB", "SHIMMER", "FLANGER", "PHASER", "FILTER", "TRIPLET FILTER", "TRANS", "ROLL", "TRIPLET ROLL",
-  "PITCH", "VINYL BRAKE", "HELIX", "MOBIUS"];
+  "PITCH", "VINYL BRAKE", "HELIX", "MOBIUS",
+  "TIME SWEEP ECHO", "DUCKING ECHO", "ECHO OUT", "FILL OUT", "HELIX OUT", "HP FILTER", "LP FILTER", "FADER SYNTH", "BACK SPIN"];
 const FX_BEATS = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16];
 const fxTime = (type: number, i: number) => (type === 4 || type === 5 ? i / (FX_BEATS.length - 1) : type === 13 ? -1 + (2 * i) / (FX_BEATS.length - 1) : FX_BEATS[i]);
 const fxTimeText = (type: number, i: number) => (type === 4 || type === 5 ? `SIZE ${Math.round(fxTime(type, i) * 100)}%` : type === 13 ? `PITCH ${fxTime(type, i) > 0 ? "+" : ""}${Math.round(fxTime(type, i) * 100)}%`
@@ -655,7 +658,6 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
       }
       case "roll": return { tint: MODE_LED.roll, lit: isHeld };
       case "padfx":
-        if (k === 1) return { tint: "#ffe94a", off: true, why: "the Backspin pad effect (no reverse-spin effect in the engine)" };
         return k < 4 ? { tint: "#ffe94a", lit: padFxSel[c] === k } : { tint: "#ff9a4a", lit: isHeld, blink: isHeld };
       case "sampler": return { tint: MODE_LED.sampler, off: true, why: "the software sampler (not built)" };
       case "faderfx": return k < 4 ? { tint: MODE_LED.faderfx, off: true, why: "click-flare fader patterns (no fader-pattern sequencer)" } : { tint: MODE_LED.faderfx, lit: isHeld };

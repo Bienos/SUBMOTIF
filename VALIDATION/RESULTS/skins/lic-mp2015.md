@@ -32,7 +32,7 @@ CUE key | assigns the deck to the headphones; several channels may be cued at on
 
 ## Submix strip
 HIGH / MID / LOW | shared 3-band full-cut tone of all assigned inputs (p. 10) | submix_hi / submix_mid / submix_lo (engine submix isolator 300 Hz / 4 kHz, −80 = kill … +6), same taper as the decks | implemented (crossovers fixed: the manual's submix 150 Hz / 6 kHz option not separate)
-Meter | submix Q-peak meter with peak hold | max over assigned decks of (pre-fader peak × channel MIX) | works (approximation: no submix-bus peak telemetry; loudest assigned deck, not the summed bus)
+Meter | submix Q-peak meter with peak hold | max(t.submix_peak L, R): the engine's summed submix bus after isolator / filter / MIX level; same calibration / colours / hold as the decks | implemented
 RESONANCE | resonance of all five sweep filters (decks 1–4 + submix) (p. 9–10) | color_res + submix_res | implemented
 Filter type switch HP / L-H / LP | as decks | submix one-knob filter submix_color with the decks' shaping: HP → p, LP → −(1−p), L-H → 2p−1 (engine sweep LP 20 kHz→80 Hz, HP 20 Hz→10 kHz) | implemented
 FILTER knob / FILTER key | as decks | submix_color from switch + knob; key off = 0 (knob position kept); follows submix_color changed elsewhere | implemented

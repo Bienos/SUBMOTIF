@@ -52,7 +52,7 @@ const TOUCH: TouchDef[] = [
   { name: "Filter Echo", xs: "BEATS", ys: "FILTER", slider: "AMOUNT", xBeats: [1, 3 / 4, 1 / 2, 1 / 4, 1 / 8, 1 / 16] },
   { name: "Filter Reverb", xs: "AMOUNT", ys: "FILTER", slider: "ROOM SIZE" },
   { name: "Filter Roll", xs: "BEATS", ys: "FILTER", slider: "RESONANCE", xBeats: [2, 1, 1 / 2, 1 / 4, 1 / 8, 1 / 16, 1 / 32] },
-  { name: "LFO Echo", xs: "BEATS", ys: "RESONANCE", slider: "AMOUNT", xBeats: [8, 4, 2, 1, 3 / 4, 1 / 2, 1 / 4, 1 / 8] },
+  { name: "LFO Echo", xs: "BEATS", ys: "RESONANCE", slider: "FEEDBACK", xBeats: [8, 4, 2, 1, 3 / 4, 1 / 2, 1 / 4, 1 / 8] },
 ];
 
 const beatsTxt = (b: number) => {
@@ -606,6 +606,7 @@ export function MixstreamUnit({ v, set, t, profile, decks, tr, colors }: Control
   const setPaddle = (c: number, s: number) => setPaddleArr((p) => p.map((x, i) => (i === c ? s : x)));
   const [feOn, setFeOn] = useState(false);
   const [feBeats, setFeBeats] = useState(FE_BEATS.indexOf(1));
+  const [feFb, setFeFb] = useState(0.43);   // Settings › FX › Fader Echo Feedback (0–100 %) → beat_fx_param (echo feedback)
   const [faderEcho, setFaderEcho] = useState(0);
   const [xfEcho, setXfEcho] = useState(0);
   const echoMask = faderEcho | xfEcho;
@@ -619,8 +620,8 @@ export function MixstreamUnit({ v, set, t, profile, decks, tr, colors }: Control
     ? touch.fx === 0 ? { on: 1, type: 1, time: tBeats, depth: touch.slider, target: touchTarget, bands: 7, param: -1 }
       : touch.fx === 1 ? { on: 1, type: 4, time: touch.slider, depth: touch.x, target: touchTarget, bands: 7, param: -1 }
       : touch.fx === 2 ? { on: 1, type: 11, time: tBeats, depth: 1, target: touchTarget, bands: 7, param: -1 }
-      : { on: 1, type: 1, time: 1 / 2, depth: touch.slider, target: touchTarget, bands: 7, param: -1 }
-    : echoMask ? { on: 1, type: 1, time: FE_BEATS[feBeats], depth: 0.7, target: echoMask, bands: 7, param: -1 }
+      : { on: 1, type: 1, time: 1 / 2, depth: 0.5, target: touchTarget, bands: 7, param: touch.slider }   // LFO Echo: slider = echo FEEDBACK
+    : echoMask ? { on: 1, type: 1, time: FE_BEATS[feBeats], depth: 0.7, target: echoMask, bands: 7, param: feFb }
     : (() => {
       const tgt = (paddle[0] ? 1 : 0) | (paddle[1] ? 2 : 0);
       const k = fxSel ?? 0, d = FXS[k];
@@ -868,6 +869,11 @@ export function MixstreamUnit({ v, set, t, profile, decks, tr, colors }: Control
       <label style={{ display: "flex", alignItems: "center", gap: 1.4 }}>FADER ECHO BEATS
         {scrBtn("◀", () => setFeBeats((b) => Math.max(0, b - 1)), "Fader echo beats down")}<span>{beatsTxt(FE_BEATS[feBeats])}</span>{scrBtn("▶", () => setFeBeats((b) => Math.min(FE_BEATS.length - 1, b + 1)), "Fader echo beats up")}
         <span style={{ width: 4 }} />FILTER RESONANCE {scrBtn("−", () => setFres((r) => Math.max(0, r - 1)), "Filter resonance down")}<span>{fres}</span>{scrBtn("+", () => setFres((r) => Math.min(15, r + 1)), "Filter resonance up")}</label>
+      <label style={{ display: "flex", alignItems: "center", gap: 1.4 }}><span style={{ minWidth: 26 }}>FADER ECHO FEEDBACK</span>
+        <MiniSlider value={feFb} min={0} max={1} step={0.01} aria="Fader echo feedback" text={`${Math.round(feFb * 100)}%`} onChange={setFeFb} />
+        <span style={{ minWidth: 8 }}>{Math.round(feFb * 100)}%</span>
+        <span style={{ width: 4 }} />SUM MAIN OUT TO MONO {scrBtn(v("master_mono", 0, 0) > 0.5 ? "ON" : "OFF", () => set("master_mono", 0, v("master_mono", 0, 0) > 0.5 ? 0 : 1), "Sum main out to mono",
+          { background: v("master_mono", 0, 0) > 0.5 ? "#14532d" : "#1b1e22" }, { "aria-pressed": v("master_mono", 0, 0) > 0.5 })}</label>
       <div style={{ display: "flex", gap: 1, flexWrap: "wrap", marginTop: "auto" }}>
         {scrBtn("SOURCE", () => go?.("library"), "Source (SUBMOTIF Library)", { padding: 1.2 })}
         {(["Profile", "Settings", "Wi-Fi", "Bluetooth", "Record", "Engine Lighting"] as const).map((m) => (

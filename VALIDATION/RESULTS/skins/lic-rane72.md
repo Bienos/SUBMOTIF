@@ -40,7 +40,7 @@ Screen: Effects view | banks A/B, FX slots, focus caret | banks with FX1–3/FLE
 Screen: Touch FX | deck arrows, X = Flex FX time, Y = HP up / LP down, release restores | touch page: deck select; X → beat-FX time of the armed slot (engaged while touched), Y → color (HP/LP) on that channel, restored on release | works
 Pad mode display | pad functions for 5 s after a mode press | overlay with 8 pad labels (tap to dismiss) | works
 ## Effects (per bank A = deck 1, B = deck 2)
-BANK A/B parameter knob | turn = edit focused parameter (time); press = FX select mode, turn = choose effect | encoder: turn = beat value of focused slot (1/16…16; size for reverb/shimmer, pitch for PITCH); press toggles FX-select (turn = effect type); SHIFT+turn = type | works
+BANK A/B parameter knob | turn = edit focused parameter (time); press = FX select mode, turn = choose effect | encoder: turn = beat value of focused slot (1/16…16; size for reverb/shimmer, pitch for PITCH); press toggles FX-select (turn = effect type from the engine's 26 beat-FX types); SHIFT+turn = type | works
 FX 1 / FX 2 / FX 3 | activate software effect in the chain | arms that slot's effect (exclusive per bank — one engine beat-FX unit) and focuses it; lit when armed | works (one effect at a time, no chain)
 FLEX FX | activate internal effect | 4th slot, same as above (blue LED) | works (same limit)
 DEPTH | Flex FX wet/dry | beat_fx_depth of the bank | works
@@ -53,7 +53,7 @@ PITCH PLAY pads | play from hot cue transposed, ranges Up/Middle/Down via PARAME
 AUTO LOOP pads | loop of 8 lengths; PARAMETER shifts the lengths; SHIFT+PARAM moves the loop | transport loop beats / loop_exit; window over 1/32…32; SHIFT+PARAM loop_set ± length | works
 MANUAL LOOP (and 2) | 1–4 saved loops (save/activate/delete with SHIFT), 5 in, 6 out, 7 on/off, 8 reloop; PARAMETER halve/double; SHIFT+PARAM move | loop_set / loop_exit / reloop; saved loops are stored with the track as memory loops (api.addMemoryCue(start, end), SHIFT delete = api.deleteCue); a slot keeps the loop saved on it this session, otherwise slots fill in track order | implemented (saved loops persist with the track)
 ROLL pads | momentary loop roll with slip return; PARAMETER shifts lengths | slip on + loop beats while held; release loop_exit (+ slip off) | works
-PAD FX | top row selects Vinyl Brake / Backspin / Gate / Echo; bottom row triggers sizes 1–4 (blinks) | beat FX VINYL BRAKE (1–8 beats) / TRANS gate (1/8–1 beat) / ECHO (1/4–1 beat) on the channel while held | works; Backspin disabled (no reverse-spin effect)
+PAD FX | top row selects Vinyl Brake / Backspin / Gate / Echo; bottom row triggers sizes 1–4 (blinks) | beat FX VINYL BRAKE (1–8 beats) / BACK SPIN (engine 25, 1 / 2 / 4 / 8 beats — the guide gives no size values) / TRANS gate (1/8–1 beat) / ECHO (1/4–1 beat) on the channel while held | works; Backspin implemented (engine spin slows to a stop, the guide's spin 'speeds up' then fades — approximated)
 SAMPLER pads | software sampler | drawn | disabled (software sampler not built)
 FADER FX pads | 1–4 click flares, 5 Transformers, 6 2-to-1 Alternator, 7 Tri-forms, 8 Uzi | 5–8: TRANS rhythmic gate (1/4, 1/2, 1/3, 1/16 beat) on the channel while held | 5–8 works (approximation); 1–4 disabled (no fader-pattern sequencer)
 SLICER pads | 8 slices of the phrase; press plays slice, release resumes (slip); current slice lit; PARAMETER (and SHIFT) size | slip + loop_set over the slice from the beat grid while held; domain 2/4/8/16/32 beats | works (needs a grid)

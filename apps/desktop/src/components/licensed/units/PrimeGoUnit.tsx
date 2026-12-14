@@ -35,8 +35,8 @@ const SIZES = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32, 64];
 const PADSIZES = [1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16];
 const ROLLS = [1 / 8, 1 / 6, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 1, 2]; // 1/8, 1/4T, 1/4, 1/2T, 1/2, 1T, 1, 2 (user guide)
 // BPM FX of the guide's appendix that the engine's beat-FX unit implements.
-const FX: [string, number, "beats" | "size" | "pitch"][] = [["ECHO", 1, "beats"], ["DELAY", 0, "beats"], ["PING PONG", 2, "beats"], ["REVERB", 4, "size"], ["FLANGER", 6, "beats"],
-  ["PHASER", 7, "beats"], ["ROLL", 11, "beats"], ["LFO FILTER", 8, "beats"], ["GATE", 10, "beats"], ["BRAKE", 14, "beats"], ["PITCH", 13, "pitch"]];
+const FX: [string, number, "beats" | "size" | "pitch"][] = [["ECHO", 1, "beats"], ["ECHO OUT", 19, "beats"], ["DELAY", 0, "beats"], ["PING PONG", 2, "beats"], ["REVERB", 4, "size"], ["FLANGER", 6, "beats"],
+  ["PHASER", 7, "beats"], ["ROLL", 11, "beats"], ["LFO FILTER", 8, "beats"], ["GATE", 10, "beats"], ["BRAKE", 14, "beats"], ["BACKSPIN", 25, "beats"], ["PITCH", 13, "pitch"]];
 const FXBEATS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 3, 1 / 2, 3 / 4, 1, 3 / 2, 2, 3, 4, 8, 16, 32, 64];
 const FREQ = [[1, "LOW"], [3, "LOW+MID"], [7, "FULL"], [6, "MID+HIGH"], [4, "HIGH"]] as const;
 
@@ -215,7 +215,10 @@ type Mode = "hotcue" | "mloop" | "aloop" | "roll" | "sampler";
 /** A saved loop pad: a memory loop stored with the track (cue id, source frames). */
 type Saved = { id: string; start: number; end: number };
 // FX PARAMETER for the timed types the guide gives a second parameter the engine has (beat_fx_param; appendix "FX Parameters").
-const FXPAR: Record<number, string> = { 1: "FEEDBACK", 6: "FEEDBACK", 7: "FEEDBACK", 8: "RESONANCE" };
+// BACKSPIN "Speed" (Low / Medium / High) is the engine's spin speed `beat_fx_rate` (0.25 ×0.5, 0.5 ×1, 0.75 ×2).
+const FXPAR: Record<number, string> = { 1: "FEEDBACK", 6: "FEEDBACK", 7: "FEEDBACK", 8: "RESONANCE", 25: "SPEED" };
+const SPEEDS = ["LOW", "MEDIUM", "HIGH"], SPEED_V = [0.25, 0.5, 0.75];
+const speedIdx = (y: number) => (y < 0.375 ? 0 : y < 0.625 ? 1 : 2);
 const MODE_NAME: Record<Mode, string> = { hotcue: "HOT CUE", mloop: "MANUAL LOOP", aloop: "AUTO LOOP", roll: "ROLL", sampler: "SAMPLER" };
 const rollTxt = (b: number, i: number) => (i % 2 === 1 && i < 6 ? `${["1/4", "1/2", "1"][(i - 1) / 2]}T` : beatsTxt(b));
 
@@ -606,11 +609,13 @@ export function PrimeGoUnit({ v, set, t, profile, decks, tr, colors }: Controlle
   const fxOn = v("beat_fx_on", 0, 0) > 0.5;
   const bands = v("beat_fx_bands", 0, 7);
   const fxDef = (k: "beats" | "size" | "pitch") => (k === "size" ? 0.5 : k === "pitch" ? 0 : 1);
-  const pickFx = (i: number) => { const [, code, k] = FX[i]; set("beat_fx_type", 0, code); set("beat_fx_param", 0, -1); if (k !== fxKind) set("beat_fx_time", 0, fxDef(k)); };
+  const pickFx = (i: number) => { const [, code, k] = FX[i]; set("beat_fx_type", 0, code); set("beat_fx_param", 0, -1); set("beat_fx_rate", 0, -1); if (k !== fxKind) set("beat_fx_time", 0, fxDef(k)); };
   const fxPar = FXPAR[FX[ti][1]];
-  const fxPV = v("beat_fx_param", 0, -1), fxPVal = fxPV < 0 ? 0.5 : fxPV;
+  const fxSpeed = FX[ti][1] === 25;
+  const fxPV = v(fxSpeed ? "beat_fx_rate" : "beat_fx_param", 0, -1), fxPVal = fxPV < 0 ? 0.5 : fxPV;
   const beatI = FXBEATS.reduce((b, x, i) => (Math.abs(x - fxTime) < Math.abs(FXBEATS[b] - fxTime) ? i : b), 0);
   const fxStep = (s: number) => {
+    if (fxParam && fxSpeed) { set("beat_fx_rate", 0, SPEED_V[Math.max(0, Math.min(2, speedIdx(fxPVal) + s))]); return; }
     if (fxParam && fxPar) { set("beat_fx_param", 0, Math.max(0, Math.min(1, Math.round((fxPVal + s * 0.05) * 20) / 20))); return; }
     if (fxKind === "beats") set("beat_fx_time", 0, FXBEATS[Math.max(0, Math.min(FXBEATS.length - 1, beatI + s))]);
     else if (fxKind === "size") set("beat_fx_time", 0, Math.max(0, Math.min(1, fxTime + s * 0.05)));
@@ -622,20 +627,19 @@ export function PrimeGoUnit({ v, set, t, profile, decks, tr, colors }: Controlle
   const assign = (c: number) => { const base = target & 64 ? 0 : target; set("beat_fx_target", 0, base ^ (1 << c)); };
 
   // ---- Sweep FX (per channel: A = Filter, B = Wash Out) ----
-  // sw[c]: 0 off, 1 = A (FILTER, color_fx 0), 2 = B (WASH OUT, color_fx 6). The engine has one sound-colour type for all
-  // channels, so picking the other type on one channel turns the other channel's (different) Sweep FX off — its key unlights.
+  // sw[c]: 0 off, 1 = A (FILTER), 2 = B (WASH OUT). Each channel has its own sound-colour type (`color_fx_ch` 0 / 6), so
+  // channel 1 can wash out while channel 2 filters, as on the unit.
   const [sw, setSw] = useState<number[]>([0, 0]);
   const [sk, setSk] = useState(() => [0, 1].map((c) => v("color", c, 0)));
   const pickSw = (c: number, k: number) => {
     const on = sw[c] === k ? 0 : k;
-    const next = sw.map((x, i) => (i === c ? on : on && x && x !== on ? 0 : x));
-    setSw(next);
-    if (on) set("color_fx", 0, on === 2 ? 6 : 0);
-    next.forEach((x, i) => set("color", i, x ? sk[i] : 0));
+    setSw((w) => w.map((x, i) => (i === c ? on : x)));
+    if (on) set("color_fx_ch", c, on === 2 ? 6 : 0);
+    set("color", c, on ? sk[c] : 0);
   };
   const turnSweep = (c: number, x: number) => { setSk((s) => s.map((y, i) => (i === c ? x : y))); if (sw[c]) set("color", c, x); };
   // the unit's own wiring on first use: Sweep FX = FILTER and off, deck 1 on the crossfader's left, deck 2 on the right
-  useEffect(() => { set("color_fx", 0, 0); set("color", 0, 0); set("color", 1, 0); set("xf_assign", 0, 1); set("xf_assign", 1, 2); }, []);
+  useEffect(() => { [0, 1].forEach((c) => { set("color_fx_ch", c, 0); set("color", c, 0); }); set("xf_assign", 0, 1); set("xf_assign", 1, 2); }, []);
 
   const sideProps = (side: 0 | 1): SideP => ({
     side, decks, tr, colors, quantize, shift, clearShift, jump,
@@ -761,7 +765,7 @@ export function PrimeGoUnit({ v, set, t, profile, decks, tr, colors }: Controlle
     <div style={{ display: "grid", gridTemplateColumns: "1.1fr 1fr 1fr 1.6fr 1fr", gap: 1, height: 9, flexShrink: 0, fontSize: 2.3, color: "#c3c6ca", borderTop: "0.3px solid #2a2d31", paddingTop: 0.6 }}>
       <span style={{ display: "flex", flexDirection: "column" }}><i style={{ fontStyle: "normal", color: "#8a8f94" }}>FX SELECT{fxOn ? " · ON" : ""}</i><b style={{ color: fxOn ? "#3aa0ff" : "#f2f2f2" }}>{fxName}</b></span>
       <span style={{ display: "flex", flexDirection: "column", color: fxParam ? "#8a8f94" : "#f2f2f2" }}><i style={{ fontStyle: "normal" }}>{fxParam ? "○" : "●"} {fxKind === "beats" ? "BEATS" : pName}</i><b>{fxVal}</b></span>
-      <span style={{ display: "flex", flexDirection: "column", color: fxParam ? "#f2f2f2" : "#8a8f94" }}><i style={{ fontStyle: "normal" }}>{fxParam ? "●" : "○"} PARAMETER</i><b>{fxPar ? `${fxPar} ${Math.round(fxPVal * 100)}%` : fxKind === "beats" ? "time (no separate parameter)" : fxVal}</b></span>
+      <span style={{ display: "flex", flexDirection: "column", color: fxParam ? "#f2f2f2" : "#8a8f94" }}><i style={{ fontStyle: "normal" }}>{fxParam ? "●" : "○"} PARAMETER</i><b>{fxSpeed ? `SPEED ${SPEEDS[speedIdx(fxPVal)]}` : fxPar ? `${fxPar} ${Math.round(fxPVal * 100)}%` : fxKind === "beats" ? "time (no separate parameter)" : fxVal}</b></span>
       <span style={{ display: "flex", flexDirection: "column" }}>
         <i style={{ fontStyle: "normal", color: "#8a8f94" }}>FREQUENCY · {FREQ.find((q) => q[0] === bands)?.[1] ?? "FULL"}</i>
         <span role="radiogroup" aria-label="FX frequency" style={{ display: "flex", gap: 0.4, height: 2.6 }}>
@@ -883,7 +887,7 @@ export function PrimeGoUnit({ v, set, t, profile, decks, tr, colors }: Controlle
                 onChange: (y: number) => turnSweep(c, Math.abs(y) < 0.03 ? 0 : y) })}
               {rkey(x - 17, 312.3, 7.4, "A", { size: 2.4, textColor: "#92c592", aria: `Channel ${c + 1} sweep FX A (filter)`, lit: sw[c] === 1, color: "#2e9a3e", litText: "#fff", ring: "#0a0a0a", onClick: () => pickSw(c, 1) })}
               {rkey(x + 17, 312.3, 7.4, "B", { size: 2.4, textColor: "#92c592", aria: `Channel ${c + 1} sweep FX B (wash out)`, lit: sw[c] === 2, color: "#2e9a3e", litText: "#fff", ring: "#0a0a0a",
-                title: "Sweep FX B (Wash Out): turn the knob towards either end — a beat echo takes over while the dry channel fades out. One Sweep FX type at a time across both channels (engine)", onClick: () => pickSw(c, 2) })}
+                title: "Sweep FX B (Wash Out): turn the knob to an end — counter-clockwise a 1-beat echo, clockwise a 1/2-beat echo takes over while the channel's dry signal fades out", onClick: () => pickSw(c, 2) })}
               {key(x - 16.3, 332.5, x + 16.3, 346, "CUE", { size: 2.4, aria: `Channel ${c + 1} cue`, lit: v("cue", c, 0) > 0.5, color: "#e3a020", litText: "#1a1000", onClick: () => set("cue", c, v("cue", c, 0) > 0.5 ? 0 : 1) })}
               <SFader x={X(x) - L(2)} y={Y(375)} w={L(4)} h={L(90)} aria={`Channel ${c + 1} fader`} value={v("fader", c, 1)} min={0} max={1} def={1} onChange={(y) => set("fader", c, y)}
                 capw={L(36)} caph={L(9)} tickSide="none" capFill="url(#pgo-fcap)" capLine="#f2f2f2" slotFill="#050505" />

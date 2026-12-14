@@ -297,10 +297,12 @@ const freqOfBands = (b: number) => (b === 1 ? -1 : b === 3 ? -0.4 : b === 6 ? 0.
 // --- Sweep FX (User Guide: "Sweep FX") → engine sound-colour types ------------------------------------------------------
 /** [name, engine color_fx, PARAMETER (color_res)]. WASH OUT is the engine's WASH OUT (beat echo takes over while the dry
  *  channel fades out, rings out after the knob returns) and washes in towards the knob's ends like the guide's "most
- *  counter-clockwise / clockwise position"; GATE uses the engine's SWEEP (gate-like notch / band-pass) — the engine has
- *  no per-channel tempo gate. */
+ *  counter-clockwise / clockwise position". The guide gives a 1/2-beat echo counter-clockwise and a 1-beat echo
+ *  clockwise; the engine's WASH OUT is 1 beat on the negative side and 1/2 beat on the positive side, so the knob is
+ *  mirrored for WASH OUT. GATE uses the engine's SWEEP (gate-like notch / band-pass) — the engine has no per-channel
+ *  tempo gate. */
 const SWEEP: [string, number, number][] = [["DUB ECHO", 5, 0.55], ["NOISE", 2, 0.6], ["WASH OUT", 6, 0.6], ["GATE", 3, 0.35]];
-const sweepCurve = (i: number, k: number) => (i === 2 ? Math.sign(k) * Math.min(1, Math.max(0, (Math.abs(k) - 0.55) / 0.45)) : k);
+const sweepCurve = (i: number, k: number) => (i === 2 ? -Math.sign(k) * Math.min(1, Math.max(0, (Math.abs(k) - 0.55) / 0.45)) : k);
 
 // --- level tapers -------------------------------------------------------------------------------------------------------
 /** Pointer fraction of the printed "o" (0 dB) mark on MASTER / BOOTH; the engine stops at +6 dB (printed +10). */
@@ -581,6 +583,32 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
     if (e.u === "rev") set("beat_fx_time", 0, mem ?? 0.5);
     else if (fx.u === "rev" || mem != null) set("beat_fx_time", 0, mem ?? 1);
   };
+  // REVERB freeze (guide: press FX PARAMETER while the reverb is active = "freeze" the reverb and kill the channel audio):
+  // beat_fx_freeze holds the reverb (no new input) and the channels the BPM FX is assigned to are muted (the mute sits
+  // before the effect, so the frozen tail keeps ringing). Released by pressing again, switching the effect or BPM FX off.
+  const frozen = v("beat_fx_freeze", 0, 0) > 0.5;
+  const frozeMuted = useRef<number[]>([]);
+  const fxChannels = () => {
+    const all = [0, 1, 2, 3].filter((c) => c < n);
+    if (bTarget === 64) return all;
+    if (bTarget === 16 || bTarget === 32) return all.filter((c) => v("xf_assign", c, 0) === (bTarget === 16 ? 1 : 2));
+    return all.filter((c) => (bTarget >> c) & 1);
+  };
+  const releaseFreeze = () => {
+    set("beat_fx_freeze", 0, 0);
+    frozeMuted.current.forEach((c) => set("mute", c, 0));
+    frozeMuted.current = [];
+  };
+  const toggleFreeze = () => {
+    if (frozen) { releaseFreeze(); return; }
+    if (!bOn || fx.u !== "rev") return;
+    set("beat_fx_freeze", 0, 1);
+    frozeMuted.current = fxChannels();
+    frozeMuted.current.forEach((c) => set("mute", c, 1));
+  };
+  const relRef = useRef(releaseFreeze); relRef.current = releaseFreeze;
+  useEffect(() => { if (frozen && (!bOn || fx.u !== "rev")) relRef.current(); }, [frozen, bOn, fx.u]);
+  useEffect(() => () => { if (frozeMuted.current.length) relRef.current(); }, []);
   // FX TIME / PARAMETER: press cycles beat → ms (→ FEEDBACK / DECAY for ECHO / HALL ECHO); REVERB decay; with TAP held
   // it sets the BPM (±1, press-and-turn ±0.1)
   const [tMode, setTMode] = useState(0);
@@ -745,7 +773,8 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
         format={(x) => (Math.abs(x) < 0.01 ? "centre" : x < 0 ? `A ${Math.round(-x * 100)}%` : `B ${Math.round(x * 100)}%`)} onChange={moveXf} />
 
       {/* ---- MASTER column */}
-      <Lev x={XM} y={116} w={17} h={13} labels={["STEREO", "MONO"]} values={[0, 1]} value={0} aria="Master stereo/mono" title={NA("master mono (the engine has no master mono switch)")} />
+      <Lev x={XM} y={116} w={17} h={13} labels={["STEREO", "MONO"]} values={[0, 1]} value={v("master_mono", 0, 0) > 0.5 ? 1 : 0} aria="Master stereo/mono"
+        onPick={(x) => set("master_mono", 0, x)} title={`Master outputs: ${v("master_mono", 0, 0) > 0.5 ? "MONO (left and right summed)" : "STEREO"}`} />
       <Kn x={XM} y={158} r={15} aria="Master level" value={uOfDb(v("master_db", 0, 0))} min={0} max={1} def={U0} format={(u) => dbFmt(dbOfU(u))} onChange={(u) => set("master_db", 0, dbOfU(u))} />
       <Kn x={XM} y={233} r={15} centre={0} aria="Master pan" value={v("master_balance", 0, 0)} min={-1} max={1} def={0}
         format={(x) => (Math.abs(x) < 0.02 ? "centre" : `${x < 0 ? "L" : "R"} ${Math.round(Math.abs(x) * 100)}%`)} onChange={(x) => set("master_balance", 0, x)} />
@@ -825,9 +854,9 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
       <Sel x={XS} y={526} r={16} angles={ASSIGN_ANG} idx={asIdx} labels={ASSIGN.map((a) => a[0])} aria="FX channel assign" onPick={pickAssign} />
 
       {/* ---- FX TIME, TAP, FREQUENCY, INSTANT, ON/OFF, AMOUNT */}
-      <Enc x={860} y={594} r={12.5} aria="FX time / parameter" text={timeTxt} onStep={timeStep} onPress={() => { if (fx.u === "beat") setTMode((m) => (m + 1) % (pName ? 3 : 2)); }}
+      <Enc x={860} y={594} r={12.5} aria="FX time / parameter" text={timeTxt} onStep={timeStep} onPress={() => { if (fx.u === "beat") setTMode((m) => (m + 1) % (pName ? 3 : 2)); else toggleFreeze(); }}
         title={tapDown ? `TAP held: turn to set the BPM (${bpm.toFixed(1)}) in steps of 1, Shift+turn (press and turn) in steps of 0.1`
-          : fx.u === "rev" ? `REVERB decay ${Math.round(bTime * 100)}% (press = freeze: ${NA("reverb freeze is not in the engine")})`
+          : fx.u === "rev" ? `REVERB decay ${Math.round(bTime * 100)}% — ${frozen ? "FROZEN (the reverb holds, the channel audio is killed): press to release" : bOn ? "press to freeze the reverb and kill the channel audio" : "turn BPM FX on, then press to freeze the reverb"}`
           : parMode ? `FX PARAMETER ${pName} ${Math.round(parVal * 100)}%: turn to change, press for the beat division`
           : `FX TIME ${timeTxt}: turn to change, press to switch between beat division and milliseconds${pName ? ` (and ${pName})` : ""}`} />
       <SPush cx={X(860)} cy={Y(671)} r={L(9.5)} label="TAP" size={2.6} fill="#121212" ring="#2a2a2a" ringWidth={0.6} textColor="#3ed04a"

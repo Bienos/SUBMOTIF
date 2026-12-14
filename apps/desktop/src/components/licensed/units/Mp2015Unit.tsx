@@ -411,7 +411,8 @@ export function Mp2015Unit({ n, v, set, t, profile }: MixerProps) {
             fmt={(p) => (EQ.v(p) <= KILL ? "OFF (full cut)" : dbFmt(Math.max(-80, Math.min(6, EQ.v(p)))))}
             on={(p) => set(SUBB[i], 0, Math.abs(p - 0.5) < 0.012 ? 0 : EQ.v(p) <= KILL ? -80 : Math.max(-80, Math.min(6, EQ.v(p))))} />
         ))}
-        {(() => { const pk = subs.reduce((a, c) => Math.max(a, (t?.decks?.[c]?.peak ?? 0) * v("fader", c, 1)), 0);
+        {/* submix meter: the engine's submix-bus peak (summed bus after the submix isolator / filter / level) */}
+        {(() => { const pk = Math.max(t?.submix_peak?.[0] ?? 0, t?.submix_peak?.[1] ?? 0);
           return <Meter x={SX + 17.8} y={150.7} step={5.08} peak={pk} hold={hold("sub", pk)} label="Submix meter" />; })()}
         <K x={257.4} y={243.3} fr={5.6} aria="Filter resonance" p={res} def={0.3} fmt={pct} note="all five sweep filters" on={setRes} />
         <Toggle3 x={222.8} y={249.6} lx={216.1} pos={S.fMode} aria="Submix filter type"

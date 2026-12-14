@@ -213,14 +213,21 @@ const PITCH_RANGE = ["DOWN", "MIDDLE", "UP"];
 // Effects. Flex FX (internal): one effect, applied to the decks whose LOCK FX toggle is on.
 const FLEX = [{ name: "ECHO", type: 1 }, { name: "REVERB", type: 4 }, { name: "BRAKE", type: 14 }, { name: "FLANGER", type: 6 }, { name: "PHASER", type: 7 }, { name: "DELAY", type: 0 }];
 const FX_NAMES = ["DELAY", "ECHO", "PING PONG", "SPIRAL", "REVERB", "SHIMMER", "FLANGER", "PHASER", "FILTER", "TRIPLET FILTER", "TRANS", "ROLL", "TRIPLET ROLL",
-  "PITCH", "BRAKE", "HELIX", "MOBIUS"];
+  "PITCH", "BRAKE", "HELIX", "MOBIUS",
+  "TIME SWEEP ECHO", "DUCKING ECHO", "ECHO OUT", "FILL OUT", "HELIX OUT", "HP FILTER", "LP FILTER", "FADER SYNTH", "BACK SPIN"];
 const BEATS_MODES = ["SIMPLE", "EXTENDED", "NO DOTTED", "NO TRIPLET"];
 const BASE = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32];
 /** Beat-division list: Flex FX per the Beats setting (1/32T … 32D), software effects 1/16 … 8. */
 const divList = (bm: number, soft: boolean): { b: number; t: string }[] => soft ? [1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8].map((b) => ({ b, t: frac(b) }))
   : BASE.flatMap((b) => [...(bm === 1 || bm === 2 ? [{ b: (b * 2) / 3, t: `${frac(b)}T` }] : []), { b, t: frac(b) }, ...(bm === 1 || bm === 3 ? [{ b: b * 1.5, t: `${frac(b)}D` }] : [])]);
 const nearest = (l: { b: number }[], b: number) => l.reduce((bi, x, i) => (Math.abs(Math.log(x.b / b)) < Math.abs(Math.log(l[bi].b / b)) ? i : bi), 0);
-const HPF = ["OFF", "LOW", "LOW+MID"], HPF_BANDS = [7, 6, 4];   // secondary HPF ≈ which bands feed the effect
+/** Secondary HPF (guide: "frequencies below the cut-off are bypassed by the effect") → the engine's wet high-pass
+ *  `beat_fx_hpf` (0 off, 20 Hz → 8 kHz log). The guide gives no value list: the cut-off steps are the app's choice. */
+const HPF = ["OFF", "100 Hz", "200 Hz", "400 Hz", "800 Hz", "1.6 kHz"], HPF_HZ = [0, 100, 200, 400, 800, 1600];
+const hpfVal = (k: number) => (HPF_HZ[k] ? Math.log(HPF_HZ[k] / 20) / Math.log(400) : 0);
+/** Echo TYPE: SIMPLE = ECHO; DUCK = the engine's DUCKING ECHO (the echo hides under the deck's audio, heard once the
+ *  fader / crossfader takes the deck away); HOLD = ECHO with extra feedback (FEEDBACK 0…100 % → 0.4…1 of the engine's). */
+const ECHO_TYPES = ["SIMPLE", "DUCK", "HOLD"];
 type FxDeck = { div: number; bpm: number; depth: number; decay: number };
 const FXD0: FxDeck = { div: 1 / 2, bpm: 0, depth: 0.5, decay: 0.5 };
 type Page = "fx" | "flexparam" | "menu" | "browse";
@@ -288,6 +295,8 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
   const [echoHpf, setEchoHpf] = useState(0);
   const [revRoom, setRevRoom] = useState(1);         // 0 SMALL, 1 LARGE
   const [revHpf, setRevHpf] = useState(0);
+  const [echoType, setEchoType] = useState(0);       // 0 SIMPLE, 1 DUCK, 2 HOLD
+  const [flPol, setFlPol] = useState(0);             // flanger POLARITY: 0 POS, 1 NEG → beat_fx_polarity
   // Flex FX secondary FEEDBACK (ECHO 1, FLANGER 6, PHASER 7 by engine type) → beat_fx_param; −1 = the effect's default
   const [flexFb, setFlexFb] = useState<Record<number, number>>({ 1: -1, 6: -1, 7: -1 });
   const fbRow = (type: number): MItem => ({
@@ -343,14 +352,9 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
   };
 
   // ---- INSTANT DOUBLES keys (modes from the main menu: normal / sync / silent cue) ----
-  const [muted, setMuted] = useState<(Record<string, number> | null)[]>([null, null]);
-  const silence = (c: number, on: boolean) => {
-    if (on && !muted[c]) {
-      const keep: Record<string, number> = {};
-      for (const b of profile.bands) { keep[b.control] = v(b.control, c, 0); set(b.control, c, -80); }
-      upd(setMuted, c, keep);
-    } else if (!on && muted[c]) { for (const [k, x] of Object.entries(muted[c]!)) set(k, c, x); upd(setMuted, c, null); }
-  };
+  // Silent Cue: the deck is muted with the engine's channel mute (post cue tap, so it can still be cued in the phones)
+  const muted = [0, 1].map((c) => v("mute", c, 0) > 0.5);
+  const silence = (c: number, on: boolean) => { if (on !== muted[c]) set("mute", c, on ? 1 : 0); };
   const idbl = (c: number) => {
     const s = sh(); if (s) used();
     if (idblMode === 0) doubles(c);
@@ -509,15 +513,17 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
   for (const c of [0, 1]) { const ty = effOf(c); if (live(c) && paddle[c] && ty != null) eng.push({ c, type: ty, at: paddleAt[c] }); }
   const topE = [...eng].sort((a, b) => b.at - a.at)[0];
   const target = eng.reduce((m, e) => m | (1 << e.c), 0);
-  const bands = topE && !soft ? (topE.type === 1 ? HPF_BANDS[echoHpf] : topE.type === 4 ? HPF_BANDS[revHpf] : 7) : 7;
-  const engVals = topE ? { type: topE.type, time: fxTime(topE.type, topE.c), depth: topE.type === 14 ? 1 : fxd[topE.c].depth, bpm: Math.round(fxBpm(topE.c) * 10) / 10, bands,
-    param: soft ? -1 : flexFb[topE.type] ?? -1 } : null;
+  const hpf = topE && !soft ? (topE.type === 1 ? hpfVal(echoHpf) : topE.type === 4 ? hpfVal(revHpf) : 0) : 0;
+  const flexEcho = !!topE && !soft && topE.type === 1;
+  const fb = topE ? (soft ? -1 : flexFb[topE.type] ?? -1) : -1;
+  const engVals = topE ? { type: flexEcho && echoType === 1 ? 18 : topE.type, time: fxTime(topE.type, topE.c), depth: topE.type === 14 ? 1 : fxd[topE.c].depth, bpm: Math.round(fxBpm(topE.c) * 10) / 10, hpf,
+    param: flexEcho && echoType === 2 ? 0.4 + 0.6 * (fb < 0 ? 0.5 : fb) : fb, pol: !soft && topE.type === 6 ? flPol : 0 } : null;
   const engKey = engVals ? `${JSON.stringify(engVals)}|${target}` : "off";
   const lastKey = useRef("off");
   useEffect(() => {
     if (!engVals) { if (lastKey.current !== "off") set("beat_fx_on", 0, 0); lastKey.current = "off"; return; }
     set("beat_fx_type", 0, engVals.type); set("beat_fx_time", 0, engVals.time); set("beat_fx_depth", 0, engVals.depth); set("beat_fx_bpm", 0, engVals.bpm); set("beat_fx_param", 0, engVals.param);
-    set("beat_fx_bands", 0, engVals.bands); set("beat_fx_target", 0, target); set("beat_fx_on", 0, 1);
+    set("beat_fx_bands", 0, 7); set("beat_fx_hpf", 0, engVals.hpf); set("beat_fx_polarity", 0, engVals.pol); set("beat_fx_target", 0, target); set("beat_fx_on", 0, 1);
     lastKey.current = engKey;
   }, [engKey]);
 
@@ -559,20 +565,20 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
       { l: "FILTER RES", val: () => `${Math.round(v("color_res", 0, 0.3) * 100)}%`, step: (d) => set("color_res", 0, Math.max(0, Math.min(1, Math.round((v("color_res", 0, 0.3) + d * 0.05) * 100) / 100))) },
       { l: "DAYTIME MODE", val: () => (daytime ? "ON" : "OFF"), step: () => setDaytime((x) => !x) },
       { l: "INSTANT DBLS", val: () => IDBL[idblMode], step: (d) => setIdblMode((k) => cyc(k, d, 3)) },
-      { l: "MAIN OUT", na: NAV }, { l: "PH SENS", na: "phono input" }, { l: "TONE XOVER", na: NAV }, { l: "DECK PAN", na: NAV }, { l: "DVS INPUT", na: "DVS / turntable inputs" },
+      { l: "MAIN OUT", val: () => (v("master_mono", 0, 0) > 0.5 ? "MONO" : "STEREO"), step: () => set("master_mono", 0, v("master_mono", 0, 0) > 0.5 ? 0 : 1) }, { l: "PH SENS", na: "phono input" }, { l: "TONE XOVER", na: NAV }, { l: "DECK PAN", na: NAV }, { l: "DVS INPUT", na: "DVS / turntable inputs" },
       { l: "LPF MIN / HPF MAX", na: NAV }, { l: "PAD SENS", na: "velocity-sensitive pads" }, { l: "USER MODES", na: "custom MIDI-mapped pad sets" }, { l: "HP TONE", na: NAV }, { l: "MIC 1", na: "microphone input" },
     ] },
     { l: "CUT-IN ADJUST", items: [{ l: "DECK 1", na: NAV }, { l: "DECK 2", na: NAV }, { l: "XFADER L", na: NAV }, { l: "XFADER R", na: NAV }] },
     { l: "FLEX FX", items: [
       { l: "BEATS", val: () => BEATS_MODES[beatsMode], step: (d) => setBeatsMode((k) => cyc(k, d, 4)) },
-      { l: "ECHO HPF", val: () => HPF[echoHpf], step: (d) => setEchoHpf((k) => cyc(k, d, 3)) },
+      { l: "ECHO HPF", val: () => HPF[echoHpf], step: (d) => setEchoHpf((k) => cyc(k, d, HPF.length)) },
       { l: "REVERB ROOM", val: () => (revRoom ? "LARGE" : "SMALL"), step: () => setRevRoom((k) => 1 - k) },
-      { l: "REVERB HPF", val: () => HPF[revHpf], step: (d) => setRevHpf((k) => cyc(k, d, 3)) },
-      { l: "DEFAULTS", press: () => { setBeatsMode(0); setEchoHpf(0); setRevRoom(1); setRevHpf(0); notify("Flex FX settings restored", "ok"); } },
+      { l: "REVERB HPF", val: () => HPF[revHpf], step: (d) => setRevHpf((k) => cyc(k, d, HPF.length)) },
+      { l: "DEFAULTS", press: () => { setBeatsMode(0); setEchoHpf(0); setRevRoom(1); setRevHpf(0); setEchoType(0); setFlPol(0); notify("Flex FX settings restored", "ok"); } },
     ] },
     { l: "SOFTWARE FX", items: [{ l: "MULTI FX", na: "stacked effects (one engine beat-FX unit)" }, { l: "MIX FLEX FX", na: "stacked effects (one engine beat-FX unit)" }, { l: "USB INSERT", na: NAV }] },
     { l: "VERSION", items: [{ l: "SUBMOTIF REPLICA" }] },
-    { l: "FACTORY RESET", items: [{ l: "PRESS TO RESET", press: () => { setDaytime(false); setIdblMode(0); setBeatsMode(0); setEchoHpf(0); setRevRoom(1); setRevHpf(0); set("master_balance", 0, 0); set("color_res", 0, 0.3); notify("Settings reset to defaults", "ok"); } }] },
+    { l: "FACTORY RESET", items: [{ l: "PRESS TO RESET", press: () => { setDaytime(false); setIdblMode(0); setBeatsMode(0); setEchoHpf(0); setRevRoom(1); setRevHpf(0); setEchoType(0); setFlPol(0); set("master_balance", 0, 0); set("master_mono", 0, 0); set("color_res", 0, 0.3); notify("Settings reset to defaults", "ok"); } }] },
   ];
   const menuRows = menu.pg < 0 ? MENU.map((m) => ({ l: m.l } as MItem)) : MENU[menu.pg].items;
   const [saved1, setSaved1] = useState(0);
@@ -598,9 +604,9 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
   };
   const flexRows = (): MItem[] => {
     const i = flexParam.fx;
-    if (i === 0) return [{ l: "TYPE", na: "echo type (the engine has one echo model)" }, { l: "HPF", val: () => HPF[echoHpf], step: (d) => setEchoHpf((k) => cyc(k, d, 3)) }, fbRow(1)];
-    if (i === 1) return [{ l: "ROOM", val: () => (revRoom ? "LARGE" : "SMALL"), step: () => setRevRoom((k) => 1 - k) }, { l: "HPF", val: () => HPF[revHpf], step: (d) => setRevHpf((k) => cyc(k, d, 3)) }];
-    if (i === 3) return [fbRow(6), { l: "POLARITY", na: "flanger polarity" }];
+    if (i === 0) return [{ l: "TYPE", val: () => ECHO_TYPES[echoType], step: (d) => setEchoType((k) => cyc(k, d, 3)) }, { l: "HPF", val: () => HPF[echoHpf], step: (d) => setEchoHpf((k) => cyc(k, d, HPF.length)) }, fbRow(1)];
+    if (i === 1) return [{ l: "ROOM", val: () => (revRoom ? "LARGE" : "SMALL"), step: () => setRevRoom((k) => 1 - k) }, { l: "HPF", val: () => HPF[revHpf], step: (d) => setRevHpf((k) => cyc(k, d, HPF.length)) }];
+    if (i === 3) return [fbRow(6), { l: "POLARITY", val: () => (flPol ? "NEG" : "POS"), step: () => setFlPol((k) => 1 - k) }];
     return [fbRow(7)];
   };
   const paramTurn = (d: number) => {
@@ -639,12 +645,12 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
         <Label x={x} y={y + 14.4} size={2.8} fill={INK} weight={700}>{l}</Label></>;
       if (!b) return <g key={l}><Dead x={x} y={y} r={7.3} halo aria={`Channel ${c + 1} ${l}`} why="this EQ band in the active EQ profile" />{lab}</g>;
       const lo = b.kill ? -26 : b.min;
-      const shown = muted[c]?.[b.control] ?? v(b.control, c, 0);
+      const shown = v(b.control, c, 0);
       return (
         <g key={l}>
           <RKnob x={x} y={y} r={7.3} halo aria={`Channel ${c + 1} ${l === "LOW" ? "Low" : b.label}`} value={toPos(shown, lo, b.max)} min={0} max={1} def={0.5}
             format={(p) => (b.kill && p <= 0.002 ? "kill" : dbFmt(toDb(p, lo, b.max)))}
-            {...(live(c) ? { onChange: (p: number) => { const db = b.kill && p <= 0.002 ? -80 : toDb(p, lo, b.max); if (muted[c]) setMuted((a) => a.map((m, i) => (i === c && m ? { ...m, [b.control]: db } : m))); else set(b.control, c, db); } } : na)} />
+            {...(live(c) ? { onChange: (p: number) => { const db = b.kill && p <= 0.002 ? -80 : toDb(p, lo, b.max); set(b.control, c, db); } } : na)} />
           {lab}
         </g>
       );

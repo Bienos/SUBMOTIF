@@ -29,14 +29,14 @@ Main meters (9) | master level, 5 LEDs (PEAK blue, 0 white, −6/−10/−20 gre
 
 ## Mixer (centre)
 SWEEP FX knob (10) | controls the channel's active Sweep FX; centre = off | `color` −1 … +1 (FILTER: low-pass / high-pass; WASH OUT: amount = |knob| towards either end); stored per channel and sent only while A or B is on | works
-Sweep FX A (11) | Filter on/off | toggles the channel's Filter: `color_fx` 0 and `color` = knob / 0; lit green when on | works
-Sweep FX B (12) | Wash Out (1-beat echo that mutes the channel at min, 1/2-beat at max) | toggles the channel's Wash Out: `color_fx` 6 (engine WASH OUT: beat echo takes over while the dry channel fades, rings out) and `color` = knob / 0; lit green when on. The engine has one sound-colour type for all channels: picking B on one channel turns the other channel's A off (and vice versa), its key unlights | implemented (one echo length both directions; one type across both channels)
+Sweep FX A (11) | Filter on/off | toggles the channel's Filter: the channel's own type `color_fx_ch` 0 and `color` = knob / 0; lit green when on | works
+Sweep FX B (12) | Wash Out (1-beat echo that mutes the channel at min, 1/2-beat at max) | toggles the channel's Wash Out: the channel's own type `color_fx_ch` 6 (engine WASH OUT: CCW 1-beat / CW 1/2-beat echo takes over while the dry channel fades, rings out) and `color` = knob / 0; lit green when on. A and B are independent per channel (channel 1 Wash Out with channel 2 Filter) | implemented
 Channel CUE (13) | pre-fader cue | `cue` toggle, lit amber | works
 Channel fader (14) | volume | `fader` 0…1 | works
 Crossfader (15) | mix deck 1 ↔ deck 2 | `xf_pos` −1…+1; on first use the unit wires channel 1 to the left (`xf_assign` 1) and channel 2 to the right (2), as the hardware is fixed | works
 
 ## FX (top left) — engine beat-FX unit
-FX SELECT (31) | choose the effect | endless encoder over the guide's BPM FX that the engine has: ECHO, DELAY, PING PONG, REVERB, FLANGER, PHASER, ROLL, LFO FILTER, GATE (engine TRANS), BRAKE, PITCH (`beat_fx_type`) | works
+FX SELECT (31) | choose the effect | endless encoder over the guide's BPM FX that the engine has: ECHO, ECHO OUT (engine 19), DELAY, PING PONG, REVERB, FLANGER, PHASER, ROLL, LFO FILTER, GATE (engine TRANS), BRAKE, BACKSPIN (engine 25; PARAMETER = SPEED LOW / MEDIUM / HIGH → `beat_fx_rate` 0.25 / 0.5 / 0.75), PITCH (`beat_fx_type`) | works
 FX TIME (32) turn | rate of time-based effects | timed types: `beat_fx_time` through 1/32 … 64 beats; REVERB: room size; PITCH: pitch | works
 FX TIME push (32) | toggle FX Time / FX Parameter control | toggles the mode (FX bar highlight). Parameter mode: ECHO / FLANGER / PHASER FEEDBACK and LFO FILTER RESONANCE (`beat_fx_param` 0…1 in 5 % steps, reset to the type default −1 on effect change), REVERB size, PITCH amount; DELAY / PING PONG / ROLL / GATE / BRAKE keep adjusting time (FX bar says so) | works (feedback / resonance implemented)
 FX WET/DRY (33) | wet/dry mix | `beat_fx_depth` 0…1 | works
@@ -44,7 +44,7 @@ FX ON (30) | effect on/off | `beat_fx_on`, lit blue | works
 SHIFT + FX ON | show / hide the FX bar | toggles the screen FX bar | works
 FX ASSIGN 1 / 2 (34, 35) | route the effect to deck 1 / deck 2 | toggles bit 1 / 2 of `beat_fx_target` (clears the MASTER bit); lit blue | works
 Battery charging LED (29) | green while charging | no battery in SUBMOTIF | disabled (battery / power)
-Engine DJ FX not in the engine (Echo Out, Hold Echo, Crush, Reverb Drop/Rise, Filter Roll …) | — | not offered in the list | not offered
+Engine DJ FX not in the engine (Hold Echo, Crush, Reverb Drop/Rise, Filter Roll …) | — | not offered in the list | not offered
 
 ## Channel LEVEL / EQ (top panels, both decks)
 LEVEL (36) | pre-fader, pre-EQ level | `trim` −24…+12 dB | works
