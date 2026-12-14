@@ -1,5 +1,5 @@
 # Session handover — 14 Dec 2026
-Branch `claude/beat-fx-types-32-plus-0pbw02` (the branch named in the task, `claude/serene-wright-27agbu`, exists neither locally nor on the remote, so the session worked on the branch it was configured for). Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
+Branch `claude/beat-fx-types-32-plus-0pbw02` (the session is configured to push only there). The branch named in the task, `claude/serene-wright-27agbu`, exists on the remote at `6a980de` ("Results and handover after ADR-067"); this branch contains that commit and is 16 commits ahead of it (no divergence), so `serene-wright` can be fast-forwarded to this branch's head whenever the owner wants — it was not pushed to without permission. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
 no Windows host (Wine broken here).
 
 ## 14 Dec 2026 — licensed units
