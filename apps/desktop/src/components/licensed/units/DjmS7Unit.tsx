@@ -159,7 +159,7 @@ function buildBg(): string {
   // ---- centre FX: BEAT ◀▶ plates, display window, LEVEL/DEPTH, TAP
   s.push(plate(444, 391, 500, 400, "◀PARAMETER", 2.4), plate(599, 391, 655, 400, "PARAMETER▶", 2.4));
   s.push(box(513, 352, 587, 393, "#0b0b0b", "#3a3a3a", 0.6, 0.4));
-  s.push(tx(550, 402.5, "LEVEL/DEPTH", 3.4), shade(549.5, 437.5, 21), dots(549.5, 437.5, 32), tx(526, 476.5, "MIN", 2.8), tx(574, 476.5, "MAX", 2.8));
+  s.push(tx(550, 400, "LEVEL/DEPTH", 3.4), shade(549.5, 437.5, 21), dots(549.5, 437.5, 32), tx(526, 476.5, "MIN", 2.8), tx(574, 476.5, "MAX", 2.8));
   s.push(plate(520, 525, 579, 536, "AUTO BPM", 2.6));
 
   // ---- channel / outer columns

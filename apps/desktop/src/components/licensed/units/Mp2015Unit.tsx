@@ -38,7 +38,7 @@ type TO = { a?: "start" | "middle" | "end"; w?: number; fill?: string; serif?: b
 /** Legend centred vertically on y (baseline = y + 0.36·size). */
 const tx = (x: number, y: number, s: number, str: string, o: TO = {}) =>
   `<text x="${f(x)}" y="${f(y + s * 0.36)}" font-size="${s}" fill="${o.fill ?? LG}" text-anchor="${o.a ?? "middle"}" font-weight="${o.w ?? 700}"${o.serif ? ` font-family="'Times New Roman',Georgia,serif"` : ""}${o.ls ? ` letter-spacing="${o.ls}"` : ""}>${str}</text>`;
-const lab = (x: number, y: number, str: string, s = 2.6) => tx(x, y, s, str, { w: 800, ls: 0.05 });
+const lab = (x: number, y: number, str: string, s = 2.6) => tx(x, y, s * 1.1, str, { w: 800, ls: 0.12 });
 const sc = (x: number, y: number, str: string, s = 2.1, a: TO["a"] = "middle") => tx(x, y, s, str, { fill: SCL, w: 600, a });
 const line = (d: string, w = 0.4) => `<path d="${d}" fill="none" stroke="${LN}" stroke-width="${w}" stroke-linecap="round"/>`;
 const pol = (x: number, y: number, r: number, a: number) => [x + r * Math.sin((a * Math.PI) / 180), y - r * Math.cos((a * Math.PI) / 180)];
@@ -64,12 +64,12 @@ const ledOff = (x: number, y: number) => `<rect x="${f(x - 2.45)}" y="${f(y - 1.
 const xcurves = (x: number) => line(`M${f(x - 10)} 10.3C${f(x - 4.3)} 10.3 ${f(x + 0.7)} 22 ${f(x + 7.2)} 30.5M${f(x - 7.5)} 30.5C${f(x - 1.3)} 22 ${f(x + 3.7)} 10.3 ${f(x + 10)} 10.3`);
 
 const DEFS = `<defs>
-<linearGradient id="mp15-panel" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#272727"/><stop offset=".55" stop-color="#212121"/><stop offset="1" stop-color="#1b1b1b"/></linearGradient>
-<linearGradient id="mp15-wood" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#5a2709"/><stop offset=".25" stop-color="#76360f"/><stop offset=".7" stop-color="#6d310e"/><stop offset="1" stop-color="#4b2008"/></linearGradient>
+<linearGradient id="mp15-panel" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#232323"/><stop offset=".55" stop-color="#1e1e1e"/><stop offset="1" stop-color="#191919"/></linearGradient>
+<linearGradient id="mp15-wood" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#5c290d"/><stop offset=".2" stop-color="#6c3012"/><stop offset=".75" stop-color="#6a2f10"/><stop offset="1" stop-color="#55250b"/></linearGradient>
 <radialGradient id="mp15-cap" cx="42%" cy="36%" r="70%"><stop stop-color="#f3f3f2"/><stop offset=".45" stop-color="#cfcfce"/><stop offset=".85" stop-color="#9c9c9b"/><stop offset="1" stop-color="#7b7b7a"/></radialGradient>
 <radialGradient id="mp15-knurl" cx="50%" cy="50%" r="50%"><stop offset=".8" stop-color="#2a2a2a"/><stop offset=".93" stop-color="#151515"/><stop offset="1" stop-color="#050505"/></radialGradient>
 <linearGradient id="mp15-key" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f0f0ee"/><stop offset=".55" stop-color="#d2d2d0"/><stop offset="1" stop-color="#a9a9a7"/></linearGradient>
-<radialGradient id="mp15-nut" cx="40%" cy="35%" r="70%"><stop stop-color="#f2f2f0"/><stop offset=".6" stop-color="#a7a7a5"/><stop offset="1" stop-color="#5e5e5c"/></radialGradient>
+<radialGradient id="mp15-nut" cx="40%" cy="35%" r="70%"><stop stop-color="#9a9a98"/><stop offset=".55" stop-color="#4a4a48"/><stop offset="1" stop-color="#1c1c1b"/></radialGradient>
 <linearGradient id="mp15-bat" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#8d8d8b"/><stop offset=".5" stop-color="#f4f4f2"/><stop offset="1" stop-color="#8d8d8b"/></linearGradient>
 <radialGradient id="mp15-screw" cx="40%" cy="35%" r="70%"><stop stop-color="#4a4a48"/><stop offset="1" stop-color="#171716"/></radialGradient>
 <radialGradient id="mp15-jack" cx="40%" cy="35%" r="70%"><stop stop-color="#efefed"/><stop offset=".6" stop-color="#aaaaa8"/><stop offset="1" stop-color="#666664"/></radialGradient>
@@ -99,7 +99,7 @@ function panelArt() {
   let s = DEFS + `<g style="user-select:none;pointer-events:none">`;
   // wooden side cheeks and the black top plate
   s += `<rect x="0" y="0" width="12.8" height="${H}" fill="url(#mp15-wood)"/><rect x="320.2" y="0" width="12.8" height="${H}" fill="url(#mp15-wood)"/>`;
-  s += `<g stroke="#3d1a05" stroke-width=".35" fill="none" opacity=".55">${[2.2, 4.6, 7.1, 9.8, 322.6, 325.4, 328.1, 330.7].map((x, i) =>
+  s += `<g stroke="#3d1a05" stroke-width=".3" fill="none" opacity=".35">${[2.2, 4.6, 7.1, 9.8, 322.6, 325.4, 328.1, 330.7].map((x, i) =>
     `<path d="M${x} 0C${f(x + 0.9)} 60 ${f(x - 0.8)} 120 ${f(x + 0.5)} 180S${f(x - 0.6)} 300 ${f(x + (i % 2 ? 0.4 : -0.4))} 355"/>`).join("")}</g>`;
   s += `<rect x="12.8" y="0" width="307.4" height="${H}" fill="url(#mp15-panel)" stroke="#0c0c0c" stroke-width=".5"/>`;
   s += [[48.4, 4.9], [163.5, 4.9], [279, 4.9], [18.2, 75.8], [65, 72], [207.5, 72], [314.4, 75.8], [82.6, 168.1], [231.4, 168.1], [18.2, 190], [314.4, 190],
@@ -112,7 +112,7 @@ function panelArt() {
   s += line(`M281.3 97.6H277.5Q275 97.6 275 100.1V128.9Q275 131.4 277.5 131.4H279.6`);
   s += line(`M269 145.3V164.9Q269 167.4 271.5 167.4H306.8Q309.3 167.4 309.3 164.9V160.5`);
   s += line(`M269 180V236.1Q269 238.6 271.5 238.6H306.8Q309.3 238.6 309.3 236.1V231.5`);
-  s += line(`M219.6 145V240.8M219.6 258.6V351.6M268.7 260.8V349.2`);
+  s += line(`M219.6 145V240.8M219.6 258.6V351.6M268.7 260.8V349.2M309.6 252V349.2`);
   // ISOLATOR
   ([[44.9, "LOW"], [115.9, "MID"], [187.0, "HIGH"]] as [number, string][]).forEach(([x, t]) => {
     s += dts(x, 27.9, 15.6, SIDE) + sc(x, 12.4, "0 dB", 2.2) + tx(x - 7.9, 40.4, 3.2, "∞", { fill: SCL, w: 600 }) + sc(x + 8.1, 40.4, "+10", 2.2) + lab(x, 45.5, t, 3.3);
@@ -151,7 +151,6 @@ function panelArt() {
   // SUBMIX strip and the shared RESONANCE
   s += stripArt(SX, null) + lab(SX, 343.4, "SUBMIX", 2.9);
   s += dts(257.4, 243.3, 9, RING) + sc(249.6, 252.2, "LOW", 2) + sc(265.4, 252.2, "HIGH", 2) + lab(257.4, 255.9, "RESONANCE", 2.5);
-  s += tx(166.5, 352.6, 2.6, "MP2015", { fill: "#5d5d5b", w: 800, ls: 0.3 });
   return s + "</g>";
 }
 const BG = panelArt();
@@ -217,6 +216,7 @@ function K({ x, y, fr, aria, p = 0.5, def = 0.5, fmt, on, why, note }: { x: numb
   const live = !!on && !why;
   const [ex, ey] = pol(x, y, fr * 0.97, a);
   return <>
+    <circle cx={f(x + 0.5)} cy={f(y + 0.9)} r={f(fr + 1.5)} fill="#000" opacity={0.55} style={{ pointerEvents: "none" }} />
     <SKnob x={x} y={y} r={r} aria={aria} value={p} min={0} max={1} def={def} format={fmt} skirt="transparent" ring="transparent" tick="none"
       face="url(#mp15-knurl)" capFill="url(#mp15-cap)" capScale={fr / (r * 0.55)} pointer="transparent"
       {...(live ? { onChange: on, title: note ? `${aria}: ${(fmt ?? pct)(p)} — ${note}` : undefined } : { disabled: true, title: NA(why ?? "not in use") })} />
@@ -399,7 +399,7 @@ export function Mp2015Unit({ n, v, set, t, profile }: MixerProps) {
         return (
           <g key={c} role="group" aria-label={`Channel ${c + 1}`}>
             {/* SOURCE: USB A / PH-CD / AUX / USB B — each channel plays its deck */}
-            <K x={x} y={76.1} fr={6.6} aria={`Channel ${c + 1} source`} p={(-22 + 135) / 270} why="input selector USB A / PH-CD / AUX / USB B (each channel plays its deck)" />
+            <K x={x} y={76.1} fr={6.6} aria={`Channel ${c + 1} source`} p={(-52 + 135) / 270} why="input selector USB A / PH-CD / AUX / USB B (each channel plays its deck)" />
             {/* SUB: deck → submix (lit blue); off = deck → main mix (manual p. 9–10) */}
             <Key cx={x + 20.3} cy={84.8} aria={`Channel ${c + 1} to submix`} color="#6fd3ff" lit={sub} why={why}
               onClick={live ? () => {

@@ -794,12 +794,12 @@ function JogFace({ k, d, vinyl, cfg, detail, range, browsing }: { k: number; d?:
       {/* outer ring with the illuminated holes */}
       <circle cx={cx} cy={cy} r={L(328)} fill="none" stroke="url(#xz-ring)" strokeWidth={L(20)} />
       <circle cx={cx} cy={cy} r={L(288)} fill="none" stroke="#14171a" strokeWidth={L(62)} />
-      <g opacity={ringOn ? 0.35 + cfg.ringBright * 0.3 : 0.12}>
+      <g opacity={ringOn ? 0.5 + cfg.ringBright * 0.25 : 0.35}>
         {ringFlash && <animate attributeName="opacity" values="1;1;0.15;0.15" keyTimes="0;0.5;0.5;1" dur={remain < 15 ? "0.4s" : "0.8s"} repeatCount="indefinite" />}
         {Array.from({ length: 24 }, (_, i) => {
           const a = (i * 360) / 24, [ex, ey] = at(L(296), a);
-          return <g key={i}><ellipse cx={ex} cy={ey} rx={L(28)} ry={L(19)} transform={`rotate(${a} ${ex} ${ey})`} fill="#c9d2dc" stroke="#30353a" strokeWidth={0.3} />
-            {[279, 296, 313].map((r, j) => { const [sx, sy] = at(L(r), a + 7.5 + (j - 1) * 1.2); return <circle key={j} cx={sx} cy={sy} r={L(5)} fill="#c9d2dc" stroke="#30353a" strokeWidth={0.2} />; })}</g>;
+          return <g key={i}><ellipse cx={ex} cy={ey} rx={L(28)} ry={L(19)} transform={`rotate(${a} ${ex} ${ey})`} fill={ringOn ? "#4a5259" : "#24282c"} stroke="#3c4248" strokeWidth={0.3} />
+            {[279, 296, 313].map((r, j) => { const [sx, sy] = at(L(r), a + 7.5 + (j - 1) * 1.2); return <circle key={j} cx={sx} cy={sy} r={L(5)} fill={ringOn ? "#4a5259" : "#24282c"} stroke="#3c4248" strokeWidth={0.2} />; })}</g>;
         })}
       </g>
       <circle cx={cx} cy={cy} r={L(338)} fill="none" stroke="#4a4f54" strokeWidth={0.5} />
@@ -836,7 +836,7 @@ function JogFace({ k, d, vinyl, cfg, detail, range, browsing }: { k: number; d?:
           </g>
         ) : (
           <g>
-            <circle cx={cx} cy={cy} r={L(mode === "ARTWORK" ? 86 : 70)} fill={d?.has_track ? "url(#xz-art)" : "#0b0b0b"} stroke="#d8d8d8" strokeWidth={0.5} />
+            <circle cx={cx} cy={cy} r={L(mode === "ARTWORK" ? 86 : 58)} fill={d?.has_track ? "url(#xz-art)" : "#0b0b0b"} stroke="#d8d8d8" strokeWidth={0.5} />
             {mode === "SIMPLE" && (loopBeats != null
               ? <><text x={cx} y={cy - 1} fontSize={2.6} fontWeight={800} fill="#ffd26a" textAnchor="middle">LOOP</text><text x={cx} y={cy + 5} fontSize={5.4} fontWeight={800} fill="#fff" textAnchor="middle">{bt(Math.round(loopBeats * 16) / 16)}</text></>
               : <text x={cx} y={cy + 1.6} fontSize={4.4} fontWeight={800} fill="#fff" textAnchor="middle">{d?.has_track ? fmtTime(d.position_s) : ""}</text>)}
@@ -1601,9 +1601,9 @@ export function XdjXzUnit({ n, v, set, t, profile, decks, tr, colors }: Controll
                   {...(ok ? { onChange: (x: number) => set(b.control, c, b.kill && x <= floor ? (eqIso ? -80 : -26) : x) } : off)} />;
               })}
               {chMeter(cx, ok ? t?.decks?.[c]?.peak ?? 0 : 0, `Channel ${c + 1} level`)}
-              <Kn x={cx} y={1920} r={28} centre={0} aria={`Channel ${c + 1} color`} value={ok ? colorOf(c) : 0} min={-1} max={1} def={0}
+              <Kn x={cx} y={1920} r={31} centre={0} aria={`Channel ${c + 1} color`} value={ok ? colorOf(c) : 0} min={-1} max={1} def={0}
                 format={(x) => (Math.abs(x) < 0.03 ? "centre (off)" : `${x < 0 ? "LOW" : "HI"} ${Math.round(Math.abs(x) * 100)}`)} {...(ok ? { onChange: (x: number) => turnColor(c, x) } : off)} />
-              <SPush x={X(cx - 32)} y={Y(1992)} w={L(64)} h={L(26)} rx={0.7} label="CUE" size={2.1} fill="#2a1a08" ring={ORANGE} ringWidth={0.7} textColor={ORANGE} color={ORANGE} litText="#2a1400"
+              <SPush x={X(cx - 32)} y={Y(1992)} w={L(64)} h={L(26)} rx={0.7} label="CUE" size={2.1} fill="#3a3d40" ring="#8a8e92" ringWidth={0.5} textColor="#e8e8e8" color={ORANGE} litText="#2a1400"
                 lit={ok && v("cue", c, 0) > 0.5} aria={`Channel ${c + 1} cue`} {...(ok ? { onClick: () => set("cue", c, v("cue", c, 0) > 0.5 ? 0 : 1) } : off)} />
               <SFader x={X(cx) - L(3)} y={Y(2098)} w={L(6)} h={L(134)} aria={`Fader ${c + 1}`} value={ok ? v("fader", c, 1) : 0} min={0} max={1} def={1} capw={L(68)} caph={L(24)}
                 tickSide="none" capFill="url(#xz-fcap)" capLine="#e8e8e8" slotFill="#000" format={(x) => `${Math.round(x * 100)}%`} onChange={ok ? (x) => set("fader", c, x) : undefined} />
