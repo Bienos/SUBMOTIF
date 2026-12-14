@@ -33,6 +33,7 @@ const MIR = (x: number, c: number) => (c ? 1100 - x : x);
 const EQX = [446, 654];                        // HI / MID / LOW column
 const TRX = [342.5, 754], FLX = [341, 755.5];  // TRIM, FILTER (the right block is shifted, not mirrored)
 const SELX = [0, 410.5];                       // input-selector block offset
+const OB = [0, 681];                           // browse / loop block offset (CH 2 block is shifted, not mirrored)
 
 // --- finish ---------------------------------------------------------------------------------------------------------
 const INK = "#f0f0f0", GREY = "#b3b3b3";
@@ -67,7 +68,7 @@ const dots = (cx: number, cy: number, R: number, o: { top?: "dot" | "line"; ends
   const x = X(cx), y = Y(cy), r = L(R);
   if (!o.noDots) for (let a = -120; a <= 120; a += 30) {
     const c = Math.cos(rad(a)), q = Math.sin(rad(a));
-    if (a === 0 && o.top === "line") s += `<path d="M${f(x)} ${f(y - r - 1.1)}v2.4" stroke="${INK}" stroke-width=".6"/>`;
+    if (a === 0 && o.top === "line") s += `<path d="M${f(x)} ${f(y - r - 0.3)}v1.9" stroke="${INK}" stroke-width=".6"/>`;
     else s += `<circle cx="${f(x + c * r)}" cy="${f(y + q * r)}" r=".5" fill="${INK}"/>`;
   }
   if (o.ends !== false) for (const a of [-150, 150]) {
@@ -163,15 +164,15 @@ function buildBg(): string {
 
   // ---- channel / outer columns
   for (const c of [0, 1]) {
-    const m = (x: number) => MIR(x, c);
+    const m = (x: number) => MIR(x, c), b = (x: number) => x + OB[c];
     // BROWSE / BACK / LOAD
-    s.push(tx(m(209.5), 66, "BROWSE"), `<circle cx="${f(X(m(209.5)))}" cy="${f(Y(102.5))}" r="${f(L(31))}" fill="#000" stroke="#ececec" stroke-width="${f(L(4.2))}"/>`);
-    s.push(tx(m(209.5) + 27, 154, "INST. DOUBLES", 2.3), `<circle cx="${f(X(m(209.5) + 1.5))}" cy="${f(Y(154))}" r=".3" fill="${INK}"/><circle cx="${f(X(m(209.5) + 4.5))}" cy="${f(Y(154))}" r=".3" fill="${INK}"/>`);
-    s.push(plate(Math.min(m(158), m(192)), 204, Math.max(m(158), m(192)), 215, "VIEW", 2.6), plate(Math.min(m(207), m(261)), 214, Math.max(m(207), m(261)), 225, "PREPARE", 2.6));
+    s.push(tx(b(209.5), 66, "BROWSE"), `<circle cx="${f(X(b(209.5)))}" cy="${f(Y(102.5))}" r="${f(L(31))}" fill="#000" stroke="#ececec" stroke-width="${f(L(4.2))}"/>`);
+    s.push(tx(b(209.5) + 27, 154, "INST. DOUBLES", 2.3), `<circle cx="${f(X(b(209.5) + 1.5))}" cy="${f(Y(154))}" r=".3" fill="${INK}"/><circle cx="${f(X(b(209.5) + 4.5))}" cy="${f(Y(154))}" r=".3" fill="${INK}"/>`);
+    s.push(plate(b(158), 204, b(192), 215, "VIEW", 2.6), plate(b(207), 214, b(261), 225, "PREPARE", 2.6));
     // LOOP
-    s.push(tx(m(209.5), 241, "LOOP"), plate(Math.min(m(158), m(260)), 290, Math.max(m(158), m(260)), 301, "ACTIVE", 2.7));
-    s.push(box(Math.min(m(193), m(219)), 313, Math.max(m(193), m(219)), 333, "#262626", "#111", 0.4, 0.3));
-    s.push(plate(Math.min(m(159), m(198)), 341, Math.max(m(159), m(198)), 352, c ? "OUT" : "IN", 2.6), plate(Math.min(m(221), m(260)), 341, Math.max(m(221), m(260)), 352, c ? "IN" : "OUT", 2.6));
+    s.push(tx(b(209.5), 241, "LOOP"), plate(b(158), 290, b(260), 301, "ACTIVE", 2.7));
+    s.push(box(b(193), 313, b(219), 333, "#262626", "#111", 0.4, 0.3));
+    s.push(plate(b(159), 341, b(198), 352, "IN", 2.6), plate(b(221), 341, b(260), 352, "OUT", 2.6));
     // input selector (USB A · LINE · PHONO · USB B), block shifted for CH 2
     const o = SELX[c];
     s.push(tx(324.5 + o, 71, "LINE", 2.8), tx(368.5 + o, 71, "PHONO", 2.8), laptop(306 + o, 85), tx(316 + o, 85, "A", 3.0), laptop(362 + o, 85), tx(373 + o, 85, "B", 3.0));
@@ -180,7 +181,7 @@ function buildBg(): string {
     // TRIM / EQ / FILTER
     const tr = TRX[c], ex = EQX[c], fl = FLX[c];
     s.push(tx(tr, 154, "TRIM"), shade(tr, 187.5, 17), dots(tr, 187.5, 27), tx(tr - 22, 221.5, "−∞", 2.9), tx(tr + 22, 221.5, "+9", 2.9));
-    for (const [ly, ky, nm] of [[65, 102.5, "HI"], [154, 189, "MID"], [242.5, 275, "LOW"]] as [number, number, string][]) {
+    for (const [ly, ky, nm] of [[63.5, 102.5, "HI"], [152.5, 189, "MID"], [241, 275, "LOW"]] as [number, number, string][]) {
       s.push(tx(ex, ly, nm), shade(ex, ky, 21), dots(ex, ky, 31, { top: "line" }), tx(ex - 24, ky + 35, "−∞", 2.9), tx(ex + 23.5, ky + 35, "+6", 2.9));
     }
     s.push(tx(fl + 2, 242.5, "FILTER"), shade(fl, 275, 20));
@@ -244,7 +245,7 @@ function buildBg(): string {
     `<rect x="${f(FX(x0))}" y="${f(FY(y))}" width="${f(FL(x1 - x0))}" height="${f(FL(10))}" fill="#b3b3b3"/>`
     + (legs[0] ? `<rect x="${f(FX(x0))}" y="${f(FY(y))}" width="${f(FL(3))}" height="${f(FL(30))}" fill="#b3b3b3"/>` : "")
     + (legs[1] ? `<rect x="${f(FX(x1 - 3))}" y="${f(FY(y))}" width="${f(FL(3))}" height="${f(FL(30))}" fill="#b3b3b3"/>` : "")
-    + T(FX((x0 + x1) / 2), FY(y + 5), t, 3.0, { c: "#141414" });
+    + T(FX((x0 + x1) / 2), FY(y + 5), t, 3.5, { c: "#141414" });
   s.push(head(235, 499, 106, "MIC"), head(509, 758.5, 106, "CROSSFADER"), head(235, 421, 216, "BLUETOOTH"), head(431, 499, 216, "AUX"), head(509, 629, 216, "CH1 CURVE"), head(639, 759, 216, "CH2 CURVE"));
   // mic
   s.push(ftx(255, 151, "OFF", 2.8), ftx(277.5, 151, "ON", 2.8), ftx(309, 142.5, "TALK", 2.8), ftx(309, 152.5, "OVER", 2.8),
@@ -254,7 +255,7 @@ function buildBg(): string {
   s.push(ftx(381, 136.5, "LEVEL", 2.8), fdots(381.5, 178, 25, "dot", true), ftx(358.5, 209, "−∞", 2.6), ftx(401.5, 209, "0", 2.6));
   s.push(ftx(466, 136.5, "TONE", 2.8), fdots(466, 176, 25, "line", true), ftx(444, 209, "LOW", 2.4), ftx(483, 209, "HI", 2.4));
   // bluetooth / aux
-  s.push(ftx(295, 246.5, "− PAIRING", 2.8), `<circle cx="${f(FX(296.5))}" cy="${f(FY(274))}" r="${f(FL(21))}" fill="#0a0a0a" stroke="#2a2a2a" stroke-width=".4"/>`);
+  s.push(ftx(295, 246.5, "− PAIRING", 2.8), `<circle cx="${f(FX(296.5))}" cy="${f(FY(274))}" r="${f(FL(16.5))}" fill="#0a0a0a" stroke="#2a2a2a" stroke-width=".4"/>`);
   s.push(ftx(381, 237.5, "LEVEL", 2.8), fdots(381.5, 274, 25, "dot", true), ftx(358.5, 306, "−∞", 2.6), ftx(401.5, 306, "0", 2.6));
   s.push(ftx(466, 237.5, "LEVEL", 2.8), fdots(466, 274, 25, "dot", true), ftx(444, 306, "−∞", 2.6), ftx(487, 306, "0", 2.6));
   // crossfader section
@@ -678,7 +679,7 @@ function Paddle({ hx, state, onSet, lit, col, aria, title }: { hx: number; state
       <title>{title}</title>
       <rect x={x} y={y} width={w} height={h} rx={1.4} fill="url(#s7-lever)" stroke="#5a5a5a" strokeWidth={0.35} />
       <rect x={X(hx + 10)} y={Y(440) + dy} width={L(72)} height={L(10)} rx={0.6} fill="#05070a" stroke="#3a3a3a" strokeWidth={0.3} />
-      <rect x={X(hx + 12)} y={Y(442.5) + dy} width={L(68)} height={L(5)} rx={0.4} fill={lit ? col : dim(col, 0.4)} filter={lit ? "url(#glow)" : undefined} />
+      <rect x={X(hx + 12)} y={Y(442.5) + dy} width={L(68)} height={L(5)} rx={0.4} fill={lit ? col : dim(col, 0.7)} filter={lit ? "url(#glow)" : undefined} />
       <rect x={X(hx)} y={Y(405)} width={L(92)} height={L(39)} fill="transparent" onClick={() => onSet(state === "lock" ? "off" : "lock")} />
       <rect x={X(hx)} y={Y(444)} width={L(92)} height={L(38.5)} fill="transparent"
         onPointerDown={(e) => { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* */ } onSet("mom"); }}
@@ -749,13 +750,13 @@ export function DjmS7Unit({ n, v, set, t, profile }: MixerProps) {
 
   // ---- FX SELECT modes / beat FX ----
   const [mode, setMode] = useState(0);                     // 0 Beat FX, 1 Software FX, 2 Loop MIDI 1, 3 Loop MIDI 2
-  const [fxSel, setFxSel] = useState<number | null>(() => { const ty = v("beat_fx_type", 0, -1); const k = cfg.slots.findIndex((s) => FXT[s]?.id === ty); return k >= 0 ? k : null; });
+  const [fxSel, setFxSel] = useState<number | null>(() => { const ty = v("beat_fx_type", 0, -1); const k = cfg.slots.findIndex((s) => FXT[s]?.id === ty); return k >= 0 ? k : FXT[cfg.slots[0]] ? 0 : null; });
   const [lmSel, setLmSel] = useState<number[]>([]);
   const fxName = fxSel != null && FXT[cfg.slots[fxSel]] ? cfg.slots[fxSel] : null;
   const vals = mode >= 2 ? BEATS : fxValues(fxName);
   const bkey = mode >= 2 ? `LM${mode}` : fxName ?? "";
   const [beatIdx, setBeatIdx] = useState<Record<string, number>>({});
-  const bi = clampN(beatIdx[bkey] ?? (mode < 2 && FXT[fxName ?? ""]?.pct ? 5 : vals.indexOf(1)), 0, vals.length - 1);
+  const bi = clampN(beatIdx[bkey] ?? (mode < 2 && FXT[fxName ?? ""]?.pct ? 5 : vals.indexOf(0.5)), 0, vals.length - 1);
   const beatVal = vals[bi];
   const depth = v("beat_fx_depth", 0, 0.5);
   const [pads, setPads] = useState<[Pad, Pad]>(["off", "off"]);
@@ -1014,9 +1015,9 @@ export function DjmS7Unit({ n, v, set, t, profile }: MixerProps) {
   return (
     <Unit w={W} h={H} bg={BG} label="Mixer" className="lic-unit">
       {/* ---- centre: master / booth / panel-utility / shift */}
-      <TK x={550} y={103.5} r={20} aria="Master level" value={v("master_db", 0, 0)} min={-60} max={5} def={0} centre={0} at={(60 + 135) / 270} format={dbFmt}
+      <TK x={550} y={103.5} r={22} aria="Master level" value={v("master_db", 0, 0)} min={-60} max={5} def={0} centre={0} at={(60 + 135) / 270} format={dbFmt}
         onChange={(x) => set("master_db", 0, x)} />
-      <TK x={550} y={189} r={20} aria="Booth level" value={v("booth_db", 0, -60)} min={-60} max={0} def={-60} format={dbFmt}
+      <TK x={550} y={189} r={22} aria="Booth level" value={v("booth_db", 0, -60)} min={-60} max={0} def={-60} format={dbFmt}
         title={`Booth level: ${dbFmt(v("booth_db", 0, -60))} — Booth output: interface outputs 5/6`} onChange={(x) => set("booth_db", 0, x)} />
       <SPush {...key(533, 256.5, 568, 271, 1.2)} fill="#1a1a1a" ring="#4a4a4a" ringWidth={0.4} label="" aria="Panel / utility"
         title={util ? "PANEL/UTILITY: back / close the Utility menu" : "PANEL: show/hide the library panel on the display; hold > 1 s: Utility menu"} onDown={panelDown} onUp={panelUp} />
@@ -1045,7 +1046,7 @@ export function DjmS7Unit({ n, v, set, t, profile }: MixerProps) {
           : mode === 0 ? `BEAT FX: ${name}${FXT[name] ? "" : " (not in the beat FX engine)"} — press to select / deselect; hold + turn BROWSE to assign another effect`
             : mode === 1 ? NA("software FX units of a DJ application") : `${MODES[mode].name}: ${lmName(lmFn!)}${lmFn!.k === "sampler" ? " — " + NA("no sample player") : " (lever ON repeats at the BEAT interval)"}`;
         return <SPush key={`fx${k}`} {...key(x0, 399, x0 + 42, 439)} fill="#060a14" ring={col} ringWidth={1.3} textColor={dim(col, 1)} color={col} litText="#ffffff"
-          lit={shift || sel} size={2.5} aria={`FX select ${PRINT[k]}`} label={q ? two(x0 + 21, p, q, 2.4) : p} title={title} onDown={() => fxDown(k)} onUp={() => fxUp(k)} />;
+          lit={shift || sel} size={2.8} aria={`FX select ${PRINT[k]}`} label={q ? two(x0 + 21, p, q, 2.7) : p} title={title} onDown={() => fxDown(k)} onUp={() => fxUp(k)} />;
       })}
 
       {[0, 1].map((c) => {
@@ -1061,26 +1062,26 @@ export function DjmS7Unit({ n, v, set, t, profile }: MixerProps) {
               <path d={`M${X(343 + SELX[c])} ${Y(99)}v${L(13)}M${X(346 + SELX[c])} ${Y(99)}v${L(13)}M${X(349 + SELX[c])} ${Y(99)}v${L(13)}`} stroke="#111" strokeWidth={0.3} />
             </g>
             {/* browse / back / load */}
-            <Encoder cx={X(m(209.5))} cy={Y(102.5)} r={L(24)} aria={`Deck ${c + 1} browse`} onStep={browseStep} onPush={browsePush}
+            <Encoder cx={X(209.5 + OB[c])} cy={Y(102.5)} r={L(24)} aria={`Deck ${c + 1} browse`} onStep={browseStep} onPush={browsePush}
               title={browsing ? (pane === "lib" ? `Track: ${sel?.title ?? "—"}` : `Crate: ${crate.name}`) : "BROWSE: turn to browse the library on the display (hold an FX SELECT key: change its effect)"} />
-            <SPush {...key(m(157), 171, m(193), 199)} {...GKEY} label="BACK" size={2.9} aria={`Deck ${c + 1} back`} title="BACK: crates pane ⇄ library pane" onClick={back} />
-            <SPush {...key(m(206), 162.5, m(262), 207.5)} {...GKEY} fill="#2c2c2c" label="LOAD" size={3.2} aria={`Deck ${c + 1} load`}
+            <SPush {...key(157 + OB[c], 171, 193 + OB[c], 199)} {...GKEY} label="BACK" size={3.3} aria={`Deck ${c + 1} back`} title="BACK: crates pane ⇄ library pane" onClick={back} />
+            <SPush {...key(206 + OB[c], 162.5, 262 + OB[c], 207.5)} {...GKEY} fill="#2c2c2c" label="LOAD" size={3.6} aria={`Deck ${c + 1} load`}
               title={`LOAD the selected track on deck ${c + 1} (press twice: Instant Doubles)`} {...(on ? { onClick: () => loadTo(c) } : off)} />
             {/* loop */}
-            <SPush {...key(m(157), 250, m(261), 282.5)} {...ORANGE} color="#ffaf02" litText="#1a0d00" lit={D.loopOn} label="AUTO LOOP" size={3.1} aria={`Deck ${c + 1} auto loop`}
+            <SPush {...key(157 + OB[c], 250, 261 + OB[c], 282.5)} {...ORANGE} color="#ffaf02" litText="#1a0d00" lit={D.loopOn} label="AUTO LOOP" size={3.5} aria={`Deck ${c + 1} auto loop`}
               title={`AUTO LOOP ${beatTxt(D.autoBeats)} beats (SHIFT: loop on/off)`} {...(on ? { onClick: D.autoLoop } : off)} />
-            <SPush {...key(m(c ? 220 : 157), 310, m(c ? 261 : 191), 335)} {...ORANGE} label="1/2X" size={3} aria={`Deck ${c + 1} loop 1/2X`} title="1/2X (SHIFT: loop IN)" {...(on ? { onClick: D.half } : off)} />
-            <SPush {...key(m(c ? 157 : 220), 310, m(c ? 191 : 261), 335)} {...ORANGE} label="2X" size={3} aria={`Deck ${c + 1} loop 2X`} title="2X (SHIFT: loop OUT)" {...(on ? { onClick: D.dbl } : off)} />
+            <SPush {...key(157 + OB[c], 310, 191 + OB[c], 335)} {...ORANGE} label="1/2X" size={3.3} aria={`Deck ${c + 1} loop 1/2X`} title="1/2X (SHIFT: loop IN)" {...(on ? { onClick: D.half } : off)} />
+            <SPush {...key(220 + OB[c], 310, 261 + OB[c], 335)} {...ORANGE} label="2X" size={3.3} aria={`Deck ${c + 1} loop 2X`} title="2X (SHIFT: loop OUT)" {...(on ? { onClick: D.dbl } : off)} />
             {/* channel strip */}
-            <TK x={TRX[c]} y={187.5} r={17.5} fin="silver" aria={`Channel ${c + 1} trim`} value={v("trim", c, 0)} min={-24} max={12} def={0} centre={0} format={dbFmt}
+            <TK x={TRX[c]} y={187.5} r={19.5} fin="silver" aria={`Channel ${c + 1} trim`} value={v("trim", c, 0)} min={-24} max={12} def={0} centre={0} format={dbFmt}
               {...(on ? { onChange: (x: number) => set("trim", c, x) } : off)} />
             {profile.bands.slice(0, 3).map((b, i) => {
               const floor = b.kill ? -26 : b.min;
-              return <TK key={b.control} x={EQX[c]} y={[102.5, 189, 275][i]} r={20} fin="white" aria={b.control === "eq_lo" ? "Low" : `Channel ${c + 1} ${b.label}`}
+              return <TK key={b.control} x={EQX[c]} y={[102.5, 189, 275][i]} r={23} fin="white" aria={b.control === "eq_lo" ? "Low" : `Channel ${c + 1} ${b.label}`}
                 value={Math.max(v(b.control, c, 0), b.min)} min={b.min} max={b.max} def={0} floor={b.kill ? floor : undefined} centre={0}
                 format={(x) => (b.kill && x <= floor ? "kill" : dbFmt(x))} {...(on ? { onChange: (x: number) => set(b.control, c, b.kill && x <= floor ? -80 : x) } : off)} />;
             })}
-            <TK x={FLX[c]} y={275} r={20} fin="spun" aria={`Channel ${c + 1} filter`} value={v("color", c, 0)} min={-1} max={1} def={0}
+            <TK x={FLX[c]} y={275} r={22.5} fin="spun" aria={`Channel ${c + 1} filter`} value={v("color", c, 0)} min={-1} max={1} def={0}
               format={(x) => `${COLOR_FX.find((z) => z[1] === v("color_fx", 0, 0))?.[0] ?? "FILTER"} ${Math.abs(x) < 0.03 ? "off" : `${x < 0 ? "◀" : "▶"} ${Math.round(Math.abs(x) * 100)}`}`}
               {...(on ? { onChange: (x: number) => set("color", c, x) } : off)} />
             {/* FX lever */}
@@ -1148,24 +1149,24 @@ export function DjmS7Unit({ n, v, set, t, profile }: MixerProps) {
         <g role="slider" aria-label="Mic switch" aria-disabled="true" className="dead"><title>{NA("microphone input")}</title>
           <rect x={FX(255)} y={FY(166)} width={FL(46.5)} height={FL(23)} fill="transparent" /></g>
         <circle cx={FX(326.5)} cy={FY(161.5)} r={FL(4)} fill="#5a1410" stroke="#000" strokeWidth={0.2} role="img" aria-label="Mic indicator (off)" />
-        <FKn x={381.5} y={178} r={19} aria="Mic level" value={0} min={0} max={1} def={0} {...DEAD("microphone input")} />
-        <FKn x={466} y={176} r={19} aria="Mic tone" value={0.5} min={0} max={1} def={0.5} {...DEAD("microphone input")} />
-        <SPush cx={FX(296.5)} cy={FY(274)} r={FL(13)} fill="#151515" ring="#333" ringWidth={0.4} color="#2a6aff" label="ᛒ" size={3} textColor="#cfcfcf" aria="Bluetooth pairing" {...DEAD("Bluetooth input")} />
+        <FKn x={381.5} y={178} r={22} aria="Mic level" value={0} min={0} max={1} def={0} {...DEAD("microphone input")} />
+        <FKn x={466} y={176} r={22} aria="Mic tone" value={0.5} min={0} max={1} def={0.5} {...DEAD("microphone input")} />
+        <SPush cx={FX(296.5)} cy={FY(274)} r={FL(11)} fill="#151515" ring="#333" ringWidth={0.4} color="#2a6aff" label="ᛒ" size={3} textColor="#cfcfcf" aria="Bluetooth pairing" {...DEAD("Bluetooth input")} />
         <circle cx={FX(326.5)} cy={FY(258.5)} r={FL(4)} fill="#0c1f4a" stroke="#000" strokeWidth={0.2} role="img" aria-label="Bluetooth indicator (off)" />
-        <FKn x={381.5} y={274} r={19} aria="Bluetooth level" value={0} min={0} max={1} def={0} {...DEAD("Bluetooth input")} />
-        <FKn x={466} y={274} r={19} aria="Aux level" value={0} min={0} max={1} def={0} {...DEAD("AUX input")} />
-        <FKn x={548} y={177.5} r={19} aria="Crossfader feeling adjust" value={0.5} min={0} max={1} def={0.5} {...DEAD("mechanical fader tension (physical hardware only)")} />
+        <FKn x={381.5} y={274} r={22} aria="Bluetooth level" value={0} min={0} max={1} def={0} {...DEAD("Bluetooth input")} />
+        <FKn x={466} y={274} r={22} aria="Aux level" value={0} min={0} max={1} def={0} {...DEAD("AUX input")} />
+        <FKn x={548} y={177.5} r={22} aria="Crossfader feeling adjust" value={0.5} min={0} max={1} def={0.5} {...DEAD("mechanical fader tension (physical hardware only)")} />
         <Toggle x={FX(624)} y={FY(164)} w={FL(20)} h={FL(28.5)} on={xfRev} aria="Crossfader reverse" onToggle={n > 0 ? toggleXfRev : undefined}
           title={`Crossfader REVERSE: ${xfRev ? "ON — CH 1 on the right, CH 2 on the left" : "OFF"}`} />
         <Steps3 pos={XC_U[xc] ?? 0} pick={(u) => { const z = u < 1 / 3 ? 0 : u < 2 / 3 ? 2 : 1; if (z !== xc) set("xf_curve", 0, z); }}>
-          <FKn x={718.5} y={176} r={19} aria="Crossfader curve" value={XC_U[xc] ?? 0} min={0} max={1} def={0}
+          <FKn x={718.5} y={176} r={22} aria="Crossfader curve" value={XC_U[xc] ?? 0} min={0} max={1} def={0}
             format={(u) => (u < 1 / 3 ? "smooth (constant power)" : u < 2 / 3 ? "constant (full centre)" : "sharp cut")}
             onChange={(u) => { const z = u < 1 / 3 ? 0 : u < 2 / 3 ? 2 : 1; if (z !== xc) set("xf_curve", 0, z); }} />
         </Steps3>
         {[0, 1].map((c) => (
           <g key={c}>
             <Steps3 pos={FC_U[fcv] ?? 0.5} pick={(u) => { const z = u < 1 / 3 ? 1 : u < 2 / 3 ? 0 : 2; if (z !== fcv) set("fader_curve", 0, z); }}>
-              <FKn x={c ? 718.5 : 548} y={274} r={19} aria={`Channel ${c + 1} fader curve`} value={FC_U[fcv] ?? 0.5} min={0} max={1} def={0.5}
+              <FKn x={c ? 718.5 : 548} y={274} r={22} aria={`Channel ${c + 1} fader curve`} value={FC_U[fcv] ?? 0.5} min={0} max={1} def={0.5}
                 format={(u) => `${u < 1 / 3 ? "slow start" : u < 2 / 3 ? "linear" : "fast start"} (one curve for both channels)`}
                 onChange={(u) => { const z = u < 1 / 3 ? 1 : u < 2 / 3 ? 0 : 2; if (z !== fcv) set("fader_curve", 0, z); }} />
             </Steps3>

@@ -8,7 +8,7 @@
 // engine, hold 1 s → Scratch Cutter), BEAT ◀▶, AUTO BPM / TAP, LEVEL/DEPTH, effect levers (up = LOCK ON, down = ON), SHIFT +
 // FX/CUT functions (CF.REVERSE, CURVE, steep CURVE, CF.HOT CUE, BANK A/B), Fader Start / Crossfader Start, Crossfader Hot Cue
 // and the Utility settings shown on the level indicators (hold BROWSE 1 s). Behaviour table: scratchpad behaviour/lic-djms5.md.
-import { KeyboardEvent, ReactNode, useEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { api, Crate, CueInfo, DeckView, errText, TrackDetail, TrackSummary, TransportCmd } from "../../../api";
 import { useApp } from "../../../ctx";
 import { SFader, SKnob, SPush, SScreen, Unit } from "../../rig/Svg";
@@ -1027,5 +1027,3 @@ export function DjmS5Unit({ n, v, set, t, profile }: MixerProps) {
   );
 }
 
-/** Keyboard helper kept for parity with other units (unused types guard). */
-export type _S5Key = KeyboardEvent;
