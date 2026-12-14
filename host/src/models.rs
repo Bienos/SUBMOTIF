@@ -129,6 +129,112 @@ pub fn overlap_masking(a: &TrackModel, b: &TrackModel, j: &Junction) -> Option<M
     Some(MaskingReport { mutual_masking, collision, outgoing_presence: presence, risk })
 }
 
+// ------------------------------------------------------------------ tonal consonance on the overlap
+
+/// Dissonance of a pitch-class pair by interval class 0..6 (unison … tritone): the conventional consonance
+/// ordering (unison, fifth/fourth, thirds and sixths, seconds/sevenths, tritone, minor second). Engineering
+/// weights for a ranking, not fitted to listening data.
+const IC_DISSONANCE: [f64; 7] = [0.0, 1.0, 0.55, 0.25, 0.20, 0.10, 0.75];
+/// An overlap side must have tonal peaks in at least this share of its frames, or key is not judged (abstain).
+pub const TONAL_MIN_SHARE: f64 = 0.30;
+/// The 12 transpositions of a pair must differ in excess dissonance by at least this, or the profiles are too
+/// flat to tell keys apart (abstain).
+pub const TONAL_MIN_RANGE: f64 = 0.02;
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct TonalReport {
+    /// expected dissonance of outgoing×incoming pitch-class pairs beyond the two tracks' own (0 = as consonant as either alone)
+    pub excess_dissonance: f64,
+    /// where this alignment sits among the 12 transpositions of the same two profiles: 0 = the most consonant, 1 = the least
+    pub position: f64,
+    /// share of frames with tonal peaks over the overlapping bars, outgoing and incoming
+    pub tonal_share: (f64, f64),
+    /// the transposition of the incoming track (semitones, −5..=6) that would be the most consonant
+    pub best_shift: i32,
+    pub risk: f64,
+}
+
+/// Outcome of judging key on the overlapping bars.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Tonal {
+    Assessed(TonalReport),
+    /// analysed, but too weakly tonal to judge: abstain (never imputed)
+    Weak(String),
+    /// no per-bar chroma (analysed before analyser 0.3): the caller may fall back to the whole-track label
+    Unavailable,
+}
+
+/// Tonal-peak pitch-class profile of bars [from, to): bars weighted by their tonal share, normalised to sum 1,
+/// and the mean tonal share over the range. None without per-bar chroma or when the range lies outside the track.
+fn pc_profile(t: &TrackModel, from: i64, to: i64) -> Option<([f64; 12], f64)> {
+    let (a, b) = (from.max(0) as usize, (to.max(0) as usize).min(t.bars.chroma.len()).min(t.bars.tonal_share.len()));
+    if a >= b || t.bars.chroma.is_empty() { return None; }
+    let mut p = [0.0; 12];
+    let (mut w_sum, mut share) = (0.0, 0.0);
+    for k in a..b {
+        let w = t.bars.tonal_share[k].clamp(0.0, 1.0);
+        share += w;
+        for i in 0..12 { p[i] += w * t.bars.chroma[k][i] as f64; }
+        w_sum += w;
+    }
+    let total: f64 = p.iter().sum();
+    let cover = share / (b - a) as f64;
+    if total < 1e-9 || w_sum < 1e-9 { return Some(([1.0 / 12.0; 12], cover)); }
+    Some((p.map(|x| x / total), cover))
+}
+
+/// Pitch-class profile after transposing up by `semitones` (fractional: energy is split between the two nearest classes).
+fn transpose(p: &[f64; 12], semitones: f64) -> [f64; 12] {
+    let f = semitones.floor();
+    let frac = semitones - f;
+    let base = f as i64;
+    let mut q = [0.0; 12];
+    for i in 0..12 {
+        q[(i as i64 + base).rem_euclid(12) as usize] += (1.0 - frac) * p[i];
+        q[(i as i64 + base + 1).rem_euclid(12) as usize] += frac * p[i];
+    }
+    q
+}
+
+fn pair_dissonance(p: &[f64; 12], q: &[f64; 12]) -> f64 {
+    let mut d = 0.0;
+    for i in 0..12 { for j in 0..12 {
+        let x = (i as i64 - j as i64).rem_euclid(12) as usize;
+        d += p[i] * q[j] * IC_DISSONANCE[x.min(12 - x)];
+    } }
+    d
+}
+
+fn excess_dissonance(p: &[f64; 12], q: &[f64; 12]) -> f64 { pair_dissonance(p, q) - 0.5 * (pair_dissonance(p, p) + pair_dissonance(q, q)) }
+
+/// Key compatibility judged on the audio that actually overlaps — the outgoing track's bars [exit, exit+n) against the
+/// incoming track's bars [entry, entry+n) — instead of whole-track key labels. `rate_a` / `rate_b` are the playback rates
+/// (no keylock: a rate change transposes by 12·log2(rate) semitones, fractions included). Heuristic model: the expected
+/// interval-class dissonance between the two pitch-class profiles beyond each track's own, ranked among the 12
+/// transpositions of the pair. Abstains (Weak) when either side is weakly tonal over the overlap.
+pub fn overlap_tonal(a: &TrackModel, b: &TrackModel, j: &Junction, rate_a: f64, rate_b: f64) -> Tonal {
+    let n = j.overlap_bars as i64;
+    tonal_over(a, (j.exit_bar, j.exit_bar + n), b, (j.entry_bar, j.entry_bar + n), rate_a, rate_b)
+}
+
+/// The same judgement for any two bar ranges that sound together (transition overlaps, layers over a base track).
+pub fn tonal_over(a: &TrackModel, a_bars: (i64, i64), b: &TrackModel, b_bars: (i64, i64), rate_a: f64, rate_b: f64) -> Tonal {
+    let (Some((pa, ca)), Some((pb, cb))) = (pc_profile(a, a_bars.0, a_bars.1), pc_profile(b, b_bars.0, b_bars.1)) else { return Tonal::Unavailable };
+    if ca < TONAL_MIN_SHARE || cb < TONAL_MIN_SHARE {
+        return Tonal::Weak(format!("only {:.0}% / {:.0}% of the overlapping frames carry pitched material (below {:.0}%)", ca * 100.0, cb * 100.0, TONAL_MIN_SHARE * 100.0));
+    }
+    let shift = |r: f64| if r > 0.0 { 12.0 * r.log2() } else { 0.0 };
+    let (qa, qb) = (transpose(&pa, shift(rate_a)), transpose(&pb, shift(rate_b)));
+    let e0 = excess_dissonance(&qa, &qb);
+    let all: Vec<f64> = (0..12).map(|t| excess_dissonance(&qa, &transpose(&qb, t as f64))).collect();
+    let (lo, hi) = (all.iter().cloned().fold(f64::INFINITY, f64::min), all.iter().cloned().fold(f64::NEG_INFINITY, f64::max));
+    if hi - lo < TONAL_MIN_RANGE { return Tonal::Weak("the pitch content is too evenly spread to tell keys apart".into()); }
+    let position = ((e0 - lo) / (hi - lo)).clamp(0.0, 1.0);
+    let best = all.iter().enumerate().min_by(|x, y| x.1.partial_cmp(y.1).unwrap()).map(|x| x.0 as i32).unwrap_or(0);
+    let best_shift = if best > 6 { best - 12 } else { best };
+    Tonal::Assessed(TonalReport { excess_dissonance: e0, position, tonal_share: (ca, cb), best_shift, risk: position })
+}
+
 // ------------------------------------------------------------------ groove
 
 fn mean_accents(rows: &[[f32; 16]], from: i64, to: i64) -> Option<[f64; 16]> {
@@ -317,6 +423,52 @@ mod tests {
     use super::*;
 
     fn flat(level: f64) -> [f64; BANDS] { [level; BANDS] }
+
+    /// 32-bar synthetic model whose every bar carries the given pitch classes (weights sum to 1) with the given tonal share.
+    fn pitched(id: &str, pcs: &[(usize, f32)], share: f64) -> TrackModel {
+        let mut t = crate::planner::tests::synth(id, 32, &[(0, 32, "core")], &[]);
+        let mut row = [0f32; 12];
+        for &(k, w) in pcs { row[k] = w; }
+        t.bars.chroma = vec![row; 32];
+        t.bars.tonal_share = vec![share; 32];
+        t
+    }
+    fn core() -> Junction { Junction { recipe: Recipe::BassSwap, exit_bar: 8, entry_bar: 8, overlap_bars: 16 } }
+    fn position(a: &TrackModel, b: &TrackModel, rb: f64) -> f64 { match overlap_tonal(a, b, &core(), 1.0, rb) { Tonal::Assessed(t) => t.position, o => panic!("{o:?}") } }
+
+    #[test]
+    fn tonal_consonance_ranks_alignments_of_the_same_pair() {
+        let am = pitched("Am", &[(9, 0.4), (0, 0.35), (4, 0.25)], 0.9);          // A C E
+        let em = pitched("Em", &[(4, 0.4), (7, 0.35), (11, 0.25)], 0.9);         // E G B
+        let ebm = pitched("Ebm", &[(3, 0.4), (6, 0.35), (10, 0.25)], 0.9);       // Eb Gb Bb
+        assert!(position(&am, &am, 1.0) < 1e-9, "the same material is the most consonant alignment");
+        let (fifth, tritone) = (position(&am, &em, 1.0), position(&am, &ebm, 1.0));
+        assert!(fifth > 0.0 && fifth < 0.5 && tritone > 0.9, "fifth {fifth:.3} tritone {tritone:.3}");
+        // no keylock: playing Em 7 semitones down (rate 2^(-7/12)) turns it into Am again
+        assert!(position(&am, &em, 2f64.powf(-7.0 / 12.0)) < 1e-9);
+        // a transposition keeps the energy (fractions split between neighbouring classes)
+        let p = transpose(&[0.5, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 3.25);
+        assert!((p.iter().sum::<f64>() - 1.0).abs() < 1e-12 && p[3] > 0.3 && p[4] > 0.0 && p[7] > 0.3);
+    }
+
+    #[test]
+    fn tonal_consonance_abstains_instead_of_guessing() {
+        let am = pitched("Am", &[(9, 0.4), (0, 0.35), (4, 0.25)], 0.9);
+        // weakly pitched overlap on either side: abstain, naming why
+        let faint = pitched("Faint", &[(9, 0.4), (0, 0.35), (4, 0.25)], 0.1);
+        assert!(matches!(overlap_tonal(&am, &faint, &core(), 1.0, 1.0), Tonal::Weak(m) if m.contains("pitched")));
+        assert!(matches!(overlap_tonal(&faint, &am, &core(), 1.0, 1.0), Tonal::Weak(_)));
+        // every pitch class equally present: no key to compare
+        let even = pitched("Even", &(0..12).map(|k| (k, 1.0 / 12.0)).collect::<Vec<_>>(), 0.9);
+        assert!(matches!(overlap_tonal(&am, &even, &core(), 1.0, 1.0), Tonal::Weak(m) if m.contains("evenly")), "flat profile");
+        // analysed before the per-bar chroma existed: the caller decides (whole-track label), nothing is invented here
+        let mut old = am.clone();
+        old.bars.chroma.clear(); old.bars.tonal_share.clear();
+        assert_eq!(overlap_tonal(&am, &old, &core(), 1.0, 1.0), Tonal::Unavailable);
+        // a range past the end of the track is not assessed
+        let off = Junction { exit_bar: 40, entry_bar: 40, ..core() };
+        assert_eq!(overlap_tonal(&am, &am, &off, 1.0, 1.0), Tonal::Unavailable);
+    }
 
     #[test]
     fn masking_threshold_spreads_more_upward() {

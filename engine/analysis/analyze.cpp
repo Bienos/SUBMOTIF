@@ -22,7 +22,7 @@
 
 using namespace sm;
 
-static const char* kVersion = "submotif-analyze 0.2.0";
+static const char* kVersion = "submotif-analyze 0.3.0";
 static const char* kConfig = "analysis-config-1";  // bump when any algorithm/threshold changes
 
 // ------------------------------------------------------------------ JSON
@@ -757,6 +757,10 @@ int main(int argc, char** argv) {
   std::vector<std::array<float, 16>> accL(nbar), accH(nbar);
   std::vector<double> syncop(nbar, 0.0), dens(nbar, 0.0);
   std::vector<std::array<float, 24>> barBark(nbar);
+  // per-bar pitch-class profile (mean of the per-frame tonal-peak chroma, each frame normalised to sum 1) and the share of the
+  // bar's frames that had any tonal peak at all: the host judges key on the overlapping bars, not the whole-track label
+  std::vector<std::array<float, 12>> barChroma(nbar);
+  std::vector<double> barTonal(nbar, 0.0);
   std::vector<double> mtEven, mtOdd, mtLowRef;  // high-band offsets; low-band quarter offsets = analysis-bias reference
   {
     const std::vector<double> nL = normalizeOnset(F.fluxLow, size_t(F.fps)), nH = normalizeOnset(F.fluxHigh, size_t(F.fps));
@@ -802,6 +806,19 @@ int main(int argc, char** argv) {
       size_t cnt = 0;
       for (size_t t = frameIdx(a); t < frameIdx(a + len) && t < F.n; ++t, ++cnt) for (int z = 0; z < 24; ++z) acc[size_t(z)] += F.bark[t][size_t(z)];
       for (int z = 0; z < 24; ++z) barBark[b][size_t(z)] = float(db(acc[size_t(z)] / double(std::max<size_t>(cnt, 1)) + 1e-12));
+      {
+        std::array<double, 12> ca{};
+        size_t used = 0, all = 0;
+        for (size_t t = frameIdx(a); t < frameIdx(a + len) && t < F.n; ++t, ++all) {
+          double sum = 0;
+          for (int k = 0; k < 12; ++k) sum += F.chroma[t][size_t(k)];
+          if (sum < 1e-3) continue;
+          for (int k = 0; k < 12; ++k) ca[size_t(k)] += F.chroma[t][size_t(k)] / sum;
+          ++used;
+        }
+        for (int k = 0; k < 12; ++k) barChroma[b][size_t(k)] = used ? float(ca[size_t(k)] / double(used)) : 0.f;
+        barTonal[b] = all ? double(used) / double(all) : 0.0;
+      }
     }
   }
   // track summary over kick bars (the groove proper); all bars if none
@@ -983,6 +1000,10 @@ int main(int argc, char** argv) {
     J.key("bark_db"); J.open('[');
     for (auto& row : barBark) { J.sep(); J.open('['); for (auto x : row) J.num(double(x), "%.1f"); J.close(']'); }
     J.close(']');
+    J.key("chroma"); J.open('[');
+    for (auto& row : barChroma) { J.sep(); J.open('['); for (auto x : row) J.num(double(x), "%.3f"); J.close(']'); }
+    J.close(']');
+    J.arr("tonal_share", barTonal, "%.3f");
   }
   J.close('}');
 

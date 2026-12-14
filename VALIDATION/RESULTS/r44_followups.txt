@@ -66,3 +66,38 @@ Not covered: no listening; real DJ-style tempo drift on real music; the in-overl
   "Transition preview" renders one junction at constant rates (documented in ADR-071); bridge layers are not offered while a ride is active.
 App smoke (UI changed: "Tempo" select, tempo ride badge) — rebuilt release binary, same fixtures, fresh XDG_DATA_HOME: 46 passed, 0 failed
   (the Booth "Load deck 1" step passed this time; the item-0 flake was not seen again, still unexplained).
+
+## Item 2 — key judged on the overlapping bars (ADR-072)
+Design: analyser 0.3.0 writes per-bar chroma (12 values, tonal-peak chroma averaged over frames that carry pitched material) and tonal_share
+(share of frames with tonal peaks). models::overlap_tonal weights the overlapping bars of each side by tonal share into a pitch-class profile,
+transposes the incoming profile by 12·log2(rate) semitones (a rate change is a transposition; no keylock), and scores the pair by expected
+interval-class dissonance (excess over the two tracks alone). risk = rank of the actual alignment among the 12 transpositions (0 = most
+consonant, 1 = least). Abstains (Tonal::Weak) when either side has < 30 % tonal frames or the 12 alignments differ by < 0.02. Analyses made
+before 0.3 (no per-bar chroma) fall back to the whole-track Camelot label (tonal_basis = "whole_track_label"). The analyser version string
+changed, so libraries re-analyse in the background (outdated_analyses). Interval weights are engineering choices, not fitted to listening data.
+Unit tests (cargo test -q --lib): 37 passed (35 + 2 new): tonal_consonance_ranks_alignments_of_the_same_pair,
+  tonal_consonance_abstains_instead_of_guessing.
+Analyser fixtures: python3 -I engine/tests/analyzer_fixtures.py build → 5 passed, 0 failed (new checks chroma_rows, chroma_sum,
+  chroma_tonic_triad > 0.5, chroma_diatonic > 0.7; thresholds set from the values measured on the fixtures: tonic-triad share 0.58–0.87,
+  diatonic share 0.74–0.92, chance levels 0.25 / 0.58). engine/build/engine_tests: 38 passed. (Engine tests are not registered in ctest:
+  `ctest --test-dir engine/build` reports "No tests were found".)
+Integration (tests/tonal_overlap.rs, real analyser, 6 fixtures at 126 BPM, layout intro 16 / groove 48 / outro 16 bars; Alpha = A minor as
+outgoing, core overlap exit 24 / entry 24 / 16 bars, rate 1.0):
+  same key (Twin, A minor)                 position 0.000
+  Beta, E minor (fifth)                    0.332
+  Epsilon, C major (relative)              0.376
+  Delta, G minor                           0.465
+  Tritone, Eb minor                        1.000
+  Twin transposed +7 semitones by rate     0.102 (rate-as-transposition path)
+  intro/intro (bars 0–8)                   abstains: "only 8 % / 8 % of the overlapping frames carry pitched material (below 30 %)"
+  Whole-track labels of the same fixtures were wrong or low-confidence (Alpha read "A", Camelot 11B, confidence 0.092; Beta 9A; Delta 9B;
+  Epsilon 8B; Tritone 5B) — the reason the label was replaced. Without per-bar chroma and with a low-confidence key the family is missing.
+  test result: tonal_overlap 1 passed in 20.8 s.
+Suites after the change: library_analysis 1, live 1, multideck 2 (60.6 s), security 4, set_maker 1 (145.5 s) — all passed.
+Probe, ride off (same command as item 0). Numbers changed as expected because the tonal family now rests on overlap chroma; no claim of improvement:
+  30 min: 14 tracks, mean play 74.0 bars, expanded 118696, shared 0.0 (5.2 s), issues []
+  60 min: 23 tracks, 89 bars, expanded 156976, shared 0.1905 (6.6 s), issues []; soak render 4.8 min status full_render_verified, peak −1.67 dBFS
+Not covered: no listening; chroma is taken from the full mix (no stems), the recipe EQ of a transition is not applied to the chroma; the
+  per-bar chroma is a 12-bin pitch-class estimate (no chord recognition); fixtures are synthetic, real music not tested; intro/outro bars of
+  the fixtures read ≈ 8–10 % tonal because the kick sweep leaks into the tonal peaks, so tonal_share (not clarity) decides abstention.
+App smoke (UI changed: Lab "Key" column; analyser 0.3.0 binary; rebuilt release binary, fresh XDG_DATA_HOME): 46 passed, 0 failed.

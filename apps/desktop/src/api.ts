@@ -35,7 +35,9 @@ export interface Filter { bpm_min?: number; bpm_max?: number; target_bpm?: numbe
 
 export interface Issue { severity: string; code: string; message: string }
 export interface Junction { recipe: Recipe; exit_bar: number; entry_bar: number; overlap_bars: number }
-export interface Estimate { families: [string, number][]; missing: string[]; key_relation: KeyRelation; rate_in: number; pitch_shift_semitones: number; alignment_p95_ms: number | null; low_clash: number | null; energy_step_db: number | null; score: number; worst: number; notes: string[];
+/** Key judged on the overlapping bars (pitch-class consonance, 0 = the most consonant alignment of the pair, 1 = the least) */
+export interface Tonal { excess_dissonance: number; position: number; tonal_share: [number, number]; best_shift: number; risk: number }
+export interface Estimate { families: [string, number][]; missing: string[]; key_relation: KeyRelation; tonal?: Tonal | null; tonal_basis?: "overlap" | "whole_track_label" | "abstained"; rate_in: number; pitch_shift_semitones: number; alignment_p95_ms: number | null; low_clash: number | null; energy_step_db: number | null; score: number; worst: number; notes: string[];
   masking: { mutual_masking: number; collision: number; outgoing_presence: number; risk: number } | null;
   groove: { pulse_agreement: number; high_collision: number; combined_density: number; risk: number } | null;
   anticipation: { phrase_fit: number; build_release: boolean; risk: number } | null }

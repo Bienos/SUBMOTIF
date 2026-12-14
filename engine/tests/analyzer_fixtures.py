@@ -15,6 +15,18 @@ cases = [
     ("--bpm 132.5 --offset-ms 90 --root 0 --minor 1", "C"), ("--bpm 145 --offset-ms 600 --root 5 --minor 1 --seed 3", "F"),
 ]
 label = {"intro": "intro", "groove": "core", "breakdown": "breakdown", "outro": "outro"}
+PCS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+def chroma_shares(a, t, root, minor):
+    """(tonic triad share, diatonic share) of the groove sections' pitch-class mass. The fixtures play the tonic triad as a pad
+    and a bass line over the scale, so chance level is 3/12 and 7/12; measured 0.58-0.87 and 0.74-0.92 on the five cases."""
+    rows = [a["bars"]["chroma"][b] for sec in t["sections"] if sec["kind"] == "groove" for b in range(sec["start_bar"], sec["start_bar"] + sec["bars"]) if b < len(a["bars"]["chroma"])]
+    mass = [sum(r[k] for r in rows) for k in range(12)]
+    r0 = PCS.index(root)
+    triad = (r0, (r0 + (3 if minor else 4)) % 12, (r0 + 7) % 12)
+    scale = [(r0 + x) % 12 for x in ([0, 2, 3, 5, 7, 8, 10] if minor else [0, 2, 4, 5, 7, 9, 11])]
+    tot = max(sum(mass), 1e-9)
+    return sum(mass[k] for k in triad) / tot, sum(mass[k] for k in scale) / tot
+
 fails = 0
 with tempfile.TemporaryDirectory() as d:
     for args, root in cases:
@@ -39,6 +51,12 @@ with tempfile.TemporaryDirectory() as d:
             "groove_recurrence_1bar>0.7": a["groove"]["recurrence"][0] > 0.7,
             "microtiming<6ms": abs(a["groove"]["microtiming_mean_ms"]) < 6.0,
             "bark_24": len(a["bars"]["bark_db"][0]) == 24,
+            # per-bar chroma (analyser 0.3): one 12-class row and one tonal share per bar; where a bar has pitched material its row
+            # sums to ~1, and over the groove sections the tonic triad and the scale hold clearly more pitch-class mass than chance
+            "chroma_rows": len(a["bars"]["chroma"]) == len(a["bars"]["start_frame"]) == len(a["bars"]["tonal_share"]) and all(len(r) == 12 for r in a["bars"]["chroma"]),
+            "chroma_sum": all(abs(sum(r) - 1.0) < 0.05 for r, w in zip(a["bars"]["chroma"], a["bars"]["tonal_share"]) if w > 0.5),
+            "chroma_tonic_triad>0.5": chroma_shares(a, t, root, "--minor 0" not in args)[0] > 0.5,
+            "chroma_diatonic>0.7": chroma_shares(a, t, root, "--minor 0" not in args)[1] > 0.7,
         }
         ok = all(checks.values())
         fails += not ok

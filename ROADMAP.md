@@ -37,13 +37,13 @@ all feasible advanced functionality sequentially; external verification gaps are
 ## Set Maker after R44 (14 Dec 2026)
 Done: ADR-068 (pace, fade endings, distinct alternatives), ADR-069 (evidence-based scoring, diversity passes, crate
 gaps, corrected provider registry), ADR-070 (main-pool role filter: tools stay on decks 3–4), ADR-071 (opt-in tempo ride: per-beat ramps
-inside overlaps, both decks locked; rides in solo spans not built). Next, in dependency order (R44 §5.2):
-1. Consonance on the overlapping audio instead of whole-track Camelot labels.
-2. Vocal/lead activity in analysis → 2-s overlap veto for transitions and layers.
-3. Deck roles for 4 decks (3 = percussion loops, 4 = texture/vocal) and short looped layers.
-4. Staggered per-band handover recipe + rendered flat-loudness check.
-5. Open-licence catalogue import (Internet Archive netlabels, ccMixter) with licence lineage and attribution.
-6. Tier-2 catalogue adapters (Beatport first) only after a partner agreement: plan with streams, render after purchase.
+inside overlaps, both decks locked; rides in solo spans not built), ADR-072 (key judged on the overlapping bars: per-bar chroma,
+pitch-class consonance, abstains when weakly tonal). Next, in dependency order (R44 §5.2):
+1. Vocal/lead activity in analysis → 2-s overlap veto for transitions and layers.
+2. Deck roles for 4 decks (3 = percussion loops, 4 = texture/vocal) and short looped layers.
+3. Staggered per-band handover recipe + rendered flat-loudness check.
+4. Open-licence catalogue import (Internet Archive netlabels, ccMixter) with licence lineage and attribution.
+5. Tier-2 catalogue adapters (Beatport first) only after a partner agreement: plan with streams, render after purchase.
 
 Commercial release gates (signing, hardware, legal, WCAG) stay in COMMERCIAL/RELEASE_READINESS.md and do not
 block this work.

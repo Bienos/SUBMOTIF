@@ -63,7 +63,8 @@ export default function Lab() {
             return <tr key={i} className={i === selected ? "sel" : ""} onClick={() => (previews[i] ? setSelected(i) : render(i))}>
               <td>{RECIPE_NAMES[p.junction.recipe]}</td><td className="num">{p.junction.exit_bar + 1}</td><td className="num">{p.junction.entry_bar + 1}</td>
               <td className="num">{p.junction.overlap_bars} bars</td><td className="num">{((p.rate_in - 1) * 100).toFixed(1)}%</td>
-              <td>{p.estimate.key_relation}</td><td className="num">{p.estimate.score.toFixed(2)}</td>
+              <td title={p.estimate.tonal_basis === "overlap" ? "Judged on the overlapping bars: 0 = the most consonant alignment of these two tracks, 1 = the least" : p.estimate.tonal_basis === "abstained" ? "The overlap is too weakly tonal to judge key" : "Whole-track key label (re-analyse the library for an overlap-based reading)"}>
+                {p.estimate.tonal ? `${p.estimate.tonal.position.toFixed(2)} (overlap)` : p.estimate.tonal_basis === "abstained" ? <span className="muted">not judged</span> : p.estimate.key_relation}</td><td className="num">{p.estimate.score.toFixed(2)}</td>
               <td className="text2">{worst ? `${FAMILY_NAMES[worst[0]] ?? worst[0]} ${worst[1].toFixed(2)}` : "–"}</td>
               <td>{r ? <StatusBadge s={r.metrics.status} /> : <span className="muted">click to render</span>}</td>
             </tr>;

@@ -19,6 +19,17 @@ music**. Numbers and exact commands: `VALIDATION/RESULTS/r44_followups.txt`. Env
   ≤ 0.4 ms vs 0.6 ms on the constant control), probe unchanged with the ride off. Not listened to; rides in solo spans, ride-aware transition
   preview and in-overlap drift in the risk estimate are not built.
 
+- **2 Key judged on the overlapping bars (ADR-072)** — analyser 0.3.0 writes per-bar `chroma` (12 values) and `tonal_share`; the host
+  ranks a pair's alignment among the 12 transpositions by expected interval-class dissonance on the overlapping bars (`models::overlap_tonal`;
+  a rate change is a transposition, there is no keylock) and **abstains** when either side is below 30 % tonal frames or the alignments
+  barely differ. It replaces the whole-track Camelot label in the "tonal" family of transitions and layers (`Estimate.tonal`, `tonal_basis`;
+  the label stays only as fallback for analyses made before 0.3). **Analyser version bumped → existing libraries re-analyse in the
+  background.** Finding that motivated it: whole-track key labels on the fixtures were wrong/low-confidence (Alpha Am read "A", confidence
+  0.09). Verified on fixtures: lib 37/37, analyser fixtures 5/5 (+ chroma checks), engine_tests 38/38, tonal_overlap (real analyser:
+  same key 0.00, Em 0.33, relative C 0.38, Gm 0.47, tritone Ebm 1.00; intro/intro abstains), suites pass, probe re-run (changed as
+  expected, no improvement claimed). Not verified: any listening; interval weights are engineering choices, not fitted; full-mix chroma
+  (no stem separation), the recipe EQ is not applied to the chroma.
+
 ## 14 Dec 2026 — Set Maker research (R44) and planner work (ADR-068, ADR-069)
 Owner asked: can the Set Maker use SoundCloud/Spotify/Beatport catalogues for ~1 h and shorter sets, how does the
 algorithm connect tracks on 2/3/4 decks, research and apply.

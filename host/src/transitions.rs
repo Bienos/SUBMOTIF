@@ -94,7 +94,12 @@ pub struct Estimate {
     /// Risk families in [0,1]; absent = unknown (never imputed).
     pub families: Vec<(String, f64)>,
     pub missing: Vec<String>,
+    /// whole-track Camelot relation after the rate change (shown for reference; the tonal risk uses the overlap when it can)
     pub key_relation: KeyRelation,
+    /// key judged on the overlapping bars (models::overlap_tonal); None when abstained or analysed before analyser 0.3
+    pub tonal: Option<crate::models::TonalReport>,
+    /// what the "tonal" family is based on: "overlap", "whole_track_label" (no per-bar chroma) or "abstained" (weakly tonal)
+    pub tonal_basis: &'static str,
     pub rate_in: f64,
     pub pitch_shift_semitones: f64,
     pub alignment_p95_ms: Option<f64>,
@@ -190,9 +195,17 @@ pub fn estimate(a: &TrackModel, b: &TrackModel, j: &Junction, rate_a: f64, rate_
     }
     let low_clash = (cn > 0.0).then(|| clash_sum / cn);
     match low_clash { Some(c) => fam.push(("bass".into(), (c * both / 0.25).min(1.0))), None => missing.push("bass".into()) }
-    // tonal: key relation after rate change (no keylock yet)
+    // tonal: key judged on the overlapping bars (pitch-class consonance, rate change included — no keylock); abstains when
+    // the overlap is weakly tonal; analyses without per-bar chroma fall back to the whole-track label
     let rel = key_relation(effective_key(a, rate_a, 0.15), effective_key(b, rate_in, 0.15));
-    match rel.risk() { Some(r) => fam.push(("tonal".into(), r)), None => missing.push("tonal".into()) }
+    let (tonal, tonal_basis) = match crate::models::overlap_tonal(a, b, j, rate_a, rate_in) {
+        crate::models::Tonal::Assessed(t) => { fam.push(("tonal".into(), t.risk)); (Some(t), "overlap") }
+        crate::models::Tonal::Weak(_) => { missing.push("tonal".into()); (None, "abstained") }
+        crate::models::Tonal::Unavailable => {
+            match rel.risk() { Some(r) => fam.push(("tonal".into(), r)), None => missing.push("tonal".into()) }
+            (None, "whole_track_label")
+        }
+    };
     // stretch: pitch/tempo change applied to the incoming
     fam.push(("stretch".into(), stretch_risk(rate_in, max_rate_change)));
     // energy continuity across the handover (risk, not a fault: journey decides intent)
@@ -221,7 +234,7 @@ pub fn estimate(a: &TrackModel, b: &TrackModel, j: &Junction, rate_a: f64, rate_
     // curators, Bittner et al. 2017; R44 §4)
     let worst = fam.iter().filter(|f| f.0 != "tonal").map(|f| f.1).fold(0.0, f64::max);
     let mut e = Estimate {
-        families: fam, missing, key_relation: rel, rate_in, pitch_shift_semitones: 12.0 * rate_in.log2(), alignment_p95_ms: align,
+        families: fam, missing, key_relation: rel, tonal, tonal_basis, rate_in, pitch_shift_semitones: 12.0 * rate_in.log2(), alignment_p95_ms: align,
         low_clash, energy_step_db: step, masking, groove, anticipation, score: 1.0 - (0.8 * mean + 0.2 * worst), worst, notes: vec![],
     };
     e.notes = explain(&e);
@@ -246,16 +259,22 @@ pub fn explain(e: &Estimate) -> Vec<String> {
         else if g.high_collision > 0.7 { warn.push("percussion hits land on the same steps".to_string()); }
         if g.pulse_agreement < 0.6 { warn.push(format!("kick patterns differ (agreement {:.2})", g.pulse_agreement)); }
     }
-    match e.key_relation {
-        KeyRelation::Same | KeyRelation::Adjacent | KeyRelation::Relative => good.push(format!("compatible keys ({})", serde_json::to_value(e.key_relation).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default())),
-        KeyRelation::Distant => warn.push("distant keys: avoid long melodic overlap".to_string()),
+    match (&e.tonal, e.tonal_basis) {
+        (Some(t), _) if t.position <= 0.25 => good.push(format!("the pitched material stays consonant over the overlap (position {:.2} of 0–1)", t.position)),
+        (Some(t), _) if t.position >= 0.6 => warn.push(if t.best_shift != 0 { format!("pitched material clashes over the overlap; the incoming track transposed {:+} semitone(s) would be most consonant (an engineering heuristic)", t.best_shift) } else { "pitched material clashes over the overlap".to_string() }),
+        (Some(_), _) => {}
+        (None, "whole_track_label") => match e.key_relation {
+            KeyRelation::Same | KeyRelation::Adjacent | KeyRelation::Relative => good.push(format!("compatible keys by the whole-track label ({}); re-analyse to judge the overlap itself", serde_json::to_value(e.key_relation).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default())),
+            KeyRelation::Distant => warn.push("distant keys by the whole-track label: avoid long melodic overlap".to_string()),
+            _ => {}
+        },
         _ => {}
     }
     if (e.rate_in - 1.0).abs() > 0.04 { warn.push(format!("tempo changed {:+.1}%", (e.rate_in - 1.0) * 100.0)); }
     if let Some(s) = e.energy_step_db.filter(|s| s.abs() > 3.0) { warn.push(format!("energy {} {:.1} dB", if s > 0.0 { "rises" } else { "drops" }, s.abs())); }
     if let Some(p) = e.alignment_p95_ms.filter(|p| *p > 5.0) { warn.push(format!("beat alignment drifts up to {p:.0} ms")); }
     if !e.missing.is_empty() {
-        let name = |m: &str| match m { "timing" => "beat alignment (grid)", "bass" => "low end", "tonal" => "key compatibility (key uncertain)",
+        let name = |m: &str| match m { "timing" => "beat alignment (grid)", "bass" => "low end", "tonal" => "key compatibility (overlap too weakly tonal, or key uncertain)",
             "energy_step" => "energy change", "masking" | "groove" | "anticipation" => "musical models (re-analyse)", x => x }.to_string();
         let mut v: Vec<String> = e.missing.iter().map(|m| name(m)).collect();
         v.dedup();

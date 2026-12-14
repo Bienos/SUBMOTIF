@@ -88,9 +88,16 @@ fn assess(base: &TrackModel, bb: (i64, i64), lay: &TrackModel, lb: (i64, i64), r
     let col = collision(&bs, &ls);
     let dens = TrackModel::bar_mean(&base.bars.onsets_per_beat, bb.0, bb.1).unwrap_or(0.0) + TrackModel::bar_mean(&lay.bars.onsets_per_beat, lb.0, lb.1).unwrap_or(0.0);
     let overload = ((dens - 3.5) / 1.5).clamp(0.0, 1.0);
-    let rel = key_relation(effective_key(base, rate_base, 0.15), effective_key(lay, rate_lay, 0.15));
-    let tonal = rel.risk().unwrap_or(0.3);
-    let risk = (0.5 * col + 0.3 * overload + 0.2 * tonal).clamp(0.0, 1.0);
+    // key on the bars that sound together (models::tonal_over); weakly tonal material abstains — the other terms are
+    // re-weighted, nothing is imputed; analyses without per-bar chroma keep the whole-track label (unknown = 0.3)
+    let risk = match crate::models::tonal_over(base, bb, lay, lb, rate_base, rate_lay) {
+        crate::models::Tonal::Assessed(t) => 0.5 * col + 0.3 * overload + 0.2 * t.risk,
+        crate::models::Tonal::Weak(_) => (0.5 * col + 0.3 * overload) / 0.8,
+        crate::models::Tonal::Unavailable => {
+            let rel = key_relation(effective_key(base, rate_base, 0.15), effective_key(lay, rate_lay, 0.15));
+            0.5 * col + 0.3 * overload + 0.2 * rel.risk().unwrap_or(0.3)
+        }
+    }.clamp(0.0, 1.0);
     let mut why = vec![format!("{:.0}% of its accents fall on steps the main track leaves empty", interlock * 100.0)];
     why.push(format!("{:.0}% of it stays audible above the main track (not masked)", spectral * 100.0));
     if col > 0.2 { why.push(format!("some frequency overlap ({:.0}%)", col * 100.0)); }

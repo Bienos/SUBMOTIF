@@ -25,6 +25,9 @@ pub struct Bars {
     /// Analysis v2 (empty for older analyses): 16-step accents (0..1), syncopation, onsets/beat, Bark dB.
     pub accent_low: Vec<[f32; 16]>, pub accent_high: Vec<[f32; 16]>, pub syncopation: Vec<f64>, pub onsets_per_beat: Vec<f64>,
     pub bark_db: Vec<[f32; 24]>, pub novelty: Vec<f64>,
+    /// Analyser 0.3 (empty for older analyses): per-bar pitch-class profile (rows sum to ≈ 1, or 0 without tonal peaks) and the
+    /// share of each bar's frames that had a tonal peak. Key is judged on the overlapping bars from these (models::overlap_tonal).
+    pub chroma: Vec<[f32; 12]>, pub tonal_share: Vec<f64>,
 }
 
 /// Track-level groove summary (analysis v2); activity proxies, not instrument identification.
@@ -105,6 +108,7 @@ impl TrackModel {
             accent_low: rows::<16>(&b["accent_low"]), accent_high: rows::<16>(&b["accent_high"]),
             syncopation: arr_f(&b["syncopation"]), onsets_per_beat: arr_f(&b["onsets_per_beat"]),
             bark_db: rows::<24>(&b["bark_db"]), novelty: arr_f(&b["novelty"]),
+            chroma: rows::<12>(&b["chroma"]), tonal_share: arr_f(&b["tonal_share"]),
         };
         let gv = &s["groove"];
         let groove = gv.is_object().then(|| Groove {
