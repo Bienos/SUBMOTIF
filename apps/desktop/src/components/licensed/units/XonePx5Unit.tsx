@@ -106,7 +106,7 @@ ${ticks(FXX, 251.6, 7.6, 9.2)}<path d="M${f(FXX - 6.2)} 258.2l-1.2 1.4h-1.6M${f(
 <path d="M273.6 330.4l4.4 1.6M273.6 332l4.4-1.6M280.8 332.4l1.2-2.4h3.2l1.2 2.4M290.1 332.4v-2.6h4.3v2.6"/>
 <path d="M276.4 333.2l2.1 1.5M283.6 333v2M290.8 333.2l-2.1 1.5"/></g>
 ${txt(292.4, 325.3, "CH FADER", 2.6, "start")}${txt(292.4, 340.4, "XFADER", 2.6, "start")}
-${txt(105, 341.4, "X", 4.4, "middle", 800)}${txt(181.3, 341.4, "Y", 4.4, "middle", 800)}
+${txt(105, 342.2, "X", 5.8, "middle", 800)}${txt(181.3, 342.2, "Y", 5.8, "middle", 800)}
 <rect x="115.5" y="336.3" width="53" height="2.6" rx="1" fill="#060606" stroke="#4a4d4c" stroke-width=".4"/>`;
 
 // ---------- live helpers ----------
@@ -130,7 +130,7 @@ const toPos = (db: number, lo: number, hi: number, at = 0.5) => (db <= lo ? 0 : 
 /** Soft silicone key, backlit in its colour: tone = [unlit face, lit face]. */
 const TONES: Record<string, [string, string]> = {
   filter: ["#8a93c9", "#5d78ff"], cue: ["#b48796", "#ff5577"], on: ["#86a690", "#55f07e"], type: ["#9a9ca6", "#ff9a5c"],
-  beat: ["#a19eba", "#e9e7ff"], tap: ["#a3949b", "#ff4e4e"], white: ["#a19eba", "#f4f4ff"], cyan: ["#a19eba", "#53e8ff"], green: ["#a19eba", "#62f58a"],
+  beat: ["#a19eba", "#e9e7ff"], tap: ["#a3949b", "#ff4e4e"], white: ["#a19eba", "#dcdaf4"], cyan: ["#a19eba", "#53e8ff"], green: ["#a19eba", "#62f58a"],
 };
 function PKey({ cx, cy, label, tone, lit, blink, w = 16, h = 9, size = 3.2, ...rest }: { cx: number; cy: number; label: ReactNode; tone: keyof typeof TONES; lit?: boolean; blink?: boolean; w?: number; h?: number; size?: number;
   aria: string; onClick?: () => void; onDown?: () => void; onUp?: () => void; disabled?: boolean; title?: string }) {
@@ -170,7 +170,7 @@ function PMeter({ x, y, peak, label }: { x: number; y: number; peak: number; lab
   return (
     <g role="meter" aria-label={label} aria-valuemin={-60} aria-valuemax={0} aria-valuenow={Math.round(Math.max(db, -60))}>
       {MDB.map((t, i) => {
-        const on = db >= t, c = i >= 10 ? "#ff3d33" : i >= 7 ? "#ffb02e" : "#3dff5e", off = i >= 10 ? "#3a2220" : i >= 7 ? "#38301e" : "#1e2b20";
+        const on = db >= t, c = i >= 10 ? "#ff3d33" : i >= 7 ? "#ffb02e" : "#3dff5e", off = i >= 10 ? "#2e2928" : i >= 7 ? "#2d2b27" : "#272a27";
         return <rect key={i} x={x - 2.5} y={y - i * 4 - 1.15} width={5} height={2.3} rx={0.4} fill={on ? c : off} stroke="#5c5f5d" strokeWidth={0.2}
           style={on ? { filter: `drop-shadow(0 0 .8px ${c})` } : undefined} />;
       })}
@@ -292,7 +292,6 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
   const [fxOn, setFxOn] = useState(() => v("beat_fx_on", 0, 0) > 0.5);
   const [fxCue, setFxCue] = useState(() => v("master_cue", 0, 0) > 0.5);
   const [mode, setMode] = useState(0);                    // 0 BEAT (white) · 1 BEND (cyan) · 2 MIDI CLOCK (green)
-  const [bend, setBend] = useState(0);
   const [name, fam] = FXL[fxI];
   const spec = SPEC[fam];
   const sendMode = assign === 6;
@@ -303,9 +302,10 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
   const lastBpm = useRef(120);
   if (master) lastBpm.current = master.bpm;
   const bpmSet = v("beat_fx_bpm", 0, 0);
-  const tapMode = bpmSet > 0;
   const baseBpm = useRef(0);
-  const bpm = tapMode ? bpmSet : lastBpm.current;
+  const [bend, setBend] = useState(0);
+  const tapMode = bend ? baseBpm.current > 0 : bpmSet > 0;
+  const bpm = bpmSet > 0 ? bpmSet : lastBpm.current;
   const beatMs = 60000 / bpm;
   const ms = spec.ms ? spec.ms[0] * (spec.ms[1] / spec.ms[0]) ** ivU : 0;
   const useMs = spec.ms != null && (ivOn || !spec.beats);
@@ -343,14 +343,10 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
   const intSend = [0, 1, 2, 3].map((c) => (c < n && modeSw[c + 1] !== 2 ? sends[c] : 0));
   const effSend = intSend.map((s, c) => (pre ? Math.min(1, s / Math.max(1e-3, fgain(v("fader", c, 1)))) : s));
 
-  // ---- drive the engine from the unit's settings (only values that changed are written)
-  const wrote = useRef<Record<string, number>>({});
-  useEffect(() => {
-    const w = (id: string, tg: number, x: number) => {
-      const k = `${id}:${tg}`, last = wrote.current[k];
-      if (last !== undefined ? Math.abs(last - x) > 1e-6 : Math.abs(v(id, tg, x) - x) > 1e-6) { wrote.current[k] = x; set(id, tg, x); }
-      else wrote.current[k] = x;
-    };
+  // ---- the engine values this unit's settings call for (written below; only changed values are sent)
+  const want: [string, number, number][] = [];
+  {
+    const w = (id: string, tg: number, x: number) => want.push([id, tg, x]);
     const bt = beatType(fam, decay);
     const targetBits = sendMode ? effSend.reduce((m, s, c) => (s > 0.001 ? m | (1 << c) : m), 0) : assign === 5 ? 64 : assign >= 1 && assign <= 4 ? 1 << (assign - 1) : 0;
     const beatOn = fxOn && fam !== "dist" && !bus && targetBits !== 0;
@@ -379,7 +375,16 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
       w("drive", c, dOn ? decay * (sendMode ? effSend[c] : level) * xfK : 0);
     }
     w("master_cue", 0, fxCue ? 1 : 0);
+  }
+  const wrote = useRef<Record<string, number>>({});
+  useEffect(() => {
+    for (const [id, tg, x] of want) {
+      const k = `${id}:${tg}`, last = wrote.current[k];
+      if (last !== undefined ? Math.abs(last - x) > 1e-6 : Math.abs(v(id, tg, x) - x) > 1e-6) set(id, tg, x);
+      wrote.current[k] = x;
+    }
   });
+  const engineTxt = want.map(([id, tg, x]) => `${id}${tg ? `[${tg}]` : ""}=${Math.round(x * 1000) / 1000}`).join(" ");
 
   // ---- cue logic: no CUE pressed → phones hear the mix; CUE pressed → CUE/MIX blends cue and mix
   const anyCue = [0, 1, 2, 3].some((c) => v("cue", c, 0) > 0.5) || fxCue;
@@ -416,10 +421,10 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
 
   return (
     <Unit w={W} h={H} bg={BG} label="Mixer" className="lic-unit px5u">
-      <style>{".px5u .dead{opacity:.85}@keyframes px5f{0%{opacity:1}30%{opacity:.08}100%{opacity:.08}}"}</style>
+      <style>{".px5u .dead{opacity:.85}@keyframes px5f{0%{opacity:1}30%{opacity:.08}100%{opacity:.08}}@keyframes px5t{0%{opacity:.6}25%{opacity:0}100%{opacity:0}}"}</style>
       <g style={{ fontFamily: FONT }}>
         {/* model name (plain text, not the maker's artwork) */}
-        <text x={147} y={324.2} fontSize={11.6} fontStyle="italic" fontWeight={500} fill="#f1f2f1" textAnchor="middle" letterSpacing={0.9}
+        <text x={147} y={324.6} fontSize={12.6} fontStyle="italic" fontWeight={500} fill="#f1f2f1" textAnchor="middle" letterSpacing={0.9}
           style={{ pointerEvents: "none", userSelect: "none" }}>XONE:PX5</text>
 
         {/* CH A — microphone / AUX / USB channel (no such input in SUBMOTIF) */}
@@ -509,7 +514,7 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
         </g>
 
         {/* XONE:FX */}
-        <g role="group" aria-label="XONE:FX">
+        <g role="group" aria-label="XONE:FX" data-engine={engineTxt}>
           <Sw x={272.5} y={43.3} w={7} h={12.6} vertical names={["PRE", "POST"]} values={[1, 0]} value={pre ? 1 : 0} aria="FX send pre / post"
             onPick={(x) => setPre(x === 1)} title={`FX SEND ${pre ? "PRE" : "POST"}-fader (SEND mode). PRE is approximated on the engine's post-fader send: exact while the fader is at or above the send level, lower below it`} />
           <Rot x={294.3} y={43.4} r={6.6} angles={ASSIGN_ANG} names={ASSIGN} value={assign} min={1} onPick={setAssign} aria="FX assign" title={assignTitle} />
@@ -556,10 +561,10 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
           ))}
           <PKey cx={272.5} cy={141.6} label="MODE" tone={(["white", "cyan", "green"] as const)[mode]} lit aria="FX mode" onClick={() => { bendUp(); setMode((m) => (m + 1) % 3); }}
             title={`MODE: ${modeName} (push: BEAT white → BEND cyan → MIDI CLOCK green)`} />
-          <g key={`tap${flash}`}>
+          <g>
             <PKey cx={294.6} cy={141.6} label="TAP" tone="tap" aria="Tap tempo" onDown={onTapDown} onUp={onTapUp}
               title={`TAP: tap the beat to set the BPM clock (${tapMode ? `TAP ${bpmTxt}` : `AUTO ${bpmTxt}`} BPM); hold = back to AUTO`} />
-            <rect x={286.6} y={137.1} width={16} height={9} rx={1.6} fill="#ff4e4e" opacity={0} style={{ pointerEvents: "none", animation: `px5f ${flash}s linear infinite`, mixBlendMode: "screen" }} />
+            <rect key={flash} x={286.6} y={137.1} width={16} height={9} rx={1.6} fill="#ff4e4e" opacity={0} data-flash-ms={Math.round(beatMs)} style={{ pointerEvents: "none", animation: `px5t ${flash}s linear infinite`, mixBlendMode: "screen" }} />
           </g>
           <PKnob x={FXX} y={164.6} r={6.9} aria="FX interval" value={ivU} min={0} max={1} def={0.5} glow={spec.iv && (ivOn || !spec.beats) ? "#ffffff" : "#5c5d5c"}
             format={() => `${spec.iv || "not used"}${spec.iv ? `: ${ivTxt}` : ""}`}
