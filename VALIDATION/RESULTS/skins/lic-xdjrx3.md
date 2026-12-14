@@ -17,16 +17,16 @@ LOAD 1 / LOAD 2 | load highlighted track; twice = Instant Doubles | api.loadDeck
 Touch screen — waveform page | deck info, enlarged waveforms, Beat FX panel, pad status / Beat FX bank + X-PAD, deck panels, overall waveform | Waveform (enlarged, playhead at left quarter), DECK box touch = active deck, key, bars to next cue / loop beats; BEAT FX name, CH SELECT, BPM (green "TAP" in tap mode), ms, beat, QUANTIZE (white active / grey); ZOOM/GRID; STATUS/BEAT FX tabs; deck panel: on-air waves, title, track number (library order), play mode, QUANTIZE (red active/grey), A.HOT CUE, AUTO CUE (touch toggles), time (touch = REMAIN/TIME, hold = Auto Cue), tempo range + %, BPM + MASTER, overall waveform with needle search (NEEDLE LOCK blocks it while playing), playing-address bar blinking <30 s / faster <15 s | works
 Countdown timer / INFO | timer; INFO = track details + Information Jump | touch cycles 15…120 min countdown (red < 5 min); INFO shows title/artist/BPM/key/time/format/loudness, touching ARTIST/BPM/KEY lists matching tracks | works
 Master Rec timer | recording time | shown dim | disabled (record out to USB)
-Beat FX Bank / X-PAD (screen) | register up to 4 Beat FX; X-PAD touch = on at that beat, release = off | 4 slots (saved in localStorage), trash = delete mode; X-PAD 1/16…4 (PITCH −50…+100 %), slide changes, ON/OFF while touching keeps it on; REVERB: pad engages only (filter cut-off not in engine) | works
+Beat FX Bank / X-PAD (screen) | register up to 4 Beat FX; X-PAD touch = on at that beat, release = off | 4 slots (saved in localStorage), trash = delete mode; X-PAD 1/16…4 (PITCH −50…+100 %), slide changes, ON/OFF while touching keeps it on; REVERB: X-PAD = filter cut-off → `beat_fx_param` (reverb tone, LOW…HIGH), restored on release; changing the effect resets it (−1) | works
 MIC OFF/ON/TALK OVER, MIC indicator, EQ HI/LOW, MIC 1/2 LEVEL | microphone | drawn | disabled (microphone input)
 USB 1/2 ports, indicators, USB STOP | USB storage | drawn | disabled (USB media)
 MASTER REC (WAKE UP), TRACK MARK | record master to USB | drawn | disabled (record out)
 LOOP IN/4 BEAT (IN ADJUST) | press = loop in (cue during playback); hold = 4-beat loop; in loop = IN ADJUST (±30 frames, 10 s timeout); SHIFT+press in loop = retrigger | press/hold 1 s; quantized; adjust via SEARCH ±½ frame; lit while loop-in pending/adjusting (blinks in adjust) | works
 LOOP OUT (OUT ADJUST) | loop out; in loop = OUT ADJUST | loop_set from loop-in (or cue) to quantized position; adjust mode | works
 RELOOP/EXIT | exit / reloop | loop_exit / reloop; lit during loop | works
-CUE/LOOP CALL ◀ ▶ | call saved cue/loop; in loop = 1/2X, 2X | previous/next memory cue: pause, seek, set cue; in loop: loop length ×½ / ×2 | works
-DELETE | delete called saved point | api.deleteCue of memory cue at the playhead | works
-MEMORY | save cue / loop | api.addMemoryCue at cue point (loop start while looping) | works
+CUE/LOOP CALL ◀ ▶ | call saved cue/loop; in loop = 1/2X, 2X | previous/next memory cue/loop: pause, seek, set cue; a saved loop is set (`loop_set` to `loop_end_frame`, PLAY starts it); in loop: loop length ×½ / ×2 | works
+DELETE | delete called saved point | api.deleteCue of the memory cue/loop at the playhead | works
+MEMORY | save cue / loop | api.addMemoryCue at the cue point; during a loop with the loop end (saved loop) | works
 SLIP | Slip mode; lit, blinks while slip in use; load turns off | slip on/off; lit/blink from slip/slip_active; turned off on track load | works
 QUANTIZE (deck) | snap points to beat | per-deck snap using the grid and QUANTIZE BEAT VALUE (1/8…1) | works
 DIRECTION (REV) | reverse; Slip Reverse auto-cancels after 8 beats | reverse toggle, lit; with slip: timer 8 beats → reverse off | works
@@ -49,13 +49,13 @@ PAD MODE HOT CUE (CALL/GATE CUE) | press = Hot Cue, again = Gate Cue; hold = cal
 PAD MODE BEAT LOOP (BEAT LOOP 2) | Beat Loop / Beat Loop 2 | modes | works
 PAD MODE SLIP LOOP (RELEASE FX) | Slip Loop / Release FX | modes | works
 PAD MODE BEAT JUMP (BEAT JUMP 2) | Beat Jump / Beat Jump 2 | modes | works
-Pads — HOT CUE | set (quantized; at loop start while looping), call + play, SHIFT = delete; lit green (HOT CUE COLOR OFF) or rekordbox colours | api.setHotcue / seek+play / api.deleteCue | works (a hot "loop" is stored as its start point; Slip Hot Cue not in engine)
-Pads — GATE CUE | play while held, return on release; PLAY keeps playing | seek+play on down, pause+seek back on up | works
+Pads — HOT CUE | set (quantized; during loop playback a loop is set instead), call + play (loop: loop playback starts), SHIFT = delete; lit green / rekordbox colours, loops orange; Slip Hot Cue (SLIP on, playing): plays from the cue while held, auto-cancel after 4 beats, returns to the background position | api.setHotcue (with `loopEnd`) / seek+play / `loop_set` / api.deleteCue; slip: `slip_jump` hold on press, release on pad up or after 4 beats | works
+Pads — GATE CUE | play while held, return on release; PLAY keeps playing | seek+play on down, pause+seek back on up (hot loop: loop while held, exits on release) | works
 Pads — BEAT LOOP / 2 | 1/4…32 / 3/4…9 beat loops; pad blinks during its loop; press again cancels | tr loop beats / loop_exit | works
 Pads — SLIP LOOP | 1/16, 1/8, 1/4, 1/2, 1, 2, 1/3, 3/4 while held, slip underneath | slip on (if off) + loop; release = loop_exit (+ slip off) | works
 Pads — RELEASE FX | V.BRAKE S/L, B.SPIN S/L, ECHO OUT, BUILD UP, MUTE, DUCKING while held; SHIFT = latch | V.BRAKE = vinyl_brake 0.6/2.4 s + pause; B.SPIN = reverse scratch winding down 0.5/1.5 s; ECHO OUT = 1-beat loop fading over 4 beats; BUILD UP = loop halving 4→1/16; MUTE = channel level 0; DUCKING = beat-synced dips fading over 8 beats (level changes via the channel gain while the fader cap stays put) | works (engine-built approximations of the effects)
 Pads — BEAT JUMP / 2 | ±1,2,4,8 / ±1/2,2,4,16 beats; in loop = loop move | beat_jump or loop_set shift | works
-TRIM ×2 | −∞…+9 | trim (−24…+9 dB) | works
+TRIM ×2 | −∞…+9 | trim (−24…+9 dB; bottom stop = off, `trim` −80, shown −∞) | works
 EQ/ISO HI/MID/LOW ×2 | EQ −26…+6 / ISO −∞…+6 (EQUALIZER CURVE) | profile bands (Booth: profile 2 EQ / 1 ISO), centre detent at 0 dB | works
 COLOR ×2 | Sound Color FX amount | color −1…1 (stored while SC FX is off) | works
 Channel level indicators, master L/R, CLIP | levels; CLIP blinks on overload | t.decks[c].peak, t.master_peak; CLIP blinks ≥ −0 dBFS | works

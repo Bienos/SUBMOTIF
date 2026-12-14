@@ -13,15 +13,15 @@ OUT | sets loop out, loop starts; during loop: OUT ADJUST | `loop_set(start=IN, 
 SHIFT+OUT (Serato) | vinyl mode on/off | toggles the deck's vinyl flag (jog top scratches vs bends) | works
 4 BEAT/EXIT | 4-beat auto loop; during loop exit | `loop beats 4` / `loop_exit` | works
 SHIFT+4 BEAT/EXIT (ACTIVE) | set/cancel nearest saved loop as Active Loop | app keeps one loop per deck: `reloop` re-engages the last loop / `loop_exit` cancels (no auto-start at the in point) | works (approximation)
-CUE/LOOP CALL ◀ / ▶ | call previous/next cue or loop; during loop ½X / 2X | previous/next memory cue from `trackDetail.cues` → pause, seek, set_cue; looping: `loop_set` half/double length | works
+CUE/LOOP CALL ◀ / ▶ | call previous/next cue or loop; during loop ½X / 2X | previous/next memory cue/loop from `trackDetail.cues` → pause, seek, set_cue; a memory loop is set again (`loop_set` start…`loop_end_frame`); looping: `loop_set` half/double length | works
 SHIFT+CALL ◀ (DEL) | delete called-up cue | `api.deleteCue` of the memory cue at the cue point | works
-SHIFT+CALL ▶ (MEMORY) | save cue (cue standby) / loop | `api.addMemoryCue` at the cue point; during a loop at the loop in point (app has no stored loops) | works
+SHIFT+CALL ▶ (MEMORY) | save cue (cue standby) / loop | `api.addMemoryCue` at the cue point; during a loop the loop is stored as a memory loop (`addMemoryCue(in, out)`) | works
 BEAT SYNC | press: sync on/off; hold ≥1 s: master; lit when synced | `sync on/off`, `master` after 1 s; LED = d.sync; locked on while Smart Fader is on | works
 SHIFT+BEAT SYNC (TEMPO RANGE) | ±6 → ±10 → ±16 → WIDE | per-deck range (default ±10), re-sends the rate at the same slider position; WIDE = ±100 % clamped to the engine's 0.25…3.0 | works
 TEMPO slider | playing speed, − at top, centre detent | `rate` = 1 + pos×range (inverted fader, centre detent) | works
 Jog wheel top / outer | vinyl on: top scratches; outer (or top with vinyl off) bends | SJog: top (r<0.8) scratch, rim nudge; paused = scrub | works
 SHIFT+jog top | fast search | SJog sensitivity ×6 while SHIFT | works
-HOT CUE mode (pads A–H) | set / call (playback starts) / SHIFT clears | `api.setHotcue` (at loop start while looping), seek+play, `api.deleteCue`; pad lit = stored | works
+HOT CUE mode (pads A–H) | set / call (playback starts) / SHIFT clears; during loop playback a pad stores the loop (rekordbox hot loop) | `api.setHotcue` (during a loop with `loopEnd` = hot loop), call = seek+play, hot loop = `loop_set` + play, `api.deleteCue`; pad lit = stored | works
 SHIFT+HOT CUE = KEYBOARD | pick hot cue, pads play it at +4…+7 / 0…+3 st; SHIFT+7/8 shift range; SHIFT+1–6 delete | as manual; `key_shift` per deck + seek/play; key blinks while in shift mode | works
 PAD FX1 / SHIFT = PAD FX2 | hold pad = effect on, release = off; SHIFT selects 2nd bank (I–P / Y–AF) | borrows the beat FX unit (type/time/target = this channel/on), restores it on release; SUBMOTIF default bank (rekordbox banks are user-assigned); VINYL BRAKE pads act as release-style FX | works
 BEAT JUMP | pads ±1, ±2, ±4, ±8 beats; SHIFT+7/8 halve/double the set | `beat_jump` (moves the loop while looping); set 1/8×…16× | works
@@ -40,7 +40,7 @@ Rotary selector turn | move cursor | steps through the browse list (All tracks /
 Rotary press | tree view ↔ track list | cycles crates → all tracks | works
 SHIFT+press (BACK) | level up | back to All tracks | works
 SHIFT+turn | enlarge waveform | no enlarged waveform on this unit; turns normally | n/a (software screen)
-TRIM | channel gain, −∞…+9 | `trim` −24…+9 dB, 0 dB at 12 o'clock | works
+TRIM | channel gain, −∞…+9 | `trim` −24…+9 dB, 0 dB at 12 o'clock; bottom stop = off (−∞, Booth maps to `trim` −80) | works
 EQ HI/MID/LOW | −26…+6 | profile-2 bands `eq_hi/eq_lomid/eq_lo`, 0 dB at 12 o'clock | works
 CFX | Sound Color FX / Smart CFX, centre = off | `color` −1…+1 (dead-zone at centre) | works
 SMART CFX | on/off (lit) | on: `color_fx`/`color_res` = preset (SUBMOTIF presets: DUB ECHO, SPACE, SWEEP, CRUSH, NOISE, FILTER-res); off restores the previous type | works (SUBMOTIF presets; rekordbox's loop/key Smart CFX parts not reproduced)

@@ -12,10 +12,10 @@ DECK SELECT (3/1, 2/4) | switches the deck the side controls; SHIFT: Dual Deck o
 ACTIVE PART DRUMS/VOCAL/INST (+SHIFT ×2 PART INSTANT DOUBLES) | stem mute/solo | — | disabled (stems need source separation)
 IN · 1/2X | loop in; in loop: halve (not when paused at loop in); SHIFT in loop: IN ADJUST with jog | loop in (quantized, real-time cue while playing); loop_set ×½; SHIFT: jog moves loop start (loop_set), button flashes | works
 OUT · 2X | loop out + start; in loop: double; SHIFT: RELOOP; SHIFT in loop: OUT ADJUST | loop_set(in, out); ×2; reloop; jog moves loop end | works
-4 BEAT / EXIT | 4-beat auto loop; in loop: exit; SHIFT: Active Loop | loop 4 / loop_exit (slip: returns to background position); SHIFT → message | works; SHIFT Active Loop disabled (stored loops are not kept in memory cues)
+4 BEAT / EXIT | 4-beat auto loop; in loop: exit; SHIFT: Active Loop | loop 4 / loop_exit (slip: returns to background position); SHIFT → message | works; SHIFT Active Loop disabled (the rekordbox Active Loop flag is not stored; the loops themselves are — see MEMORY / hot loops)
 IN/OUT LEDs | lit orange; flash during loop | lit with a track, flash while loop_active / adjust | works
 SLIP REVERSE | reverse with slip while held, auto-cancel after 8 beats; SHIFT: reverse latch | slip on + reverse on hold; release / 8-beat timer restores; SHIFT: reverse toggle | works
-CUE/LOOP CALL ◀ ▶ | call previous/next cue (memory) point; SHIFT ◀: MEMORY; SHIFT ▶: DELETE | seek + set_cue to previous/next memory cue (pause); api.addMemoryCue at cue/loop-in; api.deleteCue at current point | works
+CUE/LOOP CALL ◀ ▶ | call previous/next cue (memory) point; SHIFT ◀: MEMORY; SHIFT ▶: DELETE | seek + set_cue to previous/next memory cue (pause), a memory loop is set again (`loop_set` to `loop_end_frame`); MEMORY: api.addMemoryCue at the cue point, during a loop with the loop end (memory loop); api.deleteCue at current point | works
 MIX POINT SELECT ◀ ▶ | choose mix point (hot cues / cue) of the deck to be mixed; SHIFT ◀ EXIT; SHIFT ▶ DECK (select On Air deck) | cycles hot cues + cue point (message shows point/time); EXIT cancels link + selection; DECK cycles the partner deck | works
 LINK (SHIFT: SILENT) | Mix Point Link: next track starts from its mix point when the On Air deck reaches its mix point | link {from On Air deck, to this deck}; when from-deck position ≥ its mix point (selected or next hot cue ahead) → seek + play; jog display shows link screen + countdown; LINK flashes | works; SILENT disabled (needs a per-channel mute)
 Rotary selector | turn: cursor; SHIFT turn: waveform zoom; press: load / open; press twice: INSTANT DOUBLES | browser on the On Jog Display: tree (Collection, crates, Related Tracks) / track list (api.listTracks, api.listCrates); press opens crate / api.loadDeck (refused while playing); double press loads the playing deck's track at the same position and plays; SHIFT: zoom of Waveform mode | works
@@ -35,13 +35,13 @@ PAD FX1 (SHIFT: PAD FX 2) | momentary effects on pads | pads drive the engine be
 BEAT JUMP (SHIFT: BEAT LOOP) | pads ±1/2/4/8 beats (PAGE changes); beat loops 1/64…2 (page 2: 4…512), same pad again cancels | beat_jump; loop / loop_exit | works
 SAMPLER (SHIFT: KEY SHIFT) | sampler pads; key shift pads +4…+7 / 0…+3 (PAGE ±8) | SAMPLER: message; KEY SHIFT: key_shift | KEY SHIFT works; SAMPLER disabled (no sampler)
 PAGE ◀ ▶ (hold PAD INFO; SHIFT DISPLAY MODE) | pad page; hold shows pad functions; SHIFT switches display mode | pages per mode; hold 0.5 s shows the pad map on the jog display; SHIFT cycles Deck Info/Waveform/Artwork/Logo | works (HOT CUE page I–P: SUBMOTIF stores 8 hot cues)
-Performance pads | per mode (hot cue set/call, SHIFT delete; slip hot cue while held; keyboard; pad FX; jump; loop; key shift) | api.setHotcue/deleteCue, seek+play; slip: hot cue held as a long loop then loop_exit returns to background; keyboard: key_shift + seek to the chosen hot cue | works
+Performance pads | per mode (hot cue set/call, SHIFT delete; hot loop when set during a loop; slip hot cue while held; keyboard; pad FX; jump; loop; key shift) | api.setHotcue (with `loopEnd` during a loop)/deleteCue, seek+play, hot loop = `loop_set` + play; slip on + playing: `slip_jump` hold on press / release (engine returns to the background position); keyboard: key_shift + seek to the chosen hot cue | works
 BEAT SYNC (hold SYNC RATE; SHIFT MASTER) | sync on/off; master | sync toggle; master | works; SYNC RATE ×½/×2 disabled (engine sync has no ratio)
 TEMPO RESET (SHIFT: TEMPO RANGE) | original speed regardless of slider; range ±6/±10/±16/WIDE | toggle: rate 1 with slider position held; range cycle (WIDE = ±100 %, clamped to engine 0.25×) | works
 KEY SYNC (SHIFT: KEY RESET) | match the other deck's key; reset | key_shift = semitones from this key to the master (else other side) deck's effective key (Camelot/key of track detail); reset 0; lit while shifted | works
 TEMPO slider | playing speed | rate (top = −) with centre detent; dual deck → both decks | works
 Input switches (A, PHONO/LINE or LINE, B) | source per channel | — | disabled (input selector: each channel plays its deck; inputs are hardware)
-TRIM | channel gain −∞…+9 | trim (centre = 0 dB, −24…+9) | works
+TRIM | channel gain −∞…+9 | trim (centre = 0 dB, −24…+9; bottom stop = off, `trim` −80) | works
 EQ HI/MID/LOW | −26…+6 dB (Part ISO with SHIFT+CUE) | active profile bands (profile 2 classic 3-band, alt 1 isolator), centre = 0 dB | works; Part ISO disabled (stems)
 Channel level indicators | pre-fader level | t.decks[c].peak | works
 CUE (channel) (SHIFT: PART ISO) | headphones cue | cue toggle | works

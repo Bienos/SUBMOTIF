@@ -431,14 +431,15 @@ function DeckSection({ side, k, four, pickDeck, d, tr, detail, reload, ui, upd, 
     if (d?.playing) tr(k, { action: "pause" });
     tr(k, { action: "seek", frame: c.frame });
     tr(k, { action: "set_cue", frame: c.frame });
+    if (c.loop_end_frame != null) { tr(k, { action: "loop_set", start: c.frame, end: c.loop_end_frame }); flash(k, "LOOP CALLED"); } // PLAY starts loop playback
   };
   /** SHIFT + CUE: save the cue point (or the loop); at a saved point in cue standby it deletes it instead. */
   const memory = async () => {
     if (!d?.asset_id) return;
     try {
       if (!d.playing && memAt) { await api.deleteCue(memAt.id); flash(k, "SAVED POINT DELETED"); reload(); return; }
-      const fr = d.loop_active ? d.loop_start_s * sr : d.cue_s * sr;
-      await api.addMemoryCue(d.asset_id, fr); flash(k, d.loop_active ? "LOOP SAVED" : "CUE POINT SAVED"); reload();
+      const lp = d.loop_active && loopLen > 0;   // during a loop the loop (in + out point) is saved
+      await api.addMemoryCue(d.asset_id, lp ? d.loop_start_s * sr : d.cue_s * sr, lp ? d.loop_start_s * sr + loopLen : undefined); flash(k, lp ? "LOOP SAVED" : "CUE POINT SAVED"); reload();
     } catch (e) { fail(e); }
   };
   const loopScale = (m: number) => {
@@ -536,13 +537,14 @@ function DeckSection({ side, k, four, pickDeck, d, tr, detail, reload, ui, upd, 
       if (shift && c) { await api.deleteCue(c.id); reload(); flash(k, `HOT CUE ${"ABCDEFGH"[i]} DELETED`); return; }
       if (hcCall) { if (c) flash(k, `HOT CUE ${"ABCDEFGH"[i]} CALLED`); if (hot.every((h, j) => !h || j === i)) setHcCall(false); return; }
       if (!c) {
-        if (d.loop_active) { await api.setHotcue(d.asset_id, i, d.loop_start_s * sr); reload(); flash(k, `HOT CUE ${"ABCDEFGH"[i]} (LOOP)`); return; }
+        if (d.loop_active && loopLen > 0) { await api.setHotcue(d.asset_id, i, d.loop_start_s * sr, d.loop_start_s * sr + loopLen); reload(); flash(k, `HOT LOOP ${"ABCDEFGH"[i]}`); return; }
         const fr = snap(pos); await api.setHotcue(d.asset_id, i, fr); reload();
         if (cfg.overwrite) tr(k, { action: "set_cue", frame: fr });
         return;
       }
       if (d.playing) echo(k, "HOT CUE");
       tr(k, { action: "seek", frame: c.frame });
+      if (c.loop_end_frame != null) tr(k, { action: "loop_set", start: c.frame, end: c.loop_end_frame });   // hot loop: loop playback (BEAT LOOP press cancels)
       if (cfg.overwrite) tr(k, { action: "set_cue", frame: c.frame });
       if (!d.playing) tr(k, { action: "play", quantize: false });
     } catch (e) { fail(e); }
@@ -579,7 +581,7 @@ function DeckSection({ side, k, four, pickDeck, d, tr, detail, reload, ui, upd, 
   const two = (cx: number, a: string, b: string, size: number) => [<tspan key="a" x={P(cx)} dy={-size * 0.55}>{a}</tspan>, <tspan key="b" x={P(cx)} dy={size * 1.1}>{b}</tspan>];
   const atCue = has && !d?.playing && Math.abs((d?.position_s ?? 0) - (d?.cue_s ?? -1)) < 0.02;
   const decks2 = side ? [1, 3] : [0, 2];
-  const padCol = (i: number) => (hot[i] ? (cfg.hcColor ? ["#e5413c", "#26a7d5", "#e6c82a", "#8a4fe0", "#27d34a", "#ff8a1e", "#2a5fe0", "#c3cf33"][i] : GREEN) : null);
+  const padCol = (i: number) => (hot[i] ? (hot[i]!.loop_end_frame != null ? "#ff9a1e" : cfg.hcColor ? ["#e5413c", "#26a7d5", "#e6c82a", "#8a4fe0", "#27d34a", "#ff8a1e", "#2a5fe0", "#c3cf33"][i] : GREEN) : null);
 
   return (
     <g role="group" aria-label={`Deck section ${side ? "2/4" : "1/3"} (deck ${k + 1})`}>
@@ -1133,6 +1135,7 @@ export function OpusQuadUnit({ n, v, set, t, profile, decks, tr }: ControllerPro
     const [id, , , , u] = SEL[kk];
     if (id === bType) return;
     timeMem.current[bType] = bTime;
+    set("beat_fx_param", 0, -1);
     set("beat_fx_type", 0, id);
     set("beat_fx_time", 0, timeMem.current[id] ?? (u === "rev" ? 0.5 : u === "pitch" ? 0 : 1));
   }
@@ -1169,21 +1172,21 @@ export function OpusQuadUnit({ n, v, set, t, profile, decks, tr }: ControllerPro
   const valTxt = (b: number) => (unit === "rev" ? `${Math.round(b * 100)}%` : unit === "pitch" ? `${pct(b) > 0 ? "+" : ""}${pct(b)}` : fbt(b));
   // XY-PAD: touch engages; X = beat value, Y = high-pass (top) / low-pass (bottom) via the FX frequency bands; release turns off (unless HOLD)
   const [xy, setXy] = useState<{ x: number; y: number } | null>(null);
-  const padHold = useRef<{ time: number; bands: number; wasOn: boolean } | null>(null);
+  const padHold = useRef<{ time: number; bands: number; param: number; wasOn: boolean } | null>(null);
   const xyAt = (x: number, y: number) => {
     setXy({ x, y });
     const zi = Math.max(0, Math.min(list.length - 1, Math.floor(x * list.length)));
     if (unit !== "rev") set("beat_fx_time", 0, list[zi]);
-    else set("beat_fx_time", 0, Math.max(0.01, x));
+    else set("beat_fx_param", 0, Math.max(0, Math.min(1, x)));   // REVERB: X = cut-off frequency of the filter → reverb tone (dark … bright)
     set("beat_fx_bands", 0, y < 0.33 ? 6 : y > 0.67 ? 3 : 7);
   };
-  const xyDown = (x: number, y: number) => { padHold.current = { time: bTime, bands: v("beat_fx_bands", 0, 7), wasOn: bOn }; xyAt(x, y); if (!bOn) engage(); };
+  const xyDown = (x: number, y: number) => { padHold.current = { time: bTime, bands: v("beat_fx_bands", 0, 7), param: v("beat_fx_param", 0, -1), wasOn: bOn }; xyAt(x, y); if (!bOn) engage(); };
   const xyUp = () => {
     const h = padHold.current;
     if (!h) return;
     padHold.current = null; setXy(null);
     if (cfg.hold) return;
-    set("beat_fx_time", 0, h.time); set("beat_fx_bands", 0, h.bands);
+    set("beat_fx_time", 0, h.time); set("beat_fx_bands", 0, h.bands); set("beat_fx_param", 0, h.param);
     if (!h.wasOn) disengage();
   };
   const onOff = () => { if (bOn) disengage(); else engage(); };
@@ -1356,7 +1359,7 @@ export function OpusQuadUnit({ n, v, set, t, profile, decks, tr }: ControllerPro
             <span role="button" aria-label="Beat FX hold" aria-pressed={cfg.hold} onClick={() => setCfg((c) => ({ ...c, hold: !c.hold }))} style={btn(cfg.hold, { height: 54, fontSize: 20 })}>HOLD</span>
             <span role="button" aria-label="Beat FX quantize" aria-pressed={cfg.quantFx} onClick={() => setCfg((c) => ({ ...c, quantFx: !c.quantFx }))} style={btn(cfg.quantFx, { height: 54, fontSize: 20 })}>QUANTIZE</span>
           </div>
-          <div role="slider" aria-label="Beat FX XY-PAD" aria-valuetext={xy ? `touched ${unit === "rev" ? Math.round(xy.x * 100) + "%" : valTxt(list[Math.floor(xy.x * list.length)])}` : "released"} tabIndex={0}
+          <div role="slider" aria-label="Beat FX XY-PAD" aria-valuetext={xy ? `touched ${unit === "rev" ? `filter cut-off ${Math.round(xy.x * 100)}%` : valTxt(list[Math.floor(xy.x * list.length)])}` : "released"} tabIndex={0}
             style={{ flex: 1, position: "relative", border: "1px solid #666", background: "repeating-linear-gradient(90deg,#111 0 1px,transparent 1px 10%),#070707", touchAction: "none", cursor: "crosshair" }}
             onPointerDown={(e) => { try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* */ } const [x, y] = xyOf(e); xyDown(x, y); }}
             onPointerMove={(e) => { if (padHold.current) { const [x, y] = xyOf(e); xyAt(x, y); } }}
@@ -1578,7 +1581,7 @@ export function OpusQuadUnit({ n, v, set, t, profile, decks, tr }: ControllerPro
           const c = STRIP_CH[i], ok = live(c), off = DEAD("channel not in use");
           return (
             <g key={c} role="group" aria-label={`Channel ${c + 1}`}>
-              <Kn x={cx} y={665} r={21} centre={0} aria={`Channel ${c + 1} trim`} value={v("trim", c, 0)} min={-24} max={9} def={0} format={dbFmt} {...(ok ? { onChange: (x: number) => set("trim", c, x) } : off)} />
+              <Kn x={cx} y={665} r={21} centre={0} aria={`Channel ${c + 1} trim`} value={Math.max(-24, v("trim", c, 0))} min={-24} max={9} def={0} format={(x: number) => (x <= -23.95 ? "−∞ dB (off)" : dbFmt(x))} {...(ok ? { onChange: (x: number) => set("trim", c, x) } : off)} />
               {profile.bands.slice(0, 3).map((b, j) => {
                 const floor = b.kill ? -26 : b.min;
                 return <Kn key={b.control} x={cx} y={[754, 847, 940][j]} r={23} centre={0} aria={b.control === "eq_lo" ? `Channel ${c + 1} low` : `Channel ${c + 1} ${b.label}`}

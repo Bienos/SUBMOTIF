@@ -552,7 +552,7 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
     const d = D(dk);
     const has = !!d?.has_track;
     const det = details[dk];
-    const sr = srOf(dk), fpb = fpbOf(dk), pos = posOf(dk);
+    const sr = srOf(dk), pos = posOf(dk);
     const m = mode[dk];
     const pgN = pg(dk, m);
     const color = colors[dk] ?? "#fff";
@@ -602,7 +602,10 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
       if (sh(side, e)) {
         used(side);
         try {
-          if (dir < 0) { const f = d.loop_active ? d.loop_start_s * sr : d.cue_s * sr; await api.addMemoryCue(d.asset_id, f); flash(side, "MEMORY"); }
+          if (dir < 0) { // MEMORY: the cue point, or the playing loop as a memory loop
+            if (d.loop_active && d.loop_end_s > d.loop_start_s) { await api.addMemoryCue(d.asset_id, d.loop_start_s * sr, d.loop_end_s * sr); flash(side, "MEMORY LOOP"); }
+            else { await api.addMemoryCue(d.asset_id, d.cue_s * sr); flash(side, "MEMORY"); }
+          }
           else { const c = ms.find((x) => Math.abs(x.frame - pos) <= Math.max(HALF * 2, sr * 0.02)) ?? ms.find((x) => Math.abs(x.frame - d.cue_s * sr) <= sr * 0.02); if (!c) { flash(side, "NO CUE HERE"); return; } await api.deleteCue(c.id); flash(side, "DELETE"); }
           reload(dk);
         } catch (er) { fail(er); }
@@ -612,6 +615,7 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
       if (!tg) return;
       if (d.playing) tr(dk, { action: "pause" });
       tr(dk, { action: "seek", frame: tg.frame }); tr(dk, { action: "set_cue", frame: tg.frame });
+      if (tg.loop_end_frame != null) { tr(dk, { action: "loop_set", start: tg.frame, end: tg.loop_end_frame }); flash(side, "MEMORY LOOP"); }
     };
     // MIX POINT SELECT / LINK
     const points = (k: number) => {
@@ -739,7 +743,7 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
     const hc = hot(dk);
     const padDef = (i: number): { label: string; col: string; on: boolean; live: boolean; why?: string } => {
       if (!has) return { label: "", col: "#3a3a3a", on: false, live: false, why: "no track loaded" };
-      if (m === "hot") { const c = hc[i]; return { label: `HOT CUE ${"ABCDEFGH"[i]}${c ? ` ${fmtTime(c.frame / sr)}` : " (empty)"}`, col: HOT_COL[i], on: !!c, live: true }; }
+      if (m === "hot") { const c = hc[i]; return { label: `HOT ${c?.loop_end_frame != null ? "LOOP" : "CUE"} ${"ABCDEFGH"[i]}${c ? ` ${fmtTime(c.frame / sr)}` : " (empty)"}`, col: HOT_COL[i], on: !!c, live: true }; }
       if (m === "kbd") {
         const sel = kbCue[dk];
         if (sel == null) { const c = hc[i]; return { label: `select hot cue ${"ABCDEFGH"[i]} for KEYBOARD`, col: HOT_COL[i], on: !!c, live: true }; }
@@ -761,11 +765,19 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
           if (c && S) { await api.deleteCue(c.id); used(side); reload(dk); return; }
           if (c) {
             if (m === "kbd") { setKbCue((k) => upd(k, dk, i)); return; }
-            if (d.slip && d.playing) { tr(dk, { action: "loop_set", start: c.frame, end: Math.min(d.duration_s * sr - 1, c.frame + fpb * 64) }); timers.current[`hs${dk}`] = 1; return; }
+            if (c.loop_end_frame != null) { // hot loop: loop playback starts from its in point (SLIP: background play continues)
+              tr(dk, { action: "seek", frame: c.frame }); tr(dk, { action: "loop_set", start: c.frame, end: c.loop_end_frame });
+              if (!d.playing) tr(dk, { action: "play", quantize: false });
+              return;
+            }
+            if (d.slip && d.playing) { tr(dk, { action: "slip_jump", frame: c.frame, hold: true }); timers.current[`hs${dk}`] = 1; return; } // slip hot cue while held
             tr(dk, { action: "seek", frame: c.frame }); if (!d.playing) tr(dk, { action: "play", quantize: false });
             return;
           }
-          await api.setHotcue(d.asset_id, i, d.loop_active ? d.loop_start_s * sr : snap(dk, pos)); reload(dk);
+          // during loop playback the loop is stored with the pad (hot loop)
+          if (d.loop_active && d.loop_end_s > d.loop_start_s) await api.setHotcue(d.asset_id, i, d.loop_start_s * sr, d.loop_end_s * sr);
+          else await api.setHotcue(d.asset_id, i, snap(dk, pos));
+          reload(dk);
           if (m === "kbd") setKbCue((k) => upd(k, dk, i));
         } catch (er) { fail(er); }
         return;
@@ -789,7 +801,7 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
       set("beat_fx_type", 0, f.t); set("beat_fx_time", 0, f.time); set("beat_fx_target", 0, 1 << dk); set("beat_fx_bands", 0, 7); set("beat_fx_on", 0, 1);
     };
     const padUp = () => {
-      if (timers.current[`hs${dk}`]) { delete timers.current[`hs${dk}`]; tr(dk, { action: "loop_exit" }); }
+      if (timers.current[`hs${dk}`]) { delete timers.current[`hs${dk}`]; tr(dk, { action: "slip_jump", frame: 0, hold: false }); }
       const s0 = padFxSnap.current;
       if (s0 && (m === "fx1" || m === "fx2")) { padFxSnap.current = null; set("beat_fx_type", 0, s0.type); set("beat_fx_time", 0, s0.time); set("beat_fx_target", 0, s0.target); set("beat_fx_bands", 0, s0.bands); set("beat_fx_on", 0, s0.on); }
     };
@@ -1197,7 +1209,7 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
           return (
             <g key={`ch${c}`}>
               <Slide3 x={cx} y={33.6} w={17} h={7} pos={0} aria={`Channel ${c + 1} input`} names={["A (computer A)", k === 0 || k === 3 ? "PHONO/LINE" : "LINE", "B (computer B)"]} why={INPUT_WHY} />
-              <SKnob x={cx} y={55} r={7.3} aria={`Channel ${c + 1} trim`} value={db2c(v("trim", c, 0), -24, 9)} min={-1} max={1} def={0} format={(p) => dbFmt(c2db(p, -24, 9))} {...knob} {...(live ? { onChange: (p: number) => set("trim", c, c2db(p, -24, 9)) } : why)} />
+              <SKnob x={cx} y={55} r={7.3} aria={`Channel ${c + 1} trim`} value={db2c(v("trim", c, 0), -24, 9)} min={-1} max={1} def={0} format={(p) => (p <= -0.999 ? "−∞ dB (off)" : dbFmt(c2db(p, -24, 9)))} {...knob} {...(live ? { onChange: (p: number) => set("trim", c, c2db(p, -24, 9)) } : why)} />
               <SMeter x={cx - 14} y={66.6} w={2} h={67} n={15} peak={live ? peak(c) : 0} label={`Channel ${c + 1} level`} off="#202020" colors={meterCols} />
               {profile.bands.slice(0, 3).map((b, i) => {
                 const y = [85, 115.5, 145.5][i], lo = b.kill ? -26 : b.min, hi = b.max;

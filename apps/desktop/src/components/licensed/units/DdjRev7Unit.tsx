@@ -309,7 +309,9 @@ const UTIL: UItem[] = [
   { name: "FILTER TYPE (FX BANK)", vals: FILTER_TYPES.map((f) => f[0]), key: "filterType" }, { name: "SAVE FX BANK", vals: ["—", "BANK A", "BANK B"], act: "save" },
 ];
 const STORE = "rev7.cfg", LOOPS = "rev7.loops";
-type Saved = { start: number; end: number } | null;
+/** Saved-loop slot assignment (the loops themselves are memory loops in the library; `lib` = stored there). */
+type Saved = { start: number; end: number; lib?: boolean } | null;
+type SavedLoop = { start: number; end: number; id: string };
 
 // ---------------------------------------------------------------------------------------------------------------
 /** Platter top (aluminium ring, strobe dots, control vinyl), drawn over SJog and rotated with the motor. */
@@ -452,6 +454,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
   const [settings, setSettings] = useState<Settings | null>(null);
   const [fxSel, setFxSel] = useState<number | null>(null);
   const [fxBeat, setFxBeat] = useState<Record<string, number>>({});
+  const [fxSub, setFxSub] = useState<Record<string, number>>({});   // Beat FX sub parameter 1–9 per effect (engine: TRANS duty)
   const [levers, setLevers] = useState<[Lever, Lever]>(["off", "off"]);
   const [trig, setTrig] = useState<{ side: number; beats: number } | null>(null);
   const [smooth, setSmooth] = useState(false);
@@ -591,6 +594,10 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
       : engT != null && leverBits
         ? { beat_fx_type: engT, beat_fx_time: fxTime(beatVal), beat_fx_target: leverBits, beat_fx_depth: depth, beat_fx_bands: 7, beat_fx_on: 1 }
         : { ...(engT != null ? { beat_fx_type: engT, beat_fx_time: fxTime(beatVal) } : {}), beat_fx_depth: depth, beat_fx_on: 0 };
+  // sub parameter: only TRANS's Duty (1–9) exists in the engine (beat_fx_param = duty 0.1…0.9); others use the type default
+  const subOk = fxName === "TRANS";
+  const subVal = fxSub[fxName ?? ""] ?? 5;
+  want.beat_fx_param = !se && subOk ? subVal / 10 : -1;
   const wantKey = JSON.stringify(want);
   useEffect(() => { for (const [id, x] of Object.entries(want)) if (Math.abs(v(id, 0, -999) - x) > 1e-6) set(id, 0, x); }, [wantKey]);
   useEffect(() => { if (!se) return; const h = window.setTimeout(() => setSe(null), Math.max(0, se.until - Date.now())); return () => window.clearTimeout(h); }, [se]);
@@ -634,6 +641,58 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
   const posOf = (dk: number) => (D(dk)?.position_s ?? 0) * srOf(dk);
   const beatFloor = (dk: number, f: number) => { const b = details[dk]?.grid?.beats; if (!b?.length) return f; let best = b[0]; for (const x of b) if (x <= f + 1) best = x; return best; };
   const hot = (dk: number): (CueInfo | undefined)[] => Array.from({ length: 8 }, (_, i) => (details[dk]?.cues ?? []).find((c) => c.hotcue_slot === i));
+  // Saved loops 1–8: memory loops stored with the track in the library (cue + loop end); this unit keeps only the
+  // slot order locally. Library loops without a slot (saved on another unit) fill the free slots in time order.
+  const savedSlots = (dk: number): (SavedLoop | null)[] => {
+    const id = D(dk)?.asset_id, out: (SavedLoop | null)[] = Array(8).fill(null);
+    if (!id || details[dk]?.summary.id !== id) return out;
+    const lib = (details[dk]?.cues ?? []).filter((c) => c.role === "memory" && c.hotcue_slot == null && c.loop_end_frame != null).sort((a, b) => a.frame - b.frame);
+    const used = new Set<string>();
+    (saved[id] ?? []).forEach((s, i) => {
+      if (!s || i > 7) return;
+      const c = lib.find((x) => !used.has(x.id) && Math.abs(x.frame - s.start) < 64 && Math.abs(x.loop_end_frame! - s.end) < 64);
+      if (c) { used.add(c.id); out[i] = { start: c.frame, end: c.loop_end_frame!, id: c.id }; }
+    });
+    for (const c of lib) { if (used.has(c.id)) continue; const j = out.findIndex((x) => !x); if (j < 0) break; out[j] = { start: c.frame, end: c.loop_end_frame!, id: c.id }; }
+    return out;
+  };
+  const setSlot = (id: string, i: number, v: Saved) => setSaved((m) => { const arr = [...(m[id] ?? Array(8).fill(null))]; arr[i] = v; return { ...m, [id]: arr }; });
+  /** Saved Loop pad: empty + loop playing = save; stored = call (loop playback from its in point when outside it) /
+   *  press during that loop = loop off; SHIFT = from the loop start. */
+  const savedLoopPress = (dk: number, i: number, shifted: boolean) => {
+    const d = D(dk), id = d?.asset_id, sr = srOf(dk); if (!d || !id) return;
+    const s = savedSlots(dk)[i];
+    if (!s) {
+      if (!d.loop_active || !(d.loop_end_s > d.loop_start_s)) { flash(dk, "SAVE: PLAY A LOOP FIRST"); return; }
+      const a = d.loop_start_s * sr, b = d.loop_end_s * sr;
+      api.addMemoryCue(id, a, b).then(() => { setSlot(id, i, { start: a, end: b, lib: true }); reload(dk); flash(dk, `LOOP SAVED TO SLOT ${i + 1}`); }).catch(fail);
+      return;
+    }
+    const pos = posOf(dk), active = d.loop_active && Math.abs(d.loop_start_s * sr - s.start) < 64 && Math.abs(d.loop_end_s * sr - s.end) < 64;
+    if (shifted) { tr(dk, { action: "seek", frame: s.start }); tr(dk, { action: "loop_set", start: s.start, end: s.end }); if (!d.playing) tr(dk, { action: "play", quantize: false }); return; }
+    if (active) { tr(dk, { action: "loop_exit" }); return; }
+    if (pos < s.start || pos > s.end) tr(dk, { action: "seek", frame: s.start });
+    tr(dk, { action: "loop_set", start: s.start, end: s.end });
+  };
+  /** The playing saved loop was moved / resized: store the new loop in its slot (replaces the library entry). */
+  const overwriteSaved = (dk: number, a: number, b: number) => {
+    const d = D(dk), id = d?.asset_id; if (!d || !id || !d.loop_active) return;
+    const sr = srOf(dk), slots = savedSlots(dk);
+    const j = slots.findIndex((x) => x && Math.abs(x.start - d.loop_start_s * sr) < 64 && Math.abs(x.end - d.loop_end_s * sr) < 64);
+    if (j < 0) return;
+    const old = slots[j]!;
+    api.addMemoryCue(id, a, b).then(() => api.deleteCue(old.id)).then(() => { setSlot(id, j, { start: a, end: b, lib: true }); reload(dk); }).catch(fail);
+  };
+  // One-time move of saved loops kept only in this unit's local storage (earlier versions) into the library.
+  useEffect(() => {
+    for (const dk of DK) {
+      const id = details[dk]?.summary.id; if (!id) continue;
+      const legacy = (saved[id] ?? []).map((s, i) => [s, i] as const).filter(([s]) => s && !s.lib);
+      if (!legacy.length) continue;
+      legacy.forEach(([s, i]) => setSlot(id, i, { ...s!, lib: true }));
+      Promise.allSettled(legacy.map(([s]) => api.addMemoryCue(id, s!.start, s!.end))).then(() => { if (D(dk)?.asset_id === id) reload(dk); });
+    }
+  }, [details[0]?.summary.id, details[1]?.summary.id]);
   const pitchOf = (dk: number) => {
     const d = D(dk), l = local[dk];
     const eng = l && Date.now() - l.at < 500 ? l.v : d ? (d.rate - 1) * 100 : 0;
@@ -675,7 +734,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
     const X = (x: number) => x + ox;
     const d = D(dk);
     const has = !!d?.has_track;
-    const sr = srOf(dk), fpb = fpbOf(dk), pos = posOf(dk);
+    const sr = srOf(dk), pos = posOf(dk);
     const deckNo = dk + 1;
     const dead = (why: string) => ({ disabled: true, title: NA(why) });
     const key = (x: number, y: number, w: number, h: number, label: ReactNode, col: string, extra: Record<string, any> = {}) =>
@@ -741,7 +800,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
         unshift();
         if (pmode[dk] === "saved" && d!.loop_active) { // SHIFT + 1/2X / 2X in Saved Loop mode: move the loop by its length
           const len = (d!.loop_end_s - d!.loop_start_s) * sr, a = d!.loop_start_s * sr + (k === 2 ? len : -len);
-          if (a >= 0) { tr(dk, { action: "loop_set", start: a, end: a + len }); overwriteSaved(dk, a, a + len); }
+          if (a >= 0) { overwriteSaved(dk, a, a + len); tr(dk, { action: "loop_set", start: a, end: a + len }); }
           return;
         }
         if (d!.loop_active) { setAdjust((x) => upd(x, dk, x[dk] === (k === 0.5 ? "in" : "out") ? null : k === 0.5 ? "in" : "out")); adjRef.current = { dk, a: d!.loop_start_s * sr, b: d!.loop_end_s * sr }; flash(dk, `LOOP ${k === 0.5 ? "IN" : "OUT"} ADJUST: TURN THE PLATTER`); return; }
@@ -759,14 +818,14 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
     const slotDef = (i: number): { label: string; on: boolean; live: boolean; why?: string; col: string } => {
       if (instant[dk]) { const id = scratchCrate()?.members[i]; return { label: `scratch sound ${i + 1}${id ? "" : " (empty)"}`, on: !!id && d?.asset_id === id, live: true, col: BLUE }; }
       if (dm === "hot") { const c = hot(dk)[i]; return { label: `hot cue ${i + 1}${c ? ` ${fmtTime(c.frame / sr)}` : " (empty)"}`, on: !!c, live: has, why: "no track loaded", col: HOT_COL[i] }; }
-      if (dm === "saved") { const s = (saved[d?.asset_id ?? ""] ?? [])[i]; return { label: `saved loop ${i + 1}${s ? "" : " (empty)"}`, on: !!s, live: has, why: "no track loaded", col: "#2a6cff" }; }
+      if (dm === "saved") { const s = savedSlots(dk)[i]; return { label: `saved loop ${i + 1}${s ? "" : " (empty)"}`, on: !!s, live: has, why: "no track loaded", col: "#2a6cff" }; }
       if (dm === "scratch") { const id = scratchCrate()?.members[i]; return { label: `scratch bank ${i + 1}${id ? "" : " (empty)"}`, on: !!id, live: true, col: RED }; }
       return { label: `sampler slot ${i + 1}`, on: false, live: false, why: SAMPLER_WHY, col: RED };
     };
     const slotDown = (i: number, e?: { shiftKey?: boolean }) => {
       if (instant[dk]) { loadScratch(dk, i, true); return; }
       if (dm === "hot") { hotDown(i, e); return; }
-      if (dm === "saved") { savedPress(i, e); return; }
+      if (dm === "saved") { const S = sh(e); if (S) unshift(); savedLoopPress(dk, i, S); return; }
       if (dm === "scratch") { if (sh(e)) { unshift(); loadLast(); return; } loadScratch(dk, i, false); }
     };
     const loadLast = () => { const id = prevTrack.current[dk]; if (!id) { flash(dk, "NO LAST LOADED TRACK"); return; } api.loadDeck(dk, id).then(() => flash(dk, "LAST LOADED TRACK")).catch(fail); };
@@ -783,32 +842,14 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
       if (c) {
         if (silent[dk]) setSilent((s) => upd(s, dk, false));               // playing a hot cue cancels Silent Cue
         if (cfg.seHot === 0) smoothEcho(dk, "hot cue");
-        if (d.slip && d.playing) { tr(dk, { action: "loop_set", start: c.frame, end: Math.min(d.duration_s * sr - 1, c.frame + fpb * 64) }); hotHeld.current[dk] = true; return; }
+        if (c.loop_end_frame != null) { tr(dk, { action: "seek", frame: c.frame }); tr(dk, { action: "loop_set", start: c.frame, end: c.loop_end_frame }); if (!d.playing) tr(dk, { action: "play", quantize: false }); return; } // hot loop stored on another unit
+        if (d.slip && d.playing) { tr(dk, { action: "slip_jump", frame: c.frame, hold: true }); hotHeld.current[dk] = true; return; } // slip hot cue while held
         tr(dk, { action: "seek", frame: c.frame }); if (!d.playing) tr(dk, { action: "play", quantize: false });
         return;
       }
       api.setHotcue(d.asset_id, i, d.loop_active ? d.loop_start_s * sr : pos).then(() => reload(dk)).catch(fail);
     }
-    const hotUp = () => { if (hotHeld.current[dk]) { hotHeld.current[dk] = false; tr(dk, { action: "loop_exit" }); } };
-    // saved loops (session store per track, kept in this unit's local storage)
-    function overwriteSaved(k: number, a: number, b: number) {
-      const id = D(k)?.asset_id; if (!id) return;
-      setSaved((s) => { const arr = [...(s[id] ?? Array(8).fill(null))]; const j = arr.findIndex((x) => x && D(k)?.loop_active && Math.abs(x.start - D(k)!.loop_start_s * srOf(k)) < 64); if (j >= 0) arr[j] = { start: a, end: b }; return { ...s, [id]: arr }; });
-    }
-    function savedPress(i: number, e?: { shiftKey?: boolean }) {
-      const id = d?.asset_id; if (!id || !d) return;
-      const s = (saved[id] ?? [])[i];
-      if (!s) {
-        if (!d.loop_active) { flash(dk, "SAVE: PLAY A LOOP FIRST"); return; }
-        setSaved((m) => { const arr = [...(m[id] ?? Array(8).fill(null))]; arr[i] = { start: d.loop_start_s * sr, end: d.loop_end_s * sr }; return { ...m, [id]: arr }; });
-        flash(dk, `LOOP SAVED TO SLOT ${i + 1}`); return;
-      }
-      const active = d.loop_active && Math.abs(d.loop_start_s * sr - s.start) < 64 && Math.abs(d.loop_end_s * sr - s.end) < 64;
-      if (sh(e)) { unshift(); tr(dk, { action: "seek", frame: s.start }); tr(dk, { action: "loop_set", start: s.start, end: s.end }); if (!d.playing) tr(dk, { action: "play", quantize: false }); return; }
-      if (active) { tr(dk, { action: "loop_exit" }); return; }
-      if (pos < s.start || pos > s.end) tr(dk, { action: "seek", frame: s.start });
-      tr(dk, { action: "loop_set", start: s.start, end: s.end });
-    }
+    const hotUp = () => { if (hotHeld.current[dk]) { hotHeld.current[dk] = false; tr(dk, { action: "slip_jump", frame: 0, hold: false }); } };
     // START/STOP
     const startStop = () => {
       if (!has) return;
@@ -1155,7 +1196,11 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
     setFxSel((s) => (s === k ? null : k));
   };
   const beatStep = (dir: 1 | -1, e?: { shiftKey?: boolean }) => {
-    if (sh(e)) { unshift(); notify?.(NA("Beat FX sub parameters (HPF cut-off, rate, speed, swing…) — the engine's beat FX have no sub parameter"), "warn"); return; }
+    if (sh(e)) {
+      unshift();
+      if (subOk) { setFxSub((x) => ({ ...x, TRANS: clampN(subVal + dir, 1, 9) })); return; }
+      notify?.(NA(`${fxName ?? "Beat FX"} sub parameter (HPF cut-off, rate, speed, swing… — only TRANS Duty is in the engine's beat FX)`), "warn"); return;
+    }
     if (!fxName) return;
     setFxBeat((b) => ({ ...b, [fxName]: clampN(bi + dir, 0, vals.length - 1) }));
   };
@@ -1180,7 +1225,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
       if (!has && m !== "scratch") return { label: "no track", col: "#3a3a3a", on: false, live: false, why: "no track loaded" };
       if (m === "hot") { const c = hc[i]; return { label: `HOT CUE ${i + 1}${c ? ` ${fmtTime(c.frame / sr)}` : " (empty)"}`, col: HOT_COL[i], on: !!c, live: true }; }
       if (m === "roll") { const b = ROLL_RANGES[rollRg[dk]][i]; return { label: `ROLL ${beatTxt(b)}`, col: "#2ad84a", on: rollHeld[dk] != null && Math.abs(rollHeld[dk]! - b) < 1e-6, live: !!d?.grid_valid || !!d?.bpm, why: "beat grid needed" }; }
-      if (m === "saved") { const s = (saved[d?.asset_id ?? ""] ?? [])[i]; const act = !!s && !!d?.loop_active && Math.abs(d.loop_start_s * sr - s.start) < 64; return { label: `SAVED LOOP ${i + 1}${s ? "" : " (empty)"}`, col: "#2a6cff", on: !!s, live: true, ...(act ? { col: "#7ab8ff" } : {}) }; }
+      if (m === "saved") { const s = savedSlots(dk)[i]; const act = !!s && !!d?.loop_active && Math.abs(d.loop_start_s * sr - s.start) < 64; return { label: `SAVED LOOP ${i + 1}${s ? "" : " (empty)"}`, col: "#2a6cff", on: !!s, live: true, ...(act ? { col: "#7ab8ff" } : {}) }; }
       if (m === "pitch") { const st = clampN(PITCH_RANGES[pr.r][i] + pr.off, -12, 12); return { label: `PITCH PLAY ${st >= 0 ? "+" : ""}${st}${pr.cue != null ? ` from hot cue ${pr.cue + 1}` : ""}`, col: "#e0d020", on: Math.round(v("key_shift", dk, 0)) === st, live: true }; }
       if (m === "slicer") return { label: `SLICER LOOP section ${i + 1}`, col: "#2ad84a", on: sl.start != null && d != null && Math.floor(((pos - sl.start) / fpb) / (DOMAINS[sl.dom] / 8)) === i, live: !!d?.grid_valid || !!d?.bpm, why: "beat grid needed" };
       if (m === "scratch") { const id = scratchCrate()?.members[i]; return { label: `SCRATCH BANK ${i + 1}${id ? "" : " (empty)"}`, col: "#ff3b36", on: !!id, live: true }; }
@@ -1192,7 +1237,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
       if (m === "scratch") { if (sh(e)) { unshift(); const id = prevTrack.current[dk]; if (id) api.loadDeck(dk, id).catch(fail); else flash(dk, "NO LAST LOADED TRACK"); return; } loadScratch(dk, i, false); return; }
       if (!d?.asset_id) return;
       if (m === "hot") { hotDownP(i, e); return; }
-      if (m === "saved") { savedPressP(i, e); return; }
+      if (m === "saved") { const S = sh(e); if (S) unshift(); savedLoopPress(dk, i, S); return; }
       if (m === "roll") {
         const b = ROLL_RANGES[rollRg[dk]][i];
         if (rollHeld[dk] == null) { slipWas.current[dk] = !!d.slip; if (!d.slip) tr(dk, { action: "slip", on: true }); }
@@ -1216,7 +1261,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
     };
     const padUp = () => {
       if (instant[dk]) { setTrig(null); return; }
-      if (m === "hot") { if (hotHeld.current[dk]) { hotHeld.current[dk] = false; tr(dk, { action: "loop_exit" }); } return; }
+      if (m === "hot") { if (hotHeld.current[dk]) { hotHeld.current[dk] = false; tr(dk, { action: "slip_jump", frame: 0, hold: false }); } return; }
       if (m === "roll" && rollHeld[dk] != null) { setRollHeld((x) => upd(x, dk, null)); tr(dk, { action: "loop_exit" }); if (!slipWas.current[dk]) tr(dk, { action: "slip", on: false }); return; }
       if (m === "slicer" && slicePress.current[dk] && sl.start != null && d) {
         // back to the domain loop at the point playback would have reached by now
@@ -1232,24 +1277,12 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
       if (c) {
         if (silent[dk]) setSilent((s) => upd(s, dk, false));
         if (cfg.seHot === 0) smoothEcho(dk, "hot cue");
-        if (d!.slip && d!.playing) { tr(dk, { action: "loop_set", start: c.frame, end: Math.min(d!.duration_s * sr - 1, c.frame + fpb * 64) }); hotHeld.current[dk] = true; return; }
+        if (c.loop_end_frame != null) { tr(dk, { action: "seek", frame: c.frame }); tr(dk, { action: "loop_set", start: c.frame, end: c.loop_end_frame }); if (!d!.playing) tr(dk, { action: "play", quantize: false }); return; } // hot loop stored on another unit
+        if (d!.slip && d!.playing) { tr(dk, { action: "slip_jump", frame: c.frame, hold: true }); hotHeld.current[dk] = true; return; } // slip hot cue while held
         tr(dk, { action: "seek", frame: c.frame }); if (!d!.playing) tr(dk, { action: "play", quantize: false });
         return;
       }
       api.setHotcue(d!.asset_id!, i, d!.loop_active ? d!.loop_start_s * sr : pos).then(() => reload(dk)).catch(fail);
-    }
-    function savedPressP(i: number, e?: { shiftKey?: boolean }) {
-      const id = d!.asset_id!, s = (saved[id] ?? [])[i];
-      if (!s) {
-        if (!d!.loop_active) { flash(dk, "SAVE: PLAY A LOOP FIRST"); return; }
-        setSaved((mm) => { const arr = [...(mm[id] ?? Array(8).fill(null))]; arr[i] = { start: d!.loop_start_s * sr, end: d!.loop_end_s * sr }; return { ...mm, [id]: arr }; });
-        flash(dk, `LOOP SAVED TO SLOT ${i + 1}`); return;
-      }
-      const active = d!.loop_active && Math.abs(d!.loop_start_s * sr - s.start) < 64 && Math.abs(d!.loop_end_s * sr - s.end) < 64;
-      if (sh(e)) { unshift(); tr(dk, { action: "seek", frame: s.start }); tr(dk, { action: "loop_set", start: s.start, end: s.end }); if (!d!.playing) tr(dk, { action: "play", quantize: false }); return; }
-      if (active) { tr(dk, { action: "loop_exit" }); return; }
-      if (pos < s.start || pos > s.end) tr(dk, { action: "seek", frame: s.start });
-      tr(dk, { action: "loop_set", start: s.start, end: s.end });
     }
     const modeKey = (normal: PMode, shifted: PMode, e?: { shiftKey?: boolean }) => {
       if (instant[dk]) { flash(dk, "PADS: FX TRIGGER (INSTANT SCRATCH)"); return; }
@@ -1281,7 +1314,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
       if (m === "saved") {
         if (!d?.loop_active) { flash(dk, "SAVED LOOP: LOOP LENGTH (DURING A LOOP)"); return; }
         const a = d.loop_start_s * sr, len = (d.loop_end_s - d.loop_start_s) * sr * (dir > 0 ? 2 : 0.5);
-        if (len > 16) { tr(dk, { action: "loop_set", start: a, end: a + len }); const id = d.asset_id!; setSaved((mm) => { const arr = [...(mm[id] ?? Array(8).fill(null))]; const j = arr.findIndex((x) => x && Math.abs(x.start - a) < 64); if (j >= 0) arr[j] = { start: a, end: a + len }; return { ...mm, [id]: arr }; }); }
+        if (len > 16) { overwriteSaved(dk, a, a + len); tr(dk, { action: "loop_set", start: a, end: a + len }); }
         return;
       }
       if (m === "sampler") { notify?.(NA(SAMPLER_WHY), "warn"); return; }
@@ -1338,7 +1371,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
           return (
             <g key={`ch${c}`}>
               <Slide3 x={fx} y={21.8} w={17} h={7} pos={0} aria={`Channel ${c + 1} input selector`} names={["A (computer A)", "PHONO/LINE", "B (computer B)"]} why={INPUT_WHY} />
-              <SKnob x={fx} y={45.5} r={6.8} aria={`Channel ${c + 1} trim`} value={db2c(v("trim", c, 0), -24, 9)} min={-1} max={1} def={0} format={(p) => dbFmt(c2db(p, -24, 9))} {...knob} face="url(#rev7-trim)" capFill="url(#rev7-trim)" pointer="#1a1a1a"
+              <SKnob x={fx} y={45.5} r={6.8} aria={`Channel ${c + 1} trim`} value={db2c(v("trim", c, 0), -24, 9)} min={-1} max={1} def={0} format={(p) => (p <= -0.999 ? "−∞ dB (off)" : dbFmt(c2db(p, -24, 9)))} {...knob} face="url(#rev7-trim)" capFill="url(#rev7-trim)" pointer="#1a1a1a"
                 {...(live ? { onChange: (p: number) => set("trim", c, c2db(p, -24, 9)) } : why)} />
               <SKnob x={fx} y={71} r={9.2} aria={`Channel ${c + 1} filter (${ftype[0]})`} value={v("color", c, 0)} min={-1} max={1} def={0} {...knob} face="url(#rev7-chrome)" capFill="url(#rev7-chrome)" pointer="#1a1a1a"
                 format={(x) => (Math.abs(x) < 0.02 ? "off (centre)" : `${x < 0 ? "LPF" : "HPF"} ${Math.round(Math.abs(x) * 100)}%`)}
@@ -1373,7 +1406,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
           <text x={352.6} y={63.8} fontSize={1.6} fontWeight={700} fill="#d8d8d8" textAnchor="middle">{fxBpmSet > 0 ? "TAP" : "AUTO"}</text>
           <text x={352.6} y={67.8} fontSize={2.8} fill="#f2f2f2" textAnchor="middle">{fxBpm.toFixed(1)}{fxBpmSet <= 0 && !master && <animate attributeName="opacity" values="1;0.2;1" dur="0.8s" repeatCount="indefinite" />}</text>
           <text x={367.6} y={67.6} fontSize={4} fill="#f2f2f2" textAnchor="middle">{fxName ? (fxDef?.pct ? `◀ ${beatVal}% ▶` : `◀ ${beatTxt(beatVal)} ▶`) : ""}</text>
-          <text x={381} y={67.2} fontSize={2.2} fill="#8a8a8a" textAnchor="middle">◁–▷</text>
+          <text x={381} y={67.2} fontSize={2.2} fill={subOk ? "#f2f2f2" : "#8a8a8a"} textAnchor="middle">{subOk ? `◁${subVal}▷` : "◁–▷"}</text>
         </g>
         {key2(340.5, 77.5, 14.5, 8.5, "◀", "#e8e8e8", { aria: "Beat ◀ (SHIFT: parameter ◀)", onClick: (e: React.MouseEvent) => beatStep(-1, e) })}
         {key2(359.6, 77.5, 14.2, 8.5, "TAP", "#e8e8e8", { aria: "TAP (SHIFT: auto BPM)", lit: fxBpmSet > 0, onClick: (e: React.MouseEvent) => tapPress(e) })}

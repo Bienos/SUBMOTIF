@@ -34,9 +34,9 @@ LOOP IN/CUE (IN ADJUST) | loop in; Real Time Cue while playing; hold 1 s = 4-bea
 LOOP OUT (OUT ADJUST) | loop out; in loop OUT ADJUST | loop_set from loop-in (or cue); adjust via SEARCH | works
 RELOOP/EXIT | exit / reloop | loop_exit / reloop, lit during loop | works
 4/8BEAT (LOOP CUTTER) | press 4-beat loop; hold 1 s 8-beat; in loop: press ½, SHIFT+press ×2 | tr loop / loop_set | works
-CUE/LOOP CALL ◀ ▶ (LOOP 1/2X, 2X) | call stored points (pause); in loop ½ / ×2 | previous/next memory cue from api.trackDetail; loop scaling | works
-DELETE | delete called point | api.deleteCue of memory cue at playhead | works
-MEMORY | store cue / loop | api.addMemoryCue (loop start during a loop) | works (loop end not stored by the cue API)
+CUE/LOOP CALL ◀ ▶ (LOOP 1/2X, 2X) | call stored points (pause); PLAY starts normal or loop playback; in loop ½ / ×2 | previous/next memory cue/loop from api.trackDetail; a stored loop is set (`loop_set` to `loop_end_frame`); loop scaling | works
+DELETE | delete called point | api.deleteCue of the memory cue/loop at playhead | works
+MEMORY | store cue / loop | api.addMemoryCue; during loop playback with the loop end (stored loop) | works
 VINYL SPEED ADJUST knob | stop/start speed in VINYL mode (clockwise slower); UTILITY TOUCH&RELEASE/TOUCH/RELEASE | vinyl_brake / vinyl_start 0…4 s per mode, 0 in normal mode | works
 JOG MODE (VINYL) | vinyl/normal, lit in vinyl | toggle; SJog scratch on top in vinyl | works
 JOG ADJUST | jog load | jog sensitivity 1.5−load | works (approximation of mechanical load)
@@ -57,13 +57,13 @@ TEMPO slider | speed | rate = 1 + x/100; locked while SYNC on | works
 TEMPO RESET + indicator | original speed regardless of slider; indicator lit | rate 1 while on, slider position kept; off restores slider speed | works
 PAD MODE HOT CUE (CALL) | Hot Cue mode; press again = call-up mode (stored pads flash) | call-up mode: stored pads blink, pad press / HOT CUE ends it (SUBMOTIF loads all hot cues, so nothing extra is loaded) | works
 PAD MODE BEAT LOOP / SLIP LOOP / BEAT JUMP | modes | modes, key lit | works
-Pads — HOT CUE | set (quantized; loop start during a loop), call + play, SHIFT = delete; green / HOT CUE COLOR per-pad colours | api.setHotcue / seek+play / api.deleteCue | works (hot "loop" stored as its start point; Slip Hot Cue not in the engine)
+Pads — HOT CUE | set (quantized; during loop playback the loop is registered), call + play, SHIFT = delete; green / HOT CUE COLOR per-pad colours, loops orange; Slip Hot Cue: SLIP on + playing = plays from the cue while held, cancelled after 4 beats | api.setHotcue (with `loopEnd` during a loop) / seek+play / hot loop `loop_set` + play / api.deleteCue; slip: `slip_jump` hold, released on pad up or after 4 beats | works
 Pads — BEAT LOOP | 1/4…32 beats, pad flashes, press again cancels; in slip mode loops > 8 s refused | tr loop / loop_exit | works
 Pads — SLIP LOOP | 1/16,1/8,1/4,1/2,1,2,1/3,3/4 while held | slip on (if off) + loop; release = exit (+slip off) | works
 Pads — BEAT JUMP | ±1,2,4,8 beats; loop move in a loop | beat_jump / loop_set shift | works
 CH3 / CH4 INPUT selectors | USB / LINE / PHONO for CH3/CH4 | drawn | disabled (external CH3/CH4 inputs)
 AUX OFF/LINE/PORTABLE, AUX TRIM | AUX input | drawn | disabled (AUX input)
-TRIM ch1/ch2 | gain | trim −24…+9 | works
+TRIM ch1/ch2 | gain | trim −24…+9 (bottom stop = off, `trim` −80, shown −∞) | works
 EQ/ISO HI/MID/LOW ch1/ch2 | EQ −26…+6 / ISO −∞…+6 (EQUALIZER CURVE) | active profile bands (Booth: profile 2 EQ / 1 ISO), centre detent | works
 Channel level indicators ch1/ch2 | level | t.decks[c].peak | works
 COLOR ch1/ch2 | SOUND COLOR FX amount | color −1…1 (kept while SC FX off) | works
@@ -75,7 +75,7 @@ Crossfader | A/B balance (CROSSFADER CURVE) | xf_pos | works
 SOUND COLOR FX SPACE, DUB ECHO, SWEEP, NOISE, CRUSH, FILTER | select (flashes); press flashing key = off | color_fx 4/5/3/2/1/0; off = COLOR zeroed and restored | works
 PARAMETER | SC FX parameter | color_res | works
 HEADPHONES MIX / LEVEL | cue/master balance; phones level | cue_mix (centre detent), cue_db −60…0 | works
-X-PAD | touch = Beat FX on at that beat (1/16…4), slide changes; release = off; ON/OFF while touching keeps it on; if already on, only changes the parameter | as described (PITCH: −50…+100 %; REVERB: pad engages only — cut-off filter not in engine) | works
+X-PAD | touch = Beat FX on at that beat (1/16…4), slide changes; release = off; ON/OFF while touching keeps it on; if already on, only changes the parameter | as described (PITCH: −50…+100 %; REVERB: X-PAD = filter cut-off → `beat_fx_param`, reverb tone dark…bright, restored on release; the effect type change resets it) | works
 BEAT ◀ ▶ | beat value 1/16…16 (FILTER/FLANGER/PHASER …64), REVERB %, PITCH % | beat_fx_time lists | works
 AUTO/TAP | BPM mode AUTO/TAP | beat_fx_bpm 0 (AUTO from master deck) / manual; lit in TAP | works
 TAP | taps (TAP mode) set BPM, beat → 1/1; TAP held + TIME = BPM | mean tap interval (2 s gap restarts); only in TAP mode | works

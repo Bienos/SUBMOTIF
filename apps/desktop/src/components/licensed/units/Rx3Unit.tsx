@@ -419,7 +419,8 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
   const scanT = useRef<number | null>(null);
   const scanning = useRef(false);
   const lastBack = useRef(0);
-  const gate = useRef<{ frame: number; keep: boolean } | null>(null);
+  const gate = useRef<{ frame: number; keep: boolean; loop: boolean } | null>(null);
+  const slipHc = useRef<number | null>(null);   // Slip Hot Cue held: auto-cancel timer (4 beats)
   const slipOwn = useRef(false);
   const rfx = useRef<{ undo: () => void; timers: number[]; latched: boolean } | null>(null);
   const prevAsset = useRef<string | null | undefined>(undefined);
@@ -503,6 +504,7 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
     if (d?.playing) tr(k, { action: "pause" });
     tr(k, { action: "seek", frame: c.frame });
     tr(k, { action: "set_cue", frame: c.frame });
+    if (c.loop_end_frame != null) { tr(k, { action: "loop_set", start: c.frame, end: c.loop_end_frame }); flash(k, "LOOP CALLED"); }
   };
   const loopScale = (m: number) => {
     if (!d?.loop_active) return;
@@ -511,8 +513,8 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
   };
   const memory = async () => {
     if (!d?.asset_id) return;
-    const fr = d.loop_active ? d.loop_start_s * sr : d.cue_s * sr;
-    try { await api.addMemoryCue(d.asset_id, fr); flash(k, d.loop_active ? "LOOP MEMORY" : "CUE MEMORY"); reload(); } catch (e) { fail(e); }
+    const lp = d.loop_active && loopLen > 0;   // during a loop the loop (in + out point) is saved
+    try { await api.addMemoryCue(d.asset_id, lp ? d.loop_start_s * sr : d.cue_s * sr, lp ? d.loop_start_s * sr + loopLen : undefined); flash(k, lp ? "LOOP MEMORY" : "CUE MEMORY"); reload(); } catch (e) { fail(e); }
   };
   const memAt = mems.find((c) => Math.abs(c.frame - pos) <= Math.max(HALF * 2, sr * 0.02));
   const delMem = async () => {
@@ -628,9 +630,25 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
         case "hot":
         case "gate":
           if (shift && c) { await api.deleteCue(c.id); reload(); flash(k, `HOT CUE ${"ABCDEFGH"[i]} DELETED`); return; }
-          if (!c) { await api.setHotcue(d.asset_id, i, d.loop_active ? d.loop_start_s * sr : snap(pos)); reload(); return; }
+          if (!c) { // during loop playback a loop is set instead (hot loop)
+            if (d.loop_active && loopLen > 0) await api.setHotcue(d.asset_id, i, d.loop_start_s * sr, d.loop_start_s * sr + loopLen);
+            else await api.setHotcue(d.asset_id, i, snap(pos));
+            reload(); return;
+          }
+          if (c.loop_end_frame != null) { // hot loop: loop playback starts
+            tr(k, { action: "seek", frame: c.frame }); tr(k, { action: "loop_set", start: c.frame, end: c.loop_end_frame });
+            if (ui.mode === "gate") gate.current = { frame: c.frame, keep: false, loop: true };
+            if (!d.playing) tr(k, { action: "play", quantize: false });
+            return;
+          }
+          if (ui.mode === "hot" && d.slip && d.playing) { // Slip Hot Cue: plays from the cue while held, at most 4 beats
+            tr(k, { action: "slip_jump", frame: c.frame, hold: true });
+            if (slipHc.current) window.clearTimeout(slipHc.current);
+            slipHc.current = window.setTimeout(() => { slipHc.current = null; tr(k, { action: "slip_jump", frame: 0, hold: false }); }, 4 * beatMs());
+            return;
+          }
           tr(k, { action: "seek", frame: c.frame });
-          if (ui.mode === "gate") { gate.current = { frame: c.frame, keep: false }; if (!d.playing) tr(k, { action: "play", quantize: false }); }
+          if (ui.mode === "gate") { gate.current = { frame: c.frame, keep: false, loop: false }; if (!d.playing) tr(k, { action: "play", quantize: false }); }
           else if (!d.playing) tr(k, { action: "play", quantize: false });
           return;
         case "loop":
@@ -664,8 +682,9 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
     setHeldPad((h) => (h === i ? null : h));
     if (ui.mode === "gate" && gate.current) {
       const gt = gate.current; gate.current = null;
-      if (!gt.keep) { tr(k, { action: "pause" }); tr(k, { action: "seek", frame: gt.frame }); }
+      if (!gt.keep) { if (gt.loop) tr(k, { action: "loop_exit" }); tr(k, { action: "pause" }); tr(k, { action: "seek", frame: gt.frame }); }
     }
+    if (slipHc.current) { window.clearTimeout(slipHc.current); slipHc.current = null; tr(k, { action: "slip_jump", frame: 0, hold: false }); }
     if (ui.mode === "slip") { tr(k, { action: "loop_exit" }); if (slipOwn.current) tr(k, { action: "slip", on: false }); slipOwn.current = false; }
     if (ui.mode === "rfx" && rfx.current && !rfx.current.latched) rfxEnd();
   };
@@ -682,7 +701,7 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
     <SPush key={`${x0},${y0}`} x={P(x0)} y={Y(y0)} w={L(x1 - x0)} h={L(y1 - y0)} rx={0.9} label={label} size={2.3} fill="url(#rx3-key)" ring="#060606" ringWidth={0.5} textColor="#e6e6e6" {...extra} />;
   const pitch = Math.max(-ui.range, Math.min(ui.range, engine));
   const padCol = (i: number) => {
-    if (ui.mode === "hot" || ui.mode === "gate") { const c = hot[i]; return c ? (cfg.hcColor ? HC_COL[i] : GREEN) : null; }
+    if (ui.mode === "hot" || ui.mode === "gate") { const c = hot[i]; return c ? (c.loop_end_frame != null ? ORANGE : cfg.hcColor ? HC_COL[i] : GREEN) : null; }
     return MODE_COL[ui.mode];
   };
   const padBlink = (i: number) => {
@@ -1183,6 +1202,7 @@ export function Rx3Unit({ n, v, set, t, profile, decks, tr, colors }: Controller
     const [id, , , , u] = SEL[kk];
     if (id === bType) return;
     timeMem.current[bType] = bTime;
+    set("beat_fx_param", 0, -1);
     set("beat_fx_type", 0, id);
     set("beat_fx_time", 0, timeMem.current[id] ?? (u === "rev" ? 0.5 : u === "pitch" ? 0 : 1));
   };
@@ -1219,16 +1239,19 @@ export function Rx3Unit({ n, v, set, t, profile, decks, tr, colors }: Controller
   const valTxt = (b: number) => (unit === "rev" ? `${Math.round(b * 100)}%` : unit === "pitch" ? `${pct(b) > 0 ? "+" : ""}${pct(b)}` : bt(b));
   // X-PAD (screen): touch engages at that beat value; slide changes it; release turns off and restores
   const [xpad, setXpad] = useState<number | null>(null);
-  const padHold = useRef<{ time: number; wasOn: boolean; keep: boolean } | null>(null);
-  const padParam = unit !== "rev";
-  const xpadAt = (z: number) => { const kk = Math.max(0, Math.min(7, z)); setXpad(kk); if (padParam) set("beat_fx_time", 0, unit === "pitch" ? XPAD_PITCH[kk] : XPAD[kk]); };
-  const xpadDown = (z: number) => { padHold.current = { time: bTime, wasOn: bOn, keep: false }; xpadAt(z); if (!bOn) engage(); };
+  const padHold = useRef<{ time: number; param: number; wasOn: boolean; keep: boolean } | null>(null);
+  const padParam = unit !== "rev";   // REVERB: X-PAD = cut-off frequency of the filter → beat_fx_param (reverb tone, dark … bright)
+  const xpadAt = (z: number) => {
+    const kk = Math.max(0, Math.min(7, z)); setXpad(kk);
+    if (padParam) set("beat_fx_time", 0, unit === "pitch" ? XPAD_PITCH[kk] : XPAD[kk]); else set("beat_fx_param", 0, (kk + 0.5) / 8);
+  };
+  const xpadDown = (z: number) => { padHold.current = { time: bTime, param: v("beat_fx_param", 0, -1), wasOn: bOn, keep: false }; xpadAt(z); if (!bOn) engage(); };
   const xpadUp = () => {
     const h = padHold.current;
     if (!h) return;
     padHold.current = null; setXpad(null);
     if (h.keep) return;
-    if (padParam) set("beat_fx_time", 0, h.time);
+    if (padParam) set("beat_fx_time", 0, h.time); else set("beat_fx_param", 0, h.param);
     if (!h.wasOn) disengage();
   };
   const onOff = () => { if (padHold.current) { padHold.current.keep = true; set("beat_fx_on", 0, 1); return; } if (bOn) disengage(); else engage(); };
@@ -1530,13 +1553,13 @@ export function Rx3Unit({ n, v, set, t, profile, decks, tr, colors }: Controller
               </div>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 13, color: "#888", textAlign: "center" }}>X-PAD</div>
-                <div role="slider" aria-label="X-PAD" aria-valuetext={xpad != null ? `touched ${bt(XPAD[xpad])}` : "released"} tabIndex={0}
+                <div role="slider" aria-label={padParam ? "X-PAD" : "X-PAD (REVERB: filter cut-off)"} aria-valuetext={xpad != null ? (padParam ? `touched ${bt(XPAD[xpad])}` : `cut-off ${xpad + 1}/8`) : "released"} tabIndex={0}
                   style={{ display: "flex", height: 40, marginTop: 4, border: "1px solid #555", touchAction: "none", cursor: "pointer" }}
                   onPointerDown={(e) => { try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* */ } xpadDown(zoneOf(e)); }}
                   onPointerMove={(e) => { if (padHold.current) xpadAt(zoneOf(e)); }}
                   onPointerUp={xpadUp} onPointerCancel={xpadUp}>
                   {XPAD.map((b, i) => <span key={i} style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, borderRight: i < 7 ? "1px solid #333" : "none",
-                    background: xpad === i ? "#7a7a7a" : padParam && Math.abs((unit === "pitch" ? XPAD_PITCH[i] : b) - bTime) < 1e-4 ? "#3a3a3a" : "transparent" }}>{unit === "pitch" ? `${pct(XPAD_PITCH[i])}` : bt(b)}</span>)}
+                    background: xpad === i ? "#7a7a7a" : padParam && Math.abs((unit === "pitch" ? XPAD_PITCH[i] : b) - bTime) < 1e-4 ? "#3a3a3a" : "transparent" }}>{unit === "pitch" ? `${pct(XPAD_PITCH[i])}` : unit === "rev" ? (i === 0 ? "LOW" : i === 7 ? "HIGH" : "·") : bt(b)}</span>)}
                 </div>
               </div>
             </div>
@@ -1614,7 +1637,7 @@ export function Rx3Unit({ n, v, set, t, profile, decks, tr, colors }: Controller
           const cx = c ? 1752 : 1450, ok = live(c), off = DEAD("channel not in use");
           return (
             <g key={c} role="group" aria-label={`Channel ${c + 1}`}>
-              <Kn x={cx} y={887} r={30} aria={`Channel ${c + 1} trim`} value={v("trim", c, 0)} min={-24} max={9} def={0} format={dbFmt} {...(ok ? { onChange: (x: number) => set("trim", c, x) } : off)} />
+              <Kn x={cx} y={887} r={30} aria={`Channel ${c + 1} trim`} value={Math.max(-24, v("trim", c, 0))} min={-24} max={9} def={0} format={(x: number) => (x <= -23.95 ? "−∞ dB (off)" : dbFmt(x))} {...(ok ? { onChange: (x: number) => set("trim", c, x) } : off)} />
               {profile.bands.slice(0, 3).map((b, i) => {
                 const floor = b.kill ? -26 : b.min;
                 return <Kn key={b.control} x={cx} y={[1000, 1115, 1230][i]} r={30} centre={0} aria={b.control === "eq_lo" ? `Channel ${c + 1} low` : `Channel ${c + 1} ${b.label}`}

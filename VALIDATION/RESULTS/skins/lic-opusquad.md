@@ -7,10 +7,10 @@ Format: control | manual | implementation (ids) | status
 DECK 1 / DECK 3 (DECK 2 / DECK 4) keys | select the deck the section controls; lit in the Deck Color | layer state; the lit key's ring/number in the deck colour; LOAD key, jog ring, deck display follow | works (3/4 disabled when the Booth runs 2 decks)
 TRACK SEARCH ◀◀ | start of track; twice = previous track | seek 0 (Auto Cue point when on); 2× within 1.5 s = load previous Library track | works
 TRACK SEARCH ▶▶ | next track | load next Library track (keeps playing if playing) | works
-SHIFT + TRACK SEARCH ◀/▶ | call saved cue/loop points | seek + set_cue to previous/next memory cue (api.trackDetail cues) | works
+SHIFT + TRACK SEARCH ◀/▶ | call saved cue/loop points | seek + set_cue to previous/next memory cue (api.trackDetail cues); a saved loop is set (`loop_set` to `loop_end_frame`) | works
 TRACK SEARCH held + jog | super fast track search | jog rotation while held steps tracks (0.6 turn-units per track) | works
 Deck display | loop beats, beat-jump beats, Q + quantize value, A.CUE, track no., play mode, artwork, time (REMAIN/TIME, red <30 s), key (+shift), MT, tempo range, tempo %, MASTER, BPM, overall waveform | SScreen with live DeckView + trackDetail; messages flash; brightness = LCD Brightness (Deck) | works
-HOT CUE A–H | empty: set (loop while looping); set: play from point; LED green (Hot Cue Color off) / per-cue colour (on) | api.setHotcue / seek+play; LED strip green / colour table | works (loop hot cues stored as their start point — engine hot cues are points)
+HOT CUE A–H | empty: set (loop while looping); set: play from point; LED green (Hot Cue Color off) / per-cue colour (on), loops orange | api.setHotcue (during a loop with `loopEnd` = hot loop) / seek+play, hot loop `loop_set` (BEAT LOOP press cancels); LED strip green / colour table / orange | works
 SHIFT + HOT CUE | delete | api.deleteCue | works
 QUANTIZE | deck quantize on/off (red) | ui.quant; snaps cue/loop/hot cue to Quantize Beat Value; play quantize flag | works
 SHIFT + QUANTIZE | Hot Cue call mode: keys with hot cues blink | toggles call mode (pads blink); hot cues are always auto-loaded in SUBMOTIF, so pressing just confirms | works
@@ -26,7 +26,7 @@ BEAT JUMP ◀ ▶ | jump N beats; moves a playing loop | beat_jump / loop_set | 
 SLIP REV (hold) | reverse while normal playback continues; release resumes | slip on + reverse on, released → reverse off (slip restored) | works
 SHIFT + SLIP REV | reverse on/off | reverse toggle (lit) | works
 CUE | paused = set cue; playing = back cue; hold = cue sampler; blinks when paused off the cue | cue_down / cue_up | works
-SHIFT + CUE | save cue/loop; at saved point in standby = delete | api.addMemoryCue / api.deleteCue | works
+SHIFT + CUE | save cue/loop; at saved point in standby = delete | api.addMemoryCue (during a loop with the loop end) / api.deleteCue | works
 PLAY/PAUSE | play / pause (blinks when paused) | play (quantize) / pause | works
 Jog wheel | Vinyl: top = scratch, rim = bend; Normal: bend; paused = frame search | SJog | works
 SHIFT + jog | fast forward/reverse | scratch speed ×4 | works
@@ -62,7 +62,7 @@ USB 1 / USB 2 | storage ports | drawn, title NA | disabled (USB media)
 ZONE level | ZONE output level | — | disabled (separate ZONE hardware output)
 BOOTH level (−∞…0) | booth output | booth_db −60…0 | works ("Booth output: interface outputs 5/6")
 MIC 1 LEVEL, MIC EQ HI/MID/LOW, OFF/ON/TALKOVER, MIC indicator | microphone | drawn | disabled (microphone input)
-TRIM (−∞…+9, centre 0 dB) | input level | trim | works
+TRIM (−∞…+9, centre 0 dB) | input level | trim (bottom stop = off, `trim` −80, shown −∞) | works
 EQ/ISO HI/MID/LOW | EQ −26…+6 / ISO −∞…+6 (EQ/ISO setting) | profile bands; EQ/ISO setting switches eq_profile 2/1 | works
 Channel level indicator | pre-fader level | t.decks[c].peak | works
 COLOR | per-channel Sound Color FX | color | works (no effect while no FX key is selected, as on the unit)
@@ -84,7 +84,7 @@ TIME | ms parameter | beat_fx_time from ms ÷ beat | works
 LEVEL/DEPTH | dry/wet | beat_fx_depth | works
 ON/OFF | on/off, blinks when on; Quantize (screen) aligns to the beat | beat_fx_on | works
 Beat FX channel selector (screen) | MIC / CH1–4 / MASTER | beat_fx_target 1/2/4/8/64 | works (MIC disabled)
-XY-PAD / HOLD / QUANTIZE / Beat FX Bank (screen) | touch engages (X time, Y HPF/LPF), release off unless HOLD; 4 banks | X → beat value, Y → FX frequency bands (approximation of the filter); bank in localStorage | works (Y axis approximate)
+XY-PAD / HOLD / QUANTIZE / Beat FX Bank (screen) | touch engages (X time — REVERB: X = filter cut-off, Y HPF/LPF), release off unless HOLD; 4 banks | X → beat value (REVERB: X → `beat_fx_param`, reverb tone dark…bright; restored on release, reset when the effect changes), Y → FX frequency bands (approximation of the filter); bank in localStorage | works (Y axis approximate)
 
 ## Settings (SHORTCUT / UTILITY)
 Works: Time Mode, Auto Cue, Quantize Beat Value, Deck Color 1–4, Waveform Color (value only), Overall Waveform Display 2/4deck, LCD Brightness main/deck,

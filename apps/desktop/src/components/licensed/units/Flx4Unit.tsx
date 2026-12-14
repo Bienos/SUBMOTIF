@@ -328,6 +328,9 @@ function Deck({ n, ox, d, tr, color, shift, consume, v, set, hud, override, sync
   const mems = cues.filter((c) => c.role === "memory" && c.hotcue_slot == null).sort((a, b) => a.frame - b.frame);
   const sh = (k: boolean) => { const s = k || shift; if (s) consume(); return s; };
   const playFrom = (frame: number) => { tr(n, { action: "seek", frame }); if (!d?.playing) tr(n, { action: "play", quantize: false }); };
+  // saved loop (hot loop / memory loop): start the stored loop at its in point
+  const startLoop = (a: number, b: number) => { tr(n, { action: "seek", frame: a }); tr(n, { action: "loop_set", start: a, end: b }); };
+  const loopNow = (): [number, number] | null => (d?.loop_active && d.loop_end_s > d.loop_start_s ? [d.loop_start_s * sr, d.loop_end_s * sr] : null);
   const keyShift = v("key_shift", n, 0);
 
   // ── loop section ──
@@ -364,9 +367,13 @@ function Deck({ n, ox, d, tr, color, shift, consume, v, set, hud, override, sync
         const m = mems.find((c) => Math.abs(c.frame - d.cue_s * sr) <= sr * 0.02) ?? mems.find((c) => Math.abs(c.frame - pos) <= sr * 0.02);
         if (!m) { hud("NO CALLED CUE TO DELETE"); return; }
         try { await api.deleteCue(m.id); hud("MEMORY CUE DELETED"); reload(); } catch (e) { fail(e); }
-      } else { // MEMORY: save the cue point (cue standby) or the loop in point (loop playback)
-        const f = d.loop_active ? d.loop_start_s * sr : d.playing ? pos : d.cue_s * sr;
-        try { await api.addMemoryCue(d.asset_id, f); hud(d.loop_active ? "LOOP SAVED (IN POINT)" : "MEMORY CUE SAVED"); reload(); } catch (e) { fail(e); }
+      } else { // MEMORY: save the cue point (cue standby) or the loop (loop playback → memory loop)
+        const lp = loopNow();
+        try {
+          if (lp) { await api.addMemoryCue(d.asset_id, lp[0], lp[1]); hud("MEMORY LOOP SAVED"); }
+          else { await api.addMemoryCue(d.asset_id, d.playing ? pos : d.cue_s * sr); hud("MEMORY CUE SAVED"); }
+          reload();
+        } catch (e) { fail(e); }
       }
       return;
     }
@@ -376,6 +383,7 @@ function Deck({ n, ox, d, tr, color, shift, consume, v, set, hud, override, sync
     if (!t) { hud("NO MEMORY CUE"); return; }
     if (d.playing) tr(n, { action: "pause" });
     tr(n, { action: "seek", frame: t.frame }); tr(n, { action: "set_cue", frame: t.frame });
+    if (t.loop_end_frame != null) { tr(n, { action: "loop_set", start: t.frame, end: t.loop_end_frame }); hud("MEMORY LOOP CALLED"); }
   };
   // ── sync / tempo ──
   const syncDown = (k: boolean) => {
@@ -419,8 +427,12 @@ function Deck({ n, ox, d, tr, color, shift, consume, v, set, hud, override, sync
           if (!asset) return;
           const c = hot[i];
           if (s) { consume(); if (c) { await api.deleteCue(c.id); hud(`HOT CUE ${LET[i]} CLEARED`); reload(); } return; }
-          if (c) playFrom(c.frame);
-          else { await api.setHotcue(asset, i, d!.loop_active ? d!.loop_start_s * sr : pos); hud(`HOT CUE ${LET[i]} SET`); reload(); }
+          if (c) { if (c.loop_end_frame != null) { startLoop(c.frame, c.loop_end_frame); if (!d?.playing) tr(n, { action: "play", quantize: false }); } else playFrom(c.frame); }
+          else { // during loop playback the loop is stored (hot loop)
+            const lp = loopNow();
+            if (lp) { await api.setHotcue(asset, i, lp[0], lp[1]); hud(`HOT LOOP ${LET[i]} SET`); } else { await api.setHotcue(asset, i, pos); hud(`HOT CUE ${LET[i]} SET`); }
+            reload();
+          }
           return;
         }
         case "kb": {
@@ -477,7 +489,7 @@ function Deck({ n, ox, d, tr, color, shift, consume, v, set, hud, override, sync
   };
   const padLabel = (i: number): string => {
     switch (mode) {
-      case "hot": return hot[i] ? `Hot cue ${LET[i]} (call; SHIFT clears)` : `Set hot cue ${LET[i]}`;
+      case "hot": return hot[i] ? `Hot ${hot[i]!.loop_end_frame != null ? "loop" : "cue"} ${LET[i]} (call; SHIFT clears)` : `Set hot cue ${LET[i]} (during a loop: hot loop)`;
       case "kb": return kbCue == null ? `Keyboard: select hot cue ${LET[i]}` : `Keyboard: play hot cue ${LET[kbCue]} at ${clamp(KEYS[i] + kbOff, -12, 12)} semitones`;
       case "fx1": case "fx2": return `Pad FX ${PAD_FX[mode === "fx1" ? 0 : 1][shift ? 1 : 0][i].name} (hold)`;
       case "jump": return `Beat jump ${JUMP[i] < 0 ? "back" : "forward"} ${frac(Math.abs(JUMP[i]) * jumpMul)} beats`;
@@ -865,7 +877,7 @@ export function Flx4Unit({ n: _n, v, set, t, profile, decks, tr, colors }: Contr
     const fx = c === 0 ? 221.9 : 262.1;
     return (
       <g key={c}>
-        <SKnob x={x} y={38} r={7.4} aria={`Channel ${c + 1} trim`} value={dbToPos(v("trim", c, 0), -24, 9)} min={-1} max={1} def={0} format={(p) => (p <= -0.999 ? "−24.0 dB (min)" : dbFmt(posToDb(p, -24, 9)))} {...knob} onChange={(p) => set("trim", c, posToDb(p, -24, 9))} />
+        <SKnob x={x} y={38} r={7.4} aria={`Channel ${c + 1} trim`} value={dbToPos(v("trim", c, 0), -24, 9)} min={-1} max={1} def={0} format={(p) => (p <= -0.999 ? "−∞ dB (off)" : dbFmt(posToDb(p, -24, 9)))} {...knob} onChange={(p) => set("trim", c, posToDb(p, -24, 9))} />
         {bands.map((b, i) => {
           const isLow = i === bands.length - 1 && smartFader;
           const val = isLow ? userLow.current[c] : Math.max(v(b.control, c, 0), b.min);
