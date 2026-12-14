@@ -4,7 +4,7 @@ Unit file: apps/desktop/src/components/licensed/units/DjmUnit.tsx. Format: contr
 
 ## Channel section (CH 1–4)
 input selector (USB A/B, DIGITAL, LINE, PHONO, RETURN, USB, BT) | selects the channel's source | — | disabled (input selector — each channel plays its deck)
-TRIM | input volume, −∞…+9 printed, centre = 0 dB | trim (−24…+12 dB), pointer 12 o'clock = 0 dB (piecewise taper) | works
+TRIM | input volume, −∞…+9 printed, centre = 0 dB | trim (−24…+12 dB), pointer 12 o'clock = 0 dB (piecewise taper); bottom stop = off (−∞: the Booth sends trim −80 dB) | implemented
 EQ/ISO HI/MID/LOW | EQ: −26…+6 dB; ISO: kill…+6 dB, mode set by EQ CURVE | active profile bands eq_hi/eq_lomid/eq_lo; centre detent = 0 dB; ISO kill below −26 → −80 | works
 COLOR | adjusts the selected Sound Color FX on that channel (CCW/CW per effect) | color (−1…1); does nothing while Sound Color FX is off; CENTER LOCK honoured | works
 CUE A | sends the channel to PHONES A, lit orange when on (toggle) | cue (0/1), lit | works
@@ -37,7 +37,7 @@ PHONES A jacks | connection | drawn | n/a
 
 ## Headphones B / master cue
 HEADPHONES B LINK CUE, MONO SPLIT, MIX, LEVEL; CUE B (all channels and master) | PHONES B monitoring | — | disabled (second headphone output)
-master CUE A | master to PHONES A | — | disabled (engine has no master-to-cue send; allowed by coordinator)
+master CUE A | master to PHONES A | `master_cue` on/off, lit when on | implemented
 master BEAT FX indicator | lights when CH SELECT = MST, blinks while applied | beat_fx_target == 64 | works
 
 ## Sound Color FX
@@ -52,7 +52,7 @@ BEAT ◀ / ▶ | beat fraction 1/16…16 (TRIPLET 1/12…4; FLANGER/PHASER/FILTE
 TIME (encoder) | effect time in ms (1/10…4000, 10…16000, 10…32000 ms per type; REVERB 1–100 %) | ms on a log scale converted to beats with the current BPM (beat_fx_time = ms / beat-ms); REVERB size 0.01…1; with TAP held: BPM 40…300 | works (capped at 16 beats)
 LEVEL/DEPTH | dry/wet balance, fully CCW = original sound | beat_fx_depth (0…1) | works
 ON/OFF | toggles Beat FX; blinks while on | beat_fx_on; lit + blinking; with QUANTIZE: turns on at the next beat of the master deck | works
-X-PAD | touch = effect on, release = off; slide = time/parameter | pointer/touch (and Space/Enter + arrows): zone → beat value from the list, engages beat_fx_on while touched, restores the previous beat and state on release | works for timed types; REVERB (filter cut-off) and MOBIUS (waveform) pad parameters are not in the engine → touch engages only
+X-PAD | touch = effect on, release = off; slide = time/parameter | pointer/touch (and Space/Enter + arrows): zone → beat value from the list, engages beat_fx_on while touched, restores the previous beat and state on release | works for timed types; REVERB: pad position → `beat_fx_param` (engine reverb tone, left dark … right bright, as the filter cut-off; back to the default on release; reset on type change) — implemented, an approximation of the filter; MOBIUS (oscillator waveform) is not in the engine → touch engages only
 TAP | tap tempo (average of > 2 taps), beat fraction → 1/1; hold + TIME / BEAT ◀▶ adjusts BPM | beat_fx_bpm from tap average (pause > 2 s restarts), beat_fx_time 1; lit while held | works
 AUTO/TAP | BPM mode AUTO (measured) / TAP (manual), shown on screen | beat_fx_bpm 0 = AUTO (engine follows the master deck's grid) / current BPM = TAP | works
 QUANTIZE (/UTILITY, WAKE UP) | quantize on/off (lit); hold = UTILITY menu; wakes from power save | local quantize state, lit red; ON/X-PAD engage scheduled to the next master-deck beat from telemetry (timing ≈ UI latency, not sample-accurate) | works (quantize); UTILITY/WAKE UP disabled-by-omission (device menu, power)

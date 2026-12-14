@@ -22,7 +22,7 @@ Unit file: apps/desktop/src/components/licensed/units/Djm450Unit.tsx. Booth: 2 d
 
 ## Channels (CH1, CH2)
 - Input selector (USB / LINE / PHONO) | source of the channel | drawn slide | disabled: input selectors — each channel plays its deck
-- TRIM (−∞ … +9 printed) | channel input level | `trim` −24…+9 dB, 0 dB at 12 o'clock | works
+- TRIM (−∞ … +9 printed) | channel input level | `trim` −24…+9 dB, 0 dB at 12 o'clock; bottom stop = off (−∞: the Booth sends trim −80 dB) | implemented
 - HI / MID / LOW (EQ/ISO) | −26…+6 dB (20 kHz / 1 kHz / 20 Hz); behaviour per EQ CURVE switch | profile-2 bands (`eq_hi`, mid band, `eq_lo`), 0 dB centre detent; left end = −26 dB (EQ) or −∞ kill (ISOLATOR, sends −80) | works
 - Channel level indicator | level before the channel fader | `t.decks[c].peak` (engine meters post-EQ/colour, pre-fader); 11 LEDs 12…−24 as printed | works
 - CUE | monitor the channel in the headphones (toggle) | `cue` toggle, lit orange | works

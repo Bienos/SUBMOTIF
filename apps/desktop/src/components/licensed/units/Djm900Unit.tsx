@@ -4,7 +4,7 @@
 // Behaviour follows the DJM-900NXS2 operating instructions (behaviour table: scratchpad/behaviour/lic-djm900nxs2.md):
 // SOUND COLOR FX keys blink while selected and cancel on a second press, BEAT FX with AUTO/TAP, QUANTIZE, beat ◀ ▶,
 // TIME (ms), X-PAD, effect / channel selectors and the effect display, LINK CUE, booth. Hardware the app does not have
-// (microphones, USB audio, MIDI out, send/return effector) and the master balance / master cue are disabled with the reason.
+// (microphones, USB audio, MIDI out, send/return effector) and the master balance are disabled with the reason.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Label, SFader, SKnob, SPush, Unit } from "../../rig/Svg";
 import { dbFmt, NA, type MixerProps } from "./common";
@@ -526,7 +526,10 @@ export function Djm900Unit({ n, v, set, t, profile }: MixerProps) {
     timeMem.current[bType] = bTime;
     set("beat_fx_type", 0, id);
     set("beat_fx_time", 0, timeMem.current[id] ?? (u === "rev" ? 0.5 : u === "pitch" ? 0 : 1));
+    set("beat_fx_param", 0, -1);  // the X-PAD filter of REVERB starts from the default
   };
+  // the 900NXS2 has no sub-parameter control: the engine's beat FX sub-parameter stays at the type default (X-PAD excepted)
+  useEffect(() => { if (v("beat_fx_param", 0, -1) !== -1) set("beat_fx_param", 0, -1); }, []);
   // display: TIME turns show the time in ms for a moment, BEAT ◀ ▶ the beat row
   const [showMs, setShowMs] = useState(0);
   useEffect(() => { if (!showMs) return; const h = window.setTimeout(() => setShowMs(0), 1500); return () => window.clearTimeout(h); }, [showMs]);
@@ -573,15 +576,17 @@ export function Djm900Unit({ n, v, set, t, profile }: MixerProps) {
   const fmtMs = (ms: number) => (ms >= 100 ? Math.round(ms).toString() : ms.toFixed(1));
   const valText = unit === "beat" ? `${fmtMs(msNow)} ms` : `${valLabel(bTime, unit)} %`;
   // X-PAD: touching a zone turns the effect on at that zone's value; sliding changes it; releasing turns it off and
-  // restores the set value — unless ON/OFF was pressed while touching (then the effect stays on)
+  // restores the set value — unless ON/OFF was pressed while touching (then the effect stays on). REVERB: the zones set the
+  // cut-off of the effect's filter, modelled by the engine's reverb tone sub-parameter (zone 1 dark … zone 8 bright).
   const [pad, setPad] = useState<number | null>(null);
   const padHold = useRef<{ time: number; wasOn: boolean; keep: boolean } | null>(null);
   const padRef = useRef<SVGRectElement>(null);
-  const padParam = unit !== "rev";  // REVERB's pad parameter (filter cutoff) is not in the engine: touch engages only
+  const padParam = unit !== "rev";
   const padAt = (z: number) => {
     const k = Math.max(0, Math.min(7, z));
     setPad(k);
     if (padParam) set("beat_fx_time", 0, unit === "pitch" ? PAD_PITCH[k] : PAD_BEATS[k]);
+    else set("beat_fx_param", 0, k / 7);
   };
   const padDown = (z: number) => {
     padHold.current = { time: bTime, wasOn: bOn, keep: false };
@@ -594,7 +599,7 @@ export function Djm900Unit({ n, v, set, t, profile }: MixerProps) {
     padHold.current = null;
     setPad(null);
     if (h.keep) return;
-    if (padParam) set("beat_fx_time", 0, h.time);
+    if (padParam) set("beat_fx_time", 0, h.time); else set("beat_fx_param", 0, -1);
     if (!h.wasOn) disengage();
   };
   const padZone = (e: React.PointerEvent) => {
@@ -710,7 +715,11 @@ export function Djm900Unit({ n, v, set, t, profile }: MixerProps) {
       <Pills x={1608} rows={MROW} labels={M_LBL} reds={2} peak={mPeak[0] ?? 0} label="Master level left" />
       <Pills x={1716} rows={MROW} labels={M_LBL} reds={2} peak={mPeak[1] ?? 0} label="Master level right" />
       <Kn x={XM} y={1362} r={48} centre={0} aria="Master balance" value={0} min={-1} max={1} def={0} {...DEAD("master L/R balance (the engine has no balance control)")} />
-      <SPush {...key(1595, 1507, 1731, 1567)} {...ORANGE} label="CUE" size={3.4} aria="Master cue" {...DEAD("master cue (the engine has no master-to-cue bus; MIXING only blends cue and master)")} />
+      {(() => {
+        const on = v("master_cue", 0, 0) > 0.5;
+        return <SPush {...key(1595, 1507, 1731, 1567)} {...ORANGE} label="CUE" size={3.4} lit={on} aria="Master cue"
+          onClick={() => set("master_cue", 0, on ? 0 : 1)} title={`Master CUE ${on ? "on" : "off"}: monitor the master output in the headphones`} />;
+      })()}
       <Led x0={1596} y0={1623} x1={1730} y1={1651} {...blueLed} on={bTarget === 64} title={`Master beat FX indicator: ${bTarget === 64 ? "lit" : "off"}`}>
         <Label x={X(1663)} y={Y(1637) + 1.0} size={2.8} weight={500} fill="#e8f2ff">BEAT FX</Label>
       </Led>
@@ -756,7 +765,7 @@ export function Djm900Unit({ n, v, set, t, profile }: MixerProps) {
       </g>
       <rect ref={padRef} x={X(1800)} y={Y(997)} width={L(335)} height={L(193)} fill="transparent" role="slider" tabIndex={0} aria-label="X-PAD"
         aria-valuemin={0} aria-valuemax={7} aria-valuenow={pad ?? 0}
-        aria-valuetext={pad != null ? (padParam ? `touched: ${valLabel(unit === "pitch" ? PAD_PITCH[pad] : PAD_BEATS[pad], unit)}` : "touched") : "released"}
+        aria-valuetext={pad != null ? (padParam ? `touched: ${valLabel(unit === "pitch" ? PAD_PITCH[pad] : PAD_BEATS[pad], unit)}` : `touched: filter ${pad + 1} of 8`) : "released"}
         style={{ cursor: "pointer", touchAction: "none", outline: "none" }}
         onPointerDown={(e) => { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* */ } padDown(padZone(e)); }}
         onPointerMove={(e) => { if (padHold.current) { const z = padZone(e); if (z !== pad) padAt(z); } }}
@@ -766,7 +775,7 @@ export function Djm900Unit({ n, v, set, t, profile }: MixerProps) {
           if (padHold.current && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { padAt((pad ?? 0) + (e.key === "ArrowRight" ? 1 : -1)); e.preventDefault(); }
         }}
         onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") padUp(); }}>
-        <title>{`X-PAD: touch a beat to turn the effect on at that value, slide to change it, release to turn it off (press ON/OFF while touching to keep it on)${padParam ? "" : ` — ${name}: the pad's filter parameter is not in the engine; touching engages only`}`}</title>
+        <title>{`X-PAD: touch a beat to turn the effect on at that value, slide to change it, release to turn it off (press ON/OFF while touching to keep it on)${padParam ? "" : " — REVERB: the zones set the filter cut-off (left/top dark … right/bottom bright; modelled by the reverb tone)"}`}</title>
       </rect>
       <SPush {...key(1803, 1225, 1895, 1290)} fill="#1c1c1c" ring="#3a3a3a" ringWidth={0.6} textColor="#f0f0f0" label="◀" size={3.4} aria="Beat left" onClick={() => step(-1)}
         title={tapHeld ? "BPM down" : unit === "beat" ? "Shorter beat fraction" : "Lower value"} />

@@ -451,6 +451,8 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
   const [quant, setQuant] = useState(false);
   const pending = useRef<number | null>(null);
   useEffect(() => () => { if (pending.current) window.clearTimeout(pending.current); }, []);
+  // the A9 has no sub-parameter control: the engine's beat FX sub-parameter stays at the type default (X-PAD excepted)
+  useEffect(() => { if (v("beat_fx_param", 0, -1) !== -1) set("beat_fx_param", 0, -1); }, []);
   const cancelPending = () => { if (pending.current) { window.clearTimeout(pending.current); pending.current = null; } };
   /** ON (with QUANTIZE: on the next beat of the master deck's grid). */
   const engage = () => {
@@ -470,6 +472,7 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
     timeMem.current[bType] = bTime;
     set("beat_fx_type", 0, id);
     set("beat_fx_time", 0, timeMem.current[id] ?? (id === REVERB ? 0.5 : 1));
+    set("beat_fx_param", 0, -1);  // the X-PAD parameter starts from the type's default
   };
   const [selPos, setSelPos] = useState<number | null>(null);
   const [tapHeld, setTapHeld] = useState(false);
@@ -502,7 +505,8 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
     if (isRev) { set("beat_fx_time", 0, Math.max(0.01, u)); return; }
     set("beat_fx_time", 0, (lo * (hi / lo) ** u) / beatMs);
   };
-  // X-PAD: touch engages the effect at the touched beat value; release restores
+  // X-PAD: touch engages the effect at the touched beat value; release restores. REVERB: the pad sets the cut-off of the
+  // effect's filter, modelled by the engine's reverb tone sub-parameter (left dark … right bright); release returns it to default.
   const [pad, setPad] = useState<number | null>(null);
   const padHold = useRef<{ time: number; wasOn: boolean } | null>(null);
   const padRef = useRef<SVGRectElement>(null);
@@ -511,6 +515,7 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
     const f0 = Math.min(0.999, Math.max(0, frac));
     setPad(f0);
     if (padParam) set("beat_fx_time", 0, beats[Math.floor(f0 * beats.length)]);
+    else if (isRev) set("beat_fx_param", 0, f0);
   };
   const padDown = (frac: number) => {
     padHold.current = { time: bTime, wasOn: bOn };
@@ -523,6 +528,7 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
     padHold.current = null;
     setPad(null);
     if (padParam) set("beat_fx_time", 0, h.time);
+    else if (isRev) set("beat_fx_param", 0, -1);
     if (!h.wasOn) disengage();
   };
   const padFrac = (e: React.PointerEvent) => { const r = padRef.current!.getBoundingClientRect(); return (e.clientX - r.left) / r.width; };
@@ -634,7 +640,11 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
       <Kn x={712} y={526} r={12} centre={0} aria="Booth EQ hi" value={v("booth_eq_hi", 0, 0)} min={-12} max={6} def={0} format={(x) => `${dbFmt(x)} — ${BOOTH}`} onChange={(x) => set("booth_eq_hi", 0, x)} />
       <Kn x={712} y={569} r={12} centre={0} aria="Booth EQ low" value={v("booth_eq_lo", 0, 0)} min={-12} max={6} def={0} format={(x) => `${dbFmt(x)} — ${BOOTH}`} onChange={(x) => set("booth_eq_lo", 0, x)} />
       <Kn x={712} y={622} r={17} aria="Booth level" value={v("booth_db", 0, 0)} min={-60} max={6} def={0} format={(x) => `${dbFmt(x)} — ${BOOTH}`} onChange={(x) => set("booth_db", 0, x)} />
-      <SPush {...key(675, 669, 713, 689)} {...ORANGE} label="CUE" size={3.2} aria="Master cue A" {...DEAD("master cue (the engine has no master-to-cue send)")} />
+      {(() => {
+        const on = v("master_cue", 0, 0) > 0.5;
+        return <SPush {...key(675, 669, 713, 689)} {...ORANGE} label="CUE" size={3.2} lit={on} aria="Master cue A"
+          onClick={() => set("master_cue", 0, on ? 0 : 1)} title={`Master CUE A ${on ? "on" : "off"}: monitor the master output in headphones A`} />;
+      })()}
       <SPush {...key(724, 669, 749, 689)} {...ORANGE} label="CUE" size={3.2} aria="Master cue B" {...hpB} />
       <Led x0={689} y0={709.5} x1={700} y1={715} {...chLed(64)} title="Master beat FX indicator" />
       <SPush {...key(675, 749, 700, 769.5)} {...AMBER} size={2.4} label={two(675, 700, "LINK", "CUE", 2.4)} aria="Headphones B link cue" {...hpB} />
@@ -681,7 +691,7 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
           : padParam && curBeat >= 0 && <rect x={X(791) + (curBeat * L(120)) / beats.length + 0.3} y={Y(424)} width={L(120) / beats.length - 0.6} height={L(3)} fill="#6a6a6a" />}
       </g>
       <rect ref={padRef} x={X(778)} y={Y(470)} width={L(147)} height={L(31)} fill="transparent" role="slider" tabIndex={0} aria-label="X-PAD"
-        aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((pad ?? 0) * 100)} aria-valuetext={pad != null ? (padParam ? `touched: ${beatLabel(beats[Math.floor(pad * beats.length)], bType)}` : "touched") : "released"}
+        aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((pad ?? 0) * 100)} aria-valuetext={pad != null ? (padParam ? `touched: ${beatLabel(beats[Math.floor(pad * beats.length)], bType)}` : isRev ? `touched: filter ${Math.round(pad * 100)} %` : "touched") : "released"}
         style={{ cursor: "pointer", touchAction: "none", outline: "none" }}
         onPointerDown={(e) => { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* */ } padDown(padFrac(e)); }}
         onPointerMove={(e) => { if (padHold.current) padAt(padFrac(e)); }}
@@ -691,7 +701,7 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
           if (padHold.current && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { padAt((pad ?? 0) + (e.key === "ArrowRight" ? 1 : -1) / beats.length); e.preventDefault(); }
         }}
         onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") padUp(); }}>
-        <title>X-PAD: touch to turn the effect on at that beat value, release to turn it off{padParam ? "" : ` (${name}: the pad's own parameter is not in the engine; touching engages only)`}</title>
+        <title>X-PAD: touch to turn the effect on at that beat value, release to turn it off{padParam ? "" : isRev ? " (REVERB: the pad sets the filter cut-off — left dark, right bright; modelled by the reverb tone)" : ` (${name}: the pad's oscillator waveform is not in the engine; touching engages only)`}</title>
       </rect>
       <SPush {...key(795, 525, 832, 542)} fill="#141414" ring="#4a4a4a" ringWidth={0.6} textColor="#eeeeee" label="◀" size={3.4} aria="Beat FX beat left" onClick={() => step(-1)}
         title={tapHeld ? "BPM −0.1" : "Shorter beat value"} />

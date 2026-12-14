@@ -51,12 +51,12 @@ SHIFT + MODE + pad (once) | PITCH PLAY / SLICER LOOP / SAVED FLIP / TRANSPORT | 
 SHIFT + MODE + pad (twice) | USER 1–4 (MIDI-assigned) | mode selectable; pads disabled | disabled (MIDI output)
 PAD 5-8 ×2 | pads 1–4 ⇄ 5–8 (lit = 5–8) | per-deck bank | works
 SHIFT + PAD 5-8 | auto beat loop | 4-beat loop on/off | works
-Pads — Hot Cue | set / call; SHIFT + pad deletes | `api.setHotcue` / seek+play / `api.deleteCue`; colours per slot | works
+Pads — Hot Cue | set / call; SHIFT + pad deletes | `api.setHotcue` / `api.deleteCue`; call: pad held while playing: `slip_jump` (hold on press, release on release — with SLIP on, playback returns to where the track would have been; without SLIP a plain jump); paused: seek + play; a hot cue carrying a loop end (hot loop from another unit) starts that loop (`loop_set` + seek); colours per slot | implemented (slip return verified in engine tests, not on this unit)
 Pads — Roll | loop roll while held: 1/8, 1/4, 1/2, 1 / 2, 4, 8, 16 | slip + `loop` beats, exit on release | works
 Pads — Auto Loop | 2, 4, 8, 16 / 1/8, 1/4, 1/2, 1; press again cancels | `loop` / `loop_exit` | works
 Pads — Gate Cue | plays while held; SHIFT + pad keeps playing | seek+play, pause on release | works
 Pads — Cue Loop | sets/uses the hot cue as loop-in, auto-loop length; again cancels; SHIFT returns to loop-in | as manual (4 beats) | works
-Pads — Saved Loop | save the current loop to a slot; call/cancel; SHIFT plays from the loop start | stored per track (localStorage) | works
+Pads — Saved Loop | save the current loop to a slot; call/cancel; SHIFT plays from the loop start | the loop is stored in the library as a memory loop (`api.addMemoryCue(asset, start, end)`, persists with the track); the unit keeps only which pad holds which loop; memory loops without a pad fill free pads in track order; resizing/moving a saved loop replaces its library entry | implemented
 Pads — Pitch Play | SHIFT + pad picks a hot cue; pads 0,+1,+2,+3 / −4…−1 semitones | `key_shift` + seek/play | works
 Pads — Slicer Loop | 8 sections of the domain, loop while held | 8-beat domain, slip loop per section | works (needs a beat grid)
 Pads — Transport | bend −/+, nudge −/+ (SHIFT reset), key lock (SHIFT: DVS mode), sync (SHIFT off), temp cue (SHIFT prev track), play/pause (SHIFT stutter) | transport commands | works (SHIFT + key lock: disabled reason — Serato DVS modes)

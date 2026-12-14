@@ -6,9 +6,9 @@
 // BEAT ◀ ▶, TAP (tap tempo / hold = AUTO / TIME while held = BPM), FX FREQUENCY, TIME, LEVEL/DEPTH, ON/OFF, the touch
 // display (AUTO/TAP, QUANTIZE, effect, beat/parameter, BPM, X-PAD, FADER CURVE SETTING and BPM SETTING pages), MASTER
 // ISOLATOR, booth (interface outputs 5/6), PRE EQ, LINK CUE (library preview). Hardware the app lacks (mic, MIDI out,
-// external FX / MULTI I/O, headphones B / CUE B), channels 5–6, input selectors, master cue and the utility menu are
+// external FX / MULTI I/O, headphones B / CUE B), channels 5–6, input selectors and the utility menu are
 // drawn but disabled with the reason.
-import { ReactNode, useRef, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { Label, SFader, SKnob, SMeter, SPush, Unit } from "../../rig/Svg";
 import { EqColumn, MixerProps, NA, dbFmt } from "./common";
 
@@ -411,16 +411,25 @@ export function DjmV10Unit({ n, v, set, t, profile }: MixerProps) {
     if (h && !h.turned && performance.now() - h.at >= 1000) { set("beat_fx_bpm", 0, 0); taps.current = []; }
     tapHold.current = null; setTapHeld(false);
   };
-  // X-PAD: touching a position engages the effect at that value; releasing turns it off again
+  // X-PAD: touching a position engages the effect at that value; releasing turns it off again. REVERB: the pad sets the
+  // cut-off of the effect's filter, modelled by the engine's reverb tone sub-parameter (left dark … right bright), back to
+  // the default on release. SHIMMER's sparkle rate has no engine equivalent (touch engages only).
   const xpadRef = useRef<SVGRectElement>(null);
   const xpad = useRef<{ was: boolean } | null>(null);
+  const xRev = fx.id === 4;
   const xCells: [string, number][] = fx.kind === "beat" ? BEATS : fx.kind === "pitch" ? PITCHES.map((p) => [`${p > 0 ? "+" : ""}${p}`, p / 100]) : [];
   const xPick = (clientX: number) => {
-    if (!xCells.length || !xpadRef.current) return;
+    if (!xpadRef.current) return;
     const b = xpadRef.current.getBoundingClientRect();
-    const k = clamp(Math.floor(((clientX - b.left) / b.width) * xCells.length), 0, xCells.length - 1);
+    const f = clamp((clientX - b.left) / b.width, 0, 1);
+    if (xRev) { set("beat_fx_param", 0, f); return; }
+    if (!xCells.length) return;
+    const k = clamp(Math.floor(f * xCells.length), 0, xCells.length - 1);
     set("beat_fx_time", 0, xCells[k][1]);
   };
+  const xRelease = () => { if (xpad.current) { set("beat_fx_on", 0, 0); if (xRev) set("beat_fx_param", 0, -1); } xpad.current = null; };
+  // the V10 has no sub-parameter control: the engine's beat FX sub-parameter stays at the type default (X-PAD excepted)
+  useEffect(() => { if (v("beat_fx_param", 0, -1) !== -1) set("beat_fx_param", 0, -1); }, []);
   const [page, setPage] = useState<"main" | "curve" | "bpm">("main");
   const bpmHold = useRef<{ timer: number; used: boolean } | null>(null);
 
@@ -542,7 +551,8 @@ export function DjmV10Unit({ n, v, set, t, profile }: MixerProps) {
       {/* master channel: FILTER, BEAT FX ASSIGN (master), CUE */}
       <K x={327.0} y={214.6} r={7.4} finish={FILTER_FINISH} aria="Master filter" value={fKnob(4)} min={0} max={1} def={0} format={fFmt} onChange={(val) => fTurn(4, val)} />
       {assignKey(329.8, 240.2, 64, "Master beat FX assign")}
-      <SPush {...CUE_A} cx={319.4} cy={260.0} r={5.0} label="CUE" size={2.5} aria="Master cue" disabled title={NA("master cue — the app's cue bus carries channels only (MIX blends in the master)")} />
+      <SPush {...CUE_A} cx={319.4} cy={260.0} r={5.0} label="CUE" size={2.5} aria="Master cue" lit={v("master_cue", 0, 0) > 0.5}
+        onClick={() => set("master_cue", 0, v("master_cue", 0, 0) > 0.5 ? 0 : 1)} title="Master CUE A: monitor the master output in headphones A" />
       <SPush {...CUE_B} cx={338.2} cy={260.6} r={3.5} label={LED} size={2.6} aria="Master cue B" disabled title={NA("second headphone output (PHONES B)")} />
       {/* booth (interface outputs 5/6) + headphones B */}
       <K x={328.8} y={287.3} r={4.4} aria="Booth HI" title={`${BOOTH}. HI: ${dbFmt(v("booth_eq_hi", 0, 0))}`} value={bEqPos(v("booth_eq_hi", 0, 0))} min={0} max={1} def={0.5}
@@ -591,8 +601,10 @@ export function DjmV10Unit({ n, v, set, t, profile }: MixerProps) {
           aria-label="X-PAD" aria-valuetext={fxOn ? "touched" : "released"} style={{ cursor: "pointer", touchAction: "none" }}
           onPointerDown={(e) => { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* */ } xpad.current = { was: fxOn }; xPick(e.clientX); set("beat_fx_on", 0, 1); }}
           onPointerMove={(e) => { if (xpad.current) xPick(e.clientX); }}
-          onPointerUp={() => { if (xpad.current) set("beat_fx_on", 0, 0); xpad.current = null; }}
-          onPointerCancel={() => { if (xpad.current) set("beat_fx_on", 0, 0); xpad.current = null; }} />
+          onPointerUp={xRelease} onPointerCancel={xRelease}>
+          <title>{xRev ? "X-PAD (REVERB): touch = on, position = filter cut-off (left dark, right bright; modelled by the reverb tone), release = off"
+            : fx.id === 5 ? "X-PAD (SHIMMER): touch = on, release = off — the sparkle rate is not in the engine" : "X-PAD: touch = on at that value, slide to change, release = off"}</title>
+        </rect>
         {xCells.map(([l], k) => <Label key={l} x={352.6 + (k + 0.5) * (68.8 / xCells.length)} y={250.6} size={2.3} fill="#6f8ea3">{l}</Label>)}
         {xCells.map(([l], k) => k > 0 && <path key={`d${l}`} d={`M${352.6 + k * (68.8 / xCells.length)} 231v21.4`} stroke="#1f3040" strokeWidth={0.25} pointerEvents="none" />)}
         <Label x={387.0} y={242.4} size={3} weight={800} fill="#3f6178">X-PAD</Label>
@@ -628,7 +640,7 @@ export function DjmV10Unit({ n, v, set, t, profile }: MixerProps) {
           onClick={() => { const nb = bands ^ bit; if (nb) set("beat_fx_bands", 0, nb); }} />)}
       <Detent x={387.1} y={326.7} r={5.0} n={FX.length} value={fxIdx} names={FX.map((f) => f.name)} aria="Beat FX select"
         onPick={(i) => {
-          set("beat_fx_type", 0, FX[i].id); setPage("main");
+          set("beat_fx_type", 0, FX[i].id); setPage("main"); set("beat_fx_param", 0, -1);
           if (FX[i].kind !== fx.kind) set("beat_fx_time", 0, FX[i].kind === "beat" ? 1 / 2 : FX[i].kind === "level" ? 0.5 : 0);
         }} />
       <K x={387.1} y={358.0} r={6.6} aria={tapHeld ? "Beat FX time (BPM while TAP is held)" : "Beat FX time"} finish={{ pointer: "none" }} {...timeKnob} />

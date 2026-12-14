@@ -35,7 +35,7 @@ PHONES A jacks | terminals | art | n/a
 HEADPHONES B LINK CUE / MIX / LEVEL, CUE B keys | second headphone output | — | disabled (second headphone output)
 ## Channel strip (×6)
 Input selector | source select | — | disabled (each channel plays its deck)
-TRIM | input gain | trim | works (ch 1–4)
+TRIM | input gain | trim; bottom stop = off (−∞: the Booth sends trim −80 dB) | works (ch 1–4)
 COMP | compression; fully CCW = original | comp | works (ch 1–4)
 EQ HI/HI MID/LOW MID/LOW (−∞…+6 / −26…+6) | band level | eq_* via EqColumn (profile 4) | works (ch 1–4)
 Level meter | pre-fader level | telemetry deck peak | works
@@ -52,7 +52,7 @@ MASTER LEVEL | master volume | master_db | works
 CLIP | lights on overload | master_peak ≥ 0.999 | works
 Master meters L/R | master level | master_peak | works
 Master channel BEAT FX ASSIGN | beat FX on master | beat_fx_target bit 64 | works
-Master channel CUE A | master to headphones | — | disabled (app's cue bus carries channels only; MIX blends master) 
+Master channel CUE A | master to headphones | `master_cue` on/off, lit when on | implemented
 Master channel CUE B | master to PHONES B | — | disabled (second headphone output)
 ISOLATOR ON | on/off, lit when on | master_iso_on | works
 ISOLATOR HI/MID/LOW (−∞…+9 dB) | band level | master_iso_hi/mid/lo; centre 0 dB, CCW −∞, CW +6 dB (engine max; panel prints +9) | works (range capped at +6)
@@ -71,6 +71,6 @@ ON/OFF | toggles; blinks when on | beat_fx_on | works
 Touch display AUTO/TAP | touch switches mode; hold in TAP = BPM SETTING page (±0.1) | beat_fx_bpm | works
 Touch display QUANTIZE | red when on, QUANTIZE/NO GRID alternate when no grid, grey off | local; on = tempo from the master deck's grid (beat_fx_bpm 0); NO GRID when master deck has no valid grid | works (grid = master deck analysis, not PRO DJ LINK)
 Touch display effect name, beat/parameter highlight, BPM (blinks if not measurable), TIME ms | as manual | derived from beat_fx_* and master deck BPM | works
-X-PAD | touch = effect on at that position's value, slide changes it, release = off | beat_fx_on 1 while touched + beat_fx_time per cell (beat types: 1/16…16, PITCH: −50…+100%) | works (REVERB filter cut-off / SHIMMER sparkle X-PAD parameters have no engine equivalent: X-PAD only engages)
+X-PAD | touch = effect on at that position's value, slide changes it, release = off | beat_fx_on 1 while touched + beat_fx_time per cell (beat types: 1/16…16, PITCH: −50…+100%) | works; REVERB: pad position → `beat_fx_param` (engine reverb tone, left dark … right bright, as the filter cut-off; default on release and on type change) — implemented, an approximation; SHIMMER sparkle rate has no engine equivalent (X-PAD only engages)
 Fader curve key → FADER CURVE SETTING page | CH FADER CURVE (3 curves) [+ crossfader curve on the crossfader model] | fader_curve 1/2/0, xf_curve 1/2/0 | works
 UTILITY / MY SETTINGS key | device settings | — | disabled (unit utility menu)

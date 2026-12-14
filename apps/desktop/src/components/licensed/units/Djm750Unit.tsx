@@ -524,6 +524,8 @@ export function Djm750Unit({ n, v, set, t, profile }: MixerProps) {
   // effect name / effect channel shown on the display for a second after a change
   const [flash, setFlash] = useState<{ text: string; at: number } | null>(null);
   useEffect(() => { if (!flash) return; const h = window.setTimeout(() => setFlash(null), 1000); return () => window.clearTimeout(h); }, [flash]);
+  // no sub-parameter control on this unit: the engine's beat FX sub-parameter stays at the type defaults
+  useEffect(() => { if (v("beat_fx_param", 0, -1) !== -1) set("beat_fx_param", 0, -1); }, []);
   const timeMem = useRef<Record<number, number>>({});
   const pickType = (k: number) => {
     const [id, nm, , , u] = SEL[k];

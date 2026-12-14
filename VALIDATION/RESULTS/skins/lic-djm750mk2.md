@@ -10,7 +10,7 @@ USB legend / POWER legend | printed | — | static
 MIC LEVEL, MIC EQ HI / LOW (±12 dB) | microphone level / tone | — | disabled (microphone input)
 OFF / ON / TALK OVER + microphone indicator (lit ON, flashing TALK OVER) | microphone on, talk-over attenuation | — | disabled (microphone input)
 Input selectors (USB/computer, LINE, PHONO, RETURN AUX) | channel source | fixed at LINE | disabled (input selector — the channel plays its deck)
-TRIM (−∞ … +9) | input level | trim −24 … +9 dB, 0 dB at 12 o'clock (engine floor −24 dB) | works
+TRIM (−∞ … +9) | input level | trim −24 … +9 dB, 0 dB at 12 o'clock; bottom stop = off (−∞: the Booth sends trim −80 dB) | implemented
 EQ/ISO HI / MID / LOW (−26/−∞ … +6) | tone per channel; function set by EQ CURVE | eq_hi / eq_mid (profile 2) or eq_lomid (profile 1) / eq_lo of the active profile; fully left = kill | works
 Channel level indicator (12 … −24, 22 LEDs) | pre-fader level | two LEDs per printed label, top LED at −0.5 dBFS (t.decks[c].peak) | works
 COLOR (per channel) | applies the selected SOUND COLOR FX; centre = off; same effect on all channels | color −1 … +1; held (inactive) while SOUND COLOR FX is cancelled | works

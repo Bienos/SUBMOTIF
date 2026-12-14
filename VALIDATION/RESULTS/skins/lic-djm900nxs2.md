@@ -14,7 +14,7 @@ Mic BEAT FX indicator | lit when FX channel selector = MIC | never lit | disable
 Input selectors (USB A/B, DIGITAL, LINE, PHONO, RETURN AUX) | channel source | fixed | disabled (input selector — the channel plays its deck)
 Channel number / DECK x legends | printed | — | static
 CLIP (per channel) | blinks when too loud, fast blink when distorted | peak ≥ −1 dBFS slow blink, ≥ 0 dBFS fast blink (t.decks[c].peak) | works
-TRIM (−∞ … +9) | input level | trim −24 … +9 dB, 0 dB at 12 o'clock (engine floor −24 dB) | works
+TRIM (−∞ … +9) | input level | trim −24 … +9 dB, 0 dB at 12 o'clock; bottom stop = off (−∞: the Booth sends trim −80 dB) | implemented
 EQ/ISO HI/MID/LOW (−26 … +6; ISOLATOR kills) | tone per channel | eq_hi / eq_himid|eq_mid / eq_lo of the active profile; kill at −26 position | works
 Channel level meter (12 … −30) | pre-fader level | pill LEDs, top LED at −0.5 dBFS, printed spacing | works
 COLOR (per channel) | applies the selected SOUND COLOR FX, centre = off | color −1 … +1; inactive while SOUND COLOR FX is cancelled | works
@@ -28,7 +28,7 @@ Crossfader | A↔B | xf_pos | works
 MASTER LEVEL | master output | master_db | works
 Master CLIP / master meters (15 … −27) | output level | t.master_peak | works
 BALANCE | master L/R balance | — | disabled (engine has no balance control)
-Master CUE | master into headphones | — | disabled (no master-to-cue bus; cue_mix only blends cue and master, cannot be done honestly)
+Master CUE | master into headphones | `master_cue` on/off, lit when on | implemented
 Master BEAT FX indicator | lit when selector = MASTER | beat_fx_target = 64 | works
 BOOTH MONITOR (−∞ … 0) | booth output level | booth_db −60 … 0 dB; title "Booth output: interface outputs 5/6" | works
 EQ CURVE ISOLATOR / EQ | EQ/ISO knob function | eq_profile 1 / 2 | works
@@ -46,7 +46,7 @@ BEAT ◀ ▶ | beat fraction 1/16 … 16 (FILTER/FLANGER/PHASER to 64); REVERB 1
 TIME | ms per type (1–4000, 10–16000 TRANS, 10–32000 FILTER/FLANGER/PHASER), % for REVERB/PITCH; TAP held + TIME = BPM, + AUTO/TAP = 0.1 steps | ms on log scale → beats via BPM (≤16 beats); display shows ms for 1.5 s | works
 LEVEL/DEPTH | dry/wet or effect amount; left stop = original | beat_fx_depth | works
 ON/OFF | turns effect on, blinks while on; press again off | beat_fx_on, blink | works
-X-PAD | touch = on at touched beat, slide changes, release = off; ON/OFF while touching keeps it on; PITCH sets pitch | 8 printed zones → beat_fx_time (PITCH: −50…+100 %), engage/restore on release | works (REVERB pad cutoff not in engine: touch engages only)
+X-PAD | touch = on at touched beat, slide changes, release = off; ON/OFF while touching keeps it on; PITCH sets pitch | 8 printed zones → beat_fx_time (PITCH: −50…+100 %), engage/restore on release | works; REVERB: zones 1…8 → `beat_fx_param` 0…1 (engine reverb tone as the filter cut-off; default on release unless ON/OFF kept it, and on type change) — implemented, an approximation
 FX FREQUENCY LOW/MID/HI | lit = effect applied to that band | beat_fx_bands bits 1/2/4 (at least one stays on — engine minimum) | works
 AUTO/TAP | AUTO (measured BPM) / TAP (manual BPM) | beat_fx_bpm 0 (AUTO from master deck) / current BPM | works
 TAP | ≥2 taps in quarter notes set BPM (average), beat → 1/1 | beat_fx_bpm, beat_fx_time 1 | works

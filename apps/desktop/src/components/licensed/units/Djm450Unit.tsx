@@ -388,6 +388,7 @@ export function Djm450Unit({ n, v, set, t, profile }: MixerProps) {
     if (!SEL.some((e) => e[0] === v("beat_fx_type", 0, 0))) set("beat_fx_type", 0, 0);
     if (!CHS.some((c) => c[1] === v("beat_fx_target", 0, 64))) set("beat_fx_target", 0, 64);
     if (!FX_IDS.includes(v("color_fx", 0, 0))) set("color_fx", 0, 0);
+    if (v("beat_fx_param", 0, -1) !== -1) set("beat_fx_param", 0, -1);  // no sub-parameter control: type defaults
   }, []);
 
   // ---- SOUND COLOR FX: the selected key flashes; pressing the flashing key cancels (COLOR knobs inactive)

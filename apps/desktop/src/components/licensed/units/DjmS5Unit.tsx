@@ -351,6 +351,8 @@ const SLICE_BEATS = 8;
 const TRANSPORT_FN = ["pitch bend −", "pitch bend +", "pitch nudge − (SHIFT: reset)", "pitch nudge + (SHIFT: reset)", "key lock", "sync (SHIFT: off)", "temp cue (SHIFT: previous track)", "play/pause (SHIFT: stutter)"];
 type Notify = (m: string, k?: any) => void;
 
+type SLoop = { id: string; a: number; b: number };
+
 /** One deck's Performance Pad section (4 pads × PAD 5-8 bank) driven through the transport API. */
 function useDeck(c: number, d: DeckView | undefined, live: boolean, shift: boolean, unshift: () => void, notify: Notify, set: S) {
   const [detail, setDetail] = useState<TrackDetail | null>(null);
@@ -369,10 +371,10 @@ function useDeck(c: number, d: DeckView | undefined, live: boolean, shift: boole
   const lastHot = useRef<number | null>(null);
   const autoBeats = 4;
   const skey = `s5.savedloops.${d?.asset_id ?? ""}`;
-  const [saved, setSaved] = useState<([number, number] | null)[]>(Array(8).fill(null));
-  useEffect(() => { try { const j = JSON.parse(localStorage.getItem(skey) ?? "null"); setSaved(Array.isArray(j) && j.length === 8 ? j : Array(8).fill(null)); } catch { setSaved(Array(8).fill(null)); } }, [skey]);
+  // pad → library cue id of its saved loop (the loop itself is a memory loop in the library, so it stays with the track)
+  const [slotIds, setSlotIds] = useState<(string | null)[]>(Array(8).fill(null));
+  useEffect(() => { try { const j = JSON.parse(localStorage.getItem(skey) ?? "null"); setSlotIds(Array.isArray(j) && j.length === 8 ? j.map((x) => (typeof x === "string" ? x : null)) : Array(8).fill(null)); } catch { setSlotIds(Array(8).fill(null)); } }, [skey]);
   useEffect(() => { lastHot.current = null; }, [d?.asset_id]);
-  const store = (nx: ([number, number] | null)[]) => { setSaved(nx); if (d?.asset_id) localStorage.setItem(skey, JSON.stringify(nx)); };
   const has = live && !!d?.has_track;
   const sr = detail?.sample_rate ?? (d && d.position_s > 0 ? d.position_frames / d.position_s : 44100);
   const g = detail?.grid;
@@ -384,7 +386,24 @@ function useDeck(c: number, d: DeckView | undefined, live: boolean, shift: boole
   const hot: (CueInfo | undefined)[] = Array.from({ length: 8 }, (_, i) => cues.find((q) => q.hotcue_slot === i));
   const loopA = (d?.loop_start_s ?? 0) * sr, loopB = (d?.loop_end_s ?? 0) * sr;
   const loopOn = !!d?.loop_active;
-  const near = (s: [number, number]) => loopOn && Math.abs(s[0] - loopA) < sr * 0.02 && Math.abs(s[1] - loopB) < sr * 0.02;
+  // Saved loops = the track's memory loops in the library. Each pad keeps its loop; loops without a pad (e.g. stored on
+  // another unit) fill the free pads in track order.
+  const memLoops = cues.filter((q) => q.role === "memory" && q.loop_end_frame != null);
+  const saved: (SLoop | null)[] = slotIds.map((id) => { const q = id ? memLoops.find((x) => x.id === id) : undefined; return q ? { id: q.id, a: q.frame, b: q.loop_end_frame! } : null; });
+  for (const q of memLoops.filter((x) => !slotIds.includes(x.id))) { const k = saved.indexOf(null); if (k < 0) break; saved[k] = { id: q.id, a: q.frame, b: q.loop_end_frame! }; }
+  /** Store loop a…b (source frames) on pad k: a memory loop in the library; a changed loop replaces the pad's old one. */
+  const storeSlot = async (k: number, a: number, b: number) => {
+    const id = d?.asset_id;
+    if (!id) return;
+    const old = saved[k];
+    try {
+      const q = await api.addMemoryCue(id, a, b);
+      if (old && old.id !== q.id && !saved.some((x, j) => j !== k && x?.id === old.id)) await api.deleteCue(old.id);
+      const nx = saved.map((x) => x?.id ?? null); nx[k] = q.id;
+      setSlotIds(nx); localStorage.setItem(skey, JSON.stringify(nx)); reload();
+    } catch (e) { notify(errText(e), "err"); }
+  };
+  const near = (s: SLoop) => loopOn && Math.abs(s.a - loopA) < sr * 0.02 && Math.abs(s.b - loopB) < sr * 0.02;
   const play = (): TransportCmd => ({ action: "play", quantize: false });
 
   const changeMode = (m: Mode) => {
@@ -400,7 +419,13 @@ function useDeck(c: number, d: DeckView | undefined, live: boolean, shift: boole
     if (sh) changeMode(mode === SONCE[p] ? STWICE[p] : SONCE[p]);
     else changeMode(mode === ONCE[p] ? TWICE[p] : mode === TWICE[p] ? ONCE[p] : ONCE[p]);
   };
-  const callHot = (q: CueInfo) => { lastHot.current = q.frame; run({ action: "seek", frame: q.frame }, ...(d?.playing ? [] : [play()])); };
+  /** Call hot cue q from pad i. Playing: slip jump (with SLIP on, release returns to where the track would have been;
+   *  without SLIP a plain jump). Paused: jump and play. A hot cue that carries a loop end (hot loop) starts that loop. */
+  const callHot = (q: CueInfo, i: number) => {
+    lastHot.current = q.frame; if (q.loop_end_frame != null) run({ action: "loop_set", start: q.frame, end: q.loop_end_frame }, { action: "seek", frame: q.frame }, ...(d?.playing ? [] : [play()]));
+    else if (d?.playing) { setActive(i); run({ action: "slip_jump", frame: q.frame, hold: true }); }
+    else run({ action: "seek", frame: q.frame }, play());
+  };
   const setHot = async (i: number) => { if (!d?.asset_id) return; const fr = snap(pos); try { await api.setHotcue(d.asset_id, i, fr); lastHot.current = fr; reload(); } catch (e) { notify(errText(e), "err"); } };
   const padDown = async (p: number) => {
     if (!has) return;
@@ -408,7 +433,7 @@ function useDeck(c: number, d: DeckView | undefined, live: boolean, shift: boole
     switch (mode) {
       case "hotcue":
         if (shift && q) { unshift(); try { await api.deleteCue(q.id); reload(); } catch (e) { notify(errText(e), "err"); } }
-        else if (q) callHot(q); else setHot(i);
+        else if (q) callHot(q, i); else setHot(i);
         return;
       case "gatecue":
         if (!q) { setHot(i); return; }
@@ -433,9 +458,9 @@ function useDeck(c: number, d: DeckView | undefined, live: boolean, shift: boole
       }
       case "savedloop": {
         const s = saved[i];
-        if (shift && s) { unshift(); run({ action: "loop_set", start: s[0], end: s[1] }, { action: "seek", frame: s[0] }); }
-        else if (s) run(near(s) ? { action: "loop_exit" } : { action: "loop_set", start: s[0], end: s[1] });
-        else if (loopOn) { const nx = [...saved]; nx[i] = [loopA, loopB]; store(nx); }
+        if (shift && s) { unshift(); run({ action: "loop_set", start: s.a, end: s.b }, { action: "seek", frame: s.a }); }
+        else if (s) run(near(s) ? { action: "loop_exit" } : { action: "loop_set", start: s.a, end: s.b });
+        else if (loopOn) storeSlot(i, loopA, loopB);
         else notify("Saved Loop: start a loop first, then press a pad to save it", "info");
         return;
       }
@@ -477,6 +502,7 @@ function useDeck(c: number, d: DeckView | undefined, live: boolean, shift: boole
     const post: TransportCmd[] = ownSlip.current ? [{ action: "slip", on: false }] : [];
     if (mode === "roll") run({ action: "loop_exit" }, ...post);
     else if (mode === "slicer") run({ action: "loop_exit" }, ...post, ...(sliceStart != null && fpb ? [{ action: "loop_set", start: sliceStart, end: sliceStart + SLICE_BEATS * fpb } as TransportCmd] : []));
+    else if (mode === "hotcue") run({ action: "slip_jump", frame: 0, hold: false });
     else if (mode === "gatecue") { if (!gateHold.current) run({ action: "pause" }); }
     else if (mode === "transport") { if (i < 2) run({ action: "nudge", amount: 0 }); if (i === 6 && !cueSampler.current) run({ action: "cue_up" }); }
   };

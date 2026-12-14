@@ -396,6 +396,12 @@ const FXT: Record<string, FxDef> = {
 const FX_NAMES = Object.keys(FXT);
 const SLOT_DEFAULT = ["ECHO", "BACK SPIN", "FLANGER", "REVERB", "VINYL BRAKE", "PHASER"];
 const SLOT_KEY = "s11.beatfx_slots";
+const SUB_KEY = "s11.beatfx_sub";
+/** Beat FX sub parameter (1–9, FX SETTING screen) as the manual lists it per effect. Only TRANS's (duty) is in the engine
+ *  (beat_fx_param = gate duty 0.1…0.9); the others are shown greyed with the reason. */
+const SUB_NAME: Record<string, string> = { ECHO: "HPF cut-off", DELAY: "swing", SPIRAL: "speed", HELIX: "speed", REVERB: "HPF cut-off", "VINYL BRAKE": "brake speed",
+  FLANGER: "flanger depth", PHASER: "phaser depth", TRANS: "duty", ROLL: "mute amount" };
+const SUB_OK = new Set(["TRANS"]);
 const fxValues = (name: string | null) => { const d = name ? FXT[name] : null; return !d ? BEATS : d.pct ? REV_PCT : BEATS.filter((b) => b >= d.min - 1e-9 && b <= d.max + 1e-9); };
 const fxTime = (name: string | null, val: number) => (name && FXT[name]?.pct ? val / 100 : val);
 
@@ -423,6 +429,8 @@ const TRANSPORT_FN = ["pitch bend −", "pitch bend +", "pitch nudge − (SHIFT:
 type Trig = "CROSSFADER" | "CH FADER" | "HOT CUE" | "GATE CUE" | "LOAD";
 type Notify = (m: string, k?: any) => void;
 
+type SLoop = { id: string; a: number; b: number };
+
 /** One deck's performance section (pads, pad modes, PARAMETER, loop keys) driven through the transport API. */
 function useDeck(c: number, d: DeckView | undefined, live: boolean, shift: boolean, unshift: () => void, notify: Notify, echo: (w: Trig, c: number) => void, set: S) {
   const [detail, setDetail] = useState<TrackDetail | null>(null);
@@ -442,9 +450,9 @@ function useDeck(c: number, d: DeckView | undefined, live: boolean, shift: boole
   const [pp, setPp] = useState({ range: 1, off: 0, cue: -1 });
   const [slice, setSlice] = useState<{ dom: number; q: number; start: number | null }>({ dom: 2, q: 3, start: null });
   const skey = `s11.savedloops.${d?.asset_id ?? ""}`;
-  const [saved, setSaved] = useState<([number, number] | null)[]>(Array(8).fill(null));
-  useEffect(() => { try { const j = JSON.parse(localStorage.getItem(skey) ?? "null"); setSaved(Array.isArray(j) && j.length === 8 ? j : Array(8).fill(null)); } catch { setSaved(Array(8).fill(null)); } }, [skey]);
-  const store = (nx: ([number, number] | null)[]) => { setSaved(nx); if (d?.asset_id) localStorage.setItem(skey, JSON.stringify(nx)); };
+  // pad → library cue id of its saved loop (the loop itself is a memory loop in the library, so it stays with the track)
+  const [slotIds, setSlotIds] = useState<(string | null)[]>(Array(8).fill(null));
+  useEffect(() => { try { const j = JSON.parse(localStorage.getItem(skey) ?? "null"); setSlotIds(Array.isArray(j) && j.length === 8 ? j.map((x) => (typeof x === "string" ? x : null)) : Array(8).fill(null)); } catch { setSlotIds(Array(8).fill(null)); } }, [skey]);
   const has = live && !!d?.has_track;
   const sr = detail?.sample_rate ?? (d && d.position_s > 0 ? d.position_frames / d.position_s : 44100);
   const g = detail?.grid;
@@ -456,7 +464,24 @@ function useDeck(c: number, d: DeckView | undefined, live: boolean, shift: boole
   const hot: (CueInfo | undefined)[] = Array.from({ length: 8 }, (_, i) => cues.find((q) => q.hotcue_slot === i));
   const loopA = (d?.loop_start_s ?? 0) * sr, loopB = (d?.loop_end_s ?? 0) * sr;
   const loopOn = !!d?.loop_active;
-  const near = (s: [number, number]) => loopOn && Math.abs(s[0] - loopA) < sr * 0.02 && Math.abs(s[1] - loopB) < sr * 0.02;
+  // Saved loops = the track's memory loops in the library. Each pad keeps its loop; loops without a pad (e.g. stored on
+  // another unit) fill the free pads in track order.
+  const memLoops = cues.filter((q) => q.role === "memory" && q.loop_end_frame != null);
+  const saved: (SLoop | null)[] = slotIds.map((id) => { const q = id ? memLoops.find((x) => x.id === id) : undefined; return q ? { id: q.id, a: q.frame, b: q.loop_end_frame! } : null; });
+  for (const q of memLoops.filter((x) => !slotIds.includes(x.id))) { const k = saved.indexOf(null); if (k < 0) break; saved[k] = { id: q.id, a: q.frame, b: q.loop_end_frame! }; }
+  /** Store loop a…b (source frames) on pad k: a memory loop in the library; a changed loop replaces the pad's old one. */
+  const storeSlot = async (k: number, a: number, b: number) => {
+    const id = d?.asset_id;
+    if (!id) return;
+    const old = saved[k];
+    try {
+      const q = await api.addMemoryCue(id, a, b);
+      if (old && old.id !== q.id && !saved.some((x, j) => j !== k && x?.id === old.id)) await api.deleteCue(old.id);
+      const nx = saved.map((x) => x?.id ?? null); nx[k] = q.id;
+      setSlotIds(nx); localStorage.setItem(skey, JSON.stringify(nx)); reload();
+    } catch (e) { notify(errText(e), "err"); }
+  };
+  const near = (s: SLoop) => loopOn && Math.abs(s.a - loopA) < sr * 0.02 && Math.abs(s.b - loopB) < sr * 0.02;
   const slotOfLoop = saved.findIndex((s) => !!s && near(s));
   const modeOf = (i: number): Mode => (bottom && i >= 4 ? bottom : top);
   const mainMode = top;
@@ -467,14 +492,14 @@ function useDeck(c: number, d: DeckView | undefined, live: boolean, shift: boole
     const len = (loopB - loopA) * k;
     if (len < sr * 0.004 || loopA + len > (d?.duration_s ?? 0) * sr) return true;
     run({ action: "loop_set", start: loopA, end: loopA + len });
-    if (slotOfLoop >= 0) { const nx = [...saved]; nx[slotOfLoop] = [loopA, loopA + len]; store(nx); }
+    if (slotOfLoop >= 0) storeSlot(slotOfLoop, loopA, loopA + len);
     return true;
   };
   const moveLoop = (dir: number) => {
     if (!loopOn || !fpb) return;
     const beats = (loopB - loopA) / fpb;
     run({ action: "beat_jump", beats: dir * beats });
-    if (slotOfLoop >= 0) { const nx = [...saved]; const dl = dir * (loopB - loopA); nx[slotOfLoop] = [loopA + dl, loopB + dl]; store(nx); }
+    if (slotOfLoop >= 0) { const dl = dir * (loopB - loopA); if (loopA + dl >= 0) storeSlot(slotOfLoop, loopA + dl, loopB + dl); }
   };
   const setDomain = (dom: number) => {
     if (!fpb || !has) { setSlice((s) => ({ ...s, dom, start: null })); return; }
@@ -512,7 +537,13 @@ function useDeck(c: number, d: DeckView | undefined, live: boolean, shift: boole
     savedloop: "Loop length ½ / ×2", cueloop: "Loop length ½ / ×2", pitchplay: `Pitch range ${PP_NAMES[pp.range]} (SHIFT: ±1 semitone, offset ${pp.off})`,
     slicer: `Quantize ${beatTxt(SLICE_Q[slice.q])} (SHIFT: domain ${SLICE_DOM[slice.dom]} beats)` } as Partial<Record<Mode, string>>)[mainMode] ?? "No PARAMETER function in this pad mode";
 
-  const callHot = (q: CueInfo) => { run({ action: "seek", frame: q.frame }, ...(d?.playing ? [] : [play()])); echo("HOT CUE", c); };
+  /** Call hot cue q from pad i. Playing: slip jump (with SLIP on, release returns to where the track would have been;
+   *  without SLIP a plain jump). Paused: jump and play. A hot cue that carries a loop end (hot loop) starts that loop. */
+  const callHot = (q: CueInfo, i: number) => {
+    if (q.loop_end_frame != null) run({ action: "loop_set", start: q.frame, end: q.loop_end_frame }, { action: "seek", frame: q.frame }, ...(d?.playing ? [] : [play()]));
+    else if (d?.playing) { setActive(i); run({ action: "slip_jump", frame: q.frame, hold: true }); }
+    else run({ action: "seek", frame: q.frame }, play()); echo("HOT CUE", c);
+  };
   const setHot = async (i: number) => { if (!d?.asset_id) return; try { await api.setHotcue(d.asset_id, i, snap(pos)); reload(); } catch (e) { notify(errText(e), "err"); } };
   const padDown = async (i: number) => {
     if (!has) return;
@@ -520,7 +551,7 @@ function useDeck(c: number, d: DeckView | undefined, live: boolean, shift: boole
     switch (m) {
       case "hotcue":
         if (shift && q) { unshift(); try { await api.deleteCue(q.id); reload(); } catch (e) { notify(errText(e), "err"); } }
-        else if (q) callHot(q); else setHot(i);
+        else if (q) callHot(q, i); else setHot(i);
         return;
       case "gatecue":
         if (q) { setActive(i); run({ action: "seek", frame: q.frame }, play()); } else setHot(i);
@@ -543,9 +574,9 @@ function useDeck(c: number, d: DeckView | undefined, live: boolean, shift: boole
       }
       case "savedloop": {
         const s = saved[i];
-        if (shift && s) { unshift(); run({ action: "loop_set", start: s[0], end: s[1] }, { action: "seek", frame: s[0] }); }
-        else if (s) run(near(s) ? { action: "loop_exit" } : { action: "loop_set", start: s[0], end: s[1] });
-        else if (loopOn) { const nx = [...saved]; nx[i] = [loopA, loopB]; store(nx); }
+        if (shift && s) { unshift(); run({ action: "loop_set", start: s.a, end: s.b }, { action: "seek", frame: s.a }); }
+        else if (s) run(near(s) ? { action: "loop_exit" } : { action: "loop_set", start: s.a, end: s.b });
+        else if (loopOn) storeSlot(i, loopA, loopB);
         else notify("Saved Loop: start a loop first, then press a pad to save it", "info");
         return;
       }
@@ -588,6 +619,7 @@ function useDeck(c: number, d: DeckView | undefined, live: boolean, shift: boole
     const post: TransportCmd[] = ownSlip.current ? [{ action: "slip", on: false }] : [];
     if (m === "roll") run({ action: "loop_exit" }, ...post);
     else if (m === "slicer") run({ action: "loop_exit" }, ...post, ...(slice.start != null && fpb ? [{ action: "loop_set", start: slice.start, end: slice.start + SLICE_DOM[slice.dom] * fpb } as TransportCmd] : []));
+    else if (m === "hotcue") run({ action: "slip_jump", frame: 0, hold: false });
     else if (m === "gatecue") { run({ action: "pause" }); echo("GATE CUE", c); }
     else if (m === "transport") { if (i < 2) run({ action: "nudge", amount: 0 }); if (i === 6 && !cueSampler.current) run({ action: "cue_up" }); }
   };
@@ -735,6 +767,9 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
   // ---- beat FX ----
   const [slots, setSlots] = useState<string[]>(() => { try { const j = JSON.parse(localStorage.getItem(SLOT_KEY) ?? "null"); return Array.isArray(j) && j.length === 6 ? j : SLOT_DEFAULT; } catch { return SLOT_DEFAULT; } });
   const saveSlots = (s: string[]) => { setSlots(s); localStorage.setItem(SLOT_KEY, JSON.stringify(s)); };
+  const [subs, setSubs] = useState<Record<string, number>>(() => { try { const j = JSON.parse(localStorage.getItem(SUB_KEY) ?? "{}"); return j && typeof j === "object" ? j : {}; } catch { return {}; } });
+  const subOf = (nm: string | null) => (nm ? subs[nm] ?? 5 : 5);
+  const setSub = (nm: string, k: number) => { const nx = { ...subs, [nm]: clampN(Math.round(k), 1, 9) }; setSubs(nx); localStorage.setItem(SUB_KEY, JSON.stringify(nx)); };
   const [fxSel, setFxSel] = useState<number | null>(() => { const ty = v("beat_fx_type", 0, -1); const k = slots.findIndex((s) => FXT[s]?.id === ty); return k >= 0 ? k : null; });
   const fxName = fxSel != null && FXT[slots[fxSel]] ? slots[fxSel] : null;
   const vals = fxValues(fxName);
@@ -750,11 +785,12 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
   const touchBits = touch ? touchCh.reduce((b, on, c) => (on && live(c) ? b | (1 << c) : b), 0) : 0;
   const tVals = touch ? vals[clampN(Math.floor(touch.x * vals.length), 0, vals.length - 1)] : beatVal;
   const chBits = Array.from({ length: Math.min(n, 2) }, (_, c) => 1 << c).reduce((a, b) => a | b, 0);
+  const fxParam = fxName && SUB_OK.has(fxName) ? (subOf(fxName) - 1) / 8 : -1;
   const want: Record<string, number> = fxName && (padBits || touchBits)
-    ? { beat_fx_type: FXT[fxName].id, beat_fx_time: fxTime(fxName, touch ? tVals : beatVal), beat_fx_depth: touch ? touch.y : depthKnob, beat_fx_target: padBits | touchBits, beat_fx_on: 1 }
-    : seOn && seFire ? { beat_fx_type: 1, beat_fx_time: se.beats, beat_fx_depth: se.level, beat_fx_target: seFire.bits, beat_fx_on: 1 }
-      : seOn ? { beat_fx_type: 1, beat_fx_time: se.beats, beat_fx_depth: se.level, beat_fx_target: chBits || 1, beat_fx_on: 0 }
-        : { ...(fxName ? { beat_fx_type: FXT[fxName].id, beat_fx_time: fxTime(fxName, beatVal) } : {}), beat_fx_depth: depthKnob, beat_fx_on: 0 };
+    ? { beat_fx_type: FXT[fxName].id, beat_fx_time: fxTime(fxName, touch ? tVals : beatVal), beat_fx_depth: touch ? touch.y : depthKnob, beat_fx_param: fxParam, beat_fx_target: padBits | touchBits, beat_fx_on: 1 }
+    : seOn && seFire ? { beat_fx_type: 1, beat_fx_time: se.beats, beat_fx_depth: se.level, beat_fx_param: -1, beat_fx_target: seFire.bits, beat_fx_on: 1 }
+      : seOn ? { beat_fx_type: 1, beat_fx_time: se.beats, beat_fx_depth: se.level, beat_fx_param: -1, beat_fx_target: chBits || 1, beat_fx_on: 0 }
+        : { ...(fxName ? { beat_fx_type: FXT[fxName].id, beat_fx_time: fxTime(fxName, beatVal) } : {}), beat_fx_depth: depthKnob, beat_fx_param: fxParam, beat_fx_on: 0 };
   const wantKey = JSON.stringify(want);
   useEffect(() => { for (const [id, x] of Object.entries(want)) if (Math.abs(v(id, 0, -999) - x) > 1e-6) set(id, 0, x); }, [wantKey]);
   const selectFx = (k: number) => { if (fxSel === k) setFxSel(null); else setFxSel(k); };
@@ -979,6 +1015,14 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
           </select>
         ))}
       </div>
+      {(() => {
+        const ok = !!fxName && SUB_OK.has(fxName), k = subOf(fxName);
+        return <label style={{ display: "flex", gap: 1, alignItems: "center", color: ok ? undefined : "#6a7078" }}
+          title={!fxName ? "Select a BEAT FX to set its sub parameter" : ok ? `${fxName} sub parameter: ${SUB_NAME[fxName]} ${k} (1–9)` : NA(`${fxName} sub parameter (${SUB_NAME[fxName] ?? "—"}) — the beat FX engine has no such parameter`)}>
+          {`SUB ${fxName ? `${fxName} ${SUB_NAME[fxName] ?? ""}` : "—"}`.toUpperCase()}
+          <input type="range" aria-label="Beat FX sub parameter" min={1} max={9} step={1} value={k} disabled={!ok} onChange={(e) => fxName && setSub(fxName, Number(e.target.value))} style={{ flex: 1, height: 3 }} />
+          <span>{ok ? k : "–"}</span></label>;
+      })()}
       <b style={{ fontSize: 2.8 }}>SMOOTH ECHO</b>
       <div style={{ display: "flex", gap: 0.6 }}>
         <select aria-label="Smooth Echo trigger" value={se.trig} style={sel2} onChange={(e) => setSe((s) => ({ ...s, trig: e.target.value as Trig }))}>
