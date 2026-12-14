@@ -129,3 +129,8 @@ Licensed build rebuilt. `e2e/licensed_controls.py --nosweep`: 344/349 pass, 0 fa
 `e2e/licensed_newfeatures.py`: 10/10 — the seven ADR-065 checks plus PRIME GO+ channel 1 Wash Out sets only
 `color_fx_ch:0` = 6 (channel 2 stays 0), XONE:96 booth MID moves `booth_eq_mid` (0 → 3.2 dB), DJM-900NXS2 master balance
 moves `master_balance`; no JS errors. Full per-control sweep not re-run.
+
+## 14 Dec 2026 (night) — after ADR-067 (two beat FX units, six more beat FX, HELIX/HELIX OUT/FILL OUT, library active loops)
+
+Licensed build rebuilt. `e2e/licensed_controls.py --nosweep`: 344/349 pass, 0 fail, 5 not applicable.
+`e2e/licensed_newfeatures.py`: 10/10. Full per-control sweep not re-run.

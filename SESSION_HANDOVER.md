@@ -16,9 +16,12 @@ no Windows host (Wine broken here).
   library has no flag field), SYNC ×½/×2, per-channel colour types, colour PITCH/WIDE FILTER, beat FX 17–25, the
   DJM-S/REV7 sub-parameters, reverb freeze, flanger polarity, limiter, attenuators, booth MID, send cue, submix
   meter, ×4 rates; units bound. Real app: targeted 344/349 (0 fail), new-feature checks 10/10.
-- Not verified: behaviour against physical units; listening; hardware MIDI. Still missing: HELIX speed, TIMEWARP,
-  ENIGMA JET/STRETCH, REV7 FILL OUT sound variations, HELIX OUT fade time, X1850 Bit Crush/RevRoll/BeatBreak, stacked
-  beat FX (one unit), active-loop flag in the library schema.
+- ADR-067: two beat FX units (target 0/1 on every beat FX control), TIMEWARP, ENIGMA JET, STRETCH, BIT CRUSH,
+  REV ROLL, BEAT BREAK, HELIX speed, HELIX OUT/FILL OUT per the REV7 manual, active-loop flag in the library
+  (migration 5). Real app: 344/349 (0 fail), new-feature checks 10/10.
+- Not verified: behaviour against physical units; listening; hardware MIDI. Still missing: X1850 Scratch and PUMPER,
+  ONE-SHOT SPIN/BRAKE, KILL, FADER PITCH, FADER SYNTH scale, HP/LP FILTER fine fluctuation, MOBIUS falling, more than
+  two effects at once (SEVENTY Multi FX, Serato multi mode), factory BEATBREAK patterns (not published).
 
 ## State
 Phases 00–09 done earlier (qualified local Linux beta, ADR-044…050). Phase 10 (owner instruction of
