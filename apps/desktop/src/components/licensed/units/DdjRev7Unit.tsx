@@ -232,10 +232,10 @@ const BG = DEFS + `<rect x="0" y="0" width="${W}" height="${HT}" rx="4" fill="#0
 // ---------------------------------------------------------------------------------------------------------------
 // Beat FX catalogue (operating instructions, "Beat FX types and settings") mapped to the engine's beat FX.
 // t: engine type; "duck": rendered with the deck transport (pitch-falling roll); null: n/a.
-type FxDef = { t: number | "duck" | null; min: number; max: number; pct?: boolean; lv?: number[]; why?: string };
+type FxDef = { t: number | "duck" | null; min: number; max: number; pct?: boolean; lv?: number[]; fill?: boolean; why?: string };
 const FXC: Record<string, FxDef> = {
   ECHO: { t: 1, min: 1 / 32, max: 16 }, "TIME SWEEP ECHO": { t: 17, min: 1 / 32, max: 16 }, "DUCKING ECHO": { t: 18, min: 1 / 32, max: 16 },
-  "ECHO OUT": { t: 19, min: 1 / 32, max: 16 }, "FILL OUT": { t: 20, min: 1, max: 1 },
+  "ECHO OUT": { t: 19, min: 1 / 32, max: 16 }, "FILL OUT": { t: 20, min: 1, max: 1, fill: true },
   SPIRAL: { t: 3, min: 1 / 16, max: 16 }, HELIX: { t: 15, min: 1 / 16, max: 16 }, "HELIX OUT": { t: 21, min: 1 / 16, max: 2 },
   DELAY: { t: 0, min: 1 / 32, max: 4 }, REVERB: { t: 4, min: 0, max: 0, pct: true }, SPIN: { t: 25, min: 1 / 16, max: 64 },
   BRAKE: { t: 14, min: 1 / 16, max: 64 }, "DUCK DOWN": { t: "duck", min: 1 / 16, max: 2 }, FLANGER: { t: 6, min: 1 / 16, max: 64 }, PHASER: { t: 7, min: 1 / 16, max: 64 },
@@ -244,8 +244,10 @@ const FXC: Record<string, FxDef> = {
 };
 // Sub parameter (SHIFT + ◀/▶; manual "Beat FX types and settings") per effect → engine beat FX sub-parameter control.
 // 1–9 maps to 0…1 ((n − 1)/8); TRANS Duty n → n/10; FILL OUT = output beats 1/2/4 (→ `beat_fx_time`); DUCK DOWN =
-// fade-out time (transport-rendered here). Untouched (`undefined`) sends the engine default. `na`: not in the engine.
-type SubDef = { lab: string; id: string; def: number; f: (n: number) => number; steps?: number[]; na?: string };
+// fade-out time (transport-rendered here); HELIX OUT fade-out time 1 (short) … 9 (long) → `beat_fx_param` (1 = no fade)
+// and is always sent (the unit's default 5 differs from the engine's no-fade default). Untouched (`undefined`) sends
+// the engine default. `na`: not in the engine.
+type SubDef = { lab: string; id: string; def: number; f: (n: number) => number; steps?: number[]; always?: boolean; na?: string };
 const lin = (n: number) => (n - 1) / 8;
 const HPF_S: SubDef = { lab: "HPF", id: "beat_fx_hpf", def: 1, f: lin };
 const SPEED_S: SubDef = { lab: "SPEED", id: "beat_fx_rate", def: 5, f: lin };
@@ -255,7 +257,7 @@ const SUBP: Record<string, SubDef> = {
   "FILL OUT": { lab: "BEATS", id: "beat_fx_time", def: 1, f: (n) => n, steps: [1, 2, 4] },
   DELAY: { lab: "SWING", id: "beat_fx_swing", def: 1, f: lin },
   SPIRAL: SPEED_S, HELIX: SPEED_S, SPIN: SPEED_S, BRAKE: SPEED_S,
-  "HELIX OUT": { lab: "FADE", id: "", def: 5, f: lin, na: "HELIX OUT fade-out time (the engine's HELIX OUT repeats without a fade-out time)" },
+  "HELIX OUT": { lab: "FADE", id: "beat_fx_param", def: 5, f: (n) => 0.94 * lin(n), always: true },
   "DUCK DOWN": { lab: "FADE", id: "", def: 4, f: (n) => 2 * n },
   FLANGER: { lab: "DEPTH", id: "beat_fx_mod_depth", def: 5, f: lin }, PHASER: { lab: "DEPTH", id: "beat_fx_mod_depth", def: 5, f: lin },
   "HP FILTER": { lab: "FINE", id: "", def: 5, f: lin, na: "HP FILTER fine fluctuation cycle (the engine's cycling filter has one cycle)" },
@@ -265,13 +267,16 @@ const SUBP: Record<string, SubDef> = {
   "FADER SYNTH": { lab: "SCALE", id: "", def: 1, f: lin, na: "FADER SYNTH scale (AUTO SCALE, MAJOR, MINOR…; the engine's synth voice is unquantised)" },
 };
 /** Engine defaults of every sub-parameter control (sent for effects that do not use it). */
-const SUB_DEF: Record<string, number> = { beat_fx_hpf: 0, beat_fx_swing: 0, beat_fx_rate: -1, beat_fx_mod_depth: -1, beat_fx_mute: -1, beat_fx_param: -1 };
+const SUB_DEF: Record<string, number> = { beat_fx_hpf: 0, beat_fx_swing: 0, beat_fx_rate: -1, beat_fx_mod_depth: -1, beat_fx_mute: -1, beat_fx_param: -1, beat_fx_shape: -1 };
 const FX_NAMES = Object.keys(FXC);
 const PRINT = ["ECHO", "SPIN", "FLANGER", "REVERB", "BRAKE", "DUCK DOWN"];
 const SHORT: Record<string, string> = { "DUCK DOWN": "DUCK\nDOWN", "TIME SWEEP ECHO": "T.SWEEP", "DUCKING ECHO": "DUCKING", "HELIX OUT": "HELIX\nOUT", "HP FILTER": "HPF", "LP FILTER": "LPF", "FADER SYNTH": "SYNTH", "ECHO OUT": "ECHO\nOUT", "FILL OUT": "FILL\nOUT" };
 const BEATS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16, 32, 64];
 const REV_PCT = [1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
-const fxVals = (name: string | null) => { const d = name ? FXC[name] : null; return !d ? BEATS : d.lv ?? (d.pct ? REV_PCT : BEATS.filter((b) => b >= d.min - 1e-9 && b <= d.max + 1e-9)); };
+// FILL OUT ◀/▶ = fill sound 1…7, R (8 = random) → `beat_fx_shape` (n − 1)/8.
+const FILLS = [1, 2, 3, 4, 5, 6, 7, 8];
+const fillTxt = (n: number) => (n >= 8 ? "R" : String(n));
+const fxVals = (name: string | null) => { const d = name ? FXC[name] : null; return !d ? BEATS : d.fill ? FILLS : d.lv ?? (d.pct ? REV_PCT : BEATS.filter((b) => b >= d.min - 1e-9 && b <= d.max + 1e-9)); };
 const FX_TRIG = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 3, 1 / 2, 3 / 4, 1];
 // FILTER knob effect types (Setting Utility FX BANK tab) → engine colour FX.
 const FILTER_TYPES: [string, number][] = [["FILTER", 0], ["DUB ECHO", 5], ["NOISE", 2], ["PITCH", 7], ["WIDE FILTER", 8]];
@@ -603,9 +608,9 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
   const fxName = fxSel != null && FXC[cfg.slots[fxSel]] ? cfg.slots[fxSel] : null;
   const fxDef = fxName ? FXC[fxName] : null;
   const vals = fxVals(fxName);
-  const bi = clampN(fxBeat[fxName ?? ""] ?? (fxDef?.pct ? 5 : Math.max(0, vals.indexOf(fxDef?.lv ? 0 : 1 / 2))), 0, vals.length - 1);
+  const bi = clampN(fxBeat[fxName ?? ""] ?? (fxDef?.pct ? 5 : Math.max(0, vals.indexOf(fxDef?.lv ? 0 : fxDef?.fill ? 1 : 1 / 2))), 0, vals.length - 1);
   const beatVal = vals[bi];
-  const fxTime = (val: number) => (fxDef?.pct ? val / 100 : fxDef?.lv ? 1 : val);
+  const fxTime = (val: number) => (fxDef?.pct ? val / 100 : fxDef?.lv || fxDef?.fill ? 1 : val);
   const leverBits = levers.reduce((b, p, c) => (p !== "off" && c < n ? b | (1 << c) : b), 0);
   const master = decks.find((d, i) => i < n && d?.is_master && d.has_track);
   const fxBpmSet = v("beat_fx_bpm", 0, 0);
@@ -625,7 +630,8 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
   const subVal = clampN(fxSub[fxName ?? ""] ?? subDef?.def ?? 5, 1, subMax);
   const subShow = subDef?.steps ? subDef.steps[subVal - 1] : subVal;
   Object.assign(want, SUB_DEF);
-  if (!se && subOk && subDef!.id && (fxSub[fxName!] != null || subDef!.steps) && !(trig && subDef!.steps)) want[subDef!.id] = subDef!.f(subShow);
+  if (!se && subOk && subDef!.id && (fxSub[fxName!] != null || subDef!.steps || subDef!.always) && !(trig && subDef!.steps)) want[subDef!.id] = subDef!.f(subShow);
+  if (!se && fxDef?.fill) want.beat_fx_shape = (beatVal - 1) / 8;   // FILL OUT fill sound 1…7, R
   if (!se && fxDef?.lv) want.beat_fx_param = (beatVal + 3) / 6;   // FADER SYNTH base oscillation frequency level −3…+3
   const wantKey = JSON.stringify(want);
   useEffect(() => { for (const [id, x] of Object.entries(want)) if (Math.abs(v(id, 0, -999) - x) > 1e-6) set(id, 0, x); }, [wantKey]);
@@ -1208,7 +1214,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
     if (sh(e)) {
       unshift(); downAt.current[`fxr${k}`] = -1;
       if (k === 4 || k === 5) { const b = k - 4; setCfg((c) => ({ ...c, slots: [...c.banks[b]], bank: b })); setFxSel(null); notify?.(`FX BANK ${b ? "B" : "A"} loaded`, "info"); return; }
-      if (k === 1) { notify?.(NA("software effects of the DJ application (SUBMOTIF has one beat FX engine — SHIFT + ECHO selects Beat FX)"), "warn"); return; }
+      if (k === 1) { notify?.(NA("software effects of the DJ application (the DJ software's own effect set, up to 5 at once, is not in SUBMOTIF — SHIFT + ECHO selects Beat FX)"), "warn"); return; }
       if (k === 0) { notify?.("FX SELECT: Beat FX", "info"); return; }
       return;
     }
@@ -1432,7 +1438,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
           <text x={366.8} y={59.6} fontSize={(fxName ?? "").length > 9 ? 3 : 3.8} fontWeight={700} fill="#f2f2f2" textAnchor="middle">{fxName ?? "— — —"}</text>
           <text x={352.6} y={63.8} fontSize={1.6} fontWeight={700} fill="#d8d8d8" textAnchor="middle">{fxBpmSet > 0 ? "TAP" : "AUTO"}</text>
           <text x={352.6} y={67.8} fontSize={2.8} fill="#f2f2f2" textAnchor="middle">{fxBpm.toFixed(1)}{fxBpmSet <= 0 && !master && <animate attributeName="opacity" values="1;0.2;1" dur="0.8s" repeatCount="indefinite" />}</text>
-          <text x={367.6} y={67.6} fontSize={4} fill="#f2f2f2" textAnchor="middle">{fxName ? (fxDef?.pct ? `◀ ${beatVal}% ▶` : fxDef?.lv ? `◀ ${beatVal > 0 ? "+" : ""}${beatVal} ▶` : `◀ ${beatTxt(beatVal)} ▶`) : ""}</text>
+          <text x={367.6} y={67.6} fontSize={4} fill="#f2f2f2" textAnchor="middle">{fxName ? (fxDef?.pct ? `◀ ${beatVal}% ▶` : fxDef?.lv ? `◀ ${beatVal > 0 ? "+" : ""}${beatVal} ▶` : fxDef?.fill ? `◀ ${fillTxt(beatVal)} ▶` : `◀ ${beatTxt(beatVal)} ▶`) : ""}</text>
           <text x={381} y={67.2} fontSize={2.2} fill={subOk ? "#f2f2f2" : "#8a8a8a"} textAnchor="middle">{subOk ? `◁${subShow}▷` : "◁–▷"}</text>
         </g>
         {key2(340.5, 77.5, 14.5, 8.5, "◀", "#e8e8e8", { aria: "Beat ◀ (SHIFT: parameter ◀)", onClick: (e: React.MouseEvent) => beatStep(-1, e) })}

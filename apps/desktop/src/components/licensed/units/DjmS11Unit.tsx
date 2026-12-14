@@ -384,14 +384,15 @@ const dim = (hex: string, k: number) => {
 };
 
 // --- beat FX (engine types available on the S11's BEAT FX SELECT keys) ---------------------------------------------------
-const BEATS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16];
+const BEATS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16, 32, 64];
 const REV_PCT = [1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const beatTxt = (b: number) => (b >= 1 ? String(b) : b === 0.75 ? "3/4" : `1/${Math.round(1 / b)}`);
 type FxDef = { id: number; min: number; max: number; pct?: boolean };
 const FXT: Record<string, FxDef> = {
   ECHO: { id: 1, min: 1 / 32, max: 16 }, DELAY: { id: 0, min: 1 / 32, max: 4 }, SPIRAL: { id: 3, min: 1 / 16, max: 16 }, HELIX: { id: 15, min: 1 / 16, max: 16 },
-  REVERB: { id: 4, min: 0, max: 0, pct: true }, "VINYL BRAKE": { id: 14, min: 1 / 16, max: 16 }, FLANGER: { id: 6, min: 1 / 16, max: 16 }, PHASER: { id: 7, min: 1 / 16, max: 16 },
-  TRANS: { id: 10, min: 1 / 16, max: 16 }, ROLL: { id: 11, min: 1 / 16, max: 16 }, "BACK SPIN": { id: 25, min: 1 / 16, max: 16 },
+  REVERB: { id: 4, min: 0, max: 0, pct: true }, "VINYL BRAKE": { id: 14, min: 1 / 16, max: 64 }, FLANGER: { id: 6, min: 1 / 16, max: 64 }, PHASER: { id: 7, min: 1 / 16, max: 64 },
+  TRANS: { id: 10, min: 1 / 16, max: 16 }, ROLL: { id: 11, min: 1 / 16, max: 16 }, "BACK SPIN": { id: 25, min: 1 / 16, max: 64 },
+  "DUCKING ECHO": { id: 18, min: 1 / 32, max: 16 }, "ECHO OUT": { id: 19, min: 1 / 32, max: 16 }, "HP FILTER": { id: 22, min: 1 / 16, max: 64 }, "LP FILTER": { id: 23, min: 1 / 16, max: 64 },
 };
 const FX_NAMES = Object.keys(FXT);
 const CFX_NAME = ["FILTER", "CRUSH", "NOISE", "SWEEP", "SPACE", "DUB ECHO", "WASH OUT", "PITCH", "WIDE FILTER"];
@@ -402,12 +403,14 @@ const SUB_KEY = "s11.beatfx_sub";
  *  (value (n − 1)/8): ECHO/REVERB HPF cut-off → beat_fx_hpf (1 = off … 9 = 8 kHz), DELAY swing → beat_fx_swing,
  *  SPIRAL speed / VINYL BRAKE brake speed → beat_fx_rate (5 = ×1, 1 = ×¼, 9 = ×4), FLANGER/PHASER depth → beat_fx_mod_depth,
  *  ROLL mute amount → beat_fx_mute, TRANS duty → beat_fx_param (gate 0.1…0.9). Starting values = the engine's defaults
- *  for the type, so an untouched sub parameter sounds as before. HELIX speed: the engine's HELIX has no speed. */
-const SUB_NAME: Record<string, string> = { ECHO: "HPF cut-off", DELAY: "swing", SPIRAL: "speed", HELIX: "speed", REVERB: "HPF cut-off", "VINYL BRAKE": "brake speed",
+ *  for the type, so an untouched sub parameter sounds as before. HELIX speed (each repeat a little faster / slower) and
+ *  BACK SPIN spin speed → beat_fx_rate; DUCKING ECHO / ECHO OUT HPF → beat_fx_hpf. HP/LP FILTER fine-fluctuation cycle:
+ *  not in the engine (refused with the reason). */
+const SUB_NAME: Record<string, string> = { "DUCKING ECHO": "HPF cut-off", "ECHO OUT": "HPF cut-off", "BACK SPIN": "spin speed", "HP FILTER": "fine fluctuation cycle", "LP FILTER": "fine fluctuation cycle", ECHO: "HPF cut-off", DELAY: "swing", SPIRAL: "speed", HELIX: "speed", REVERB: "HPF cut-off", "VINYL BRAKE": "brake speed",
   FLANGER: "flanger depth", PHASER: "phaser depth", TRANS: "duty", ROLL: "mute amount" };
-const SUB_ID: Record<string, string> = { ECHO: "beat_fx_hpf", REVERB: "beat_fx_hpf", DELAY: "beat_fx_swing", SPIRAL: "beat_fx_rate", "VINYL BRAKE": "beat_fx_rate",
+const SUB_ID: Record<string, string> = { ECHO: "beat_fx_hpf", REVERB: "beat_fx_hpf", "DUCKING ECHO": "beat_fx_hpf", "ECHO OUT": "beat_fx_hpf", HELIX: "beat_fx_rate", "BACK SPIN": "beat_fx_rate", DELAY: "beat_fx_swing", SPIRAL: "beat_fx_rate", "VINYL BRAKE": "beat_fx_rate",
   FLANGER: "beat_fx_mod_depth", PHASER: "beat_fx_mod_depth", ROLL: "beat_fx_mute", TRANS: "beat_fx_param" };
-const SUB_DEF: Record<string, number> = { ECHO: 1, REVERB: 1, DELAY: 1, SPIRAL: 5, "VINYL BRAKE": 5, FLANGER: 9, PHASER: 9, ROLL: 1, TRANS: 5 };
+const SUB_DEF: Record<string, number> = { ECHO: 1, REVERB: 1, "DUCKING ECHO": 1, "ECHO OUT": 1, HELIX: 5, "BACK SPIN": 5, DELAY: 1, SPIRAL: 5, "VINYL BRAKE": 5, FLANGER: 9, PHASER: 9, ROLL: 1, TRANS: 5 };
 /** Engine sub-parameter controls at their type defaults (sent whenever the effect or its sub parameter changes). */
 const SUB_RESET: Record<string, number> = { beat_fx_param: -1, beat_fx_hpf: 0, beat_fx_swing: 0, beat_fx_rate: -1, beat_fx_mod_depth: -1, beat_fx_mute: -1 };
 const SUB_OK = new Set(Object.keys(SUB_ID));
@@ -749,7 +752,7 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
   const cuePos = cue0 && !cue1 ? 0 : cue1 && !cue0 ? 1 : 0.5;
   const setCue = (x: number) => { const z = x < 0.3 ? 0 : x > 0.7 ? 2 : 1; if (n > 0) set("cue", 0, z !== 2 ? 1 : 0); if (n > 1) set("cue", 1, z !== 0 ? 1 : 0); };
   const mic = DEAD("microphone input");
-  const soft = DEAD("software FX units of a DJ application (SUBMOTIF has one beat FX engine, used by BEAT FX SELECT)");
+  const soft = DEAD("software FX units of a DJ application (the DJ software's own effects are not in SUBMOTIF; BEAT FX SELECT drives the beat FX)");
 
   // ---- SHIFT (latching: lit until the next shifted action) ----
   const [shift, setShift] = useState(false);

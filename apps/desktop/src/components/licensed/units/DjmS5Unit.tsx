@@ -318,6 +318,8 @@ const BANKS: string[][][] = [
   [["PING PONG", "SPIRAL", "HELIX"], ["SHIMMER", "TRANS", "ROLL"]],
 ];
 const fxValues = (name: string | null) => { const d = name ? FXT[name] : null; return !d ? BEATS : d.pct ? REV_PCT : BEATS.filter((b) => b >= d.min - 1e-9 && b <= d.max + 1e-9); };
+/** Sub-parameter controls the unit has no keys for: held at the engine defaults on both FX units. */
+const FX_SUB_DEF: Record<string, number> = { beat_fx_param: -1, beat_fx_hpf: 0, beat_fx_swing: 0, beat_fx_rate: -1, beat_fx_mod_depth: -1, beat_fx_mute: -1, beat_fx_shape: -1, beat_fx_cue: 0 };
 const fxTime = (name: string | null, val: number) => (name && FXT[name]?.pct ? val / 100 : val);
 /** Scratch Cutter: the six cutting patterns run on the engine's TRANS (rhythmic cut) effect at these multiples of the BEAT value. */
 const CUT_MUL = [1, 0.5, 2, 2 / 3, 0.25, 4];
@@ -702,7 +704,6 @@ export function DjmS5Unit({ n, v, set, t, profile }: MixerProps) {
   const [cutBeat, setCutBeat] = useState(2);
   const [depthKnob, setDepthKnob] = useState(() => v("beat_fx_depth", 0, 0.5));
   const [levers, setLevers] = useState<[Pad, Pad]>(["off", "off"]);
-  const lastLever = useRef(0);
   const slotName = (u: number, k: number) => BANKS[bankFx][u][k];
   const unitFx = (u: number) => (fxSel[u] != null ? slotName(u, fxSel[u]!) : null);
   const biOf = (name: string | null) => { const vals = fxValues(name); return clampN(beatIdx[name ?? ""] ?? (FXT[name ?? ""]?.pct ? 5 : vals.indexOf(1)), 0, vals.length - 1); };
@@ -714,16 +715,15 @@ export function DjmS5Unit({ n, v, set, t, profile }: MixerProps) {
     return { type: FXT[nm].id, time: fxTime(nm, beatOf(nm)), label: nm };
   };
   const engaged = (u: number) => levers[u] !== "off" && live(u) && !!unitWant(u);
-  const lead = engaged(lastLever.current) ? lastLever.current : engaged(1 - lastLever.current) ? 1 - lastLever.current : null;
-  const leadW = lead != null ? unitWant(lead)! : null;
-  const bits = leadW ? [0, 1].reduce((b, u) => (engaged(u) && unitWant(u)!.type === leadW.type ? b | (1 << u) : b), 0) : 0;
-  const idleW = unitWant(focus);
-  const want: Record<string, number> = leadW
-    ? { beat_fx_type: leadW.type, beat_fx_time: leadW.time, beat_fx_depth: depthKnob, beat_fx_target: bits, beat_fx_bands: 7, beat_fx_on: 1 }
-    : { ...(idleW ? { beat_fx_type: idleW.type, beat_fx_time: idleW.time } : {}), beat_fx_depth: depthKnob, beat_fx_on: 0 };
+  // Serato FX 1 / FX 2 → the engine's beat FX units 0 / 1 (both run at once); each lever applies its unit to its channel.
+  const unitEng = (u: number): Record<string, number> => {
+    const w = unitWant(u);
+    return { ...FX_SUB_DEF, ...(w ? { beat_fx_type: w.type, beat_fx_time: w.time } : {}), beat_fx_depth: depthKnob, beat_fx_target: 1 << u, beat_fx_bands: 7, beat_fx_on: engaged(u) ? 1 : 0 };
+  };
+  const want = [unitEng(0), unitEng(1)];
   const wantKey = JSON.stringify(want);
-  useEffect(() => { for (const [id, x] of Object.entries(want)) if (Math.abs(v(id, 0, -999) - x) > 1e-6) set(id, 0, x); }, [wantKey]);
-  const setLever = (u: number, s: Pad) => { if (s !== "off") lastLever.current = u; setLevers((p) => (u ? [p[0], s] : [s, p[1]])); };
+  useEffect(() => { want.forEach((w, u) => { for (const [id, x] of Object.entries(w)) if (Math.abs(v(id, u, -999) - x) > 1e-6) set(id, u, x); }); }, [wantKey]);
+  const setLever = (u: number, s: Pad) => setLevers((p) => (u ? [p[0], s] : [s, p[1]]));
 
   const master = decks.find((d, i) => i < n && d?.is_master && d.has_track);
   const fxBpmSet = v("beat_fx_bpm", 0, 0);

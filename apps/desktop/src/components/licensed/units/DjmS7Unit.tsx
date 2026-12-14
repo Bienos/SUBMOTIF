@@ -413,12 +413,14 @@ const DEF_STORE = (): FxStore => ({ slots: [...PRINT], filter: 0, banks: [{ slot
  *  drives (value (n − 1)/8): ECHO/REVERB HPF cut-off → beat_fx_hpf (1 = off … 9 = 8 kHz), DELAY swing → beat_fx_swing,
  *  SPIRAL speed / VINYL BRAKE brake speed → beat_fx_rate (5 = ×1, 1 = ×¼, 9 = ×4), FLANGER/PHASER depth → beat_fx_mod_depth,
  *  ROLL mute amount → beat_fx_mute, TRANS duty → beat_fx_param (gate 0.1…0.9). Starting values = the engine's defaults
- *  for the type. HELIX speed: the engine's HELIX has no speed control (refused with the reason). */
-const SUB_NAME: Record<string, string> = { ECHO: "HPF cut-off", SPIRAL: "speed", HELIX: "speed", DELAY: "swing", REVERB: "HPF cut-off", "VINYL BRAKE": "brake speed",
+ *  for the type. HELIX speed (each repeat a little faster / slower) and
+ *  BACK SPIN spin speed → beat_fx_rate; DUCKING ECHO / ECHO OUT HPF → beat_fx_hpf. HP/LP FILTER fine-fluctuation cycle:
+ *  not in the engine (refused with the reason). */
+const SUB_NAME: Record<string, string> = { "DUCKING ECHO": "HPF cut-off", "ECHO OUT": "HPF cut-off", "BACK SPIN": "spin speed", "HP FILTER": "fine fluctuation cycle", "LP FILTER": "fine fluctuation cycle", ECHO: "HPF cut-off", SPIRAL: "speed", HELIX: "speed", DELAY: "swing", REVERB: "HPF cut-off", "VINYL BRAKE": "brake speed",
   FLANGER: "flanger depth", PHASER: "phaser depth", TRANS: "duty", ROLL: "mute amount" };
-const SUB_ID: Record<string, string> = { ECHO: "beat_fx_hpf", REVERB: "beat_fx_hpf", DELAY: "beat_fx_swing", SPIRAL: "beat_fx_rate", "VINYL BRAKE": "beat_fx_rate",
+const SUB_ID: Record<string, string> = { ECHO: "beat_fx_hpf", REVERB: "beat_fx_hpf", "DUCKING ECHO": "beat_fx_hpf", "ECHO OUT": "beat_fx_hpf", HELIX: "beat_fx_rate", "BACK SPIN": "beat_fx_rate", DELAY: "beat_fx_swing", SPIRAL: "beat_fx_rate", "VINYL BRAKE": "beat_fx_rate",
   FLANGER: "beat_fx_mod_depth", PHASER: "beat_fx_mod_depth", ROLL: "beat_fx_mute", TRANS: "beat_fx_param" };
-const SUB_DEF: Record<string, number> = { ECHO: 1, REVERB: 1, DELAY: 1, SPIRAL: 5, "VINYL BRAKE": 5, FLANGER: 9, PHASER: 9, ROLL: 1, TRANS: 5 };
+const SUB_DEF: Record<string, number> = { ECHO: 1, REVERB: 1, "DUCKING ECHO": 1, "ECHO OUT": 1, HELIX: 5, "BACK SPIN": 5, DELAY: 1, SPIRAL: 5, "VINYL BRAKE": 5, FLANGER: 9, PHASER: 9, ROLL: 1, TRANS: 5 };
 const SUB_RESET: Record<string, number> = { beat_fx_param: -1, beat_fx_hpf: 0, beat_fx_swing: 0, beat_fx_rate: -1, beat_fx_mod_depth: -1, beat_fx_mute: -1 };
 const SUB_OK = new Set(Object.keys(SUB_ID));
 const subWant = (name: string | null, k: number): Record<string, number> => (name && SUB_ID[name] ? { ...SUB_RESET, [SUB_ID[name]]: (k - 1) / 8 } : SUB_RESET);
@@ -833,7 +835,7 @@ export function DjmS7Unit({ n, v, set, t, profile }: MixerProps) {
       setMode(k); setLmSel([]); say(MODES[k].name);
       return;
     }
-    if (mode === 1) { notify(NA("software FX units of a DJ application (SUBMOTIF has one beat FX engine — SHIFT+ECHO selects BEAT FX mode)"), "warn"); return; }
+    if (mode === 1) { notify(NA("software FX units of a DJ application (the DJ software's own effects are not in SUBMOTIF — SHIFT+ECHO selects BEAT FX mode)"), "warn"); return; }
     if (mode >= 2) {
       const fn = LOOP_MIDI[mode - 2][k];
       if (fn.k === "sampler") { notify(NA("DJ-software sampler slots — SUBMOTIF has no sample player"), "warn"); return; }

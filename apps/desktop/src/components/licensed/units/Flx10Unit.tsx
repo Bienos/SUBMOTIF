@@ -16,23 +16,24 @@ const DX = 469.0;                 // right deck = left deck + DX (measured on th
 const JX = 123.2, JY = 176.8;     // left jog centre
 const CX = [304, 340, 376, 412];  // mixer strips, printed 3 1 2 4
 const STRIP_CH = [2, 0, 1, 3];    // engine channel / deck of each strip
-// rekordbox Active Loop flags: per track a set of loop cue ids under the key every unit shares (`activeloops.<asset>`),
-// so a loop flagged here engages on the other players too (the library has no flag field).
-const loadActive = (): Record<string, string[]> => {
-  const out: Record<string, string[]> = {};
+// rekordbox Active Loop: the flag lives in the library (`cues[i].active`, written with `api.setCueActive`). Flags kept by
+// older builds in local storage (`activeloops.<asset>`) are moved into the library once, when the track is loaded.
+const migrateActive = async (asset: string, cues: CueInfo[]): Promise<boolean> => {
+  let ids: string[] = [];
   try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (!k || !k.startsWith("activeloops.")) continue;
-      const j = JSON.parse(localStorage.getItem(k) ?? "[]");
-      if (Array.isArray(j)) out[k.slice(12)] = j.filter((x): x is string => typeof x === "string");
-    }
-  } catch { /* storage unavailable */ }
-  return out;
+    const raw = localStorage.getItem(`activeloops.${asset}`);
+    if (raw == null) return false;
+    localStorage.removeItem(`activeloops.${asset}`);
+    const j = JSON.parse(raw);
+    if (Array.isArray(j)) ids = j.filter((x): x is string => typeof x === "string");
+  } catch { return false; }
+  const todo = cues.filter((c) => ids.includes(c.id) && c.loop_end_frame != null && c.loop_end_frame > c.frame && !c.active);
+  for (const c of todo) await api.setCueActive(c.id, true).catch(() => undefined);
+  if (todo.length) activeChanged(asset);
+  return todo.length > 0;
 };
-const saveActive = (all: Record<string, string[]>) => {
-  try { for (const [a, ids] of Object.entries(all)) localStorage.setItem(`activeloops.${a}`, JSON.stringify(ids)); } catch { /* storage unavailable */ }
-};
+/** Tell every open unit that a track's Active Loop flags changed (they reload its cues). */
+const activeChanged = (asset: string) => window.dispatchEvent(new CustomEvent("submotif:active-loops", { detail: asset }));
 const LEG = "#e6e6e6", SUBF = "#4e4e4e", SUBT = "#c4c4c4";
 const ORANGE = "#ffb02e", RED = "#ef4a3c", LIME = "#b9e43a", BLUE = "#2f7cf6", WHITE = "#eeeeee";
 const PART_WHY = "track separation (stems: Active Part, Part ISO, FX Part Select) needs a source-separation model that is not in SUBMOTIF builds";
@@ -245,21 +246,25 @@ function mixerArt(): string {
 
 // Beat FX select positions (printed around the selector) mapped to the engine's beat FX types. Positions the engine
 // cannot reproduce are reachable (as on the unit) but the effect stays off with the reason on the display.
-type FxDef = { name: string; label: string; t: number | null; bands?: number; size?: boolean; long?: boolean; why?: string };
+type FxDef = { name: string; label: string; t: number | null; bands?: number; size?: boolean; long?: boolean; jet?: boolean; why?: string };
 const FX: FxDef[] = [
   { name: "LOW CUT ECHO", label: "LOW CUT ECHO", t: 1, bands: 6 }, { name: "ECHO", label: "ECHO", t: 1 }, { name: "MT DELAY", label: "MT DELAY", t: 0 },
   { name: "SPIRAL", label: "SPIRAL", t: 3 }, { name: "REVERB", label: "REVERB", t: 4, size: true }, { name: "TRANS", label: "TRANS", t: 10 },
-  { name: "ENIGMA JET", label: "ENIGMA JET", t: null, why: "ENIGMA JET (rising/falling flanger) is not in the engine's beat FX" },
+  { name: "ENIGMA JET", label: "ENIGMA JET", t: 27, jet: true },
   { name: "FLANGER", label: "FLANGER", t: 6, long: true }, { name: "PHASER", label: "PHASER", t: 7, long: true },
-  { name: "STRETCH", label: "STRETCH", t: null, why: "STRETCH (time-stretched capture) is not in the engine's beat FX" },
+  { name: "STRETCH", label: "STRETCH", t: 28 },
   { name: "SLIP ROLL", label: "SLIP ROLL", t: 11 }, { name: "ROLL", label: "ROLL", t: 11 },
   { name: "MOBIUS (SAW)", label: "MOBIUS ⩘", t: 16, long: true }, { name: "MOBIUS (TRI)", label: "MOBIUS △", t: 16, long: true },
 ];
 const FX_ANG = FX.map((_, i) => -150 + (i * 300) / 13);
 const BEATS = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16];
 const BEATS_LONG = [...BEATS, 32, 64];
+// ENIGMA JET: +1/16 … +64 beats = rising pitch, −64 … −1/16 = falling pitch (engine: time = |beats|, shape ≥ 0.5 = falling)
+const BEATS_JET = [...BEATS_LONG.map((b) => -b).reverse(), ...BEATS_LONG];
 const SIZES = [0.01, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
-const beatTxt = (b: number) => (b >= 1 ? String(b) : b === 0.75 ? "3/4" : `1/${Math.round(1 / b)}`);
+const beatTxt = (b: number): string => (b < 0 ? `−${beatTxt(-b)}` : b >= 1 ? String(b) : b === 0.75 ? "3/4" : `1/${Math.round(1 / b)}`);
+const fxList = (f: FxDef) => (f.size ? SIZES : f.jet ? BEATS_JET : f.long ? BEATS_LONG : BEATS);
+const defBeat = (f: FxDef) => (f.jet ? BEATS_JET.indexOf(1) : 5);
 // BEAT FX CH select: SP MIC 3 1 2 4 MST (target bits; SP/MIC are not channels SUBMOTIF has)
 const CHSEL = [{ l: "SP", bit: 0, a: -114 }, { l: "MIC", bit: 0, a: -87 }, { l: "3", bit: 4, a: -45 }, { l: "1", bit: 1, a: -17 }, { l: "2", bit: 2, a: 20 }, { l: "4", bit: 8, a: 51 }, { l: "MST", bit: 64, a: 88 }];
 // SOUND COLOR FX keys → engine colour FX type
@@ -441,9 +446,6 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
   const [mixWith, setMixWith] = useState<(number | null)[]>([null, null, null, null]);
   const [link, setLink] = useState<Link | null>(null);
   const [silentRun, setSilentRun] = useState<({ f: number; at: number; seen?: boolean } | null)[]>([null, null, null, null]);   // SILENT pre-roll running: unmute at this frame
-  // Active Loop (rekordbox): loop cue ids flagged active, per track (the library has no flag field — kept here)
-  const [activeLoops, setActiveLoops] = useState<Record<string, string[]>>(() => loadActive());
-  useEffect(() => { saveActive(activeLoops); }, [activeLoops]);
   const syncHold = useRef([{ t: 0, fired: false, pend: 0 }, { t: 0, fired: false, pend: 0 }]);
   const [fxSel, setFxSel] = useState(() => Math.max(0, FX.findIndex((f) => f.t === Math.round(v("beat_fx_type", 0, 1)))));
   const [fxBeat, setFxBeat] = useState<Record<number, number>>({});
@@ -477,8 +479,17 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
   const reload = (dk: number) => {
     const id = D(dk)?.asset_id;
     if (!id) { setDetails((x) => upd(x, dk, null)); return; }
-    api.trackDetail(id).then((r) => setDetails((x) => upd(x, dk, r ?? null))).catch(() => setDetails((x) => upd(x, dk, null)));
+    api.trackDetail(id).then((r) => {
+      setDetails((x) => upd(x, dk, r ?? null));
+      if (r) migrateActive(id, r.cues);   // one-time move of old local Active Loop flags (announces the change → reload)
+    }).catch(() => setDetails((x) => upd(x, dk, null)));
   };
+  const reloadRef = useRef<(id: string) => void>(() => undefined);
+  reloadRef.current = (id: string) => { for (let k = 0; k < 4; k++) if (D(k)?.asset_id === id) reload(k); };
+  useEffect(() => {   // Active Loop flags changed here or on another unit: reload the decks holding that track
+    const on = (e: Event) => { const id = (e as CustomEvent).detail; if (typeof id === "string") reloadRef.current(id); };
+    window.addEventListener("submotif:active-loops", on); return () => window.removeEventListener("submotif:active-loops", on);
+  }, []);
   const prevAssets = useRef<string[]>(["", "", "", ""]);
   useEffect(() => {
     for (let dk = 0; dk < 4; dk++) {
@@ -536,8 +547,8 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
   const loopCues = (dk: number) => (details[dk]?.cues ?? []).filter((c) => c.loop_end_frame != null && c.loop_end_frame > c.frame).sort((a, b) => a.frame - b.frame);
   const nextActive = (dk: number) => {
     const d = D(dk); if (!d?.asset_id || d.loop_active) return null;
-    const ids = activeLoops[d.asset_id] ?? [], pos = d.position_s * (details[dk]?.sample_rate ?? 44100);
-    return loopCues(dk).find((c) => ids.includes(c.id) && c.frame > pos + 32) ?? null;
+    const pos = d.position_s * (details[dk]?.sample_rate ?? 44100);
+    return loopCues(dk).find((c) => c.active && c.frame > pos + 32) ?? null;
   };
   const armKey = [0, 1, 2, 3].map((dk) => `${D(dk)?.asset_id ?? ""}:${D(dk)?.loop_active ? 1 : 0}:${nextActive(dk)?.id ?? ""}`).join("|");
   const armed = useRef<string[]>(["", "", "", ""]);
@@ -582,18 +593,19 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
   };
   // Beat FX engine state
   const fxDef = FX[fxSel];
-  const beatList = fxDef.size ? SIZES : fxDef.long ? BEATS_LONG : BEATS;
-  const beatIdx = Math.min(beatList.length - 1, fxBeat[fxSel] ?? (fxDef.size ? 5 : 5));
+  const beatList = fxList(fxDef);
+  const beatIdx = Math.min(beatList.length - 1, fxBeat[fxSel] ?? defBeat(fxDef));
   const fxOn = v("beat_fx_on", 0, 0) > 0.5;
   const fxTarget = Math.round(v("beat_fx_target", 0, 64));
   const chIdx = CHSEL.findIndex((c) => c.bit === fxTarget) < 0 ? 6 : CHSEL.findIndex((c) => c.bit === fxTarget);
   const masterBpm = (decks.find((d) => d?.is_master)?.bpm) || 120;
   const fxBpm = v("beat_fx_bpm", 0, 0) > 0 ? v("beat_fx_bpm", 0, 0) : masterBpm;
   const pushFx = (i: number, bi: number) => {
-    const f = FX[i], list = f.size ? SIZES : f.long ? BEATS_LONG : BEATS;
+    const f = FX[i], list = fxList(f), b = list[Math.min(list.length - 1, bi)];
     if (f.t == null) { set("beat_fx_on", 0, 0); return; }
-    set("beat_fx_type", 0, f.t); set("beat_fx_bands", 0, f.bands ?? 7); set("beat_fx_time", 0, list[Math.min(list.length - 1, bi)]);
-    set("beat_fx_shape", 0, f.t === 16 ? (f.name.includes("TRI") ? 0.5 : 0) : -1);   // MOBIUS (SAW) / (TRI) waveform
+    set("beat_fx_type", 0, f.t); set("beat_fx_bands", 0, f.bands ?? 7); set("beat_fx_time", 0, Math.abs(b));
+    // MOBIUS (SAW) / (TRI) waveform; ENIGMA JET rising (+ beats) / falling (− beats)
+    set("beat_fx_shape", 0, f.t === 16 ? (f.name.includes("TRI") ? 0.5 : 0) : f.jet ? (b < 0 ? 1 : 0) : -1);
   };
 
   // ---- deck section ---------------------------------------------------------------------------------------
@@ -649,10 +661,8 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
         const ls = loopCues(dk), id = d.asset_id; if (!id) return;
         const c = d.loop_active ? ls.find((x) => Math.abs(x.frame - d.loop_start_s * sr) < sr * 0.02) : [...ls].sort((a, b) => Math.abs(a.frame - pos) - Math.abs(b.frame - pos))[0];
         if (!c) { flash(side, "NO SAVED LOOP"); return; }
-        const on = !(activeLoops[id] ?? []).includes(c.id);
-        setActiveLoops((m) => ({ ...m, [id]: on ? [...(m[id] ?? []), c.id] : (m[id] ?? []).filter((x) => x !== c.id) }));
-        armed.current[dk] = "";
-        flash(side, `ACTIVE LOOP ${on ? "ON" : "OFF"} ${fmtTime(c.frame / sr)}`);
+        const on = !c.active;
+        api.setCueActive(c.id, on).then(() => { armed.current[dk] = ""; activeChanged(id); flash(side, `ACTIVE LOOP ${on ? "ON" : "OFF"} ${fmtTime(c.frame / sr)}`); }).catch(fail);
         return;
       }
       if (d.loop_active) tx(side, { action: "loop_exit" }); else if (d.grid_valid) tx(side, { action: "loop", beats: 4 });
@@ -886,15 +896,19 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
         if (d.loop_active && Math.abs(cur - b) / b < 0.03) tx(side, { action: "loop_exit" }); else tx(side, { action: "loop", beats: b });
         return;
       }
-      // PAD FX: momentary effect on this deck's channel through the engine's beat FX unit
+      // PAD FX: momentary effect on this deck's channel. rekordbox runs Pad FX independently of the BEAT FX section
+      // (which drives FX1), so the pads use the engine's second beat FX unit (FX 2) and both can run together.
       const f = PADFX[m as "fx1" | "fx2"][pgN][i];
-      if (!padFxSnap.current) padFxSnap.current = { on: v("beat_fx_on", 0, 0), type: v("beat_fx_type", 0, 1), time: v("beat_fx_time", 0, 1), target: v("beat_fx_target", 0, 64), bands: v("beat_fx_bands", 0, 7) };
-      set("beat_fx_type", 0, f.t); set("beat_fx_time", 0, f.time); set("beat_fx_target", 0, 1 << dk); set("beat_fx_bands", 0, 7); set("beat_fx_on", 0, 1);
+      padFxSnap.current = { dk };
+      set("beat_fx_type", 1, f.t); set("beat_fx_time", 1, f.time); set("beat_fx_target", 1, 1 << dk); set("beat_fx_bands", 1, 7);
+      for (const k of ["beat_fx_param", "beat_fx_shape", "beat_fx_rate", "beat_fx_mute"]) set(k, 1, -1);
+      set("beat_fx_hpf", 1, 0);
+      set("beat_fx_cue", 1, 0); set("beat_fx_depth", 1, v("beat_fx_depth", 0, 0.5)); set("beat_fx_on", 1, 1);
     };
     const padUp = () => {
       if (timers.current[`hs${dk}`]) { delete timers.current[`hs${dk}`]; tr(dk, { action: "slip_jump", frame: 0, hold: false }); }
       const s0 = padFxSnap.current;
-      if (s0 && (m === "fx1" || m === "fx2")) { padFxSnap.current = null; set("beat_fx_type", 0, s0.type); set("beat_fx_time", 0, s0.time); set("beat_fx_target", 0, s0.target); set("beat_fx_bands", 0, s0.bands); set("beat_fx_on", 0, s0.on); }
+      if (s0 && s0.dk === dk && (m === "fx1" || m === "fx2")) { padFxSnap.current = null; set("beat_fx_on", 1, 0); }
     };
     // browse section
     const br = browse[side];
@@ -1356,10 +1370,10 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
         <SPush x={437.5} y={248.2} w={10} h={5.6} rx={0.6} label="◀" size={2.6} fill="#2a2a2c" ring="#8a8a8a" ringWidth={0.5} textColor="#e8e8e8" color="#e8e8e8" aria="Beat FX beat down (SHIFT: AUTO)" onClick={(e) => beatStep(-1, e)} />
         <SPush x={456.5} y={248.2} w={10} h={5.6} rx={0.6} label="▶" size={2.6} fill="#2a2a2c" ring="#8a8a8a" ringWidth={0.5} textColor="#e8e8e8" color="#e8e8e8" aria="Beat FX beat up (SHIFT: TAP)" onClick={(e) => beatStep(1, e)} />
         <Selector x={453} y={276.4} r={5.4} angles={FX_ANG} idx={fxSel} names={FX.map((f) => f.name)} aria="Beat FX select"
-          onPick={(i) => { setFxSel(i); setRelease(null); const bi = fxBeat[i] ?? 5; if (FX[i].t == null) set("beat_fx_on", 0, 0); else pushFx(i, bi); }} />
+          onPick={(i) => { setFxSel(i); setRelease(null); const bi = fxBeat[i] ?? defBeat(FX[i]); if (FX[i].t == null) set("beat_fx_on", 0, 0); else pushFx(i, bi); }} />
         <Selector x={452} y={303.3} r={5.4} angles={CHSEL.map((c) => c.a)} idx={chIdx} names={CHSEL.map((c) => c.l)} aria="Beat FX channel select (SP, MIC: not available)"
           enabled={(i) => CHSEL[i].bit > 0 && (CHSEL[i].bit === 64 || Math.log2(CHSEL[i].bit) < n)} onPick={(i) => set("beat_fx_target", 0, CHSEL[i].bit)} />
-        <SKnob x={452} y={331.6} r={6} aria="Beat FX level/depth" value={v("beat_fx_depth", 0, 0.5)} min={0} max={1} def={0.5} onChange={(x) => set("beat_fx_depth", 0, x)} format={(x) => `${Math.round(x * 100)}%`} {...knob} />
+        <SKnob x={452} y={331.6} r={6} aria="Beat FX level/depth" value={v("beat_fx_depth", 0, 0.5)} min={0} max={1} def={0.5} onChange={(x) => set("beat_fx_depth", 0, x)} format={(x) => (fxDef.t === 28 ? `stretch ×${(1 + 3 * x).toFixed(1)}` : `${Math.round(x * 100)}%`)} {...knob} />
         <SPush cx={452} cy={367.6} r={8.6} label="" fill={fxOn ? "url(#flx-fxon)" : "url(#flx-fxoff)"} ring="#1a1a1a" ringWidth={1} color="url(#flx-fxon)"
           aria={`Beat FX on/off (SHIFT: release FX ${release ? "on" : "off"})`} lit={fxOn} blink={fxOn} onClick={(e) => fxOnOff(e)}
           title={fxDef.t == null ? `${fxDef.name}: ${NA(fxDef.why ?? "")}` : "BEAT FX ON/OFF (flashes while on); SHIFT: Release FX (VINYL BRAKE) on/off"} />

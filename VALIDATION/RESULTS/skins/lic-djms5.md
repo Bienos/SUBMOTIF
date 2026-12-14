@@ -30,7 +30,7 @@ BROWSE hold ≥ 1 s (UTILITY) | enter / leave Utility; while editing a value, ca
 LOAD (left/right) | load the selected track; press twice = Instant Doubles (same position, keeps playing) | `api.loadDeck`, + seek/play when doubled | works
 SHIFT + left LOAD (VIEW) | switch the Serato screen layout | pins the browser overlay on or off | works
 SHIFT + right LOAD (PREPARE) | load the track to the Prepare pane | adds the selected track to a "Prepare" crate (`createCrate`/`setCrateMembers`) | works
-FX/CUT 1–3 (Serato FX 1) / 4–6 (Serato FX 2) | select Serato FX assigned to the keys; multiple keys = multiple FX | each key selects a beat-FX type. BANK A: ECHO/REVERB/FLANGER (unit 1), DELAY/PHASER/VINYL BRAKE (unit 2). BANK B: PING PONG/SPIRAL/HELIX, SHIMMER/TRANS/ROLL. Pressing the key again deselects it. The engine runs one FX type, so there is one selection per unit. | works (one FX per unit, not up to 6 at once)
+FX/CUT 1–3 (Serato FX 1) / 4–6 (Serato FX 2) | select Serato FX assigned to the keys; multiple keys = multiple FX | each key selects a beat-FX type. BANK A: ECHO/REVERB/FLANGER (unit 1), DELAY/PHASER/VINYL BRAKE (unit 2). BANK B: PING PONG/SPIRAL/HELIX, SHIMMER/TRANS/ROLL. Pressing the key again deselects it. Serato FX 1 / FX 2 run on the engine's two beat FX units (0 / 1) at the same time, one selection per unit. | works (one FX per unit, not up to 3 per unit / 6 at once); two-unit binding type-checked only
 FX/CUT hold ≥ 1 s | Serato FX ⇄ Scratch Cutter mode | toggles cutter mode; keys turn red in cutter mode (colour assumed) | works
 FX/CUT in Scratch Cutter mode | 6 cutting patterns, synced to BEAT, applied with the lever | engine TRANS (rhythmic cut, `beat_fx_type` 10). The 6 patterns are gate rates ×1, ×½, ×2, ×⅔, ×¼, ×4 of the BEAT value (1/16…1). | works (Pioneer's exact patterns are undocumented; approximated)
 SHIFT + FX1/CUT1 (CF. REVERSE) | crossfader reverse on/off; blinks with SHIFT = on, dim = off | swaps `xf_assign` 1↔2, REV LED | works
@@ -43,7 +43,7 @@ BEAT ◀ / ▶ | beat fraction for beat FX | per-type beat list 1/32…16 (REVER
 SHIFT + BEAT ◀ (AUTO BPM) | automatic BPM | `beat_fx_bpm`=0 (master deck BPM) | works
 SHIFT + BEAT ▶ (TAP) | manual BPM | tap tempo → `beat_fx_bpm`. SHIFT stays armed so that repeated taps count. | works
 LEVEL/DEPTH | effect amount; fully CCW = dry | `beat_fx_depth` | works
-Effect lever ×2 | up = LOCK ON (stays), down = ON while held (springs back); applies to its own channel | the lever's unit FX goes to `beat_fx_target` bit c with `beat_fx_on`. If both levers use different types, the last engaged lever leads (one engine). | works
+Effect lever ×2 | up = LOCK ON (stays), down = ON while held (springs back); applies to its own channel | lever c engages engine beat FX unit c (Serato FX c+1): its type/time, `beat_fx_target` bit c, `beat_fx_on`; both levers run their own effects at once (shared LEVEL/DEPTH and BPM) | implemented (two-unit routing type-checked; earlier single-unit wiring passed s5test)
 SHIFT | shift layer | latching key, white plate lit | works
 MODE + pad 1–4 (once) | HOT CUE / ROLL / AUTO LOOP / SAMPLER | per-deck pad mode | works (SAMPLER pads disabled)
 MODE + pad 1–4 (twice) | GATE CUE / CUE LOOP / SAVED LOOP / SCRATCH BANK | per-deck pad mode | works (SCRATCH BANK pads disabled)

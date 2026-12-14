@@ -18,19 +18,24 @@ const OR = "#ff9a33", ORD = "#5a3519", LIME = "#d0f621", LEG = "#d2d2d2", SUB = 
 const PADX = [49.4, 71.8, 94.2, 116.6];
 const PAD_ROWS = [221, 243.5];
 const RANGES = [6, 10, 16, 100];                  // ±6 / ±10 / ±16 / WIDE (rate clamps to the engine's 0.25…4)
-// rekordbox Active Loop flags: per track a set of loop cue ids under the key every unit shares (`activeloops.<asset>`).
-const loadActive = (): Record<string, string[]> => {
-  const out: Record<string, string[]> = {};
+// rekordbox Active Loop: the flag lives in the library (`cues[i].active`, written with `api.setCueActive`). Flags kept by
+// older builds in local storage (`activeloops.<asset>`) are moved into the library once, when the track is loaded.
+const migrateActive = async (asset: string, cues: CueInfo[]): Promise<boolean> => {
+  let ids: string[] = [];
   try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (!k || !k.startsWith("activeloops.")) continue;
-      const j = JSON.parse(localStorage.getItem(k) ?? "[]");
-      if (Array.isArray(j)) out[k.slice(12)] = j.filter((x): x is string => typeof x === "string");
-    }
-  } catch { /* storage unavailable */ }
-  return out;
+    const raw = localStorage.getItem(`activeloops.${asset}`);
+    if (raw == null) return false;
+    localStorage.removeItem(`activeloops.${asset}`);
+    const j = JSON.parse(raw);
+    if (Array.isArray(j)) ids = j.filter((x): x is string => typeof x === "string");
+  } catch { return false; }
+  const todo = cues.filter((c) => ids.includes(c.id) && c.loop_end_frame != null && c.loop_end_frame > c.frame && !c.active);
+  for (const c of todo) await api.setCueActive(c.id, true).catch(() => undefined);
+  if (todo.length) activeChanged(asset);
+  return todo.length > 0;
 };
+/** Tell every open unit that a track's Active Loop flags changed (they reload its cues). */
+const activeChanged = (asset: string) => window.dispatchEvent(new CustomEvent("submotif:active-loops", { detail: asset }));
 const LOOPS = [1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32]; // Beat Loop pads (manual p.64)
 const JUMP = [-1, 1, -2, 2, -4, 4, -8, 8];        // Beat Jump pads, default set (manual p.59)
 const KEYS = [4, 5, 6, 7, 0, 1, 2, 3];            // Keyboard / Key Shift pads, default (manual p.63/65)
@@ -347,10 +352,13 @@ function Deck({ n, ox, d, tr, color, shift, consume, v, set, hud, override, sync
   const keyShift = v("key_shift", n, 0);
   // Active Loop: flagged saved loops (hot/memory loops); the first one ahead of the playhead is armed (`loop_arm`) and
   // engages when playback reaches it; re-armed on load and after each loop engages / exits.
-  const [active, setActive] = useState<string[]>([]);
-  useEffect(() => { setActive(d?.asset_id ? loadActive()[d.asset_id] ?? [] : []); }, [d?.asset_id]);
+  useEffect(() => { const a = d?.asset_id; if (a && detail && detail.summary.id === a) migrateActive(a, detail.cues); }, [detail]);
+  useEffect(() => {   // Active Loop flags changed here or on another unit: reload this deck's cues
+    const on = (e: Event) => { if (d?.asset_id && (e as CustomEvent).detail === d.asset_id) reload(); };
+    window.addEventListener("submotif:active-loops", on); return () => window.removeEventListener("submotif:active-loops", on);
+  }, [d?.asset_id]);
   const loopCues = cues.filter((c) => c.loop_end_frame != null && c.loop_end_frame > c.frame).sort((a, b) => a.frame - b.frame);
-  const nextActive = has && !d?.loop_active ? loopCues.find((c) => active.includes(c.id) && c.frame > pos + 32) ?? null : null;
+  const nextActive = has && !d?.loop_active ? loopCues.find((c) => c.active && c.frame > pos + 32) ?? null : null;
   const armed = useRef("");
   const armKey = nextActive ? `${nextActive.id}@${nextActive.frame}-${nextActive.loop_end_frame}` : "";
   useEffect(() => {
@@ -380,13 +388,12 @@ function Deck({ n, ox, d, tr, color, shift, consume, v, set, hud, override, sync
   const fourBeat = (k: boolean) => {
     if (!has) return;
     if (sh(k)) { // ACTIVE: set/cancel the playing saved loop, else the saved loop nearest the playback position, as Active Loop
-      const id = d!.asset_id; if (!id) return;
+      if (!d!.asset_id) return;
       const c = d!.loop_active ? loopCues.find((x) => Math.abs(x.frame - d!.loop_start_s * sr) < sr * 0.02) : [...loopCues].sort((a, b) => Math.abs(a.frame - pos) - Math.abs(b.frame - pos))[0];
       if (!c) { hud("NO SAVED LOOP"); return; }
-      const on = !active.includes(c.id), nx = on ? [...active, c.id] : active.filter((x) => x !== c.id);
-      setActive(nx); armed.current = "";
-      try { localStorage.setItem(`activeloops.${id}`, JSON.stringify(nx)); } catch { /* storage unavailable */ }
-      hud(`ACTIVE LOOP ${on ? "ON" : "OFF"}`);
+      const on = !c.active;
+      const asset = d!.asset_id;
+      api.setCueActive(c.id, on).then(() => { armed.current = ""; activeChanged(asset); hud(`ACTIVE LOOP ${on ? "ON" : "OFF"}`); }).catch(fail);
       return;
     }
     if (d!.loop_active) { tr(n, { action: "loop_exit" }); setLoopIn(null); setAdjust(null); } else { tr(n, { action: "loop", beats: 4 }); setLastLoop(4); }
