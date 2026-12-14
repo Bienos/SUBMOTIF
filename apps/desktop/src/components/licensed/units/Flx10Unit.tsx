@@ -380,7 +380,7 @@ function Slide3({ x, y, w, h, pos, aria, names, onPick, why }: { x: number; y: n
       <rect x={lx - 2.6} y={y - h / 2 + 0.7} width={5.2} height={h - 1.4} rx={0.8} fill="#3a3a3a" stroke="#6a6a6a" strokeWidth={0.4} />
       <path d={`M${lx} ${y - h / 2 + 1.6}v${h - 3.2}`} stroke="#e0e0e0" strokeWidth={0.8} />
       {names.map((nm, i) => (
-        <rect key={nm} role="radio" aria-label={`${aria}: ${nm}`} aria-checked={pos === i} tabIndex={live ? 0 : -1} x={x - w / 2 + (i * w) / 3} y={y - h / 2} width={w / 3} height={h}
+        <rect key={nm} role="radio" aria-label={`${aria}: ${nm}`} aria-checked={pos === i} aria-disabled={!live} tabIndex={live ? 0 : -1} x={x - w / 2 + (i * w) / 3} y={y - h / 2} width={w / 3} height={h}
           fill="transparent" style={{ cursor: live ? "pointer" : "default" }} onClick={live ? () => onPick!(i) : undefined}
           onKeyDown={live ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick!(i); } } : undefined} />
       ))}

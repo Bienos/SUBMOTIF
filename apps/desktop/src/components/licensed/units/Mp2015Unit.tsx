@@ -246,7 +246,7 @@ function Toggle3({ x, y, lx, pos, aria, onPick, why }: { x: number; y: number; l
       {dy !== 0 && <path d={`M${x} ${y}V${f(y + dy * 0.95)}`} stroke="url(#mp15-bat)" strokeWidth={1.5} strokeLinecap="round" style={{ pointerEvents: "none" }} />}
       <circle cx={x} cy={f(y + dy)} r={dy ? 1.05 : 1.2} fill="#e2e2e0" stroke="#666" strokeWidth={0.2} style={{ pointerEvents: "none" }} data-pos={MODES[pos]} />
       {MODES.map((m, k) => (
-        <rect key={m} x={lx - 3.6} y={f(y - 7.6 + k * 5.15)} width={x + 3.3 - (lx - 3.6)} height={5.1} fill="transparent" role="radio" aria-checked={pos === k}
+        <rect key={m} x={lx - 3.6} y={f(y - 7.6 + k * 5.15)} width={x + 3.3 - (lx - 3.6)} height={5.1} fill="transparent" role="radio" aria-checked={pos === k} aria-disabled={!live}
           aria-label={`${aria}: ${m}`} tabIndex={live ? 0 : -1} style={{ cursor: live ? "pointer" : "default" }}
           onClick={live ? () => onPick!(k) : undefined}
           onKeyDown={live ? (e) => {

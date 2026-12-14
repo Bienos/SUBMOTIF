@@ -306,7 +306,7 @@ function Lever({ x, y, value, values, names, aria, onPick, title }: { x: number;
       <path d={`M${x} ${y}L${tx} ${y - (pos === 1 ? 0 : 0.2)}`} stroke="#bdbdbd" strokeWidth={1.1} strokeLinecap="round" />
       <circle cx={tx} cy={y} r={1.05} fill="#fbfbfb" stroke="#666" strokeWidth={0.3} />
       {names.map((nm, k) => (
-        <rect key={k} x={x - 5.4 + k * 3.6} y={y - 3.2} width={3.6} height={7.6} fill="transparent" role="radio" aria-checked={pos === k} aria-label={`${aria}: ${nm}`}
+        <rect key={k} x={x - 5.4 + k * 3.6} y={y - 3.2} width={3.6} height={7.6} fill="transparent" role="radio" aria-checked={pos === k} aria-disabled={!live} aria-label={`${aria}: ${nm}`}
           tabIndex={live ? 0 : -1} style={{ cursor: live ? "pointer" : "not-allowed" }}
           onClick={live ? () => onPick!(values[k]) : undefined}
           onKeyDown={live ? (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); onPick!(values[k]); } } : undefined} />
