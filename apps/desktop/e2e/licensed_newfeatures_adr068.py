@@ -40,6 +40,13 @@ def click_text(sel, text):
     return js("const e = [...document.querySelectorAll(arguments[0])].find(x => x.textContent.trim() === arguments[1]); if (!e) return null; e.click(); return e.textContent.trim();", sel, text)
 def n_el(sel): return js("return document.querySelectorAll(arguments[0]).length;", sel)
 def grid_of(aid): return inv("track_detail", {"id": aid})["grid"]
+def grid_wait(aid, old_id, secs=10.0):   # the grid commit is debounced (0.7 s) and then a host call: poll for the new revision
+    t0 = time.time()
+    while time.time() - t0 < secs:
+        g = grid_of(aid)
+        if g["id"] != old_id: return g
+        time.sleep(0.3)
+    return grid_of(aid)
 def mk_loop(aid, a=96000, b=144000, active=False):
     c = inv("add_memory_cue", {"id": aid, "frame": a, "loop_end": b})
     if active: inv("set_cue_active", {"cue_id": c["id"], "on": True})
@@ -101,7 +108,8 @@ try:
         return js(HELPERS + "const e = window.__find(arguments[0], arguments[1], arguments[2], null); if (!e) return null; const r = e.getBoundingClientRect();"
                   " e.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, shiftKey: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2})); return e.getAttribute('aria-label');", label, role, rx)
     def A_close(a, b): return abs(a - b) < 1e-6
-    def A_sel(unit, rx, ty):                      # press an FX SELECT key; press again if it was selected already (a second press deselects)
+    def A_sel(unit, rx, ty):                      # press an FX SELECT key; a key that is already selected stays (a second press would deselect it)
+        if A_attr(unit, "button", rx, "aria-pressed") == "true" and round(ctl("beat_fx_type:0")) == ty: return "(already selected) " + rx
         for _ in range(2):
             lab = press(unit, rx); time.sleep(0.8)
             if round(ctl("beat_fx_type:0")) == ty: return lab
@@ -340,7 +348,7 @@ try:
     b_reset_fx(); mount("lic-s4mk3")
     lab = press("KONTROL S4", r"^FX SELECT 4: TIME GATER$"); time.sleep(0.5)
     ok("S4 FX SELECT 4 = TIME GATER (color_fx 9)", ctl("color_fx:0") == 9, f"{lab!r} color_fx {ctl('color_fx:0')}")
-    press("KONTROL S4", r"^Channel A MIXER FX ON$"); time.sleep(0.4)
+    # (MIXER FX ON is on by default on the S4 unit; pressing it would switch the channel effect off)
     act("KONTROL S4", "slider", r"^Channel A MIXER FX amount$", None, "key", "End", 1); time.sleep(0.6)
     ok("S4 Mixer FX amount (HPF side) drives color with the TIME GATER selected", abs(ctl("color:0") - 1) < 1e-6 and ctl("color_fx:0") == 9, f"color {ctl('color:0')} color_fx {ctl('color_fx:0')}")
     press("KONTROL S4", r"^FX SELECT 1: "); time.sleep(0.4)
@@ -423,18 +431,18 @@ try:
     c_param("Mixer", "Bank A parameter", "Enter")                 # FX select mode
     c_param("Mixer", "Bank A parameter", "ArrowUp", 30)           # ECHO (1) + 30 = BEAT BREAK (31)
     c_param("Mixer", "Bank A parameter", "Enter")                 # leave FX select
-    c_param("Mixer", "Bank A parameter", "ArrowUp", 2)            # Time parameter = pattern 3 (documented example: every 16th)
+    c_param("Mixer", "Bank A parameter", "ArrowUp", 2)            # Time parameter = pattern 3 (the guide publishes no patterns: every pattern starts at the 0x1111 default)
     act("Mixer", "slider", r"^Effects paddle deck 1$", None, "key", "ArrowUp", 1); time.sleep(0.7)
-    ok("72 BEAT BREAK pattern 3 = 0xFFFF (beat_fx_type 31, beat_fx_pattern 65535)", c_fx(0)[:2] == (True, 31) and ctl("beat_fx_pattern:0") == 65535,
+    ok("72 BEAT BREAK pattern 3 = default 0x1111 (beat_fx_type 31, beat_fx_pattern 4369)", c_fx(0)[:2] == (True, 31) and ctl("beat_fx_pattern:0") == 4369,
        f"u0 {c_fx(0)} pattern {ctl('beat_fx_pattern:0')}")
     press("Mixer", r"^Shift$"); c_param("Mixer", "Bank A parameter", "Enter")     # SHIFT + press = pattern editor
-    lab = press("Mixer", r"^Pattern 3 block 2$"); time.sleep(0.6)                 # block 2 lowered: 0xFFFF ^ 0x0002
-    ok("72 editor: lowering block 2 of pattern 3 -> 65533", ctl("beat_fx_pattern:0") == 65533, f"{lab!r} pattern {ctl('beat_fx_pattern:0')}")
+    lab = press("Mixer", r"^Pattern 3 block 2$"); time.sleep(0.6)                 # block 2 raised: 0x1111 | 0x0002 = 0x1113
+    ok("72 editor: raising block 2 of pattern 3 -> 4371 (0x1113)", ctl("beat_fx_pattern:0") == 4371, f"{lab!r} pattern {ctl('beat_fx_pattern:0')}")
     lab = press("Mixer", r"^Pattern 3 block 1$"); time.sleep(0.4)                 # main beat: fixed, the engine always strikes it
-    ok("72 editor: main-beat block 1 cannot be lowered", ctl("beat_fx_pattern:0") == 65533, f"{lab!r} pattern {ctl('beat_fx_pattern:0')}")
+    ok("72 editor: main-beat block 1 cannot be lowered", ctl("beat_fx_pattern:0") == 4371, f"{lab!r} pattern {ctl('beat_fx_pattern:0')}")
     press("Mixer", r"^Shift$"); c_param("Mixer", "Bank A parameter", "Enter")     # SHIFT + press again: leave the editor
     st = js("return localStorage.getItem('submotif.lic.rane72.beatbreaker');")
-    ok("72 pattern 3 (1-10) is NOT persisted", "65533" not in str(st), f"stored {st!r}")
+    ok("72 pattern 3 (1-10) is NOT persisted", "4371" not in str(st), f"stored {st!r}")
     c_param("Mixer", "Bank A parameter", "ArrowUp", 8)                            # pattern 11 (11-16 persist)
     press("Mixer", r"^Shift$"); c_param("Mixer", "Bank A parameter", "Enter")
     lab = press("Mixer", r"^Pattern 11 block 2$"); time.sleep(0.6)                # 0x1111 with block 2 raised = 0x1113
@@ -681,13 +689,13 @@ try:
     inv("set_cue_active", {"cue_id": cue["id"], "on": False}); rm_loops(aid)
     g0 = grid_of(aid); sr = inv("track_detail", {"id": aid})["sample_rate"]; step = round(sr / 1000)
     shift_enter("Controller")                                  # rotary selector hold: ZOOM -> GRID ADJUST
-    lab = act("Controller", "slider", r"^Rotary selector$", None, "key", "ArrowRight", 10); time.sleep(1.4)   # +10 ms, committed 0.7 s after the last step
-    g1 = grid_of(aid)
+    lab = act("Controller", "slider", r"^Rotary selector$", None, "key", "ArrowRight", 10)   # +10 ms, committed 0.7 s after the last step
+    g1 = grid_wait(aid, g0["id"])
     ok("XDJ-XZ grid adjust shifts the grid by 10 ms", abs(abs(g1["beats"][0] - g0["beats"][0]) - 10 * step) <= 2 and g1["id"] != g0["id"], f"{lab!r} first beat {g0['beats'][0]}->{g1['beats'][0]} (+/-{10 * step})")
     press("Controller", r"^Menu / utility$"); time.sleep(0.5)
     ok("XDJ-XZ GRID ADJUST menu lists RESET / SHIFT GRID", n_el("[role=menuitem]") == 4, js("return [...document.querySelectorAll('[role=menuitem]')].map(x => x.textContent.trim());"))
-    click_text("[role=menuitem]", "RESET"); time.sleep(1.5)
-    g2 = grid_of(aid)
+    click_text("[role=menuitem]", "RESET")
+    g2 = grid_wait(aid, g1["id"])
     ok("XDJ-XZ RESET restores the original grid as a new revision", abs(g2["beats"][0] - g0["beats"][0]) <= 1 and g2["id"] not in (g0["id"], g1["id"]), f"first beat {g0['beats'][0]}->{g1['beats'][0]}->{g2['beats'][0]}")
     shift_enter("Controller")                                  # back to ZOOM
     inv("transport", {"deck": 0, "command": {"action": "play", "quantize": False}}); time.sleep(0.6)
@@ -728,10 +736,10 @@ try:
     g0 = grid_of(aid)
     lab = e_hold("Deck 1", r"^Rotary selector \(waveform zoom; press 1 s: grid adjust\)", 1.3)     # ZOOM -> GRID ADJUST
     ok("NXS2 rotary hold switches to GRID ADJUST", act("Deck 1", "slider", r"^Rotary selector \(grid adjust, 1 ms per step", None, "key", "ArrowRight", 10) is not None, f"{lab!r}")
-    time.sleep(1.4); g1 = grid_of(aid)
+    g1 = grid_wait(aid, g0["id"])
     ok("NXS2 grid adjust shifts the grid by 10 ms", g1["id"] != g0["id"] and abs(abs(g1["beats"][0] - g0["beats"][0]) - 10 * round(sr / 1000)) <= 2, f"first beat {g0['beats'][0]}->{g1['beats'][0]}")
     press("Deck 1", r"^Menu \(previous tracks"); time.sleep(0.5)
-    js("const b = document.querySelector('button[aria-label=\"Grid adjust: reset the adjusted beat grid\"]'); if (b) b.click();"); time.sleep(1.5); g2 = grid_of(aid)
+    js("const b = document.querySelector('button[aria-label=\"Grid adjust: reset the adjusted beat grid\"]'); if (b) b.click();"); g2 = grid_wait(aid, g1["id"])
     ok("NXS2 RESET restores the original grid as a new revision", abs(g2["beats"][0] - g0["beats"][0]) <= 1 and g2["id"] not in (g0["id"], g1["id"]), f"first beat {g0['beats'][0]}->{g1['beats'][0]}->{g2['beats'][0]}")
 
     # ===== CDJ-3000: AUTO CUE LEVEL dB values in UTILITY (persisted setting + indicator colour) =====
@@ -749,7 +757,8 @@ try:
     col = js("const e = document.querySelector('[title^=\"AUTO CUE: white\"]'); return e ? getComputedStyle(e).borderTopColor : null;")
     ok("CDJ-3000 AUTO CUE indicator is not white for a dB level", col is not None and col != "rgb(244, 246, 248)", f"border {col!r}")
     # effect: reload the track; the auto cue sits one 150-Hz bin before the first peak byte above the level (weak check when the track has no silent intro: cue 0 either way)
-    inv("load_deck", {"deck": 0, "id": aid}); time.sleep(1.5)
+    inv("load_deck", {"deck": 0, "id": TRACKS["Beta"]}); time.sleep(1.2)                          # another track first: Auto Cue runs once per loaded track
+    inv("load_deck", {"deck": 0, "id": aid}); time.sleep(1.8)
     wf = inv("track_detail", {"id": aid})["waveform"]
     pk = base64.b64decode(wf["peak"]); thr = max(0.5, 255 * 10 ** (-48 / 20)); first = next((i for i, b in enumerate(pk) if b > thr), None)
     exp = None if first is None else max(0, first - 1) * wf["frames_per_bin"]

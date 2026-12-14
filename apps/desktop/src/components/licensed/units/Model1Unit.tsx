@@ -267,8 +267,10 @@ export function Model1Unit({ n, v, set, t }: MixerProps) {
   const eqOn = v("master_eq_on", 0, 0) > 0.5;
   const split = v("output_mode", 0, 0) === 3;
   // Fixed signal path (no switch for it on the panel): CUE A sends the channel pre-fader, post-EQ signal (user guide p. 5). Applied
-  // once when this face is shown, only where the shared engine state differs (another face may have left pre-EQ cue on).
-  useEffect(() => { if (v("cue_pre_eq", 0, 0) > 0.5) set("cue_pre_eq", 0, 0); }, []);  // eslint-disable-line react-hooks/exhaustive-deps
+  // as soon as the shared engine state is known and while this face is shown (another face may have left pre-EQ cue on; the first
+  // telemetry frame after mounting can arrive after the effect's first run, so it follows the value).
+  const preEqCue = v("cue_pre_eq", 0, 0);
+  useEffect(() => { if (preEqCue > 0.5) set("cue_pre_eq", 0, 0); }, [preEqCue]);  // eslint-disable-line react-hooks/exhaustive-deps
   const pct = (p: number) => `${Math.round(p * 100)}%`;
   // L/R meters show the mix buss (user guide p. 7: "mix buss level"; MASTER 1/2 only set the output levels and RECORD OUT is
   // the pre-fader mix): the engine's mix_peak, the mix bus before MASTER level / attenuator / balance / limiter / mono

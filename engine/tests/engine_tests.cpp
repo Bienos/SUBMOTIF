@@ -913,6 +913,21 @@ TEST(active_loop_sync_ratio_colour_types_limiter_new_fx) {
     CHECK(t.decks[0].loopActive && !t.decks[0].loopArmed && t.decks[0].position >= 24000 && t.decks[0].position < 33600,
           "active loop engaged at %.1f", t.decks[0].position);
   }
+  // an explicit loop on top of an armed one supersedes the arm: LOOP EXIT really leaves the loop
+  {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, sine(200, 20)));
+    e->send(cmd(Cmd::LoopArm, 0, 24000, 33600));
+    e->send(cmd(Cmd::Play, 0));
+    e->send(cmd(Cmd::LoopSet, 0, 24000, 33600));
+    run(*e, 2400);
+    Telemetry t; e->readTelemetry(t);
+    CHECK(t.decks[0].loopActive && !t.decks[0].loopArmed, "explicit loop active (%d) and the arm is cleared (%d)", t.decks[0].loopActive, t.decks[0].loopArmed);
+    e->send(cmd(Cmd::LoopExit, 0));
+    run(*e, 4800);
+    e->readTelemetry(t);
+    CHECK(!t.decks[0].loopActive && t.decks[0].position > 24000, "loop exit stays exited (active %d, position %.0f)", t.decks[0].loopActive, t.decks[0].position);
+  }
   // SYNC ×2: the synced deck runs at twice the master's beat rate
   {
     std::unique_ptr<Engine> e(stereoEngine());

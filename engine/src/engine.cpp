@@ -722,6 +722,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       d.loopEnd = d.grid->frameAt(startBeat + c.value);
       if (d.loopEnd > d.loopStart) beginSlip(d);
       d.loopActive = d.loopValid = d.loopEnd > d.loopStart;
+      d.armed = false;   // an explicit loop supersedes a pending ACTIVE LOOP arm (else LOOP EXIT would re-engage it at once)
       if (d.loopActive && d.pos >= d.loopEnd) jump(d, d.loopStart + std::fmod(d.pos - d.loopStart, d.loopEnd - d.loopStart));
       break;
     }
@@ -730,6 +731,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       d.loopStart = c.value; d.loopEnd = c.value2;
       beginSlip(d);
       d.loopActive = d.loopValid = true;
+      d.armed = false;   // see LoopBeats
       if (d.pos >= d.loopEnd || d.pos < d.loopStart) jump(d, d.loopStart);
       break;
     case Cmd::LoopExit:
@@ -740,6 +742,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       if (!d.loopValid) { ack(c.id, AckStatus::Rejected, 4); return; }
       beginSlip(d);
       d.loopActive = true;
+      d.armed = false;
       jump(d, d.loopStart);
       break;
     case Cmd::BeatJump: {

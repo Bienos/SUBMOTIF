@@ -488,6 +488,7 @@ export function Cdj3000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const autoCued = useRef<string | null>(null);
   useEffect(() => {
     reload(); setLoopIn(null); setAdjust(null); setCalled(new Set()); setCallDel(false); setGrid(false); gridLog.current = [];
+    if (!d?.asset_id) autoCued.current = null;   // an unloaded deck: the same track loaded again gets its Auto Cue again
     if (d?.slip) tr(n, { action: "slip", on: false });
     if (keyShift) setKeyShift(0);
     setKeySync(false);
