@@ -84,7 +84,7 @@ is renumbered and its inner automation is shifted not recomputed; lock check ref
 locks; all-locked/none-locked refused); `--test multideck --test set_maker --test security --test live
 --test library_analysis` pass (E2E commits a middle-lock regeneration through the real CAS path);
 desktop `cargo check` and `tsc --noEmit` clean. App UI smoke (release build, Xvfb + tauri-driver):
-46/46 passed (`VALIDATION/RESULTS/smoke_20261214_locks_anywhere.txt`, which also records the fixture specs
-and runner; the app path must be absolute). The smoke locks the opening only — middle locks are covered
-by host tests, not yet by a UI step. Not run: 2 h soak; planner latency with many locked runs on long
+48/48 passed (`VALIDATION/RESULTS/smoke_20261214_locks_anywhere.txt`, which also records the fixture specs
+and runner; the app path must be absolute). New UI steps: unlock all → lock a middle track → regenerate →
+proposal marks it 🔒 → accept (lock follows the track) → undo ×3 back to the same revision. Not run: 2 h soak; planner latency with many locked runs on long
 real libraries.

@@ -174,6 +174,38 @@ try:
     shot("07-regenerated")
     click("//button[normalize-space()='Undo']")
     check("undo moves head back", wait(lambda: invoke("get_project", {"project_id": pid})["revision_id"] != p2["revision_id"], 10))
+    # lock a track in the middle (ADR-065): regenerate around it, accept, then undo back to this revision
+    # so the steps below see the same project
+    head = invoke("get_project", {"project_id": pid})
+    base_rev, pl = head["revision_id"], head["snapshot"]["placements"]
+    def head_after(rev): return wait(lambda: (lambda p: p if p["revision_id"] != rev else None)(invoke("get_project", {"project_id": pid})), 10)
+    js("window.confirm = () => true;")
+    click("//button[normalize-space()='Unlock all']")
+    h1 = head_after(base_rev)
+    mid = len(pl) // 2
+    assert 0 < mid < len(pl) - 1, f"need a middle track, set has {len(pl)}"
+    click(f"//input[@aria-label='Select {pl[mid]['title']} to lock']")
+    click("//button[normalize-space()='Lock selected']")
+    h2 = head_after(h1["revision_id"])
+    click("//button[normalize-space()='Regenerate after locks']")
+    find("//h2[normalize-space()='Proposals']", 60)
+    marked = find(f"//section[@aria-label='Generated alternatives']//li[.//span[@aria-label='locked'] and .//b[normalize-space()='{pl[mid]['title']}']]", 10)
+    shot("07b-middle-lock-proposals")
+    click("//button[normalize-space()='Accept this option']")
+    h3 = head_after(h2["revision_id"])
+    s3 = h3 and h3["snapshot"]
+    lk = s3 and s3["locks"][0]["placement_ids"]
+    pos = s3 and [i for i, p in enumerate(s3["placements"]) if lk and p["id"] == lk[0]]
+    kept = bool(pos) and s3["placements"][pos[0]]["asset_id"] == pl[mid]["asset_id"] and s3["placements"][pos[0]]["entry_bar"] == pl[mid]["entry_bar"]
+    check("middle lock: regenerate keeps the locked track in the middle, marked in proposals",
+          h2 and len(h2["snapshot"]["locks"]) == 1 and marked and kept and 0 < pos[0] < len(s3["placements"]) - 1,
+          s3 and f"'{pl[mid]['title']}' {mid + 1}/{len(pl)} → {pos[0] + 1}/{len(s3['placements'])}; order " + ", ".join(p["title"] for p in s3["placements"]))
+    for _ in range(3):
+        cur = invoke("get_project", {"project_id": pid})["revision_id"]
+        click("//button[normalize-space()='Undo']")
+        head_after(cur)
+    back = invoke("get_project", {"project_id": pid})
+    check("undo returns to the set before the middle lock", back["revision_id"] == base_rev and len(back["snapshot"]["locks"]) == 1)
     rr = invoke("render_set", {"project_id": pid, "dest": os.path.join(OUT, "smoke-set.wav")})
     check("full set renders and passes gates", rr["status"] == "full_render_verified", f"{rr['frames'] / 48000:.0f}s peak {rr['peak_dbfs']:.2f} dBFS")
     invoke("export_text", {"project_id": pid, "kind": "cue_sheet", "dest": os.path.join(OUT, "smoke-set.txt")})
