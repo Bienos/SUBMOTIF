@@ -42,6 +42,18 @@ try:
     inv("transport", {"deck": 0, "command": {"action": "loop_exit"}}); inv("panic_stop"); time.sleep(1.0)
     lab = press("Deck 1", r"^USB 1 stop"); time.sleep(1.0)
     ok("CDJ-3000X USB STOP ejects", not deck(0)["has_track"], f"{lab!r} has_track {deck(0)['has_track']}")
+    # ADR-066: PRIME GO+ per-channel Wash Out, XONE:96 booth MID, DJM-900NXS2 master balance
+    mount("lic-primegoplus")
+    lab = press("Controller", r"^Channel 1 sweep FX B \(wash out\)$"); time.sleep(0.5)
+    ok("PRIME GO+ channel 1 Wash Out (per channel)", ctl("color_fx_ch:0") == 6 and ctl("color_fx_ch:1") != 6, f"{lab!r} ch1 {ctl('color_fx_ch:0')} ch2 {ctl('color_fx_ch:1')}")
+    mount("separate", mixer="lic-xone96")
+    b0 = ctl("booth_eq_mid:0"); lab = act("Mixer", "slider", r"^Booth MID$", None, "key", "ArrowUp", 8); time.sleep(0.5)
+    ok("XONE:96 booth MID", abs(ctl("booth_eq_mid:0") - b0) > 0.1, f"{lab!r} {b0}->{ctl('booth_eq_mid:0')}")
+    mount("separate", mixer="lic-djm900nxs2")
+    lab = act("Mixer", "slider", r"^Master balance$", None, "key", "ArrowRight", 8); time.sleep(0.5)
+    ok("DJM-900NXS2 master balance", ctl("master_balance:0") > 0.05, f"{lab!r} {ctl('master_balance:0')}")
+    act("Mixer", "slider", r"^Master balance$", None, "key", "Home", 1)
+    inv("set_control", {"id": "master_balance", "target": 0, "value": 0})
     errs = js("return (window.__errs||[]).slice(0,5);")
     ok("no JS errors", not errs, "; ".join(errs)[:300])
 finally:
