@@ -188,6 +188,35 @@ pub fn locked_prefix(s: &Snapshot) -> Vec<(String, i64, Option<crate::transition
     out
 }
 
+pub type Prefix = Vec<(String, i64, Option<crate::transitions::Junction>)>;
+
+/// What "regenerate after locks" keeps: the brief (seed replaced, master tempo pinned), the locked
+/// leading placements, and the accepted layers that lie inside the locked span.
+pub struct Regeneration { pub brief: Brief, pub prefix: Prefix, pub keep_layers: Vec<crate::layering::Layer> }
+
+/// Brief and locked prefix for "regenerate after locks".
+/// The master tempo is pinned to the accepted set's: without it the planner would derive the tempo
+/// from the first locked track, re-rate every locked placement, and the lock check would refuse the
+/// result. Locks outside the leading run are refused here, before planning, rather than being
+/// silently replaced and rejected on accept.
+pub fn regeneration_inputs(s: &Snapshot, seed: u64) -> Result<Regeneration> {
+    let mut brief = s.brief.clone().ok_or_else(|| HostError::invalid("generate a set first"))?;
+    brief.seed = seed;
+    if brief.master_bpm.is_none() { brief.master_bpm = s.master_bpm; }
+    let prefix = locked_prefix(s);
+    if prefix.is_empty() { return Err(HostError::invalid("lock the opening tracks to keep, then regenerate the rest")); }
+    let stray: Vec<&str> = s.placements.iter().skip(prefix.len())
+        .filter(|p| s.locks.iter().any(|l| l.placement_ids.contains(&p.id))).map(|p| p.title.as_str()).collect();
+    if !stray.is_empty() {
+        return Err(HostError::invalid(format!(
+            "regeneration keeps an unbroken run of locked tracks from the opening; lock every track before {}, or unlock it",
+            stray.join(", "))));
+    }
+    let span_end = s.schedule.segments.iter().find(|g| g.id == format!("p{}", prefix.len())).map(|g| g.out_start).unwrap_or(s.schedule.total_frames);
+    let keep_layers = s.layers.iter().filter(|l| l.out_end <= span_end).cloned().collect();
+    Ok(Regeneration { brief, prefix, keep_layers })
+}
+
 // ---------------------------------------------------------------- export
 
 fn ts(seconds: f64) -> String {
@@ -408,4 +437,59 @@ pub fn insight(s: &Snapshot, models: &[TrackModel]) -> Insight {
         crate::models::development(&t, &played)
     });
     Insight { development, steps }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::planner::{self, tests::synth};
+
+    fn base() -> Snapshot {
+        Snapshot { schema_version: SCHEMA_VERSION, project_id: "p".into(), name: "t".into(), project_rate_hz: 44100, master_bpm: None, brief: None,
+            placements: vec![], locks: vec![], schedule: Schedule { rate_hz: 44100, ..Default::default() }, duration_frames: 0,
+            generator: json!(null), render_status: "empty".into(), layers: vec![] }
+    }
+
+    /// A set generated without an opening track or master tempo plays at the pool's median tempo.
+    /// Regenerating after locks must keep that tempo, or every locked track changes rate and the
+    /// lock check refuses the result.
+    #[test]
+    fn regenerate_keeps_locked_material() {
+        let segs: &[(i64, i64, &str)] = &[(0, 16, "intro"), (16, 48, "core"), (48, 64, "outro")];
+        let cues: &[(i64, &str, f64)] = &[(0, "entry", 0.9), (32, "exit", 0.8), (48, "exit", 0.9)];
+        let m: Vec<TrackModel> = [118.0, 119.0, 121.0, 122.0, 123.0, 124.0].iter().enumerate()
+            .map(|(i, &bpm)| { let mut t = synth(&format!("T{i}"), 64, segs, cues); t.bpm = Some(bpm); t }).collect();
+        let brief = Brief { duration_s: 480.0, tolerance_s: 60.0, pool: None, start: None, end: None, exclude: vec![], master_bpm: None,
+            max_rate_change: 0.06, recipes: None, energy_corridor: vec![], seed: 3, beam_width: 16, alternatives: 3, min_play_bars: 32,
+            time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8 };
+        let r = planner::plan(&m, &brief).unwrap();
+        let c = &r.candidates[0];
+        let first_bpm = m.iter().find(|t| t.id == c.steps[0].asset_id).unwrap().bpm.unwrap();
+        assert!((c.master_bpm - first_bpm).abs() > 0.5, "fixture must open on a track away from the median tempo");
+        let mut s1 = snapshot_from_candidate(&base(), c, &m, &brief);
+        add_lock(&mut s1, vec!["p0".into(), "p1".into()]).unwrap();
+        let g = regeneration_inputs(&s1, 9).unwrap();
+        let (b2, prefix) = (g.brief, g.prefix);
+        let r2 = planner::plan_with_prefix(&m, &b2, &prefix, &g.keep_layers).unwrap();
+        assert!(!r2.candidates.is_empty(), "{:?}", r2.diagnostics);
+        for cand in &r2.candidates {
+            assert_eq!(cand.master_bpm, c.master_bpm);
+            let s2 = snapshot_from_candidate(&s1, cand, &m, &b2);
+            let l = &s1.locks[0];
+            assert_eq!(lock_hash(&s2, &l.placement_ids).as_deref(), Some(l.protected_hash.as_str()), "locked opening changed in {}", cand.id);
+        }
+    }
+
+    #[test]
+    fn locks_after_a_gap_are_refused_before_planning() {
+        let mut s = base();
+        for i in 0..3 {
+            s.placements.push(Placement { id: format!("p{i}"), asset_id: format!("T{i}"), sha256: String::new(), grid_id: None, analysis_id: None,
+                entry_bar: 0, junction: None, rate: 1.0, title: format!("T{i}"), start_s: 0.0 });
+        }
+        s.brief = Some(serde_json::from_value(json!({ "duration_s": 600.0 })).unwrap());
+        add_lock(&mut s, vec!["p0".into(), "p2".into()]).unwrap();
+        let e = regeneration_inputs(&s, 1).err().unwrap();
+        assert!(e.message.contains("T2"), "{}", e.message);
+    }
 }

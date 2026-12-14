@@ -47,3 +47,25 @@ full Booth rigs screenshot-reviewed; default build smoke 46/46 (first run had on
 taste-profile step, "filter-assisted avoided", which waits 5 s for the profile to save — unrelated to the faces,
 passed on rerun; worth hardening); SBOM release-exclusion guard PASS; no product names in the default bundle.
 Not verified: the licensed faces in WebKit on macOS/Windows; behaviour against real hardware; licences (none).
+
+### 14 Dec 2026 — Set Maker review: regenerate-after-locks fixes
+Branch `claude/optimistic-pascal-eyrkqt`. Reviewed Set Maker end to end (planner, project revisions/locks,
+Tauri commands, Set screen). Generate, alternatives, accept (CAS), undo and render behaved as specified;
+three defects were found in "Regenerate after locks" and fixed:
+1. **Tempo drift broke every regeneration of an "any opening" set.** With no opening track or master tempo
+   in the brief, the set plays at the pool's median tempo; regeneration re-derived the tempo from the first
+   locked track, re-rated every locked placement, and Accept was refused ("locked material changed").
+   Reproduced (accepted 122 BPM, regenerated 119 BPM). Fix: `project::regeneration_inputs` pins the
+   accepted master tempo. The E2E never hit this because it always sets an opening track.
+2. **Locks after a gap were silently replanned**, then refused on Accept. Now refused before planning,
+   naming the tracks.
+3. **3–4 deck sets: layers over the locked span were recomputed**, so locked audio could change without
+   the lock check noticing. Now the accepted layers inside the locked span are kept verbatim
+   (`layering::add_layers(.., fixed, ..)`), no new layer starts before the first regenerated transition
+   (`LayerOptions::not_before`), and a kept layer's track is not reused as a main track.
+The Tauri command now calls the shared `project::regeneration_inputs` (same path as the tests).
+
+Verified here: `cargo test -q --lib` 26/26 (new `project::tests` ×2, both failing before the fix);
+`--test multideck --test set_maker --test security --test live --test library_analysis` all pass; the new
+multideck locked-layer assertion fails when kept layers are withheld (negative check); desktop crate
+`cargo check` clean. Not run: app UI smoke (Xvfb + tauri-driver), 2 h soak — the UI was not changed.

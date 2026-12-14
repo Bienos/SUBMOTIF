@@ -117,7 +117,7 @@ fn set_maker_end_to_end() {
     assert_eq!(prefix.len(), 2);
     let mut b2 = brief.clone();
     b2.seed = 7;
-    let r2 = planner::plan_with_prefix(&models, &b2, &prefix).unwrap();
+    let r2 = planner::plan_with_prefix(&models, &b2, &prefix, &[]).unwrap();
     assert_eq!(r2.status, "estimated");
     let mut regen = None;
     for cand in &r2.candidates {

@@ -12,7 +12,7 @@ Verification is on Linux with synthetic fixtures and the null audio device unles
 | F06 | Local retrieval/discovery | verified (slice) | `set_maker.rs` | no embeddings |
 | F07 | Transition recipes + rendered preview | verified (slice) | `set_maker.rs`, E2E smoke | 5 recipes, no loop-assisted |
 | F08 | Set generation, duration, anchors, alternatives | verified (slice) | planner oracle tests, E2E | constant master tempo (ADR-045) |
-| F09 | Lock, regenerate, undo, immutable revisions | verified | `set_maker.rs`, E2E | — |
+| F09 | Lock, regenerate, undo, immutable revisions | verified | `set_maker.rs`, `project::tests` (tempo pinned, gap locks refused), `multideck.rs` (layers in locked span kept), E2E | regeneration keeps only a leading run of locks (a locked track after an unlocked one is refused with its name) |
 | F10 | Library/timeline/lab/booth shared state | implemented, smoke-verified | E2E 16/16 | no focus views; WCAG audit not run |
 | F11 | Projects, backup, exports | in progress | WAV/cue sheet/M3U/backup; portable project verified (ADR-048, bit-identical re-render) | restore verified (integrity, schema guard, automatic safety copy, refusal while busy); relink UI missing |
 | F12 | Contextual learning | implemented: Learn lessons plus A/B listening examples rendered from the user's library (bass exchange, phrase, filter, groove interlock, tempo/pitch) with model measurements | ADR-057, multideck.rs, E2E smoke | no learner/user test |

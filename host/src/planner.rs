@@ -255,11 +255,13 @@ fn jitter(seed: u64, i: usize) -> f64 {
 }
 
 pub fn plan(models: &[TrackModel], brief: &Brief) -> Result<PlanResult> {
-    plan_with_prefix(models, brief, &[])
+    plan_with_prefix(models, brief, &[], &[])
 }
 
 /// `prefix`: locked leading steps (asset id, entry bar, junction into it) kept verbatim.
-pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String, i64, Option<Junction>)]) -> Result<PlanResult> {
+/// `keep_layers`: accepted layers over the locked span; kept verbatim where the locked tracks still
+/// play alone, and no new layer starts before the first regenerated transition.
+pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String, i64, Option<Junction>)], keep_layers: &[crate::layering::Layer]) -> Result<PlanResult> {
     let t_start = Instant::now();
     let mut diag = Vec::new();
     if !(brief.duration_s >= 60.0 && brief.duration_s <= 6.0 * 3600.0) { return Err(HostError::invalid("duration must be 1 min to 6 h")); }
@@ -313,6 +315,8 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
         if Some(s) == end && start.is_none() { continue; }
         let mut used = vec![false; models.len()];
         used[s] = true;
+        // a kept layer's track is already playing on an extra deck: never also a main track
+        for l in keep_layers { if let Some(i) = idx(&l.asset_id) { used[i] = true; } }
         let entry = prefix.first().map(|p| p.1).unwrap_or_else(|| transitions::entry_bars(&models[s], 16).first().copied().unwrap_or(0));
         let fav0 = if brief.favourites.contains(&models[s].id) { PREFERENCE_BONUS } else { 0.0 };
         let mut st = St { steps: vec![(s, entry, None)], last_start: 0.0, used, tsum: 0.0, worst: 0.0, jpen: 0.0, jn: 0.0, pref: fav0, used_cap: cx.cap[s] };
@@ -403,7 +407,8 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
         beam = next;
     }
     complete.sort_by(|a, b| q(b).partial_cmp(&q(a)).unwrap());
-    // alternatives must differ in at least a third of their tracks
+    // alternatives must play a different track sequence (other tracks or another order); plans that
+    // differ only in exit bars or recipes are not offered as separate options
     let mut chosen: Vec<St> = Vec::new();
     for c in complete {
         let set_c: Vec<usize> = c.steps.iter().map(|s| s.0).collect();
@@ -418,14 +423,14 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
     }
     let mut candidates = Vec::new();
     for (k, s) in chosen.iter().enumerate() {
-        candidates.push(build_candidate(&cx, s, k, brief)?);
+        candidates.push(build_candidate(&cx, s, k, brief, prefix.len(), keep_layers)?);
     }
     let status = if !candidates.is_empty() { "estimated" } else { "no_solution_within_budget" };
     if candidates.is_empty() { diag.push("no sequence met duration/anchor/tempo constraints; widen tolerance, tempo range or pool".into()); }
     Ok(PlanResult { status, candidates, expanded_states: expanded, elapsed_ms: t_start.elapsed().as_millis(), planner: PLANNER_VERSION, diagnostics: diag })
 }
 
-fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidate> {
+fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief, locked: usize, keep: &[crate::layering::Layer]) -> Result<Candidate> {
     let fs = brief.project_rate as f64;
     let m = cx.m;
     let steps: Vec<Step> = {
@@ -446,8 +451,13 @@ fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidat
     let used: Vec<String> = steps.iter().map(|s| s.asset_id.clone()).collect();
     // excluded tracks (explicit avoid, user exclusions) are never layer material either
     let blocked: Vec<String> = used.iter().chain(brief.exclude.iter()).cloned().collect();
-    let layers = crate::layering::add_layers(m, &mut sched, &blocked, crate::layering::LayerOptions {
-        max_decks: decks, max_layers: brief.max_layers, max_rate_change: brief.max_rate_change, master_bpm: cx.master });
+    // locked span: the locked tracks play unchanged until the first regenerated track comes in
+    let not_before = if locked == 0 { 0 } else {
+        sched.segments.iter().find(|g| g.id == format!("p{locked}")).map(|g| g.out_start).unwrap_or(sched.total_frames)
+    };
+    let fixed: Vec<crate::layering::Layer> = keep.iter().filter(|l| l.out_end <= not_before).cloned().collect();
+    let layers = crate::layering::add_layers(m, &mut sched, &blocked, &fixed, crate::layering::LayerOptions {
+        max_decks: decks, max_layers: brief.max_layers, max_rate_change: brief.max_rate_change, master_bpm: cx.master, not_before });
     let frames: HashMap<String, f64> = m.iter().map(|t| (t.id.clone(), t.frames)).collect();
     let issues = schedule::validate(&sched, &frames, brief.max_rate_change, decks as usize);
     let n = (steps.len() - 1).max(1) as f64;

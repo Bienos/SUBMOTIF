@@ -83,7 +83,41 @@ fn three_deck_plan_layers_complementary_percussion() {
     let (_, empty) = project::head(&d, &pid).unwrap();
     let s2 = project::snapshot_from_candidate(&empty, c2, &models, &brief);
     let s3 = project::snapshot_from_candidate(&empty, c3, &models, &brief);
-    project::commit(&d, &pid, Some(&base), &s3, "planner", "three-deck").unwrap();
+    let rev3 = project::commit(&d, &pid, Some(&base), &s3, "planner", "three-deck").unwrap();
+    // lock through the first layered track, regenerate: the layer in the locked span is kept exactly,
+    // no new layer starts inside it, and the result passes the lock check
+    {
+        let l0 = &c3.layers[0];
+        let anchor = l0.bridge_to.as_ref().unwrap_or(&l0.over_asset_id);
+        let n = c3.steps.iter().position(|s| &s.asset_id == anchor).unwrap() + 1;
+        assert!(n < c3.steps.len(), "fixture needs a regenerable tail after the layered track");
+        let mut s = s3.clone();
+        project::add_lock(&mut s, (0..n).map(|i| format!("p{i}")).collect()).unwrap();
+        let rev_lock = project::commit(&d, &pid, Some(&rev3), &s, "user", "lock").unwrap();
+        let g = project::regeneration_inputs(&s, 99).unwrap();
+        assert!(g.keep_layers.contains(l0), "layer inside the locked span is carried over");
+        let r = planner::plan_with_prefix(&models, &g.brief, &g.prefix, &g.keep_layers).unwrap();
+        assert!(!r.candidates.is_empty(), "{:?}", r.diagnostics);
+        let seg = |sc: &submotif_host::schedule::Schedule, l: &submotif_host::layering::Layer| {
+            let x = sc.segments.iter().find(|x| x.deck >= 2 && x.asset_id == l.asset_id && x.out_start == l.out_start).cloned().unwrap();
+            (x.deck, x.source_start, x.source_end, x.out_end, x.rate)
+        };
+        let mut committed = false;
+        for c in &r.candidates {
+            let span_end = c.schedule.segments.iter().find(|x| x.id == format!("p{n}")).unwrap().out_start;
+            for k in g.keep_layers.iter().filter(|l| l.out_end <= span_end) {
+                let got = c.layers.iter().find(|x| x.asset_id == k.asset_id && x.out_start == k.out_start).expect("kept layer present");
+                assert_eq!((got.deck, got.source_bar, got.bars, got.out_end), (k.deck, k.source_bar, k.bars, k.out_end));
+                assert_eq!(seg(&c.schedule, got), seg(&s3.schedule, k), "kept layer plays identically");
+                assert!(!c.steps.iter().any(|st| st.asset_id == k.asset_id), "a kept layer's track is not reused as a main track");
+            }
+            for l in c.layers.iter().filter(|l| !g.keep_layers.iter().any(|k| k.asset_id == l.asset_id && k.out_start == l.out_start)) {
+                assert!(l.out_start >= span_end, "new layer {} starts inside the locked span", l.title);
+            }
+            let s2 = project::snapshot_from_candidate(&s, c, &models, &g.brief);
+            if !committed { project::commit(&d, &pid, Some(&rev_lock), &s2, "planner", "regenerate after lock").unwrap(); committed = true; }
+        }
+    }
     assert!(project::cue_sheet(&s3).contains("Layers (extra decks)"));
     // insight on the accepted snapshot reproduces the planner's development and explains each transition
     let ins = project::insight(&s3, &models);
