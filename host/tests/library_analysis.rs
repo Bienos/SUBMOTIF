@@ -51,14 +51,23 @@ fn import_analyse_correct() {
     let detail = analysis::track_detail(&d, &id).unwrap();
     assert!(detail.waveform["bins"].as_f64().unwrap() > 1000.0);
     // user hot cue is protected and survives re-analysis
-    let hc = analysis::set_hotcue(&d, &id, 0, 3000.0).unwrap();
+    let hc = analysis::set_hotcue(&d, &id, 0, 3000.0, None).unwrap();
     // MEMORY stores a slot-less user cue once per position
-    let m1 = analysis::add_memory_cue(&d, &id, 9000.0).unwrap();
-    let m2 = analysis::add_memory_cue(&d, &id, 9010.0).unwrap();
+    let m1 = analysis::add_memory_cue(&d, &id, 9000.0, None).unwrap();
+    let m2 = analysis::add_memory_cue(&d, &id, 9010.0, None).unwrap();
     assert_eq!(m1.id, m2.id, "same position stores one memory cue");
     assert_eq!(m1.role, "memory");
     assert!(m1.hotcue_slot.is_none());
-    assert!(analysis::add_memory_cue(&d, &id, -1.0).is_err());
+    assert!(analysis::add_memory_cue(&d, &id, -1.0, None).is_err());
+    // saved loops keep their length; a loop at a cue's position is a separate memory entry
+    let ml = analysis::add_memory_cue(&d, &id, 9000.0, Some(21000.0)).unwrap();
+    assert_ne!(ml.id, m1.id);
+    let hl = analysis::set_hotcue(&d, &id, 1, 4000.0, Some(16000.0)).unwrap();
+    assert!(analysis::set_hotcue(&d, &id, 2, 4000.0, Some(4001.0)).is_err(), "loop end must follow the cue");
+    let stored = analysis::cues(&d, &id).unwrap();
+    assert_eq!(stored.iter().find(|c| c.id == hl.id).unwrap().loop_end_frame, Some(16000.0));
+    assert_eq!(stored.iter().find(|c| c.id == ml.id).unwrap().loop_end_frame, Some(21000.0));
+    assert_eq!(stored.iter().find(|c| c.id == m1.id).unwrap().loop_end_frame, None);
     drop(d);
     let g2 = analysis::correct_grid(&db, &id, &g.id, analysis::GridOp::Shift { frames: 441.0 }).unwrap();
     assert_eq!(g2.status, "user_verified");

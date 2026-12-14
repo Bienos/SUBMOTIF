@@ -27,7 +27,8 @@ enum sm_cmd_type {
   SM_CMD_SET_KEYLOCK, /* value > 0.5: pitch-preserving tempo on this deck */
   SM_CMD_SCRATCH, /* value2 > 0.5: hand on platter, value = speed vs normal playback (negative = reverse); else release */
   SM_CMD_SET_REVERSE, /* value > 0.5: play backwards at the current tempo */
-  SM_CMD_SET_SLIP /* value > 0.5: slip mode (scratch/reverse/loop resume where playback would have been) */
+  SM_CMD_SET_SLIP, /* value > 0.5: slip mode (scratch/reverse/loop resume where playback would have been) */
+  SM_CMD_SLIP_JUMP /* hot cue: value = frame; value2 > 0.5 pressed, <= 0.5 released (SLIP returns to the shadow playhead) */
 };
 enum sm_param {
   SM_P_CH_TRIM_DB = 0, SM_P_CH_EQ_LO_DB, SM_P_CH_EQ_LOMID_DB, SM_P_CH_EQ_HIMID_DB, SM_P_CH_EQ_HI_DB, SM_P_CH_FADER,
@@ -81,6 +82,14 @@ enum sm_param {
   SM_P_MASTER_MONO, /* master output summed to mono 0/1 */
   SM_P_MASTER_ISO_LO_HZ, SM_P_MASTER_ISO_HI_HZ, /* master isolator crossovers (Hz) */
   SM_P_CH_MUTE, /* per channel mute 0/1 */
+  SM_P_BEAT_FX_CUE, /* beat FX output to the headphone cue 0/1 (previews the effect while off) */
+  SM_P_BEAT_FX_PARAM, /* beat FX sub-parameter 0..1 (feedback / resonance / tone / duty); < 0 = default */
+  SM_P_CH_SUBMIX, /* per channel: post-fader into the submix bus 0/1 */
+  SM_P_SUBMIX_DB, /* submix level dB (<= -59.9 silent) */
+  SM_P_SUBMIX_HI_DB, SM_P_SUBMIX_MID_DB, SM_P_SUBMIX_LO_DB, /* submix isolator (-80 kill .. +6) */
+  SM_P_SUBMIX_COLOR, /* submix one-knob filter -1 LPF .. +1 HPF */
+  SM_P_SUBMIX_RES, /* submix filter resonance 0..1 */
+  SM_P_SUBMIX_CUE, /* submix into the headphone cue 0/1 */
   SM_P_COUNT
 };
 #define SM_FLAG_QUANTIZE 1u

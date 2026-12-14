@@ -793,6 +793,108 @@ TEST(master_isolator_eq_booth_comp_pre_eq_cue) {
   CHECK(comp < loud - 3.0, "comp %.1f loud %.1f", comp, loud);
 }
 
+TEST(fx_cue_submix_wash_out_slip_hot_cue_unload_trim_floor) {
+  // TRIM at its stop is silence (−∞), not −24 dB
+  const double floorDb = measureTone(1000, {param(Param::ChTrimDb, 0, -80.0)});
+  CHECK(floorDb < -150.0, "trim floor %.1f dB", floorDb);
+  EngineConfig c4; c4.outputChannels = 4; c4.activeDecks = 2;
+  // beat FX CUE: effect off + CUE = master dry, headphones hear the echo; effect on = both
+  {
+    std::unique_ptr<Engine> e(new Engine(c4));
+    e->send(load(0, clickTrack(120, 4, 48000)));
+    for (auto p : {param(Param::BeatFxType, 0, 1), param(Param::BeatFxTime, 0, 0.5), param(Param::BeatFxDepth, 0, 1.0),
+                   param(Param::BeatFxTarget, 0, 64), param(Param::BeatFxCue, 0, 1), param(Param::CueMix, 0, 0.0)}) e->send(p);
+    e->send(cmd(Cmd::Play, 0));
+    std::vector<float> out(96000 * 4);
+    e->process(out.data(), 96000);
+    // click at beat 1 (frame 24000): its 1/2-beat echo lands at 36000, between clicks
+    double mEcho = 0, cEcho = 0;
+    for (size_t i = 35900; i < 36400; ++i) { mEcho = std::max(mEcho, double(std::fabs(out[i * 4]))); cEcho = std::max(cEcho, double(std::fabs(out[i * 4 + 2]))); }
+    std::printf("    FX CUE preview: master echo %.4f, headphone echo %.4f\n", mEcho, cEcho);
+    CHECK(mEcho < 1e-4 && cEcho > 0.05, "preview m %.4f c %.4f", mEcho, cEcho);
+  }
+  // sub-parameter: more ECHO feedback = longer tail
+  auto echoTail = [&](double fb) {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, clickTrack(120, 4, 48000)));
+    for (auto p : {param(Param::BeatFxType, 0, 1), param(Param::BeatFxTime, 0, 0.5), param(Param::BeatFxDepth, 0, 1.0),
+                   param(Param::BeatFxTarget, 0, 64), param(Param::BeatFxParam, 0, fb), param(Param::BeatFxOn, 0, 1)}) e->send(p);
+    e->send(cmd(Cmd::Play, 0));
+    run(*e, 30000);
+    e->send(cmd(Cmd::Pause, 0));
+    e->send(param(Param::BeatFxOn, 0, 0));
+    return rms(run(*e, 48000), 0, 2, 24000);
+  };
+  const double lowFb = echoTail(0.0), highFb = echoTail(1.0);
+  std::printf("    ECHO tail 0.5-1 s after stop: feedback 0 %.5f, feedback 1 %.5f\n", lowFb, highFb);
+  CHECK(highFb > 10.0 * lowFb + 1e-6, "feedback %.5f vs %.5f", highFb, lowFb);
+  // SUBMIX: channel 1 through the submix; its LOW kill removes 60 Hz, level −∞ silences it, CUE hears it
+  {
+    std::unique_ptr<Engine> e(new Engine(c4));
+    e->send(load(0, sine(60, 4)));
+    e->send(param(Param::ChSubmix, 0, 1));
+    e->send(param(Param::SubmixLoDb, 0, -80));
+    e->send(cmd(Cmd::Play, 0));
+    std::vector<float> out(48000 * 4);
+    e->process(out.data(), 48000);
+    const double killed = tonePower(out.data(), 4, 24000, 48000, 60);
+    e->send(param(Param::SubmixLoDb, 0, 0));
+    e->send(param(Param::SubmixDb, 0, -60));
+    e->send(param(Param::SubmixCue, 0, 1));
+    e->process(out.data(), 48000);
+    const double silent = tonePower(out.data(), 4, 24000, 48000, 60), cue = tonePower(out.data() + 2, 4, 24000, 48000, 60);
+    std::printf("    submix LOW kill %.4f, level off %.4f, submix cue %.4f\n", killed, silent, cue);
+    CHECK(killed < 0.01 && silent < 1e-4 && cue > 0.4, "submix kill %.4f off %.4f cue %.4f", killed, silent, cue);
+  }
+  // WASH OUT: knob fully open fades the dry track out and leaves an echo wash that rings after release
+  {
+    const double dry = measureTone(1000, {param(Param::ColorFx, 0, 6), param(Param::ChColor, 0, 0.0)});
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, sine(1000, 4)));
+    e->send(param(Param::ColorFx, 0, 6));
+    e->send(param(Param::ChColor, 0, 1.0));
+    e->send(cmd(Cmd::Play, 0));
+    auto on = run(*e, 48000);
+    const double drySine = tonePower(on.data(), 2, 24000, 48000, 1000);
+    e->send(param(Param::ChColor, 0, 0.0));
+    e->send(cmd(Cmd::Pause, 0));
+    const double tail = rms(run(*e, 24000), 0, 2, 6000);
+    std::printf("    WASH OUT: centre %.1f dB, open: 1 kHz %.3f (dry 0.5), tail %.4f rms\n", dry, drySine, tail);
+    CHECK(std::fabs(dry) < 0.1 && tail > 1e-3 && std::isfinite(drySine), "wash out dry %.2f tail %.4f", dry, tail);
+  }
+  // slip hot cue: held jump plays from the cue, release returns to the shadow playhead; no slip = stays
+  {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, sine(200, 20)));
+    e->send(cmd(Cmd::Seek, 0, 240000));
+    e->send(cmd(Cmd::SetSlip, 0, 1.0));
+    e->send(cmd(Cmd::Play, 0));
+    run(*e, 4800);
+    Telemetry t; e->readTelemetry(t);
+    const double s0 = t.decks[0].position;
+    e->send(cmd(Cmd::SlipJump, 0, 48000, 1.0));
+    run(*e, 24000);
+    e->readTelemetry(t);
+    CHECK(t.decks[0].slipActive && std::fabs(t.decks[0].position - 72000) < 300, "held at cue %.1f", t.decks[0].position);
+    e->send(cmd(Cmd::SlipJump, 0, 0, 0.0));
+    run(*e, 64);
+    e->readTelemetry(t);
+    CHECK(!t.decks[0].slipActive && std::fabs(t.decks[0].position - (s0 + 24064)) < 300, "slip return %.1f vs %.1f", t.decks[0].position, s0 + 24064);
+    e->send(cmd(Cmd::SetSlip, 0, 0.0));
+    e->send(cmd(Cmd::SlipJump, 0, 48000, 1.0));
+    run(*e, 4800);
+    e->send(cmd(Cmd::SlipJump, 0, 0, 0.0));
+    run(*e, 64);
+    e->readTelemetry(t);
+    CHECK(std::fabs(t.decks[0].position - (48000 + 4864)) < 300, "no slip: continues from the cue %.1f", t.decks[0].position);
+    // UNLOAD: deck empties and goes silent
+    e->send(cmd(Cmd::Unload, 0));
+    auto after = run(*e, 4800);
+    e->readTelemetry(t);
+    CHECK(!t.decks[0].hasTrack && t.decks[0].state == 0 && rms(after, 0, 2, 2400) < 1e-6, "unload has %d state %d", t.decks[0].hasTrack, t.decks[0].state);
+  }
+}
+
 TEST(key_shift_and_vinyl_brake) {
   // KEY SHIFT +12 doubles the pitch at unchanged tempo; vinyl BRAKE slows the platter to a stop over its time.
   std::unique_ptr<Engine> e(stereoEngine());

@@ -131,7 +131,9 @@ struct BeatFx {
   double apState[2] = {0, 0};
   // params (control rate)
   bool on = false;
+  bool preview = false;   // FX CUE with the effect off: the unit runs so the headphones can hear it
   int type = Echo, bands = 7;
+  double param = -1.0;    // sub-parameter 0..1 (feedback / resonance / tone / gate duty); < 0 = the type's default
   double time = 0.5, depth = 0.5, bpm = 120.0, beatPhase = 0.0, beatInc = 0.0;
   // runtime
   dsp::Smoother inGain, wetGain;
@@ -160,21 +162,24 @@ struct BeatFx {
     return std::clamp(t * beatFrames(), 16.0, double(ring.n - 4));
   }
   // Is the unit producing anything (on, or an echo/reverb tail still ringing)?
-  bool active() const { return on || wetGain.value > 1e-6 || tailEnergy > 1e-9; }
+  bool active() const { return on || preview || wetGain.value > 1e-6 || tailEnergy > 1e-9; }
+  // sub-parameter, or the type's default when unset
+  double sub(double def) const { return param < 0.0 ? def : param; }
   // while bypassed keep the input history current, so delays never replay stale audio when engaged
   inline void feed(double l, double r) { ring.push(l, r); }
 
   // x: the signal the effect is inserted on (already band-limited by the caller-independent split below)
   inline void process(double& l, double& r) {
-    if (on && !wasOn) {  // engage: capture points for ROLL / VINYL BRAKE
+    const bool eng = on || preview;  // engaged (on, or previewed in the headphones)
+    if (eng && !wasOn) {  // engage: capture points for ROLL / VINYL BRAKE
       rolling = false; rollPos = 0; rollLen = size_t(timedFrames()); brakeSpeed = 1.0; brakeRead = 0;
     }
-    wasOn = on;
+    wasOn = eng;
     const bool tail = hasTail();
-    inGain.target = on ? 1.0 : 0.0;
-    wetGain.target = on ? 1.0 : (tail ? 1.0 : 0.0);
+    inGain.target = eng ? 1.0 : 0.0;
+    wetGain.target = eng ? 1.0 : (tail ? 1.0 : 0.0);
     const double ig = inGain.tick(), wg = wetGain.tick();
-    if (!on && !tail && wg <= 1e-6) { ring.push(l, r); return; }
+    if (!eng && !tail && wg <= 1e-6) { ring.push(l, r); return; }
 
     const double sl = split.select(0, l, bands), sr = split.select(1, r, bands);
     const double dl = l - sl, dr = r - sr;  // parts of the signal outside the selected bands pass dry
@@ -188,7 +193,8 @@ struct BeatFx {
     switch (type) {
       case Delay: el = ring.read(0, D); er = ring.read(1, D); break;
       case Echo: case Spiral: case Helix: {
-        const double fb = type == Echo ? 0.55 : type == Spiral ? 0.82 : (depth > 0.95 ? 1.0 : 0.6 + 0.35 * depth);
+        const double fb = type == Echo ? 0.25 + 0.7 * sub(0.43) : type == Spiral ? 0.6 + 0.38 * sub(0.58)
+                                                       : (depth > 0.95 ? 1.0 : 0.6 + 0.35 * depth);
         double rd = D;
         if (type == Spiral) rd *= 1.0 - 0.004 * std::sin(2 * dsp::kPi * lfo);
         el = fbRing.read(0, rd); er = fbRing.read(1, rd);
@@ -201,11 +207,12 @@ struct BeatFx {
       }
       case PingPong: {
         el = fbRing.read(0, D); er = fbRing.read(1, D);
-        fbRing.push(0.5 * (xl + xr) + er * 0.6, el * 0.6);  // alternating sides
+        const double pf = 0.9 * sub(0.67);
+        fbRing.push(0.5 * (xl + xr) + er * pf, el * pf);  // alternating sides
         break;
       }
       case Reverb_: case Shimmer: {
-        rv.set(std::clamp(time, 0.0, 1.0), 0.7);
+        rv.set(std::clamp(time, 0.0, 1.0), sub(0.7));  // sub-parameter = tone (dark .. bright)
         double il = xl, ir = xr;
         if (type == Shimmer) { double pl, pr; dop.process(fbRing, 2.0, pl, pr); il += 0.6 * pl; ir += 0.6 * pr; }
         rv.process(il, ir, el, er);
@@ -216,7 +223,8 @@ struct BeatFx {
         const double tri = 1.0 - std::fabs(2.0 * lfo - 1.0);
         const double d = (0.0008 + 0.0072 * tri) * fs;
         el = fbRing.read(0, d); er = fbRing.read(1, d);
-        fbRing.push(xl + 0.6 * el, xr + 0.6 * er);
+        const double ff = 0.9 * sub(0.67);  // feedback
+        fbRing.push(xl + ff * el, xr + ff * er);
         el = 0.5 * (xl + el); er = 0.5 * (xr + er);
         break;
       }
@@ -224,7 +232,8 @@ struct BeatFx {
         const double tri = 1.0 - std::fabs(2.0 * lfo - 1.0);
         const double hz = 200.0 * std::pow(20.0, tri);
         const double t = std::tan(dsp::kPi * std::min(hz, fs * 0.45) / fs), a = (t - 1.0) / (t + 1.0);
-        double yl = xl + 0.5 * apState[0], yr = xr + 0.5 * apState[1];
+        const double pfb = 0.9 * sub(0.56);  // feedback
+        double yl = xl + pfb * apState[0], yr = xr + pfb * apState[1];
         for (int s = 0; s < 6; ++s) {  // first-order all-pass chain (state in z1 of each biquad slot)
           for (int ch = 0; ch < 2; ++ch) {
             double& v = ch ? yr : yl;
@@ -241,11 +250,12 @@ struct BeatFx {
         double pos = 1.0 - std::fabs(2.0 * lfo - 1.0);
         if (type == Mobius) pos = lfo;  // endless rising sweep (saw)
         const double hz = 120.0 * std::pow(100.0, pos);
-        svf.set(fs, hz, 1.2 + 4.0 * depth);
+        const double q = param < 0.0 ? 1.2 + 4.0 * depth : 0.7 + 9.0 * param;  // sub-parameter = resonance
+        svf.set(fs, hz, q);
         el = svf.process(0, xl, 2); er = svf.process(1, xr, 2);
         if (type == Mobius) {  // second band an octave-cycle later, crossfaded (Shepard-like)
           const double p2 = lfo + 0.5 - std::floor(lfo + 0.5);
-          svf2.set(fs, 120.0 * std::pow(100.0, p2), 1.2 + 4.0 * depth);
+          svf2.set(fs, 120.0 * std::pow(100.0, p2), q);
           const double g1 = std::sin(dsp::kPi * lfo), g2 = std::sin(dsp::kPi * p2);
           el = el * g1 + svf2.process(0, xl, 2) * g2; er = er * g1 + svf2.process(1, xr, 2) * g2;
         }
@@ -257,17 +267,17 @@ struct BeatFx {
         // gate aligned to the master beat: open for the first half of each `time`-beat cell
         const double cell = std::max(1.0 / 16.0, time);
         const double ph = beatPhase / cell - std::floor(beatPhase / cell);
-        const double g = ph < 0.5 ? 1.0 : 0.0;
+        const double g = ph < 0.1 + 0.8 * sub(0.5) ? 1.0 : 0.0;  // sub-parameter = gate duty
         el = xl * g; er = xr * g; mix = depth;
         el = xl * (1.0 - depth) + el * depth; er = xr * (1.0 - depth) + er * depth; mix = 1.0;
         break;
       }
       case Roll: case TripletRoll: {
-        if (!rolling && on) rolling = true;
+        if (!rolling && eng) rolling = true;
         if (rollPos < rollLen) { roll[0][rollPos] = float(sl); roll[1][rollPos] = float(sr); }
         const size_t i = rollPos % std::max<size_t>(rollLen, 1);
         el = roll[0][i]; er = roll[1][i];
-        if (on) ++rollPos;
+        if (eng) ++rollPos;
         mix = depth;
         el = xl * (1.0 - mix) + el * mix; er = xr * (1.0 - mix) + er * mix; mix = 1.0;
         break;
@@ -281,7 +291,7 @@ struct BeatFx {
       case VinylBrake: {
         // turntable stop over `time` beats: read speed falls from 1 to 0 while the input keeps arriving
         const double T = std::max(64.0, time * beatFrames());
-        if (on) brakeSpeed = std::max(0.0, brakeSpeed - 1.0 / T);
+        if (eng) brakeSpeed = std::max(0.0, brakeSpeed - 1.0 / T);
         brakeRead += 1.0 - brakeSpeed;  // delay grows as the read head slows
         el = ring.read(0, 1.0 + brakeRead) * brakeSpeed; er = ring.read(1, 1.0 + brakeRead) * brakeSpeed;
         el = xl * (1.0 - depth) + el * depth; er = xr * (1.0 - depth) + er * depth; mix = 1.0;
@@ -296,12 +306,12 @@ struct BeatFx {
       ol = sl + mix * el * wg; orr = sr + mix * er * wg;  // wet on top of the dry; when off the tail rings out
     } else if (type == Helix) {
       ol = sl * (1.0 - depth * wg) + el * wg; orr = sr * (1.0 - depth * wg) + er * wg;
-      if (!on) { ol = sl + el * wg; orr = sr + er * wg; }
+      if (!eng) { ol = sl + el * wg; orr = sr + er * wg; }
     } else {
       ol = sl + (el - sl) * wg; orr = sr + (er - sr) * wg;
     }
     tailEnergy = 0.9995 * tailEnergy + 0.0005 * (el * el + er * er);
-    if (!on && tailEnergy < 1e-10 && tail) { wetGain.reset(0.0); tailEnergy = 0; }
+    if (!eng && tailEnergy < 1e-10 && tail) { wetGain.reset(0.0); tailEnergy = 0; }
     l = dl + ol;
     r = dr + orr;
   }
@@ -312,7 +322,7 @@ struct BeatFx {
 struct ColorTail {
   Reverb rv;
   Ring echo;
-  dsp::Svf tone;
+  dsp::Svf tone, wash;
   double fs = 48000, energy = 0;
   void init(double sampleRate) { fs = sampleRate; rv.init(fs); echo.init(size_t(fs * 2.0)); }
   bool ringing() const { return energy > 1e-10; }
@@ -323,6 +333,16 @@ struct ColorTail {
       rv.set(0.35 + 0.6 * param, side < 0 ? 0.2 : 0.95);
       rv.process(l * amount, r * amount, wl, wr);
       wl *= 1.5; wr *= 1.5;
+    } else if (kind == 6) {  // WASH OUT: 1-beat echo into a short reverb, thinned by a rising high-pass
+      const double D = std::clamp(beatFrames, 64.0, double(echo.n - 4));
+      const double el = echo.read(0, D), er = echo.read(1, D);
+      const double fb = 0.5 + 0.45 * param;
+      echo.push(l * amount + el * fb, r * amount + er * fb);
+      double rl, rr;
+      rv.set(0.55 + 0.4 * param, 0.8);
+      rv.process(el, er, rl, rr);
+      wash.set(fs, 80.0 * std::pow(15.0, amount), 0.7);
+      wl = wash.process(0, el + 0.8 * rl, 4); wr = wash.process(1, er + 0.8 * rr, 4);
     } else {          // DUB ECHO: 3/4-beat echo, feedback from PARAMETER, filtered in the loop
       const double D = std::clamp(0.75 * beatFrames, 64.0, double(echo.n - 4));
       wl = echo.read(0, D); wr = echo.read(1, D);

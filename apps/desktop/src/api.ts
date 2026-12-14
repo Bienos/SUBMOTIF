@@ -21,7 +21,7 @@ export interface TrackSummary {
 }
 export interface ImportReport { scanned: number; added: string[]; duplicates: string[]; relinked: number; unsupported: number; errors: string[] }
 export interface GridInfo { id: string; status: string; bpm: number | null; frames_per_beat: number | null; first_beat_frame: number | null; bar_phase: number | null; confidence: number; beats: number[]; beat_in_bar: number[] }
-export interface CueInfo { id: string; frame: number; role: string; label: string | null; score: number | null; origin: string; protected: boolean; hotcue_slot: number | null }
+export interface CueInfo { id: string; frame: number; role: string; label: string | null; score: number | null; origin: string; protected: boolean; hotcue_slot: number | null; loop_end_frame?: number | null }
 export interface Waveform { frames_per_bin: number; bins: number; peak: string; low: string; mid: string; high: string }
 export interface Segment { start_bar: number; end_bar: number; start_frame: number; end_frame: number; label: string; energy_db: number }
 export interface TrackDetail { summary: TrackSummary; sample_rate: number | null; frames: number | null; grid: GridInfo | null; cues: CueInfo[]; analysis: any; waveform: Waveform | null }
@@ -89,7 +89,7 @@ export type TransportCmd =
   | { action: "seek"; frame: number } | { action: "rate"; rate: number } | { action: "nudge"; amount: number } | { action: "sync"; on: boolean } | { action: "master" }
   | { action: "loop"; beats: number } | { action: "loop_exit" } | { action: "reloop" } | { action: "beat_jump"; beats: number } | { action: "keylock"; on: boolean }
   | { action: "scratch"; touch: boolean; speed: number } | { action: "loop_set"; start: number; end: number }
-  | { action: "reverse"; on: boolean } | { action: "slip"; on: boolean };
+  | { action: "reverse"; on: boolean } | { action: "slip"; on: boolean } | { action: "slip_jump"; frame: number; hold: boolean };
 
 export type DeckAction = { action: "play_pause" } | { action: "cue" } | { action: "sync" } | { action: "keylock" } | { action: "master" }
   | { action: "loop"; beats: number } | { action: "loop_exit" } | { action: "beat_jump"; beats: number };
@@ -111,9 +111,10 @@ export const api = {
   trackDetail: (id: string) => invoke<TrackDetail>("track_detail", { id }),
   reanalyze: (id: string) => invoke<void>("reanalyze", { id }),
   correctGrid: (id: string, base_grid_id: string, op: GridOp) => invoke<GridInfo>("correct_grid", { id, base_grid_id, op }),
-  setHotcue: (id: string, slot: number, frame: number) => invoke<CueInfo>("set_hotcue", { id, slot, frame }),
+  setHotcue: (id: string, slot: number, frame: number, loopEnd?: number) => invoke<CueInfo>("set_hotcue", { id, slot, frame, loop_end: loopEnd ?? null }),
   deleteCue: (cue_id: string) => invoke<void>("delete_cue", { cue_id }),
-  addMemoryCue: (id: string, frame: number) => invoke<CueInfo>("add_memory_cue", { id, frame }),
+  addMemoryCue: (id: string, frame: number, loopEnd?: number) => invoke<CueInfo>("add_memory_cue", { id, frame, loop_end: loopEnd ?? null }),
+  unloadDeck: (deck: number) => invoke<void>("unload_deck", { deck }),
   listCrates: () => invoke<Crate[]>("list_crates"),
   createCrate: (name: string) => invoke<string>("create_crate", { name }),
   setCrateMembers: (crate_id: string, asset_ids: string[]) => invoke<void>("set_crate_members", { crate_id, asset_ids }),

@@ -39,6 +39,9 @@ enum class Cmd : uint16_t {
   // value > 0.5: SLIP mode — while scratching, reversing or looping the track keeps running silently and
   // playback resumes where it would have been when the action ends
   SetSlip,
+  // hot cue with slip: value = target frame; value2 > 0.5 = pressed (jump; with SLIP on while playing the
+  // shadow playhead keeps running), value2 <= 0.5 = released (with SLIP: return to the shadow playhead)
+  SlipJump,
 };
 
 enum class Param : uint16_t {
@@ -91,6 +94,14 @@ enum class Param : uint16_t {
   MasterMono,  // master output summed to mono 0/1
   MasterIsoLoHz, MasterIsoHiHz,  // master isolator crossovers (Hz)
   ChMute,  // per channel mute 0/1 (silent cue, loop mute)
+  BeatFxCue,  // global beat FX CUE 0/1: effect output to the headphone cue (previews the effect while it is off)
+  BeatFxParam,  // global beat FX sub-parameter 0..1 (feedback / resonance / tone / duty); < 0 = the type's default
+  ChSubmix,  // per channel: route post-fader into the submix bus 0/1
+  SubmixDb,  // submix level dB (<= -59.9 silent)
+  SubmixHiDb, SubmixMidDb, SubmixLoDb,  // submix three-band isolator (-80 kill .. +6)
+  SubmixColor,  // submix one-knob filter -1 LPF .. +1 HPF
+  SubmixRes,  // submix filter resonance 0..1
+  SubmixCue,  // submix CUE into the headphone cue bus 0/1
   Count
 };
 
@@ -212,6 +223,7 @@ class Engine {
     double startS = 0.0, brakeS = 0.0;             // vinyl start / brake ramp times
     double spin = 1.0;                             // platter speed factor during start/brake ramps
     bool braking = false;
+    bool slipHold = false;                         // hot cue held with SLIP
   };
   struct ChannelRt {
     // LO/HI: Linkwitz-Riley 4th-order isolator splits (flat-magnitude when neutral,
@@ -238,6 +250,7 @@ class Engine {
     dsp::Smoother send;                 // send level (post-fader) into the send/return bus
     double comp = 0.0, compEnv = 0.0;   // one-knob compressor amount and detector envelope
     dsp::Smoother mute;                 // 1 = audible, 0 = muted (ramped)
+    bool submix = false;                // post-fader into the submix bus instead of the main mix
   };
   dsp::Smoother colorRes_;
   int colorFx_ = 0, faderCurve_ = 0;
@@ -323,6 +336,14 @@ class Engine {
   dsp::Biquad boothLo_, boothHi_;
   double fxBpm_ = 120.0, fxManualBpm_ = 0.0;
   int previewRoute_ = 0;
+  bool fxCue_ = false;
+  // submix bus: assigned channels, own three-band isolator, one-knob filter, level and cue
+  dsp::Smoother subGain_, subLo_, subMid_, subHi_, subColor_;
+  dsp::Biquad subLoLP_[2], subLoHP_[2], subHiLP_[2], subHiHP_[2];
+  dsp::Svf subSvf_;
+  int subColorMode_ = 0;
+  double subColorApplied_ = 1e9, subRes_ = 0.2, subResApplied_ = -1;
+  bool subCue_ = false;
 
   PcmBuffer* preview_ = nullptr;
   double previewPos_ = 0;

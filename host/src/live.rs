@@ -27,7 +27,7 @@ pub fn registry() -> Vec<ControlDef> {
     use Scope::*;
     let c = |id, label, scope, min, max, default, unit, param| ControlDef { id, label, scope, min, max, default, unit, param };
     vec![
-        c("trim", "Trim", Channel, -24.0, 12.0, 0.0, "dB", param::CH_TRIM_DB),
+        c("trim", "Trim", Channel, -80.0, 12.0, 0.0, "dB (-80 = off)", param::CH_TRIM_DB),
         c("eq_hi", "Hi", Channel, -80.0, 6.0, 0.0, "dB", param::CH_EQ_HI_DB),
         c("eq_himid", "Hi-mid", Channel, -27.0, 10.0, 0.0, "dB", param::CH_EQ_HIMID_DB),
         c("eq_lomid", "Lo-mid / Mid", Channel, -80.0, 10.0, 0.0, "dB", param::CH_EQ_LOMID_DB),
@@ -49,7 +49,7 @@ pub fn registry() -> Vec<ControlDef> {
         c("eq_profile", "Channel EQ profile", Global, 0.0, 5.0, 0.0, "4-band iso / 3-band iso / classic 3-band / 4-band variants / sculpt", param::EQ_PROFILE),
         c("color", "Colour filter", Channel, -1.0, 1.0, 0.0, "LPF ← off → HPF", param::CH_COLOR),
         c("color_res", "Colour parameter", Global, 0.0, 1.0, 0.3, "FILTER res / CRUSH amount / NOISE level / SWEEP centre", param::COLOR_RES),
-        c("color_fx", "Sound colour type", Global, 0.0, 5.0, 0.0, "filter/crush/noise/sweep/space/dub echo", param::COLOR_FX),
+        c("color_fx", "Sound colour type", Global, 0.0, 6.0, 0.0, "filter/crush/noise/sweep/space/dub echo/wash out", param::COLOR_FX),
         c("fader_curve", "Channel fader curve", Global, 0.0, 2.0, 0.0, "linear/slow start/fast cut", param::CH_FADER_CURVE),
         c("filter_crunch", "Filter crunch", Filter, 0.0, 1.0, 0.0, "", param::FILTER_CRUNCH),
         c("contour_hp", "Contour high-pass", Channel, 20.0, 8000.0, 20.0, "Hz", param::CH_CONTOUR_HP_HZ),
@@ -97,6 +97,16 @@ pub fn registry() -> Vec<ControlDef> {
         c("master_iso_lo_hz", "Master isolator low crossover", Global, 40.0, 1000.0, 300.0, "Hz", param::MASTER_ISO_LO_HZ),
         c("master_iso_hi_hz", "Master isolator high crossover", Global, 1000.0, 12000.0, 4000.0, "Hz", param::MASTER_ISO_HI_HZ),
         c("mute", "Channel mute", Channel, 0.0, 1.0, 0.0, "on/off", param::CH_MUTE),
+        c("beat_fx_cue", "Beat FX cue", Global, 0.0, 1.0, 0.0, "on/off", param::BEAT_FX_CUE),
+        c("beat_fx_param", "Beat FX parameter", Global, -1.0, 1.0, -1.0, "0..1 (-1 = type default)", param::BEAT_FX_PARAM),
+        c("submix", "Channel to submix", Channel, 0.0, 1.0, 0.0, "on/off", param::CH_SUBMIX),
+        c("submix_db", "Submix level", Global, -60.0, 6.0, 0.0, "dB", param::SUBMIX_DB),
+        c("submix_hi", "Submix high", Global, -80.0, 6.0, 0.0, "dB", param::SUBMIX_HI_DB),
+        c("submix_mid", "Submix mid", Global, -80.0, 6.0, 0.0, "dB", param::SUBMIX_MID_DB),
+        c("submix_lo", "Submix low", Global, -80.0, 6.0, 0.0, "dB", param::SUBMIX_LO_DB),
+        c("submix_color", "Submix filter", Global, -1.0, 1.0, 0.0, "LPF..HPF", param::SUBMIX_COLOR),
+        c("submix_res", "Submix filter resonance", Global, 0.0, 1.0, 0.2, "", param::SUBMIX_RES),
+        c("submix_cue", "Submix cue", Global, 0.0, 1.0, 0.0, "on/off", param::SUBMIX_CUE),
         // deck features (target = deck)
         c("key_shift", "Key shift", Channel, -12.0, 12.0, 0.0, "semitones", param::DECK_KEY_SHIFT),
         c("vinyl_start", "Vinyl start time", Channel, 0.0, 6.0, 0.0, "s", param::DECK_START_S),
@@ -156,6 +166,9 @@ pub enum Transport {
     Slip { on: bool },
     /// Manual loop in source frames (loop in / out, halve / double).
     LoopSet { start: f64, end: f64 },
+    /// Hot cue press/release: `hold` = pressed. With SLIP on while playing the track keeps running silently
+    /// and release returns to where it would have been; without SLIP the press is a plain jump.
+    SlipJump { frame: f64, hold: bool },
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -275,6 +288,17 @@ impl Live {
         Ok(())
     }
 
+    /// Ejects a deck (refused while it plays, like a player's EJECT).
+    pub fn unload(&mut self, deck: u16) -> Result<()> {
+        if deck >= 4 { return Err(HostError::invalid("deck")); }
+        if let Some(t) = self.engine.telemetry() {
+            if t.decks[deck as usize].state == 2 { return Err(HostError::conflict("deck is playing; pause it before ejecting")); }
+        }
+        self.engine.send(Command::new(cmd::UNLOAD, deck, 0.0)).map_err(HostError::unavailable)?;
+        self.decks[deck as usize] = (None, None);
+        Ok(())
+    }
+
     pub fn transport(&self, deck: u16, t: Transport) -> Result<()> {
         if deck >= 4 { return Err(HostError::invalid("deck")); }
         let fin = |x: f64| if x.is_finite() { Ok(x) } else { Err(HostError::invalid("non-finite value")) };
@@ -306,6 +330,11 @@ impl Live {
             Transport::Scratch { touch, speed } => {
                 let mut c = Command::new(cmd::SCRATCH, deck, fin(speed)?.clamp(-8.0, 8.0));
                 c.value2 = touch as i32 as f64;
+                c
+            }
+            Transport::SlipJump { frame, hold } => {
+                let mut c = Command::new(cmd::SLIP_JUMP, deck, fin(frame)?.max(0.0));
+                c.value2 = hold as i32 as f64;
                 c
             }
         };

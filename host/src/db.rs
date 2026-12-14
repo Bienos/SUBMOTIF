@@ -152,6 +152,8 @@ CREATE TABLE derived_assets(
   CHECK(asset_id <> source_asset_id)
 );
 CREATE INDEX derived_assets_source ON derived_assets(source_asset_id);
+"#), (4, r#"
+ALTER TABLE cues ADD COLUMN loop_end_frame REAL CHECK(loop_end_frame IS NULL OR loop_end_frame > source_frame);
 "#)];
 
 pub struct Db {

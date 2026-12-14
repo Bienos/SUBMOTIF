@@ -170,6 +170,12 @@ Engine::Engine(const EngineConfig& cfg)
     misoHiLP_[st].setLowpass(fs_, kIso3HiHz, kButterQ); misoHiHP_[st].setHighpass(fs_, kIso3HiHz, kButterQ);
   }
   masterColor_.setTimeConstant(0.015, tickRate); masterColor_.reset(0.0);
+  for (auto* g : {&subGain_, &subLo_, &subMid_, &subHi_}) { g->setTimeConstant(0.005, fs_); g->reset(1.0); }
+  subColor_.setTimeConstant(0.015, tickRate); subColor_.reset(0.0);
+  for (int st = 0; st < 2; ++st) {
+    subLoLP_[st].setLowpass(fs_, kIso3LoHz, kButterQ); subLoHP_[st].setHighpass(fs_, kIso3LoHz, kButterQ);
+    subHiLP_[st].setLowpass(fs_, kIso3HiHz, kButterQ); subHiHP_[st].setHighpass(fs_, kIso3HiHz, kButterQ);
+  }
   boothGain_.setTimeConstant(0.005, fs_); boothGain_.reset(1.0);
   masterBal_.setTimeConstant(0.01, fs_); masterBal_.reset(0.0);
   meterDecay_ = std::pow(10.0, -1.0 / (1.5 * fs_));  // 20 dB per 1.5 s
@@ -326,7 +332,7 @@ void Engine::beginSlip(DeckRt& d) {
 }
 // ...and when the last diversion ends, playback continues from where the shadow playhead is.
 void Engine::endSlip(DeckRt& d) {
-  if (!d.slipActive || d.scratch || d.reverse || d.loopActive) return;
+  if (!d.slipActive || d.scratch || d.reverse || d.loopActive || d.slipHold) return;
   d.slipActive = false;
   if (d.state == DeckState::Playing) jump(d, std::clamp(d.slipPos, 0.0, double(d.pcm->frames)));
 }
@@ -360,7 +366,7 @@ void Engine::apply(const Command& c, bool lateIn) {
     if ((perChannel && t >= kMaxDecks) || (perFilter && t >= kNumFilters)) { ack(c.id, AckStatus::Rejected, 4); return; }
     params_[p][perChannel || perFilter ? t : 0] = v;
     switch (Param(p)) {
-      case Param::ChTrimDb: ch_[t].trim.target = dsp::dbToGain(std::clamp(v, -120.0, 12.0)); break;
+      case Param::ChTrimDb: ch_[t].trim.target = v <= -79.9 ? 0.0 : dsp::dbToGain(std::clamp(v, -120.0, 12.0)); break;  // −∞ at the stop
       case Param::ChEqLoDb: ch_[t].loGain.target = killGain(v); break;
       case Param::ChEqHiDb: ch_[t].hiGain.target = killGain(v); break;
       case Param::ChEqLoMidDb:  // four-band: LO-MID peak; three-band profiles: MID
@@ -388,7 +394,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::FilterResonance: filters_[t].res.target = std::clamp(v, 0.0, 1.0); break;
       case Param::ChColor: ch_[t].color.target = std::clamp(v, -1.0, 1.0); break;
       case Param::ColorRes: colorRes_.target = std::clamp(v, 0.0, 1.0); break;
-      case Param::ColorFx: colorFx_ = std::clamp(int(v), 0, 5); break;
+      case Param::ColorFx: colorFx_ = std::clamp(int(v), 0, 6); break;  // 4 SPACE, 5 DUB ECHO, 6 WASH OUT
       case Param::ChFaderCurve: faderCurve_ = std::clamp(int(v), 0, 2); break;
       case Param::FilterCrunch: filters_[t].crunch = std::clamp(v, 0.0, 1.0); break;
       // level controls: the bottom of the range (<= -59.9 dB, shown as -inf on the faces) is silence
@@ -430,6 +436,16 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::MasterIsoLoHz: misoXo_[0] = std::clamp(v, 40.0, 1000.0); break;
       case Param::MasterIsoHiHz: misoXo_[1] = std::clamp(v, 1000.0, 12000.0); break;
       case Param::ChMute: ch_[t].mute.target = v > 0.5 ? 0.0 : 1.0; break;
+      case Param::BeatFxCue: fxCue_ = v > 0.5; break;
+      case Param::BeatFxParam: beatFx_.param = v < 0.0 ? -1.0 : std::min(v, 1.0); break;
+      case Param::ChSubmix: ch_[t].submix = v > 0.5; break;
+      case Param::SubmixDb: subGain_.target = v <= -59.9 ? 0.0 : dsp::dbToGain(std::clamp(v, -120.0, 6.0)); break;
+      case Param::SubmixHiDb: subHi_.target = killGain(v); break;
+      case Param::SubmixMidDb: subMid_.target = killGain(v); break;
+      case Param::SubmixLoDb: subLo_.target = killGain(v); break;
+      case Param::SubmixColor: subColor_.target = std::clamp(v, -1.0, 1.0); break;
+      case Param::SubmixRes: subRes_ = std::clamp(v, 0.0, 1.0); break;
+      case Param::SubmixCue: subCue_ = v > 0.5; break;
       case Param::BoothEqHiDb: boothEqDb_[1] = std::clamp(v, -12.0, 10.0); break;
       case Param::BoothEqLoDb: boothEqDb_[0] = std::clamp(v, -12.0, 10.0); break;
       case Param::DeckKeyShift: decks_[t].keyShift = std::clamp(std::round(v), -12.0, 12.0); break;
@@ -499,6 +515,8 @@ void Engine::apply(const Command& c, bool lateIn) {
       d.state = DeckState::Empty;
       d.loopActive = d.loopValid = false;
       d.scratch = false; d.scratchTarget = d.scratchVel = 0;
+      d.slipActive = d.slipHold = d.reverse = d.cuePreview = false;
+      d.endReached = false; d.pos = 0; d.cuePoint = 0;
       ack(c.id, okStatus, 0);
       return;
     case Cmd::SetGrid:
@@ -588,6 +606,20 @@ void Engine::apply(const Command& c, bool lateIn) {
     case Cmd::SetSlip:
       d.slip = c.value > 0.5;
       if (!d.slip) d.slipActive = false;
+      break;
+    case Cmd::SlipJump:
+      if (c.value2 > 0.5) {
+        if (!std::isfinite(c.value)) { ack(c.id, AckStatus::Rejected, 4); return; }
+        const double to = std::clamp(c.value, 0.0, double(d.pcm->frames));
+        if (d.slip && d.state == DeckState::Playing) { beginSlip(d); d.slipHold = true; }
+        else d.slipActive = false;
+        d.cuePreview = false;
+        d.endReached = false;
+        jump(d, to);
+      } else if (d.slipHold) {
+        d.slipHold = false;
+        endSlip(d);
+      }
       break;
     case Cmd::SetRate:
       if (!(c.value > 0.05 && c.value < 4.0)) { ack(c.id, AckStatus::Rejected, 4); return; }
@@ -932,6 +964,16 @@ void Engine::controlTick() {
       masterColorMode_ = mode;
       masterColorApplied_ = mc;
     }
+    const double sc = subColor_.tick();
+    if (sc != subColorApplied_ || subRes_ != subResApplied_) {  // submix one-knob filter
+      const double a = std::fabs(sc);
+      const int mode = a < 0.03 ? 0 : sc < 0 ? 1 : 4;
+      if (mode) subSvf_.set(fs_, mode == 1 ? 20000.0 * std::pow(80.0 / 20000.0, a) : 20.0 * std::pow(10000.0 / 20.0, a), 0.6 + subRes_ * subRes_ * 5.4);
+      if (mode != subColorMode_) subSvf_.reset();
+      subColorMode_ = mode;
+      subColorApplied_ = sc;
+      subResApplied_ = subRes_;
+    }
     for (int x = 0; x < 2; ++x) if (misoXo_[x] != misoXoApplied_[x]) {  // master isolator crossovers
       for (int st = 0; st < 2; ++st) {
         if (x == 0) { misoLoLP_[st].setLowpass(fs_, misoXo_[0], kButterQ); misoLoHP_[st].setHighpass(fs_, misoXo_[0], kButterQ); }
@@ -1150,7 +1192,7 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
   const double beatFrames = 60.0 * fs_ / std::max(40.0, fxBpm_);
 
   for (uint32_t f = 0; f < n; ++f) {
-    double mL = 0, mR = 0, cL = 0, cR = 0, fL = 0, fR = 0, sndL = 0, sndR = 0;
+    double mL = 0, mR = 0, cL = 0, cR = 0, fL = 0, fR = 0, sndL = 0, sndR = 0, sbL = 0, sbR = 0;
     const double xp = xfPos_.tick();
     const double tt = (xp + 1.0) * 0.5;
     double gA, gB;
@@ -1237,10 +1279,14 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
         s[k] = x;
       }
       if (ch.colorOn && colorFx_ == 1 && ++ch.crushPhase >= ch.crushHold) ch.crushPhase = 0;
-      if (colorFx_ >= 4 && (ch.colorOn || colorTail_[c].ringing())) {  // SPACE / DUB ECHO keep ringing after release
-        const double cv = ch.color.value;
+      if (colorFx_ >= 4 && (ch.colorOn || colorTail_[c].ringing())) {  // SPACE / DUB ECHO / WASH OUT ring after release
+        const double cv = ch.color.value, amt = ch.colorOn ? std::fabs(cv) : 0.0;
         double wl = 0, wr = 0;
-        colorTail_[c].process(colorFx_, s[0], s[1], ch.colorOn ? std::fabs(cv) : 0.0, cv < 0 ? -1 : 1, colorRes_.value, beatFrames, wl, wr);
+        colorTail_[c].process(colorFx_, s[0], s[1], amt, cv < 0 ? -1 : 1, colorRes_.value, beatFrames, wl, wr);
+        if (colorFx_ == 6) {  // WASH OUT: the dry track fades out as the echo wash takes over
+          const double duck = 1.0 - std::clamp((amt - 0.15) / 0.75, 0.0, 1.0);
+          s[0] *= duck; s[1] *= duck;
+        }
         s[0] += wl; s[1] += wr;
       }
       cmax[c][0] = std::max(cmax[c][0], float(std::fabs(s[0])));
@@ -1252,12 +1298,36 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       const double pL = s[0] * g, pR = s[1] * g;  // post-fader
       if (snd > 1e-4) { sndL += pL * snd; sndR += pR * snd; }
       const double xg = ch.xfAssign == 1 ? gA : ch.xfAssign == 2 ? gB : 1.0;
+      if (ch.submix) { sbL += pL * xg; sbR += pR * xg; continue; }  // submix bus (processed below, then into the mix)
       if ((fxBus == 1 && ((beatTarget_ >> c) & 1)) ) { fL += pL * xg; fR += pR * xg; }
       else if ((fxBus == 2 && ch.xfAssign == 1) || (fxBus == 3 && ch.xfAssign == 2)) { fL += pL; fR += pR; }
       else { mL += pL * xg; mR += pR * xg; }
     }
+    {  // submix: three-band isolator, one-knob filter, level; returns into the main mix (and the cue)
+      const double slo = subLo_.tick(), smd = subMid_.tick(), shi = subHi_.tick(), sg = subGain_.tick();
+      if (sbL != 0.0 || sbR != 0.0 || subColorMode_) {
+        double sb[2] = {sbL, sbR};
+        for (int k = 0; k < 2; ++k) {
+          double x = sb[k];
+          const double l1 = subLoLP_[1].process(k, subLoLP_[0].process(k, x));
+          const double h1 = subLoHP_[1].process(k, subLoHP_[0].process(k, x));
+          const double md = subHiLP_[1].process(k, subHiLP_[0].process(k, h1));
+          const double h2 = subHiHP_[1].process(k, subHiHP_[0].process(k, h1));
+          x = slo * l1 + smd * md + shi * h2;
+          if (subColorMode_) x = subSvf_.process(k, x, subColorMode_);
+          sb[k] = x;
+        }
+        if (subCue_) { cL += sb[0]; cR += sb[1]; }
+        mL += sb[0] * sg; mR += sb[1] * sg;
+      }
+    }
+    // beat FX CUE: the effect output goes to the headphones; with the effect off it is previewed there only
+    beatFx_.preview = fxCue_ && fxBus != 0;
     if (fxBus >= 1 && fxBus <= 3) {  // beat FX on assigned channels / a crossfader side (before that side's gain)
+      const double dl = fL, dr = fR;
       if (beatFx_.active()) beatFx_.process(fL, fR); else beatFx_.feed(fL, fR);
+      if (fxCue_) { cL += fL; cR += fR; }
+      if (fxCue_ && !beatFx_.on) { fL = dl; fR = dr; }  // preview only: the main mix stays dry
       const double gb = fxBus == 2 ? gA : fxBus == 3 ? gB : 1.0;
       mL += fL * gb; mR += fR * gb;
     }
@@ -1274,7 +1344,12 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       }
       if (previewRoute_ == 1) { mL += pl; mR += pr; } else { cL += pl; cR += pr; }
     }
-    if (fxBus == 4) { if (beatFx_.active()) beatFx_.process(mL, mR); else beatFx_.feed(mL, mR); }
+    if (fxBus == 4) {
+      const double dl = mL, dr = mR;
+      if (beatFx_.active()) beatFx_.process(mL, mR); else beatFx_.feed(mL, mR);
+      if (fxCue_) { cL += mL; cR += mR; }
+      if (fxCue_ && !beatFx_.on) { mL = dl; mR = dr; }
+    }
     {  // send / return bus (keeps ringing after the sends close)
       const double ret = sendReturn_.tick();
       if (sendTail_ > 0 || sndL != 0.0 || sndR != 0.0) {

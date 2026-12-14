@@ -315,11 +315,11 @@ mod tests {
         // note on an on/off control toggles against the current value
         assert_eq!(m.handle(&parse(&[0x90, 3, 127]).unwrap(), |_, _| Some(0.0)), vec![Action::Control { id: "cue".into(), target: 0, value: 1.0 }]);
         assert_eq!(m.handle(&parse(&[0x90, 3, 127]).unwrap(), |_, _| Some(1.0)), vec![Action::Control { id: "cue".into(), target: 0, value: 0.0 }]);
-        // relative encoder: +2 steps and -1 step of 36 dB / 200
+        // relative encoder: +2 steps and -1 step of 92 dB / 200 (trim runs from off, -80, to +12)
         let up = m.handle(&parse(&[0xB0, 9, 2]).unwrap(), |_, _| Some(0.0));
-        assert_eq!(up, vec![Action::Control { id: "trim".into(), target: 0, value: 0.36 }]);
+        assert!(matches!(&up[..], [Action::Control { value, .. }] if (value - 0.92).abs() < 1e-9), "{up:?}");
         let down = m.handle(&parse(&[0xB0, 9, 127]).unwrap(), |_, _| Some(12.0));
-        assert!(matches!(&down[..], [Action::Control { value, .. }] if (value - 11.82).abs() < 1e-9), "{down:?}");
+        assert!(matches!(&down[..], [Action::Control { value, .. }] if (value - 11.54).abs() < 1e-9), "{down:?}");
         // CC button: >= 64 press
         assert_eq!(m.handle(&parse(&[0xB0, 10, 127]).unwrap(), none), vec![Action::Transport { deck: 0, t: Transport::BeatJump { beats: 4.0 } }]);
         assert!(m.handle(&parse(&[0xB0, 10, 0]).unwrap(), none).is_empty());

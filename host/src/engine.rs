@@ -34,6 +34,7 @@ pub mod cmd {
     pub const SCRATCH: u16 = 26;
     pub const SET_REVERSE: u16 = 27;
     pub const SET_SLIP: u16 = 28;
+    pub const SLIP_JUMP: u16 = 29;
 }
 
 pub mod param {
@@ -108,6 +109,16 @@ pub mod param {
     pub const MASTER_ISO_LO_HZ: u16 = 68;
     pub const MASTER_ISO_HI_HZ: u16 = 69;
     pub const CH_MUTE: u16 = 70;
+    pub const BEAT_FX_CUE: u16 = 71;
+    pub const BEAT_FX_PARAM: u16 = 72;
+    pub const CH_SUBMIX: u16 = 73;
+    pub const SUBMIX_DB: u16 = 74;
+    pub const SUBMIX_HI_DB: u16 = 75;
+    pub const SUBMIX_MID_DB: u16 = 76;
+    pub const SUBMIX_LO_DB: u16 = 77;
+    pub const SUBMIX_COLOR: u16 = 78;
+    pub const SUBMIX_RES: u16 = 79;
+    pub const SUBMIX_CUE: u16 = 80;
 }
 
 fn err_string(buf: &[c_char]) -> String {
