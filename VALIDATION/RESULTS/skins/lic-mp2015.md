@@ -14,7 +14,7 @@ CROSSOVER mid/high (1–8 kHz) | adjusts the mid/high crossover | master_iso_hi_
 ISO ACTIVE key | isolator on/off, LED lit when on (MIDI note 1) | master_iso_on toggle; key lit green when on; knob titles say "bypassed: press ISO ACTIVE" when off | works
 
 ## Main section
-LEFT / RIGHT meter (16 seg. OL, +10 … −24) | stereo Q-peak meter with peak hold, common to all main outputs; "if the red OL LED is off the mixer will not clip at any output level" (p. 13) | t.master_peak ÷ master level gain (meter reads the mix before MAIN level); legend L lights at L − 11 dBFS, OL at ≥ −0.2 dBFS; green ≤ +1, amber +2…+7, red +10/OL; highest segment held 1.5 s | works (calibration is a display choice, not from the manual)
+LEFT / RIGHT meter (16 seg. OL, +10 … −24) | stereo Q-peak meter with peak hold, common to all main outputs; "if the red OL LED is off the mixer will not clip at any output level" (p. 13) | t.master_peak ÷ master gain (master_db + master_att; meter reads the mix before MAIN level); legend L lights at L − 11 dBFS, OL at ≥ −0.2 dBFS; green ≤ +1, amber +2…+7, red +10/OL; highest segment held 1.5 s | works (approximation: the engine only measures after MAIN, so the pre-MAIN level is derived by division, reads 0 at MAIN = off, balance/limiter/mono not compensated; calibration is a display choice, not from the manual)
 MAIN level | main output level, off … 0 dB (p. 13) | master_db, taper off (−60) … 0 dB at 10 | works
 BOOTH level | booth output level, off … 0 dB | booth_db, same taper; title "Booth output: interface outputs 5/6" | works
 
@@ -54,7 +54,7 @@ SESSION OUT level | session RCA / S/PDIF / USB 13-14 output level | — | disabl
 OFF toggle, DUCK key, GAIN, TONE | mic on/off, momentary −10 dB duck of other inputs, level, spectral-tilt tone (p. 13) | — | disabled (microphone input: hardware)
 
 ## Phones
-SPLIT key | off: PAN blends stereo cue ↔ stereo main; on: mono cue left, mono main right (p. 13), LED amber | output_mode 3 / 0 | works
+SPLIT key | off: PAN blends stereo cue ↔ stereo main; on: mono cue left, mono main right (p. 13), LED amber | output_mode 3 / 0 (engine split = cue mono on the left, master mono on the right of the headphone pair — also with ≥4 outputs — or of the 2-channel output; PAN keeps blending the cue ear toward the mix in split because the engine has no headphone pan) | works
 PAN (CUE … MIX) | cue/main pan | cue_mix 0…1 | works
 LEVEL | headphone level | cue_db, off (−60) … 0 dB at 8 … +6 | works
 PHONES jack | 1/4" headphone socket | drawn; the app's cue output | not a control (hardware socket)

@@ -10,7 +10,10 @@
 // tempo with ±8/16/50 %, KEY LOCK, SYNC, SLIP, CENSOR, KEY −/+ (key sync / reset), AUTO LOOP / ½X / 2X, deck pads,
 // Instant Scratch (scratch sounds = the "Scratch Bank" crate), performance pad modes, browse/LOAD/Instant Doubles, the
 // Utility settings on the jog display (hold BACK), FX SELECT + effect levers, Smooth Echo, Silent Cue, headphones cue
-// fader, CH curves / crossfader curve + reverse. Behaviour table: scratchpad behaviour/lic-ddjrev7.md.
+// fader, CH curves / crossfader curve + reverse. Beat FX = the manual's 20 effects as engine effects (ADR-068): ONE-SHOT SPIN /
+// ONE-SHOT BRAKE (once per engage), DUCK DOWN (engine roll that fades while lowering its pitch), HP/LP FILTER with the
+// fine-fluctuation sub parameter, FADER SYNTH SINE/SAW/SQUARE (base level −3…+3, scale sub parameter; played with the
+// channel fader, which then no longer sets the volume — the manual says so). Behaviour table: scratchpad behaviour/lic-ddjrev7.md.
 import { memo, ReactNode, useEffect, useRef, useState } from "react";
 import { api, Crate, CueInfo, DeckView, errText, fmtTime, TrackDetail, TrackSummary, TransportCmd } from "../../../api";
 import { useApp } from "../../../ctx";
@@ -231,52 +234,79 @@ const BG = DEFS + `<rect x="0" y="0" width="${W}" height="${HT}" rx="4" fill="#0
 
 // ---------------------------------------------------------------------------------------------------------------
 // Beat FX catalogue (operating instructions, "Beat FX types and settings") mapped to the engine's beat FX.
-// t: engine type; "duck": rendered with the deck transport (pitch-falling roll); null: n/a.
-type FxDef = { t: number | "duck" | null; min: number; max: number; pct?: boolean; lv?: number[]; fill?: boolean; why?: string };
+// t: engine type; null: not available. lv: BEAT ◀/▶ is a fixed integer list sent as `beat_fx_time` (FADER SYNTH base level −3…+3);
+// shape: `beat_fx_shape` of the voice (SINE 0, SAW 0.5, SQUARE 1); fill: FILL OUT fill sound; rnd: the list ends with R (random).
+type FxDef = { t: number | null; min: number; max: number; pct?: boolean; lv?: number[]; fill?: boolean; shape?: number; rnd?: boolean; why?: string };
+const SYNTH_LV = [-3, -2, -1, 0, 1, 2, 3];
 const FXC: Record<string, FxDef> = {
   ECHO: { t: 1, min: 1 / 32, max: 16 }, "TIME SWEEP ECHO": { t: 17, min: 1 / 32, max: 16 }, "DUCKING ECHO": { t: 18, min: 1 / 32, max: 16 },
   "ECHO OUT": { t: 19, min: 1 / 32, max: 16 }, "FILL OUT": { t: 20, min: 1, max: 1, fill: true },
   SPIRAL: { t: 3, min: 1 / 16, max: 16 }, HELIX: { t: 15, min: 1 / 16, max: 16 }, "HELIX OUT": { t: 21, min: 1 / 16, max: 2 },
-  DELAY: { t: 0, min: 1 / 32, max: 4 }, REVERB: { t: 4, min: 0, max: 0, pct: true }, SPIN: { t: 25, min: 1 / 16, max: 64 },
-  BRAKE: { t: 14, min: 1 / 16, max: 64 }, "DUCK DOWN": { t: "duck", min: 1 / 16, max: 2 }, FLANGER: { t: 6, min: 1 / 16, max: 64 }, PHASER: { t: 7, min: 1 / 16, max: 64 },
+  DELAY: { t: 0, min: 1 / 32, max: 4 }, REVERB: { t: 4, min: 0, max: 0, pct: true }, "ONE-SHOT SPIN": { t: 34, min: 1 / 16, max: 64 },
+  "ONE-SHOT BRAKE": { t: 35, min: 1 / 16, max: 64 }, "DUCK DOWN": { t: 41, min: 1 / 16, max: 2, rnd: true }, FLANGER: { t: 6, min: 1 / 16, max: 64 }, PHASER: { t: 7, min: 1 / 16, max: 64 },
   "HP FILTER": { t: 22, min: 1 / 16, max: 64 }, "LP FILTER": { t: 23, min: 1 / 16, max: 64 },
-  TRANS: { t: 10, min: 1 / 16, max: 16 }, ROLL: { t: 11, min: 1 / 16, max: 16 }, "FADER SYNTH": { t: 24, min: 1, max: 1, lv: [-3, -2, -1, 0, 1, 2, 3] },
+  TRANS: { t: 10, min: 1 / 16, max: 16 }, ROLL: { t: 11, min: 1 / 16, max: 16 },
+  "FADER SYNTH SINE": { t: 24, min: 1, max: 1, lv: SYNTH_LV, shape: 0 }, "FADER SYNTH SAW": { t: 24, min: 1, max: 1, lv: SYNTH_LV, shape: 0.5 }, "FADER SYNTH SQUARE": { t: 24, min: 1, max: 1, lv: SYNTH_LV, shape: 1 },
+};
+/** Stored FX SELECT assignments from before ADR-068: SPIN / BRAKE were the unit's keys for BACK SPIN / VINYL BRAKE; the manual lists
+ *  them as ONE-SHOT SPIN / ONE-SHOT BRAKE. FADER SYNTH was one saw voice. */
+const OLD_FX: Record<string, string> = { SPIN: "ONE-SHOT SPIN", BRAKE: "ONE-SHOT BRAKE", "FADER SYNTH": "FADER SYNTH SAW" };
+const DUCK_LEN = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2];
+/** What the effect does, from the manual (key tooltips). */
+const FX_NOTE: Record<string, string> = {
+  "ONE-SHOT SPIN": "once per engage: BEAT = reverse playback time, then silence until the lever is released; LEVEL/DEPTH = balance and playback speed; sub parameter = brake speed",
+  "ONE-SHOT BRAKE": "once per engage: BEAT = effect time, then the sound stays stopped until the lever is released; LEVEL/DEPTH = balance and playback speed; sub parameter = spin speed",
+  "DUCK DOWN": "a roll that fades out while lowering its pitch; BEAT 1/16…2 or R (random); LEVEL/DEPTH = balance and mute amount; sub parameter = fade-out time",
+  "FADER SYNTH SINE": "synth voice: BEAT = base level −3…+3, LEVEL/DEPTH = synth volume, sub parameter = scale; the CHANNEL FADER plays it and no longer sets the volume while it is on (manual)",
+  "FADER SYNTH SAW": "synth voice: BEAT = base level −3…+3, LEVEL/DEPTH = synth volume, sub parameter = scale; the CHANNEL FADER plays it and no longer sets the volume while it is on (manual)",
+  "FADER SYNTH SQUARE": "synth voice: BEAT = base level −3…+3, LEVEL/DEPTH = synth volume, sub parameter = scale; the CHANNEL FADER plays it and no longer sets the volume while it is on (manual)",
 };
 // Sub parameter (SHIFT + ◀/▶; manual "Beat FX types and settings") per effect → engine beat FX sub-parameter control.
 // 1–9 maps to 0…1 ((n − 1)/8); TRANS Duty n → n/10; FILL OUT = output beats 1/2/4 (→ `beat_fx_time`); DUCK DOWN =
-// fade-out time (transport-rendered here); HELIX OUT fade-out time 1 (short) … 9 (long) → `beat_fx_param` (1 = no fade)
-// and is always sent (the unit's default 5 differs from the engine's no-fade default). Untouched (`undefined`) sends
-// the engine default. `na`: not in the engine.
-type SubDef = { lab: string; id: string; def: number; f: (n: number) => number; steps?: number[]; always?: boolean; na?: string };
+// fade-out time → `beat_fx_param` ((n − 1)/8; the engine's roll gets quieter each pass, 1 = fastest); ONE-SHOT SPIN brake speed /
+// ONE-SHOT BRAKE spin speed → `beat_fx_param` (n − 1)/8; HP/LP FILTER "cycle to finely fluctuate" → `beat_fx_fine` (n − 1)/8, sent
+// only once moved (the manual gives no factory value or off state); FADER SYNTH scale → `beat_fx_scale` through SYNTH_SCALE_ID
+// and always sent; HELIX OUT fade-out time 1 (short) … 9 (long) → `beat_fx_param` (1 = no fade) and is always sent (the unit's
+// default 5 differs from the engine's no-fade default). Untouched (`undefined`) sends the engine default.
+// `names`: value names shown in the tooltip of the sub parameter read-out.
+type SubDef = { lab: string; id: string; def: number; f: (n: number) => number; steps?: number[]; always?: boolean; na?: string; names?: string[] };
 const lin = (n: number) => (n - 1) / 8;
 const HPF_S: SubDef = { lab: "HPF", id: "beat_fx_hpf", def: 1, f: lin };
 const SPEED_S: SubDef = { lab: "SPEED", id: "beat_fx_rate", def: 5, f: lin };
+/** FADER SYNTH scale 1…9: AUTO SCALE, MAJOR, MINOR, MINOR H, JAPANESE, CHINESE, HAWAIIAN, RYUKYU, 2OCT ANALOG → engine scale ids.
+ *  AUTO SCALE plays MAJOR (no key detection in the engine); the four national scales are textbook note sets (the manual names only). */
+const SYNTH_SCALES = ["AUTO SCALE", "MAJOR", "MINOR", "MINOR H", "JAPANESE", "CHINESE", "HAWAIIAN", "RYUKYU", "2OCT ANALOG"], SYNTH_SCALE_ID = [2, 2, 3, 4, 7, 8, 9, 10, 0];
+const SYNTH_S: SubDef = { lab: "SCALE", id: "beat_fx_scale", def: 1, f: (n) => SYNTH_SCALE_ID[n - 1] ?? 2, always: true, names: SYNTH_SCALES };
+const FINE_S: SubDef = { lab: "FINE", id: "beat_fx_fine", def: 1, f: lin };
 const SUBP: Record<string, SubDef> = {
   ECHO: HPF_S, "DUCKING ECHO": HPF_S, "ECHO OUT": HPF_S, REVERB: HPF_S,
   "TIME SWEEP ECHO": { lab: "RATE", id: "beat_fx_rate", def: 5, f: lin },
   "FILL OUT": { lab: "BEATS", id: "beat_fx_time", def: 1, f: (n) => n, steps: [1, 2, 4] },
   DELAY: { lab: "SWING", id: "beat_fx_swing", def: 1, f: lin },
-  SPIRAL: SPEED_S, HELIX: SPEED_S, SPIN: SPEED_S, BRAKE: SPEED_S,
+  SPIRAL: SPEED_S, HELIX: SPEED_S,
+  "ONE-SHOT SPIN": { lab: "BRAKE", id: "beat_fx_param", def: 5, f: lin }, "ONE-SHOT BRAKE": { lab: "SPIN", id: "beat_fx_param", def: 5, f: lin },
   "HELIX OUT": { lab: "FADE", id: "beat_fx_param", def: 5, f: (n) => 0.94 * lin(n), always: true },
-  "DUCK DOWN": { lab: "FADE", id: "", def: 4, f: (n) => 2 * n },
+  "DUCK DOWN": { lab: "FADE", id: "beat_fx_param", def: 5, f: lin },
   FLANGER: { lab: "DEPTH", id: "beat_fx_mod_depth", def: 5, f: lin }, PHASER: { lab: "DEPTH", id: "beat_fx_mod_depth", def: 5, f: lin },
-  "HP FILTER": { lab: "FINE", id: "", def: 5, f: lin, na: "HP FILTER fine fluctuation cycle (the engine's cycling filter has one cycle)" },
-  "LP FILTER": { lab: "FINE", id: "", def: 5, f: lin, na: "LP FILTER fine fluctuation cycle (the engine's cycling filter has one cycle)" },
+  "HP FILTER": FINE_S, "LP FILTER": FINE_S,
   TRANS: { lab: "DUTY", id: "beat_fx_param", def: 5, f: (n) => n / 10 },
   ROLL: { lab: "MUTE", id: "beat_fx_mute", def: 5, f: lin },
-  "FADER SYNTH": { lab: "SCALE", id: "", def: 1, f: lin, na: "FADER SYNTH scale (AUTO SCALE, MAJOR, MINOR…; the engine's synth voice is unquantised)" },
+  "FADER SYNTH SINE": SYNTH_S, "FADER SYNTH SAW": SYNTH_S, "FADER SYNTH SQUARE": SYNTH_S,
 };
 /** Engine defaults of every sub-parameter control (sent for effects that do not use it). */
-const SUB_DEF: Record<string, number> = { beat_fx_hpf: 0, beat_fx_swing: 0, beat_fx_rate: -1, beat_fx_mod_depth: -1, beat_fx_mute: -1, beat_fx_param: -1, beat_fx_shape: -1 };
+const SUB_DEF: Record<string, number> = { beat_fx_hpf: 0, beat_fx_swing: 0, beat_fx_rate: -1, beat_fx_mod_depth: -1, beat_fx_mute: -1, beat_fx_param: -1, beat_fx_shape: -1, beat_fx_fine: -1, beat_fx_scale: 0 };
 const FX_NAMES = Object.keys(FXC);
-const PRINT = ["ECHO", "SPIN", "FLANGER", "REVERB", "BRAKE", "DUCK DOWN"];
-const SHORT: Record<string, string> = { "DUCK DOWN": "DUCK\nDOWN", "TIME SWEEP ECHO": "T.SWEEP", "DUCKING ECHO": "DUCKING", "HELIX OUT": "HELIX\nOUT", "HP FILTER": "HPF", "LP FILTER": "LPF", "FADER SYNTH": "SYNTH", "ECHO OUT": "ECHO\nOUT", "FILL OUT": "FILL\nOUT" };
+const PRINT = ["ECHO", "ONE-SHOT SPIN", "FLANGER", "REVERB", "ONE-SHOT BRAKE", "DUCK DOWN"];
+const SHORT: Record<string, string> = { "DUCK DOWN": "DUCK\nDOWN", "TIME SWEEP ECHO": "T.SWEEP", "DUCKING ECHO": "DUCKING", "HELIX OUT": "HELIX\nOUT", "HP FILTER": "HPF", "LP FILTER": "LPF", "ECHO OUT": "ECHO\nOUT", "FILL OUT": "FILL\nOUT",
+  "ONE-SHOT SPIN": "SPIN", "ONE-SHOT BRAKE": "BRAKE", "FADER SYNTH SINE": "SYNTH\nSINE", "FADER SYNTH SAW": "SYNTH\nSAW", "FADER SYNTH SQUARE": "SYNTH\nSQUARE" };
 const BEATS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16, 32, 64];
 const REV_PCT = [1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
-// FILL OUT ◀/▶ = fill sound 1…7, R (8 = random) → `beat_fx_shape` (n − 1)/8.
+// FILL OUT ◀/▶ = fill sound 1…7, R (8 = random) → `beat_fx_shape` (n − 1)/8. DUCK DOWN ◀/▶ = 1/16…2 beats, R (random): the
+// list ends with 0 = R, which sends a length drawn at random from DUCK_LEN (re-drawn whenever the effect is released; the manual
+// publishes only "R (random)").
 const FILLS = [1, 2, 3, 4, 5, 6, 7, 8];
 const fillTxt = (n: number) => (n >= 8 ? "R" : String(n));
-const fxVals = (name: string | null) => { const d = name ? FXC[name] : null; return !d ? BEATS : d.fill ? FILLS : d.lv ?? (d.pct ? REV_PCT : BEATS.filter((b) => b >= d.min - 1e-9 && b <= d.max + 1e-9)); };
+const fxVals = (name: string | null) => { const d = name ? FXC[name] : null; return !d ? BEATS : d.fill ? FILLS : d.lv ?? (d.pct ? REV_PCT : [...BEATS.filter((b) => b >= d.min - 1e-9 && b <= d.max + 1e-9), ...(d.rnd ? [0] : [])]); };
 const FX_TRIG = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 3, 1 / 2, 3 / 4, 1];
 // FILTER knob effect types (Setting Utility FX BANK tab) → engine colour FX.
 const FILTER_TYPES: [string, number][] = [["FILTER", 0], ["DUB ECHO", 5], ["NOISE", 2], ["PITCH", 7], ["WIDE FILTER", 8]];
@@ -449,7 +479,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
   const { notify, go } = (useApp() as any) ?? {};
   const DK = [0, 1];
   const [shift, setShift] = useState(false);
-  const [cfg, setCfgRaw] = useState<Cfg>(() => loadJson(STORE, CFG0));
+  const [cfg, setCfgRaw] = useState<Cfg>(() => { const c = loadJson(STORE, CFG0), m = (x: string) => OLD_FX[x] ?? x; return { ...c, slots: c.slots.map(m), banks: c.banks.map((b) => b.map(m)) as [string[], string[]] }; });
   const setCfg = (f: (c: Cfg) => Cfg) => setCfgRaw((c) => { const x = f(c); try { localStorage.setItem(STORE, JSON.stringify(x)); } catch { /* */ } return x; });
   const [saved, setSavedRaw] = useState<Record<string, Saved[]>>(() => loadJson(LOOPS, {} as Record<string, Saved[]>));
   const setSaved = (f: (s: Record<string, Saved[]>) => Record<string, Saved[]>) => setSavedRaw((s) => { const x = f(s); try { localStorage.setItem(LOOPS, JSON.stringify(x)); } catch { /* */ } return x; });
@@ -482,8 +512,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
   const [settings, setSettings] = useState<Settings | null>(null);
   const [fxSel, setFxSel] = useState<number | null>(null);
   const [fxBeat, setFxBeat] = useState<Record<string, number>>({});
-  const [fxSub, setFxSub] = useState<Record<string, number>>({});
-  const fxSubRef = useRef(fxSub); fxSubRef.current = fxSub;   // Beat FX sub parameter 1–9 per effect (engine: TRANS duty)
+  const [fxSub, setFxSub] = useState<Record<string, number>>({});   // Beat FX sub parameter 1–9 per effect (SUBP)
   const [levers, setLevers] = useState<[Lever, Lever]>(["off", "off"]);
   const [trig, setTrig] = useState<{ side: number; beats: number } | null>(null);
   const [smooth, setSmooth] = useState(false);
@@ -504,11 +533,9 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
   const prevTrack = useRef<(string | null)[]>([null, null]);
   const adjRef = useRef<{ dk: number; a: number; b: number } | null>(null);
   const slipWas = useRef<boolean[]>([false, false]);
-  const fxRun = useRef<({ undo: () => void; timers: number[] } | null)[]>([null, null]);
   const slicePress = useRef<({ t0: number; pos0: number } | null)[]>([null, null]);
   const hotHeld = useRef<boolean[]>([false, false]);
   const phys = useRef<number[]>([v("fader", 0, 1), v("fader", 1, 1)]);
-  const fxLevel = useRef<(number | null)[]>([null, null]);
   const prevXf = useRef(v("xf_pos", 0, 0));
   const vRef = useRef(v); vRef.current = v;
   const decksRef = useRef(decks); decksRef.current = decks;
@@ -572,12 +599,10 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
     return p < 0.5 ? (lin * lin) * (1 - p * 2) + lin * p * 2 : lin * (1 - (p - 0.5) * 2) + Math.min(1, lin * 6) * (p - 0.5) * 2;
   };
   const applyFader = (c: number) => {
-    const lvl = silent[c] ? 0 : fxLevel.current[c];
-    set("fader", c, shapeOf(c, phys.current[c]) * (lvl ?? 1));
+    set("fader", c, shapeOf(c, phys.current[c]) * (silent[c] ? 0 : 1));
   };
   useEffect(() => { DK.forEach(applyFader); }, [silent.join(), chCurve.join(), chRev.join()]);
   useEffect(() => { if (v("fader_curve", 0, 0) !== 0) set("fader_curve", 0, 0); }, []);   // curves are shaped per channel here
-  const duckFx = (c: number, level: number | null) => { fxLevel.current[c] = level; applyFader(c); };
   const moveFader = (c: number, x: number) => {
     const prev = phys.current[c]; phys.current[c] = x; applyFader(c); bump((y) => y + 1);
     const g0 = shapeOf(c, prev), g1 = shapeOf(c, x);
@@ -610,8 +635,12 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
   const vals = fxVals(fxName);
   const bi = clampN(fxBeat[fxName ?? ""] ?? (fxDef?.pct ? 5 : Math.max(0, vals.indexOf(fxDef?.lv ? 0 : fxDef?.fill ? 1 : 1 / 2))), 0, vals.length - 1);
   const beatVal = vals[bi];
-  const fxTime = (val: number) => (fxDef?.pct ? val / 100 : fxDef?.lv || fxDef?.fill ? 1 : val);
   const leverBits = levers.reduce((b, p, c) => (p !== "off" && c < n ? b | (1 << c) : b), 0);
+  // DUCK DOWN "R": a length drawn at random from DUCK_LEN, re-drawn each time the effect is released so it is in place before the next engage
+  const [duckRnd, setDuckRnd] = useState(1 / 4);
+  const engagedNow = leverBits !== 0 || !!trig;
+  useEffect(() => { if (!engagedNow) setDuckRnd(DUCK_LEN[Math.floor(Math.random() * DUCK_LEN.length)]); }, [engagedNow]);
+  const fxTime = (val: number) => (fxDef?.pct ? val / 100 : fxDef?.fill ? 1 : fxDef?.rnd && val === 0 ? duckRnd : val);
   const master = decks.find((d, i) => i < n && d?.is_master && d.has_track);
   const fxBpmSet = v("beat_fx_bpm", 0, 0);
   const fxBpm = fxBpmSet > 0 ? fxBpmSet : master?.bpm ? master.bpm * (master.rate || 1) : 120;
@@ -619,7 +648,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
   const want: Record<string, number> = se
     ? { beat_fx_type: 1, beat_fx_time: SE_BEATS[cfg.seBeats], beat_fx_target: 1 << se.ch, beat_fx_depth: cfg.seLevel / 36, beat_fx_bands: 7, beat_fx_on: 1 }
     : trig && engT != null
-      ? { beat_fx_type: engT, beat_fx_time: trig.beats, beat_fx_target: 1 << trig.side, beat_fx_depth: depth, beat_fx_bands: 7, beat_fx_on: 1 }
+      ? { beat_fx_type: engT, beat_fx_time: fxDef?.lv ? fxTime(beatVal) : trig.beats, beat_fx_target: 1 << trig.side, beat_fx_depth: depth, beat_fx_bands: 7, beat_fx_on: 1 }
       : engT != null && leverBits
         ? { beat_fx_type: engT, beat_fx_time: fxTime(beatVal), beat_fx_target: leverBits, beat_fx_depth: depth, beat_fx_bands: 7, beat_fx_on: 1 }
         : { ...(engT != null ? { beat_fx_type: engT, beat_fx_time: fxTime(beatVal) } : {}), beat_fx_depth: depth, beat_fx_on: 0 };
@@ -632,7 +661,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
   Object.assign(want, SUB_DEF);
   if (!se && subOk && subDef!.id && (fxSub[fxName!] != null || subDef!.steps || subDef!.always) && !(trig && subDef!.steps)) want[subDef!.id] = subDef!.f(subShow);
   if (!se && fxDef?.fill) want.beat_fx_shape = (beatVal - 1) / 8;   // FILL OUT fill sound 1…7, R
-  if (!se && fxDef?.lv) want.beat_fx_param = (beatVal + 3) / 6;   // FADER SYNTH base oscillation frequency level −3…+3
+  if (!se && fxDef?.shape != null) want.beat_fx_shape = fxDef.shape;   // FADER SYNTH SINE / SAW / SQUARE (BEAT ◀/▶ = level −3…+3 goes out as `beat_fx_time`)
   const wantKey = JSON.stringify(want);
   useEffect(() => { for (const [id, x] of Object.entries(want)) if (Math.abs(v(id, 0, -999) - x) > 1e-6) set(id, 0, x); }, [wantKey]);
   useEffect(() => { if (!se) return; const h = window.setTimeout(() => setSe(null), Math.max(0, se.until - Date.now())); return () => window.clearTimeout(h); }, [se]);
@@ -642,27 +671,6 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
     setSe({ ch: c, until: Date.now() + Math.max(1500, 8 * (60000 / bpm)) });
     flash(c, `SMOOTH ECHO (${why.toUpperCase()})`);
   }
-  // Transport-rendered effect (DUCK DOWN) follows the levers / FX Trigger pads per deck.
-  const fxActive = (dk: number) => (levers[dk] !== "off" && dk < n) || (trig?.side === dk);
-  const stopFx = (dk: number) => { const r = fxRun.current[dk]; if (!r) return; fxRun.current[dk] = null; r.timers.forEach((h) => { window.clearInterval(h); window.clearTimeout(h); }); r.undo(); };
-  const startFx = (dk: number, beats: number) => {
-    const d = D(dk); if (!d?.has_track || !d.playing) return;
-    const beatMs = 60000 / Math.max(40, (d.bpm || 120) * (d.rate || 1)), wasSlip = d.slip, k0 = v("key_shift", dk, 0), tm: number[] = [];
-    if (!wasSlip) tr(dk, { action: "slip", on: true });
-    tr(dk, { action: "loop", beats });
-    const t0 = performance.now(), fade = SUBP["DUCK DOWN"].f(fxSubRef.current["DUCK DOWN"] ?? SUBP["DUCK DOWN"].def) * beatMs;   // sub parameter: fade-out time
-    tm.push(window.setInterval(() => { const u = Math.min(1, (performance.now() - t0) / fade); set("key_shift", dk, Math.max(-12, k0 - 12 * u)); duckFx(dk, 1 - u); }, 40));
-    fxRun.current[dk] = { timers: tm, undo: () => { tr(dk, { action: "loop_exit" }); set("key_shift", dk, k0); duckFx(dk, null); if (!wasSlip) tr(dk, { action: "slip", on: false }); } };
-  };
-  const fxKey = DK.map((dk) => `${fxActive(dk)}`).join() + (fxDef?.t ?? "") + (trig?.beats ?? "");
-  useEffect(() => {
-    for (const dk of DK) {
-      const on = fxActive(dk) && fxDef?.t === "duck";
-      if (on && !fxRun.current[dk]) startFx(dk, trig?.side === dk ? trig.beats : beatVal);
-      if (!on && fxRun.current[dk]) stopFx(dk);
-    }
-  }, [fxKey]);
-
   // ---- per-deck helpers -----------------------------------------------------------------------------------
   const srOf = (dk: number) => details[dk]?.sample_rate ?? 44100;
   const fpbOf = (dk: number) => details[dk]?.grid?.frames_per_beat ?? (srOf(dk) * 60) / Math.max(40, (D(dk)?.bpm || 120) / (D(dk)?.rate || 1));
@@ -1214,7 +1222,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
     if (sh(e)) {
       unshift(); downAt.current[`fxr${k}`] = -1;
       if (k === 4 || k === 5) { const b = k - 4; setCfg((c) => ({ ...c, slots: [...c.banks[b]], bank: b })); setFxSel(null); notify?.(`FX BANK ${b ? "B" : "A"} loaded`, "info"); return; }
-      if (k === 1) { notify?.(NA("software effects of the DJ application (the DJ software's own effect set, up to 5 at once, is not in SUBMOTIF — SHIFT + ECHO selects Beat FX)"), "warn"); return; }
+      if (k === 1) { notify?.(NA("software effects — Serato DJ Pro's own effect set (the manual: 1 internal Beat FX + up to 5 software effects at once), which SUBMOTIF does not have; its 20 Beat FX are the internal effect here (SHIFT + ECHO selects Beat FX)"), "warn"); return; }
       if (k === 0) { notify?.("FX SELECT: Beat FX", "info"); return; }
       return;
     }
@@ -1224,7 +1232,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
     if (downAt.current[`fxr${k}`] === 1) { downAt.current[`fxr${k}`] = 0; setFxSel(k); return; } // reassigned while held: select it
     if (downAt.current[`fxr${k}`] === -1) return;
     const name = cfg.slots[k], def = FXC[name];
-    if (!def || def.t == null) { notify?.(NA(def?.why ?? `${name} is not in the beat FX engine`) + " — hold this key and turn a rotary selector to assign another effect", "warn"); return; }
+    if (!def || def.t == null) { notify?.(NA(def?.why ?? `"${name}" is not one of the 20 Beat FX of the manual`) + " — hold this key and turn a rotary selector to assign another effect", "warn"); return; }
     setFxSel((s) => (s === k ? null : k));
   };
   const beatStep = (dir: 1 | -1, e?: { shiftKey?: boolean }) => {
@@ -1232,6 +1240,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
       unshift();
       if (subOk) { setFxSub((x) => ({ ...x, [fxName!]: clampN(subVal + dir, 1, subMax) })); return; }
       if (subDef?.na) notify?.(NA(subDef.na), "warn");
+      else if (fxName && !subDef) notify?.(`${fxName}: the manual lists no sub parameter for this effect`, "info");
       return;
     }
     if (!fxName) return;
@@ -1254,7 +1263,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
     const S2 = shift ? " (SHIFT)" : "";
     const ledK = 0.55 + cfg.ledBrt * 0.15;
     const padDef = (i: number): { label: string; col: string; on: boolean; live: boolean; why?: string } => {
-      if (instant[dk]) { const ok = engT != null || fxDef?.t === "duck"; return { label: `FX TRIGGER ${fxName ?? "—"} ${beatTxt(FX_TRIG[i])}`, col: "#2a8cff", on: trig?.side === dk && Math.abs(trig.beats - FX_TRIG[i]) < 1e-6, live: ok, why: "select a Beat FX with FX SELECT first" }; }
+      if (instant[dk]) { const ok = engT != null; return { label: `FX TRIGGER ${fxName ?? "—"} ${beatTxt(FX_TRIG[i])}`, col: "#2a8cff", on: trig?.side === dk && Math.abs(trig.beats - FX_TRIG[i]) < 1e-6, live: ok, why: "select a Beat FX with FX SELECT first" }; }
       if (!has && m !== "scratch") return { label: "no track", col: "#3a3a3a", on: false, live: false, why: "no track loaded" };
       if (m === "hot") { const c = hc[i]; return { label: `HOT CUE ${i + 1}${c ? ` ${fmtTime(c.frame / sr)}` : " (empty)"}`, col: HOT_COL[i], on: !!c, live: true }; }
       if (m === "roll") { const b = ROLL_RANGES[rollRg[dk]][i]; return { label: `ROLL ${beatTxt(b)}`, col: "#2ad84a", on: rollHeld[dk] != null && Math.abs(rollHeld[dk]! - b) < 1e-6, live: !!d?.grid_valid || !!d?.bpm, why: "beat grid needed" }; }
@@ -1417,7 +1426,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
                   {...(live ? { onChange: (p: number) => set(b.control, c, b.kill && p <= -0.995 ? -80 : c2db(p, lo, hi)) } : why)} />;
               })}
               <SFader x={CHX[c] - 1} y={250.5} w={2} h={40} aria={`Channel ${c + 1} fader`} value={phys.current[c]} min={0} max={1} def={1} capw={20} caph={11} capFill="url(#rev7-fcap)" capLine="#2a2a2a" slotFill="#000" tickSide="none"
-                format={(x) => `${Math.round(x * 100)}%${silent[c] ? " (silent cue)" : ""}`} {...(live ? { onChange: (x: number) => moveFader(c, x) } : {})} />
+                format={(x) => `${Math.round(x * 100)}%${silent[c] ? " (silent cue)" : ""}${fxDef?.lv && ((leverBits | (trig ? 1 << trig.side : 0)) & (1 << c)) ? ` — ${fxName} on: the fader plays the synth, not the volume` : ""}`} {...(live ? { onChange: (x: number) => moveFader(c, x) } : {})} />
               <SMeter x={[356.3, 376.7][c] - 0.6} y={246.9} w={1.2} h={49.3} n={9} peak={live ? peak(c) : 0} label={`Channel ${c + 1} level`} off="#151515" colors={meterCols} />
             </g>
           );
@@ -1435,16 +1444,17 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
         <g style={{ pointerEvents: "none" }} aria-label="Effects section display" opacity={0.55 + cfg.ledBrt * 0.15}>
           <rect x={348.4} y={54.4} width={36.6} height={14.8} rx={1} fill="#120d15" />
           {cfg.bank != null && <><rect x={349.2} y={55.2} width={3.6} height={3} rx={0.4} fill="#e8e8e8" /><text x={351} y={57.6} fontSize={2.3} fontWeight={800} fill="#111" textAnchor="middle">{cfg.bank ? "B" : "A"}</text></>}
-          <text x={366.8} y={59.6} fontSize={(fxName ?? "").length > 9 ? 3 : 3.8} fontWeight={700} fill="#f2f2f2" textAnchor="middle">{fxName ?? "— — —"}</text>
+          <text x={366.8} y={59.6} fontSize={(fxName ?? "").length > 14 ? 2.4 : (fxName ?? "").length > 9 ? 3 : 3.8} fontWeight={700} fill="#f2f2f2" textAnchor="middle">{fxName ?? "— — —"}</text>
           <text x={352.6} y={63.8} fontSize={1.6} fontWeight={700} fill="#d8d8d8" textAnchor="middle">{fxBpmSet > 0 ? "TAP" : "AUTO"}</text>
           <text x={352.6} y={67.8} fontSize={2.8} fill="#f2f2f2" textAnchor="middle">{fxBpm.toFixed(1)}{fxBpmSet <= 0 && !master && <animate attributeName="opacity" values="1;0.2;1" dur="0.8s" repeatCount="indefinite" />}</text>
-          <text x={367.6} y={67.6} fontSize={4} fill="#f2f2f2" textAnchor="middle">{fxName ? (fxDef?.pct ? `◀ ${beatVal}% ▶` : fxDef?.lv ? `◀ ${beatVal > 0 ? "+" : ""}${beatVal} ▶` : fxDef?.fill ? `◀ ${fillTxt(beatVal)} ▶` : `◀ ${beatTxt(beatVal)} ▶`) : ""}</text>
-          <text x={381} y={67.2} fontSize={2.2} fill={subOk ? "#f2f2f2" : "#8a8a8a"} textAnchor="middle">{subOk ? `◁${subShow}▷` : "◁–▷"}</text>
+          <text x={367.6} y={67.6} fontSize={4} fill="#f2f2f2" textAnchor="middle">{fxName ? (fxDef?.pct ? `◀ ${beatVal}% ▶` : fxDef?.lv ? `◀ ${beatVal > 0 ? "+" : ""}${beatVal} ▶` : fxDef?.fill ? `◀ ${fillTxt(beatVal)} ▶` : fxDef?.rnd && beatVal === 0 ? "◀ R ▶" : `◀ ${beatTxt(beatVal)} ▶`) : ""}</text>
+          <text x={381} y={67.2} fontSize={2.2} fill={subOk ? "#f2f2f2" : "#8a8a8a"} textAnchor="middle">{subOk ? `◁${subShow}▷` : "◁–▷"}<title>{subOk && subDef ? `${fxName} sub parameter — ${subDef.lab} ${subShow}${subDef.names ? ` = ${subDef.names[subShow - 1]}` : ""}${fxName === "HP FILTER" || fxName === "LP FILTER" ? " (fine fluctuation cycle; nothing is sent until you move it — the manual gives no factory value or off state)" : ""}${fxDef?.lv ? " (AUTO SCALE plays MAJOR: no key detection; JAPANESE / CHINESE / HAWAIIAN / RYUKYU are textbook note sets, the manual publishes only the names)" : ""}` : fxName ? `${fxName}: the manual lists no sub parameter` : "Sub parameter"}</title></text>
         </g>
         {key2(340.5, 77.5, 14.5, 8.5, "◀", "#e8e8e8", { aria: "Beat ◀ (SHIFT: parameter ◀)", onClick: (e: React.MouseEvent) => beatStep(-1, e) })}
         {key2(359.6, 77.5, 14.2, 8.5, "TAP", "#e8e8e8", { aria: "TAP (SHIFT: auto BPM)", lit: fxBpmSet > 0, onClick: (e: React.MouseEvent) => tapPress(e) })}
         {key2(378.6, 77.5, 14.5, 8.5, "▶", "#e8e8e8", { aria: "Beat ▶ (SHIFT: parameter ▶)", onClick: (e: React.MouseEvent) => beatStep(1, e) })}
-        <SKnob x={366.5} y={114} r={7.6} aria="Beat FX level/depth" value={depth} min={0} max={1} def={0.5} onChange={(x) => setDepth(x)} format={(x) => `${Math.round(x * 100)}%`} {...knob} />
+        <SKnob x={366.5} y={114} r={7.6} aria="Beat FX level/depth" value={depth} min={0} max={1} def={0.5} onChange={(x) => setDepth(x)} format={(x) => `${Math.round(x * 100)}%`} {...knob}
+          title={`LEVEL/DEPTH${fxName ? ` — ${fxName}: ${fxDef?.lv ? "synth volume" : fxName === "DUCK DOWN" ? "balance and mute amount" : fxName === "ONE-SHOT SPIN" || fxName === "ONE-SHOT BRAKE" ? "balance and playback speed" : "original / effect balance"}` : " — original / effect balance"}`} />
         <SPush x={359.6} y={135.8} w={15} h={8.6} rx={0.8} label="SHIFT" size={2.6} fill="#8a8a8a" ring="#2a2a2a" ringWidth={0.5} textColor="#1a1a1a" color="#ffffff" litText="#000"
           aria="Shift" lit={shift} onClick={() => setShift((s) => !s)} title="SHIFT: latched for the next control (or hold the keyboard Shift key while clicking)" />
         {/* FX SELECT keys (left ECHO SPIN FLANGER, right REVERB BRAKE DUCK DOWN) */}
@@ -1454,12 +1464,12 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
             label={lines.length > 1 ? <tspan><tspan x={x + 5} dy={-1.3}>{lines[0]}</tspan><tspan x={x + 5} dy={2.2}>{lines[1]}</tspan></tspan> : lines[0]}
             lit={fxLit(k)} blink={fxLit(k) && anyFx} aria={`FX select ${k + 1}: ${name}${def?.t == null ? " (not available)" : ""}`}
             onDown={() => fxDown(k)} onUp={() => fxUp(k)}
-            title={`${name}${def?.t == null ? ` — ${NA(def?.why ?? "")}` : ""}. Hold + turn a rotary selector: assign another Beat FX. ${k === 0 ? "SHIFT: Beat FX mode" : k === 1 ? `SHIFT: ${NA("software FX of the DJ application")}` : k === 4 ? "SHIFT: load FX BANK A" : k === 5 ? "SHIFT: load FX BANK B" : ""}`} />;
+            title={`${name}${def?.t == null ? ` — ${NA(def?.why ?? "")}` : ""}${FX_NOTE[name] ? ` — ${FX_NOTE[name]}` : ""}. Hold + turn a rotary selector: assign another Beat FX. ${k === 0 ? "SHIFT: Beat FX mode" : k === 1 ? `SHIFT: ${NA("software FX — Serato DJ Pro's own effect set")}` : k === 4 ? "SHIFT: load FX BANK A" : k === 5 ? "SHIFT: load FX BANK B" : ""}`} />;
         })}
         <Paddle hx={302.5} state={levers[0]} onSet={(s) => setLevers((p) => [s, p[1]])} lit={levers[0] !== "off" && !!fxName} aria="Channel 1 effect lever"
-          title={`Effect lever CH 1: up = LOCK ON, hold down = ON — applies ${fxName ?? "the selected Beat FX (none selected)"} to CH 1`} />
+          title={`Effect lever CH 1: up = LOCK ON, hold down = ON — applies ${fxName ?? "the selected Beat FX (none selected)"} to CH 1${fxDef?.lv ? `. While ${fxName} is on, the CH 1 fader plays the synth and no longer sets the volume (manual)` : ""}`} />
         <Paddle hx={401} state={levers[1]} onSet={(s) => setLevers((p) => [p[0], s])} lit={levers[1] !== "off" && !!fxName} aria="Channel 2 effect lever"
-          title={`Effect lever CH 2: up = LOCK ON, hold down = ON — applies ${fxName ?? "the selected Beat FX (none selected)"} to CH 2`} />
+          title={`Effect lever CH 2: up = LOCK ON, hold down = ON — applies ${fxName ?? "the selected Beat FX (none selected)"} to CH 2${fxDef?.lv ? `. While ${fxName} is on, the CH 2 fader plays the synth and no longer sets the volume (manual)` : ""}`} />
         {/* sampler volume, smooth echo */}
         <SKnob x={254.6} y={239.5} r={5.6} aria="Sampler volume" value={0} min={0} max={1} def={0} disabled title={NA(SAMPLER_WHY)} {...knob} />
         <SPush x={249.1} y={260.6} w={11} h={8} rx={0.8} label="ON" size={2.6} fill="#0e2a4a" ring="#0a0a0a" ringWidth={0.5} textColor="#5aa8ff" color="#2a8cff" litText="#001"

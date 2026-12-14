@@ -346,7 +346,6 @@ const CH_TH = CH_LEDS.map((d) => d + REF), CH_COL = CH_LEDS.map((d) => (d >= 6 ?
 const MS_LEDS = [6, 3, 0, -3, -6, -10, -15, -20, -25, -35];
 const MS_TH = [-1, ...MS_LEDS.map((d) => d + REF)], MS_COL = ["#ff3b30", ...MS_LEDS.map((d) => (d >= 6 ? "#ff3b30" : d >= 0 ? "#14b0ff" : "#b4ffbf"))];
 const PK_LIN = 10 ** (-1 / 20);
-const gain = (db: number) => (db <= -59.5 ? 0 : 10 ** (db / 20));
 const LS_LATCH = "submotif.x96.latchingCue", LS_TYPE = "submotif.x96.vcfType";
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, val: string) => { try { localStorage.setItem(k, val); } catch { /* private mode */ } } };
 const BOOTH = "Booth output: interface outputs 5/6";
@@ -494,16 +493,11 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
       <text x={x} y={44.1} fontSize={3.6} fontWeight={800} fill="#7fd07c" textAnchor="middle">{k + 1}</text>
     </RB>));
   // MIX/MONITOR meters: LR MIX at pre-MASTER 1 level; CUE level when any CUE is on; SPLIT CUE: L = CUE, R = PRG (both mono).
-  // Telemetry (implemented, not fully verified): the engine only exposes the post-master peak, so the pre-MASTER mix level
-  // is master_peak divided by the master gain (master_db + master_att; approximation: reads 0 with MASTER at −∞, balance /
-  // limiter / mono are not compensated). The CUE level is the engine headphone-bus peak divided by the headphone level
-  // while CUE/MST is fully at CUE (then the bus is the stereo cue bus: channel CUEs, beat-FX/send cue, preview); with the
-  // CUE/MST knob mixed in it falls back to the sum of the cued channels' own peaks.
+  // Telemetry (implemented, not fully verified): mix_peak = the mix bus before MASTER level / attenuator / balance / limiter /
+  // mono; cue_bus_peak = the cue bus before the CUE/MST blend and the headphone level (channel CUEs, FX/send/master cue).
   const split = v("output_mode", 0, 0) === 3;
-  const mg = gain(v("master_db", 0, 0)) * 10 ** (v("master_att", 0, 0) / 20), cg = gain(v("cue_db", 0, 0));
-  const pre = (side: number) => (mg > 0 ? (t?.master_peak?.[side] ?? 0) / mg : 0);
-  const cueSum = CH.reduce((a, _, ch) => a + (ch < n && v("cue", ch, 0) > 0.5 ? t?.decks?.[ch]?.peak ?? 0 : 0), 0);
-  const cueLvl = (side: number) => (v("cue_mix", 0, 0) < 0.02 && cg > 0 && t?.cue_peak ? t.cue_peak[side] / cg : cueSum);
+  const pre = (side: number) => t?.mix_peak?.[side] ?? 0;
+  const cueLvl = (side: number) => t?.cue_bus_peak?.[side] ?? 0;
   const meterL = split ? Math.max(cueLvl(0), cueLvl(1)) : anyCue ? cueLvl(0) : pre(0), meterR = split ? Math.max(pre(0), pre(1)) : anyCue ? cueLvl(1) : pre(1);
   [meterL, meterR].forEach((pk, side) => add(<LedMeter key={`mm${side}`} x={side ? 283.8 : 264.1} y0={87.4} step={5.55} th={MS_TH} col={MS_COL} peak={pk}
     label={side ? "Master level right" : "Master level"} />));

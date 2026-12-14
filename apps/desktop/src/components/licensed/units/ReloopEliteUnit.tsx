@@ -488,11 +488,10 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
     if (tel) for (const c of [0, 1]) if (live(c) && !flg[c] && (chFx(c) < 0 || chFx(c) > 2)) set("color_fx_ch", c, 0);
   }, [fxKey, !!tel]);
   const [flgPos, setFlgPos] = useState([0, 0]);                 // knob positions while in FLANGER mode (colour FX off)
-  const [flgAt, setFlgAt] = useState([0, 0]);
   const twVal = (c: number) => (twMode(c) === 3 ? flgPos[c] : v("color", c, 0));
   const setTw = (c: number, x: number) => {
     const y = Math.abs(x) < 0.02 ? 0 : x;
-    if (twMode(c) === 3) { setFlgPos((a) => a.map((q, i) => (i === c ? y : q))); if (y !== 0 && flgPos[c] === 0) setFlgAt((a) => a.map((q, i) => (i === c ? Date.now() : q))); }
+    if (twMode(c) === 3) { setFlgPos((a) => a.map((q, i) => (i === c ? y : q))); }
     else set("color", c, y);
   };
   const tweakMode = (c: number) => {
@@ -500,7 +499,7 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
     const cur = twMode(c), next = (cur + 1) % TW.length;
     const setFlgC = (on: boolean) => setFlg((a) => a.map((q, i) => (i === c ? on : q)));
     if (next === 3) {   // FILTER/CRUSH/NOISE → FLANGER: keep the knob position, colour FX off on this channel
-      setFlgPos((a) => a.map((q, i) => (i === c ? v("color", c, 0) : q))); setFlgAt((a) => a.map((q, i) => (i === c ? Date.now() : q)));
+      setFlgPos((a) => a.map((q, i) => (i === c ? v("color", c, 0) : q)));
       if (live(c)) { set("color", c, 0); set("color_fx_ch", c, 0); }
       setFlgC(true);
     } else if (cur === 3) {
@@ -573,7 +572,6 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
     return { ...q, adv: true, armed: q.armed.map((_, i) => i === keep) };
   });
   const armedAny = (u: Unit) => u.armed.some(Boolean);
-  const engineOf = (c: number) => (units[c].on || units[c].hold) && armedAny(units[c]);
   // engine state per beat-FX unit 0…7: slots of FX unit 1 (0…2) and 2 (3…5), TweakFX flangers (6, 7)
   type Want = { on: boolean; type: number; time: number; depth: number; target: number; bpm: number; deck: number };
   const wants: Want[] = Array.from({ length: 8 }, (_, e): Want => {
@@ -847,7 +845,34 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
   const fetchTracks = () => api.listTracks("").then((l) => setTracks(Array.isArray(l) ? l : [])).catch((e) => notify(errText(e), "err"));
   useEffect(() => { fetchTracks(); }, []);
   const [browsing, setBrowsing] = useState(false);
+  // ---- SETUP UTILITY (manual p. 18; on the unit: power on while holding SHIFT + BACK). Here SHIFT + BACK opens it on the FX
+  // displays: BROWSE turn = item, push = edit / confirm, turn while editing = value, BACK = leave. ----
+  type UItem = { name: string; opts?: string[]; get?: () => number; put?: (i: number) => void; na?: string };
+  const [ut, setUt] = useState({ open: false, item: 0, edit: false });
+  const UTIL: UItem[] = [
+    { name: "MASTER OUTPUT", opts: ["STEREO", "MONO"], get: () => (v("master_mono", 0, 0) > 0.5 ? 1 : 0), put: (i) => set("master_mono", 0, i) },
+    { name: "MASTER LIMITER", opts: ATT_DB.map((a) => `${a} dB`), get: () => Math.max(0, ATT_DB.findIndex((a) => Math.abs(a - v("master_att", 0, 0)) < 0.5)), put: (i) => set("master_att", 0, ATT_DB[i]) },
+    { name: "FADER SETTINGS", na: "fader cut-in (0.0–3.2 mm): the engine's faders have no cut-in setting" },
+    { name: "FX FADER CONTROL", opts: ["SLOT 1", "SLOTS 1-3"], get: () => fxFader, put: (i) => { setFxFader(i); try { localStorage.setItem(FXF_KEY, String(i)); } catch { /* */ } } },
+    { name: "USB OUT SETTINGS", na: "the unit's USB audio routing: SUBMOTIF uses its own audio outputs" },
+    { name: "FILTER RESO", na: "the engine's single colour parameter is shared with BITCRUSH and WHITE NOISE" },
+    { name: "TLKOVR L", na: "microphone talkover" }, { name: "ISO XOVR", na: "the channel-EQ crossovers are fixed by the active EQ profile" },
+    { name: "SHIFT LOCK", na: "the on-screen SHIFT key already latches" }, { name: "VELOCITY SENS", na: "pads of the on-screen unit have no pressure" }, { name: "PAD SENS", na: "pads of the on-screen unit have no pressure" },
+    { name: "MIC BTH", na: "microphone input" }, { name: "MIC LOW CUT", na: "microphone input" }, { name: "AUX GAIN COMP", na: "AUX input" },
+    { name: "LED CHECK", na: "hardware LEDs" }, { name: "FACTORY RESET", na: "hardware settings memory" }, { name: "FW UPDATE", na: "hardware firmware" }, { name: "ABOUT", na: "hardware firmware" },
+  ];
+  const utStep = (d: number) => {
+    if (!ut.edit) { setUt((q) => ({ ...q, item: clampN(q.item + d, 0, UTIL.length - 1) })); return; }
+    const it = UTIL[ut.item];
+    if (it.opts && it.get && it.put) it.put(clampN(it.get() + d, 0, it.opts.length - 1));
+  };
+  const utPress = () => {
+    const it = UTIL[ut.item];
+    if (!ut.edit && it.na) { notify(NA(it.na), "warn"); return; }
+    setUt((q) => ({ ...q, edit: !q.edit }));
+  };
   const browseTurn = (d: number) => {
+    if (ut.open) { utStep(d); return; }
     const s = sh();
     if (s) used();
     const i = clampN(sel + d * (s ? 10 : 1), 0, Math.max(0, tracks.length - 1));
@@ -863,7 +888,8 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
     setBrowsing(false);
   };
   const back = () => {
-    if (sh()) { used(); notify(NA("the mixer's setup utility (device menu)"), "warn"); return; }
+    if (sh()) { used(); setBrowsing(false); setOv([null, null]); setUt((q) => ({ open: !q.open, item: 0, edit: false })); return; }
+    if (ut.open) { setUt((q) => (q.edit ? { ...q, edit: false } : { ...q, open: false })); return; }
     setBrowsing(false); setOv([null, null]);
   };
 
@@ -960,20 +986,26 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
 
   const display = (c: number) => {
     const u = units[c], o = ov[c], x0 = c ? MP(593) : 392;
-    const name = u.armed >= 0 ? FXN[u.types[u.armed]] : "—";
+    const arm = u.armed.indexOf(true), name = arm >= 0 ? FXN[u.types[arm]] : "—", running = (u.on || u.hold) && armedAny(u);
+    const uit = UTIL[ut.item], uval = uit.opts && uit.get ? uit.opts[uit.get()] : "—";
     const S = { row: { display: "flex", justifyContent: "space-between", alignItems: "baseline", whiteSpace: "nowrap" } as const };
     const sel0 = tracks[sel];
     let body: ReactNode;
     if (o) body = <><div style={{ fontSize: 4.4, fontWeight: 700 }}>{o.a}</div><div style={{ fontSize: 4.4 }}>{o.b}</div></>;
+    else if (ut.open) body = c === 0
+      ? <><div style={{ ...S.row, fontSize: 2.6, color: "#9aa3a8" }}><span>SETUP {ut.item + 1}/{UTIL.length}</span><span>{ut.edit ? "EDIT" : ""}</span></div>
+        <div style={{ fontSize: 3.6, fontWeight: 700, whiteSpace: "nowrap" }}>{uit.name}</div>
+        <div style={{ fontSize: 3.2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={uit.na ? NA(uit.na) : undefined}>{uit.na ? "n/a (hardware)" : `${ut.edit ? "◀ " : ""}${uval}${ut.edit ? " ▶" : ""}`}</div></>
+      : <><div style={{ fontSize: 2.6, color: "#9aa3a8" }}>SETUP UTILITY</div><div style={{ fontSize: 2.6 }}>BROWSE: item · push: edit</div><div style={{ fontSize: 2.6 }}>BACK: leave</div></>;
     else if (browsing) body = <><div style={{ fontSize: 2.6, color: "#9aa3a8" }}>BROWSE {tracks.length ? `${sel + 1}/${tracks.length}` : ""}</div>
       <div style={{ fontSize: 3.6, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sel0?.title ?? "NO TRACKS"}</div>
       <div style={{ ...S.row, fontSize: 2.6 }}><span style={{ overflow: "hidden", textOverflow: "ellipsis", maxWidth: "70%" }}>{sel0?.artist ?? ""}</span><span>{sel0?.bpm ? sel0.bpm.toFixed(1) : ""} {sel0?.camelot ?? ""}</span></div></>;
-    else if (u.adv) body = <><div style={{ ...S.row, fontSize: 2.6, color: "#9aa3a8" }}><span>ADVANCED · FX {u.armed >= 0 ? u.armed + 1 : "–"}</span><span>{u.on || u.hold ? (sounding(c) ? "ON" : "WAIT") : "OFF"}</span></div>
+    else if (u.adv) body = <><div style={{ ...S.row, fontSize: 2.6, color: "#9aa3a8" }}><span>ADVANCED · FX {arm >= 0 ? arm + 1 : "–"}</span><span>{u.on || u.hold ? (running ? "ON" : "—") : "OFF"}</span></div>
       <div style={{ fontSize: 4.2, fontWeight: 700, whiteSpace: "nowrap" }}>{name}</div>
-      <div style={{ ...S.row, fontSize: 3 }}><span>{fxBpm.toFixed(1)}{bpmSet > 0 ? "T" : ""}</span><span>{fxTimeText(u.types[Math.max(0, u.armed)], u.beat)}</span></div></>;
-    else body = <><div style={{ ...S.row, fontSize: 3.3, fontWeight: 700 }}>{u.types.map((ty, k) => <span key={k} style={{ padding: "0 0.4px", background: u.armed === k ? "#e8ecef" : "transparent", color: u.armed === k ? "#050506" : "#e8ecef" }}>{FXA[ty]}</span>)}</div>
-      <div style={{ ...S.row, fontSize: 3 }}><span>{fxBpm.toFixed(1)}{bpmSet > 0 ? "T" : ""} BPM</span><span>{fxTimeText(u.types[Math.max(0, u.armed)], u.beat)}</span></div>
-      <div style={{ ...S.row, fontSize: 2.5, color: "#9aa3a8" }}><span>{MODE_NAME[mode[c]]}</span><span>{u.on || u.hold ? (sounding(c) ? "FX ON" : "FX WAIT") : `D ${Math.round(u.depth * 100)}`}</span></div></>;
+      <div style={{ ...S.row, fontSize: 3 }}><span>{fxBpm(c).toFixed(1)}{mBpm[c] > 0 ? "T" : ""}</span><span>{fxTimeText(u.types[u.foc], u.beats[u.foc])}</span></div></>;
+    else body = <><div style={{ ...S.row, fontSize: 3.3, fontWeight: 700 }}>{u.types.map((ty, k) => <span key={k} style={{ padding: "0 0.4px", background: u.armed[k] ? "#e8ecef" : "transparent", color: u.armed[k] ? "#050506" : "#e8ecef" }}>{FXA[ty]}</span>)}</div>
+      <div style={{ ...S.row, fontSize: 3 }}><span>{fxBpm(c).toFixed(1)}{mBpm[c] > 0 ? "T" : ""} BPM</span><span>{fxTimeText(u.types[u.foc], u.beats[u.foc])}</span></div>
+      <div style={{ ...S.row, fontSize: 2.5, color: "#9aa3a8" }}><span>{MODE_NAME[mode[c]]}</span><span>{u.on || u.hold ? (running ? "FX ON" : "FX —") : `D ${Math.round(u.depths[0] * 100)}`}</span></div></>;
     return (
       <SScreen x={X(x0)} y={Y(128)} w={L(201)} h={L(112)}>
         <div role="status" aria-label={`FX unit ${c + 1} display`} style={{ width: "100%", height: "100%", boxSizing: "border-box", padding: "1.4px 1.8px", color: "#e8ecef", fontFamily: "'Courier New',ui-monospace,monospace",
@@ -1042,9 +1074,9 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
         <EKnob x={X(900)} y={Y(300)} r={L(31)} aria="Booth volume" value={v("booth_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt} onChange={(x) => set("booth_db", 0, x)}
           title={`Booth volume: ${dbFmt(v("booth_db", 0, 0))} — Booth output: interface outputs 5/6`} />
         <Encoder x={X(900)} y={Y(452)} r={L(32)} aria="Browse" text={tracks[sel]?.title ?? "library empty"} onStep={browseTurn}
-          onPress={() => { if (sh()) used(); go("library"); }} />
+          onPress={() => { if (ut.open) { utPress(); return; } if (sh()) used(); go("library"); }} />
         <Btn x={X(900) - L(24)} y={Y(533)} w={L(48)} h={L(48)} col="#f2f4f6" lines={["⮌", "BACK"]} size={2.5} lit={browsing} aria="Back"
-          note="BACK: leave the browse view on the FX displays; SHIFT + BACK: UTILITY (setup menu, not available)" onClick={back} />
+          note="BACK: leave the browse view / the setup utility; SHIFT + BACK: open the setup utility on the FX displays (on the unit it opens at power-on; BROWSE = item, push = edit)" onClick={back} />
         {/* cue channel select slider */}
         <SFader x={X(839)} y={Y(643)} w={L(121)} h={L(4)} horizontal tickSide="none" capw={L(44)} caph={L(63)} capFill="url(#rel-xcap)" capLine="#eceef0" slotFill="transparent"
           aria="Cue channel select" value={cuePos} min={-1} max={1} def={0} centerDetent

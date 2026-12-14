@@ -4,12 +4,14 @@
 // legends, black knobs (white stripe / red stripe / white top / white-ring styles), white and clear key caps.
 // Left: RETURN 1/2, MASTER FILTER, CUE B. Six channels: AUX, TRIM + DRIVE, CONTOUR LPF, SCULPT, CONTOUR HPF, FILTER,
 // CUE A/B, meter + fader. Right: MASTER (meters, 1, 2, EQ), BOOTH, CUE A. No crossfader on this unit.
-// Behaviour follows the user guide (table: scratchpad/behaviour/lic-model1.md). Live: per channel trim, DRIVE (with the
+// Behaviour follows the user guide (table: VALIDATION/RESULTS/skins/lic-model1.md). Live: per channel trim, DRIVE (with the
 // clip-indicating shaft LED), CONTOUR LPF/HPF, SCULPT FREQ / CUT-BOOST (centre detent), FILTER (→ master filter 0),
 // CUE A (auto-cancel), fader, meter; MASTER FILTER (HPF 30 Hz…1 kHz with RES auto-reduced at low HPF settings, LPF
 // 500 Hz…flat, ON); MASTER 1, L/R meters, master EQ HF/MF/LF + EQ ON; BOOTH EQ HF/LF + LEVEL (interface outputs 5/6);
-// CUE A section SPLIT CUE / SOURCE / LEVEL. Hardware-only parts (returns, AUX sends, CUE B, MIX 2, record out, input
-// select, channels 5–6) are drawn but disabled with the reason.
+// CUE A section SPLIT CUE / SOURCE / LEVEL; cue_pre_eq is forced to post-EQ when the face is shown (manual: CUE A is pre-fader,
+// post-EQ). Hardware-only parts (returns, AUX sends, CUE B = second headphone system, MIX 2, record out, input select) and
+// channels 5–6 (the engine has four decks) are drawn but disabled with the reason.
+import { useEffect } from "react";
 import type { ReactElement } from "react";
 import { SFader, SKnob, SPush, Unit } from "../../rig/Svg";
 import { MixerProps, NA, dbFmt, hzFmt } from "./common";
@@ -264,7 +266,14 @@ export function Model1Unit({ n, v, set, t }: MixerProps) {
   const resKnob = Math.min(1, res / resScale(hp));                   // knob position the effective resonance came from
   const eqOn = v("master_eq_on", 0, 0) > 0.5;
   const split = v("output_mode", 0, 0) === 3;
+  // Fixed signal path (no switch for it on the panel): CUE A sends the channel pre-fader, post-EQ signal (user guide p. 5). Applied
+  // once when this face is shown, only where the shared engine state differs (another face may have left pre-EQ cue on).
+  useEffect(() => { if (v("cue_pre_eq", 0, 0) > 0.5) set("cue_pre_eq", 0, 0); }, []);  // eslint-disable-line react-hooks/exhaustive-deps
   const pct = (p: number) => `${Math.round(p * 100)}%`;
+  // L/R meters show the mix buss (user guide p. 7: "mix buss level"; MASTER 1/2 only set the output levels and RECORD OUT is
+  // the pre-fader mix): the engine's mix_peak, the mix bus before MASTER level / attenuator / balance / limiter / mono
+  // (implemented, not fully verified).
+  const mixPk = (side: number) => t?.mix_peak?.[side] ?? 0;
   return (
     <Unit w={W} h={H} bg={BG} label="Mixer" className="lic-unit">
       {/* ---- six channel strips ---- */}
@@ -350,8 +359,8 @@ export function Model1Unit({ n, v, set, t }: MixerProps) {
       {/* ---- right column: master, booth, CUE A ---- */}
       <g role="group" aria-label="Master">
         <Socket x={278.5} y={16.9} r={2.75} label="Record out" why="record out (hardware)" />
-        <Meter x={281} y={25.25} step={5.07} peak={t?.master_peak?.[0] ?? 0} label="Master level left" />
-        <Meter x={297.5} y={25.25} step={5.07} peak={t?.master_peak?.[1] ?? 0} label="Master level right" />
+        <Meter x={281} y={25.25} step={5.07} peak={mixPk(0)} label="Master level left" />
+        <Meter x={297.5} y={25.25} step={5.07} peak={mixPk(1)} label="Master level right" />
         <K kind="red" x={286} y={83.1} fr={5.99} aria="Master level" p={MASTER.p(v("master_db", 0, 0))} def={MASTER.p(0)}
           fmt={(p) => dbFmt(MASTER.v(p))} on={(p) => set("master_db", 0, MASTER.v(p))} />
         <K kind="red" x={286} y={101.9} fr={5.62} aria="Master 2 level" why="MIX 2 feeds the second (TRS) mix output (hardware)" />

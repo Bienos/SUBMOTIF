@@ -469,9 +469,9 @@ const blinkA = (dur: string) => <animate attributeName="opacity" values="1;1;0.1
 /** UTILITY items that have an app equivalent (the rest of the unit's settings menu is device configuration). */
 type UItem = { name: string; opts: string[] };
 const UTIL: UItem[] = [{ name: "BOOTH OUT MONO/ST", opts: ["MONO", "STEREO"] }, { name: "OLED BRIGHTNESS", opts: ["1", "2", "3"] },
-  { name: "PEAK LIMITER", opts: ["OFF", "ON"] }, { name: "MASTER ATT.", opts: ["0 dB", "−3 dB", "−6 dB"] },
-  { name: "BOOTH ATT.", opts: ["0 dB", "−3 dB", "−6 dB"] }, { name: "MASTER MONO/ST", opts: ["MONO", "STEREO"] }];
-const ATT_DB = [0, -3, -6];
+  { name: "PEAK LIMITER", opts: ["OFF", "ON"] }, { name: "MASTER ATT.", opts: ["0 dB", "−6 dB", "−12 dB"] },
+  { name: "BOOTH ATT.", opts: ["0 dB", "−6 dB", "−12 dB"] }, { name: "MASTER MONO/ST", opts: ["MONO", "STEREO"] }];
+const ATT_DB = [0, -6, -12];   // manual (Utility settings): ATT. = −12 dB, −6 dB, 0 dB for MASTER OUT and BOOTH OUT
 const attIdx = (db: number) => ATT_DB.reduce((bi, x, k) => (Math.abs(x - db) < Math.abs(ATT_DB[bi] - db) ? k : bi), 0);
 
 export function Djm750Unit({ n, v, set, t, profile }: MixerProps) {

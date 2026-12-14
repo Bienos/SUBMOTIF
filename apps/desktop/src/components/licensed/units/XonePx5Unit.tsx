@@ -6,7 +6,7 @@
 // FX column (PRE/POST, FX ASSIGN, FX X-FADE, TFT screen, FX SELECT, BEAT ◀ ▶, MODE, TAP, INTERVAL, DECAY, FOCUS, LEVEL,
 // ON, CUE) with the CH FADER / XFADER curve switches. Behaviour follows the quick-start guide (AP10316_2) and the FX notes
 // (V1.00): the sixteen FX run on the engine's beat FX (insert) or send/return bus (SEND) as the nearest honest equivalent
-// (named in each control's title). Controls needing hardware SUBMOTIF does not have (CH A inputs, input selectors, the
+// (named in each control's title); RESO GATE, PITCH VERB and DISTORTION run on the engine's own PX5 types 38 / 39 / 40 (ADR-068). Controls needing hardware SUBMOTIF does not have (CH A inputs, input selectors, the
 // external FX loop, MIDI clock out, the CONFIG menu) are drawn but disabled with the reason. No manufacturer logos or
 // wordmarks are reproduced; the model name is plain text.
 import { ComponentProps, ReactNode, useEffect, useRef, useState } from "react";
@@ -251,15 +251,23 @@ const SPEC: Record<Fam, Spec> = {
 };
 /** Engine equivalent (beat FX type id and name) used when the FX is inserted on a channel / master. */
 const BEAT_NAMES = ["DELAY", "ECHO", "PING PONG", "SPIRAL", "REVERB", "SHIMMER", "FLANGER", "PHASER", "FILTER", "TRIPLET FILTER", "TRANS", "ROLL", "TRIPLET ROLL", "PITCH", "VINYL BRAKE", "HELIX", "MOBIUS",
-  "TIME SWEEP ECHO", "DUCKING ECHO", "ECHO OUT", "FILL OUT", "HELIX OUT", "HP FILTER", "LP FILTER", "FADER SYNTH", "BACK SPIN", "TIMEWARP"];
+  "TIME SWEEP ECHO", "DUCKING ECHO", "ECHO OUT", "FILL OUT", "HELIX OUT", "HP FILTER", "LP FILTER", "FADER SYNTH", "BACK SPIN", "TIMEWARP",
+  "ENIGMA JET", "STRETCH", "BIT CRUSH", "REV ROLL", "BEAT BREAK", "SCRATCH", "PUMPER", "ONE-SHOT SPIN", "ONE-SHOT BRAKE", "KILL", "FADER PITCH", "RESO GATE", "PITCH VERB", "DISTORTION"];
 const beatType = (fam: Fam, decay: number) => fam === "delay" || fam === "tape" ? (decay < 0.02 ? 0 : 1)
-  : fam === "mod" ? 3 : fam === "reverb" || fam === "agate" ? 4 : fam === "rgate" ? 10 : fam === "flanger" ? 6 : fam === "pverb" ? 5 : fam === "twarp" ? 26 : -1;
+  : fam === "mod" ? 3 : fam === "reverb" || fam === "agate" ? 4 : fam === "rgate" ? 38 : fam === "flanger" ? 6 : fam === "pverb" ? 39 : fam === "twarp" ? 26 : 40;
 const SEND_BUS: Fam[] = ["delay", "mod", "tape", "reverb", "agate"];  // families the engine's send/return bus can run in SEND mode
 const fracTxt = (b: number) => (b >= 1 ? `${b}/1` : b === 0.75 ? "3/4" : `1/${Math.round(1 / b)}`);
-/** DECAY → engine beat_fx_param (−1 = the type's default): REGEN / INTENSITY = ECHO feedback, MOD DELAY regen = SPIRAL
- *  feedback, FLANGER resonance = flanger feedback, RESO GATE release = TRANS gate open time, TIMEWARP feedback amount =
- *  TIMEWARP feedback (the pitch-shifted repeats). */
-const decayParam = (fam: Fam, decay: number) => (fam === "delay" || fam === "tape" || fam === "mod" || fam === "flanger" || fam === "rgate" || fam === "twarp" ? decay : -1);
+/** → engine beat_fx_param (−1 = the type's default): DECAY = REGEN / INTENSITY = ECHO feedback, MOD DELAY regen = SPIRAL
+ *  feedback, FLANGER resonance = flanger feedback, RESO GATE release = the resonator's decay (Q), TIMEWARP feedback amount =
+ *  TIMEWARP feedback (the pitch-shifted repeats), DISTORTION drive; PITCH VERB's INTERVAL = the reverb's HF slope. */
+const decayParam = (fam: Fam, decay: number, iv: number) => (fam === "pverb" ? iv : fam === "delay" || fam === "tape" || fam === "mod" || fam === "flanger" || fam === "rgate" || fam === "twarp" || fam === "dist" ? decay : -1);
+/** RESO GATE FOCUS → resonator frequency: beat_fx_focus 0 … 1 = 80 Hz … 5.1 kHz (80 · 2^(6·focus), centre ≈ 640 Hz). */
+const rgFocus = (y: number) => (y + 1) / 2;
+const rgHz = (y: number) => 80 * 2 ** (6 * rgFocus(y));
+/** DISTORTION FOCUS = low-pass frequency (the FX notes give no range): fully clockwise = open (filter off), turning back
+ *  lowers the cut-off on a log taper to 200 Hz (engine beat_fx_lpf 0 … 1 = off … 200 Hz; centre = 2 kHz). */
+const distLpf = (y: number) => 1 - (y + 1) / 2;
+const distHz = (y: number) => 20000 * 0.01 ** Math.min(1, Math.max(0, distLpf(y)));
 /** FOCUS (LPF ← OFF → HPF) on the beat FX: which bands carry the effect (the rest stay dry). */
 const focusBands = (x: number) => (x < -0.66 ? 1 : x < -0.08 ? 3 : x <= 0.08 ? 7 : x <= 0.66 ? 6 : 4);
 const ASSIGN = ["A", "1", "2", "3", "4", "MASTER", "SEND"], ASSIGN_ANG = [-90, -60, -30, 0, 30, 60, 90];
@@ -302,10 +310,10 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
   const sendMode = assign === 6;
   const bus = sendMode && SEND_BUS.includes(fam);         // runs on the send/return bus
 
-  // BPM clock: AUTO = the master deck's tempo, TAP = tapped tempo (beat_fx_bpm > 0)
+  // BPM clock (one clock for the whole unit, as in the FX notes): AUTO = the master deck's tempo, TAP = tapped tempo (beat_fx_bpm > 0)
   const master = t?.decks?.find((d) => d?.is_master && d.bpm > 0);
   const lastBpm = useRef(120);
-  if (master) lastBpm.current = master.bpm;
+  if (master) lastBpm.current = master.bpm * (master.rate || 1);   // the tempo the engine follows = track BPM × the deck's tempo rate
   const bpmSet = v("beat_fx_bpm", 0, 0);
   const baseBpm = useRef(0);
   const [bend, setBend] = useState(0);
@@ -354,13 +362,17 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
     const w = (id: string, tg: number, x: number) => want.push([id, tg, x]);
     const bt = beatType(fam, decay);
     const targetBits = sendMode ? effSend.reduce((m, s, c) => (s > 0.001 ? m | (1 << c) : m), 0) : assign === 5 ? 64 : assign >= 1 && assign <= 4 ? 1 << (assign - 1) : 0;
-    const beatOn = fxOn && fam !== "dist" && !bus && targetBits !== 0;
+    const beatOn = fxOn && !bus && targetBits !== 0;
     if (bt >= 0) w("beat_fx_type", 0, bt);
-    w("beat_fx_param", 0, decayParam(fam, decay));
+    w("beat_fx_param", 0, decayParam(fam, decay, ivU));
     const sizeLike = fam === "reverb" || fam === "agate" || fam === "pverb";
     w("beat_fx_time", 0, sizeLike ? Math.max(0.02, decay) : Math.min(64, Math.max(1 / 64, timeBeats)));
-    // TIMEWARP FOCUS = vocal shifter semitones: the pitch shifter in the delay loop, −12 … +12 semitones (centre = 0)
-    w("beat_fx_pitch", 0, fam === "twarp" && Math.abs(focus) >= 0.06 ? Math.round(focus * 12) : 0);
+    // TIMEWARP / PITCH VERB FOCUS = vocal shifter semitones: −12 … +12 semitones (centre = 0); TIMEWARP shifts the delay loop,
+    // PITCH VERB shifts the reverb's own feedback so the tail climbs or falls
+    w("beat_fx_pitch", 0, (fam === "twarp" || fam === "pverb") && Math.abs(focus) >= 0.06 ? Math.round(focus * 12) : 0);
+    // RESO GATE FOCUS = resonator frequency (beat_fx_focus 0 … 1); DISTORTION FOCUS = low-pass (beat_fx_lpf 0 = off … 1 = 200 Hz)
+    w("beat_fx_focus", 0, fam === "rgate" ? rgFocus(focus) : 0.5);
+    w("beat_fx_lpf", 0, fam === "dist" ? distLpf(focus) : 0);
     w("beat_fx_bands", 0, spec.blue ? 7 : focusBands(focus));
     // blue FOCUS: MOD DELAY LFO speed = SPIRAL speed (×0.25 … ×1 at the centre … ×4), FLANGER depth = modulation depth
     w("beat_fx_rate", 0, fam === "mod" ? (focus + 1) / 2 : -1);
@@ -381,17 +393,13 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
     w("send_return", 0, bus && fxOn ? level * xfK : 0);
     for (let c = 0; c < 4; c++) {
       w("send", c, bus ? effSend[c] : 0);
-      // DISTORTION: the engine's channel drive stage on the channel(s) the FX is assigned to
-      const dOn = fxOn && fam === "dist" && c < n && (sendMode ? effSend[c] > 0.001 : assign === 5 || assign === c + 1);
-      w("drive", c, dOn ? decay * (sendMode ? effSend[c] : level) * xfK : 0);
+      w("drive", c, 0);   // earlier builds ran DISTORTION on the channel drive stage; it is the engine's DISTORTION type now (40)
     }
     // FX CUE: the insert FX goes to the phones' cue bus (with FX ON off it is heard in the phones only, like a channel CUE
     // with the channel off); the send/return bus FX goes to the phones through `send_cue` (after the return LEVEL).
-    // DISTORTION (channel drive) has no cue path of its own: the phones take the mix.
-    const cueFallback = fam === "dist";
-    w("beat_fx_cue", 0, fxCue && !cueFallback && !bus ? 1 : 0);
+    w("beat_fx_cue", 0, fxCue && !bus ? 1 : 0);
     w("send_cue", 0, fxCue && bus ? 1 : 0);
-    w("master_cue", 0, fxCue && cueFallback ? 1 : 0);
+    w("master_cue", 0, 0);
   }
   const wrote = useRef<Record<string, number>>({});
   useEffect(() => {
@@ -419,7 +427,7 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
   const mdb = Math.max(-80, Math.min(6, v("master_db", 0, 0)));
   const pre0 = (i: number) => (t?.master_peak?.[i] ?? 0) / 10 ** (mdb / 20);
   const cueG = 10 ** (Math.max(-80, Math.min(6, v("cue_db", 0, 0))) / 20);
-  const fxCuePk = !fxCue ? 0 : fam === "dist" ? Math.max(pre0(0), pre0(1)) : Math.max(t?.cue_peak?.[0] ?? 0, t?.cue_peak?.[1] ?? 0) / Math.max(1e-3, cueG);
+  const fxCuePk = !fxCue ? 0 : Math.max(t?.cue_peak?.[0] ?? 0, t?.cue_peak?.[1] ?? 0) / Math.max(1e-3, cueG);
   const cuePk = Math.max(0, fxCuePk, ...[0, 1, 2, 3].map((c) => (c < n && v("cue", c, 0) > 0.5 ? t?.decks?.[c]?.peak ?? 0 : 0)));
   const meterL = anyCue ? cuePk : pre0(0), meterR = anyCue && !split ? cuePk : pre0(1);
 
@@ -428,7 +436,7 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
   const ivTxt = !spec.iv ? "—" : spec.ms ? `${Math.round(ms)} ms` : `${Math.round(ivU * 100)}%`;
   const valTxt = spec.beats && !useMs ? fracTxt(beats) : spec.ms ? `${Math.round(ms)} ms` : spec.iv ? `${spec.iv} ${Math.round(ivU * 100)}%` : "";
   const eq = bt2name();
-  function bt2name() { const bt = beatType(fam, decay); return fam === "dist" ? "channel DRIVE" : bus ? ["SHORT DELAY", "LONG DELAY", "DUB ECHO", "REVERB"][fam === "delay" || fam === "agate" ? (((useMs ? ms : beats * beatMs) / 1000) <= 0.2 ? 0 : 1) : fam === "mod" || fam === "tape" ? 2 : 3] + " (send bus)" : BEAT_NAMES[bt]; }
+  function bt2name() { const bt = beatType(fam, decay); return bus ? ["SHORT DELAY", "LONG DELAY", "DUB ECHO", "REVERB"][fam === "delay" || fam === "agate" ? (((useMs ? ms : beats * beatMs) / 1000) <= 0.2 ? 0 : 1) : fam === "mod" || fam === "tape" ? 2 : 3] + " (send bus)" : BEAT_NAMES[bt]; }
   const modeName = ["BEAT", "BEND", "MIDI CLOCK"][mode];
   const status = config ? "CONFIG: mixer settings menu (not available in SUBMOTIF)"
     : menu != null ? `FX menu: ${FXL[menu][0]}`
@@ -588,18 +596,18 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
           <PKnob x={FXX} y={164.6} r={6.9} aria="FX interval" value={ivU} min={0} max={1} def={0.5} glow={spec.iv && (ivOn || !spec.beats) ? "#ffffff" : "#5c5d5c"}
             format={() => `${spec.iv || "not used"}${spec.iv ? `: ${ivTxt}` : ""}`}
             onChange={(u) => { setIvU(u); if (spec.ms) setIvOn(true); }}
-            title={timeTitle(spec.iv ? `INTERVAL (${spec.iv}${spec.ms ? "" : ", shown on the screen; the engine reverb has no diffusion control"}): ${ivTxt}` : `INTERVAL: not used for ${name}`)} />
+            title={timeTitle(spec.iv ? `INTERVAL (${spec.iv}${spec.ms ? "" : fam === "pverb" ? " — the reverb's high-frequency slope (beat_fx_param)" : ", shown on the screen; the engine reverb has no diffusion control"}): ${ivTxt}` : `INTERVAL: not used for ${name}`)} />
           <PKnob x={FXX} y={192.4} r={5.4} aria="FX decay" value={decay} min={0} max={1} def={0.5} glow="#ff3030" format={(y) => `${spec.decay} ${Math.round(y * 100)}%`} onChange={setDecay}
-            title={timeTitle(`DECAY (${spec.decay}) ${Math.round(decay * 100)}%${bus ? "" : fam === "delay" || fam === "tape" || fam === "mod" ? " — echo feedback (fully anticlockwise = single repeat)" : fam === "flanger" ? " — flanger feedback" : fam === "rgate" ? " — gate open time" : fam === "twarp" ? " — feedback of the pitch-shifted delay" : ""}`)} />
+            title={timeTitle(`DECAY (${spec.decay}) ${Math.round(decay * 100)}%${bus ? "" : fam === "delay" || fam === "tape" || fam === "mod" ? " — echo feedback (fully anticlockwise = single repeat)" : fam === "flanger" ? " — flanger feedback" : fam === "rgate" ? " — release of the gated resonator (its decay)" : fam === "twarp" ? " — feedback of the pitch-shifted delay" : fam === "pverb" ? " — reverb decay time" : fam === "dist" ? " — drive amount" : ""}`)} />
           <PKnob x={FXX} y={221.6} r={5.4} aria="FX focus" value={focus} min={-1} max={1} def={0} glow={focusCol}
-            format={(y) => `${spec.focus} ${Math.abs(y) < 0.06 ? (spec.blue ? "centre" : "OFF") : spec.blue ? `${y > 0 ? "+" : ""}${Math.round(y * (fam === "pverb" || fam === "twarp" ? 12 : 100))}${fam === "pverb" || fam === "twarp" ? " st" : "%"}` : y < 0 ? `LPF ${Math.round(-y * 100)}%` : `HPF ${Math.round(y * 100)}%`}`}
+            format={(y) => `${spec.focus} ${fam === "rgate" ? hzFmt(rgHz(y)) : fam === "dist" ? (distLpf(y) <= 0.001 ? "open (filter off)" : hzFmt(distHz(y))) : Math.abs(y) < 0.06 ? (spec.blue ? "centre" : "OFF") : spec.blue ? `${y > 0 ? "+" : ""}${Math.round(y * (fam === "pverb" || fam === "twarp" ? 12 : 100))}${fam === "pverb" || fam === "twarp" ? " st" : "%"}` : y < 0 ? `LPF ${Math.round(-y * 100)}%` : `HPF ${Math.round(y * 100)}%`}`}
             onChange={(y) => setFocus(Math.abs(y) < 0.04 ? 0 : y)}
-            title={timeTitle(`FOCUS (${spec.focus}; centre detent)${spec.blue ? (fam === "twarp" ? " — pitch shifter in the delay loop, −12 … +12 semitones" : fam === "mod" ? " — SPIRAL modulation speed ×0.25 … ×1 (centre) … ×4" : fam === "flanger" ? " — flanger modulation depth (centre = half)" : " — fixed in the engine equivalent") : " — LPF ← OFF → HPF"}`)} />
+            title={timeTitle(`FOCUS (${spec.focus}; centre detent)${spec.blue ? (fam === "twarp" ? " — pitch shifter in the delay loop, −12 … +12 semitones" : fam === "pverb" ? " — pitch shift of the reverb tail, −12 … +12 semitones (up to an octave either way)" : fam === "rgate" ? " — resonator frequency 80 Hz … 5.1 kHz (centre ≈ 640 Hz; the FX notes give no range)" : fam === "dist" ? " — low-pass: fully clockwise = open, anticlockwise lowers the cut-off to 200 Hz (centre = 2 kHz; the FX notes give no range)" : fam === "mod" ? " — SPIRAL modulation speed ×0.25 … ×1 (centre) … ×4" : fam === "flanger" ? " — flanger modulation depth (centre = half)" : " — fixed in the engine equivalent") : " — LPF ← OFF → HPF"}`)} />
           <PKnob x={FXX} y={251.6} r={7} aria="FX level" value={level} min={0} max={1} def={0.5} glow={sendMode ? "#ff3030" : "#39e6ff"} format={(y) => `${Math.round(y * 100)}%`} onChange={setLevel}
             title={sendMode ? "LEVEL (red): XONE:FX output level to the LR MIX" : "LEVEL (cyan): blend between the channel / master audio and the XONE:FX"} />
           <PKey cx={FXX} cy={280.8} label="ON" tone="on" lit={fxOn} aria="FX on" onClick={() => setFxOn(!fxOn)} title={`FX ON: ${name} (engine: ${eq})`} />
           <PKey cx={FXX} cy={302} label="CUE" tone="cue" lit={fxCue} aria="FX cue" onClick={() => setFxCue(!fxCue)}
-            title={`FX CUE ${fxCue ? "on" : "off"}: ${fam === "dist" ? `the FX in this setting (${eq}) has no cue path in the engine, so the phones (and MIX meters) take the main mix carrying it` : bus ? "the send/return XONE:FX goes to the phones and MIX meters (after LEVEL; silent while FX ON is off)" : "the XONE:FX goes to the phones and MIX meters; with FX ON off it is heard in the phones only"}`} />
+            title={`FX CUE ${fxCue ? "on" : "off"}: ${bus ? "the send/return XONE:FX goes to the phones and MIX meters (after LEVEL; silent while FX ON is off)" : "the XONE:FX goes to the phones and MIX meters; with FX ON off it is heard in the phones only"}`} />
         </g>
 
         {/* curve switches, crossfader */}

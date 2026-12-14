@@ -196,19 +196,12 @@ export function Xone43Unit({ n, v, set, t, profile }: MixerProps) {
   }, [anyCue, split, eng, cm]);
 
   // MIX meters: pre-master mix level (MASTER does not move them); with a CUE pressed they show the cue level
-  // (split cue: left = cue, right = mix). Telemetry (implemented, not fully verified): the engine only exposes the
-  // post-master peak, so the pre-master level is master_peak divided by the master gain (master_db + master_att;
-  // approximation: reads 0 with MASTER fully down, balance / limiter / mono not compensated). The cue level is the engine
-  // headphone-bus peak divided by the headphone level while the engine mix is at CUE (cue-only bus: cued channels post-EQ
-  // pre-fade, beat-FX/send cue, preview); with the CUE/MIX pot mixed in it falls back to the summed peaks of the cued channels.
-  const mdb = Math.max(-80, Math.min(6, v("master_db", 0, 0)));
-  const mg = 10 ** ((mdb + Math.min(0, v("master_att", 0, 0))) / 20);
-  const pre = (i: number) => (t?.master_peak?.[i] ?? 0) / mg;
-  const cdb = v("cue_db", 0, 0), cg = cdb <= -59.5 ? 0 : 10 ** (cdb / 20);
-  const cueSum = [0, 1, 2, 3].reduce((a, c) => a + (c < n && v("cue", c, 0) > 0.5 ? t?.decks?.[c]?.peak ?? 0 : 0), 0);
-  const cueLvl = (i: number) => (eng < 0.02 && cg > 0 && t?.cue_peak ? t.cue_peak[i] / cg : cueSum);
-  const cueMono = split ? Math.max(cueLvl(0), cueLvl(1)) : 0;
-  const meterL = anyCue ? (split ? cueMono : cueLvl(0)) : pre(0), meterR = anyCue && !split ? cueLvl(1) : pre(1);
+  // (split cue: left = cue, right = mix). Telemetry (implemented, not fully verified): mix_peak = the mix bus before MASTER
+  // level / attenuator / balance / limiter / mono; cue_bus_peak = the cue bus before the CUE/MIX blend and the headphone level
+  // (cued channels post-EQ pre-fade, FX/send cue, preview).
+  const pre = (i: number) => t?.mix_peak?.[i] ?? 0;
+  const cueLvl = (i: number) => t?.cue_bus_peak?.[i] ?? 0;
+  const meterL = anyCue ? (split ? Math.max(cueLvl(0), cueLvl(1)) : cueLvl(0)) : pre(0), meterR = anyCue && !split ? cueLvl(1) : pre(1);
   const xfVals = [0, 2, 1];  // XFADER switch left → right: dipped (smooth) · dipless (constant) · fast cut
   const bands = profile.bands.slice(0, 3);
   return (

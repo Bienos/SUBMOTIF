@@ -23,10 +23,10 @@ Jog wheel top / outer | vinyl on: top scratches; outer (or top with vinyl off) b
 SHIFT+jog top | fast search | SJog sensitivity ×6 while SHIFT | works
 HOT CUE mode (pads A–H) | set / call (playback starts) / SHIFT clears; during loop playback a pad stores the loop (rekordbox hot loop) | `api.setHotcue` (during a loop with `loopEnd` = hot loop), call = seek+play, hot loop = `loop_set` + play, `api.deleteCue`; pad lit = stored | works
 SHIFT+HOT CUE = KEYBOARD | pick hot cue, pads play it at +4…+7 / 0…+3 st; SHIFT+7/8 shift range; SHIFT+1–6 delete | as manual; `key_shift` per deck + seek/play; key blinks while in shift mode | works
-PAD FX1 / SHIFT = PAD FX2 | hold pad = effect on, release = off; SHIFT selects 2nd bank (I–P / Y–AF) | borrows the beat FX unit (type/time/target = this channel/on), restores it on release; SUBMOTIF default bank (rekordbox banks are user-assigned); VINYL BRAKE pads act as release-style FX | works
+PAD FX1 / SHIFT = PAD FX2 | hold pad = effect on, release = off; SHIFT selects 2nd bank (I–P / Y–AF) | dedicated engine FX unit per deck (deck 1 → unit 1, deck 2 → unit 2; ADR-068 eight chainable units): `beat_fx_type` / `beat_fx_time` / `beat_fx_bands` 7 / `beat_fx_depth` (= the BEAT FX LEVEL/DEPTH knob) / `beat_fx_target` = that channel / `beat_fx_on` 1 on press; on release `beat_fx_on` 0 and `beat_fx_target` 0 (un-routed). No longer borrows and restores the BEAT FX section's unit 0, so the pads and the BEAT FX section can sound together; SUBMOTIF default bank (rekordbox banks are user-assigned); VINYL BRAKE pads act as release-style FX | works (dedicated units: implemented, not fully verified in the real app)
 BEAT JUMP | pads ±1, ±2, ±4, ±8 beats; SHIFT+7/8 halve/double the set | `beat_jump` (moves the loop while looping); set 1/8×…16× | works
 SHIFT+BEAT JUMP = BEAT LOOP | pads 1/4…32 beats, same pad again cancels | `loop beats` / `loop_exit`; pad lit = active length | works
-SAMPLER | pads play sampler slots | pads drawn disabled: NA("sampler slots (the app has no sampler)") | disabled (no sampler)
+SAMPLER | pads play sampler slots | pads drawn disabled: NA("sampler slots …") | disabled (the engine has no sample playback and the app no sample library; reviewed against ADR-066/067/068, still true)
 SHIFT+SAMPLER = KEY SHIFT | pads set key +4…+7 / 0…+3; SHIFT+7/8 shift | `key_shift` per deck; pad lit = current key | works
 Mode key LEDs | lit = mode | lit for the primary mode, blinking for the SHIFT mode | works
 CUE | paused: set cue; playing: back cue; hold: cue sampler; SHIFT: track start | `cue_down`/`cue_up` (engine semantics); SHIFT: seek 0. Legend lit when paused at cue, blinking when paused elsewhere | works
@@ -45,7 +45,7 @@ EQ HI/MID/LOW | −26…+6 | profile-2 bands `eq_hi/eq_lomid/eq_lo`, 0 dB at 12 
 CFX | Sound Color FX / Smart CFX, centre = off | `color` −1…+1 (dead-zone at centre) | works
 SMART CFX | on/off (lit) | on: `color_fx`/`color_res` = preset (SUBMOTIF presets: DUB ECHO, SPACE, SWEEP, CRUSH, NOISE, FILTER-res); off restores the previous type | works (SUBMOTIF presets; rekordbox's loop/key Smart CFX parts not reproduced)
 SHIFT+SMART CFX | change preset | next preset (applied immediately if on) | works
-Channel level indicator | 5 LEDs pre-fader | `t.decks[c].peak`, −24/−15/−9/−3/0 dBFS (thresholds not in manual) | works
+Channel level indicator | 5 LEDs pre-fader | `decks[c].peak` (max of L/R, measured after trim / EQ / colour and before the channel fader = pre-fader; peak, not RMS), −24/−15/−9/−3/0 dBFS (thresholds not in manual) | works
 Headphones CUE (ch) | cue on/off | `cue` toggle, lit | works
 SHIFT+CUE (ch) | tap tempo for the deck | taps → BPM → `rate` = tap/base BPM | works
 Master CUE | master into headphones | `master_cue` toggle | works
@@ -54,7 +54,7 @@ HEADPHONES LEVEL | level | `cue_db` audio taper −∞…0 dB | works
 MASTER LEVEL | master level | `master_db` audio taper −∞…0 dB | works
 MIC LEVEL | mic input level | NA("microphone input …") | disabled (no mic input)
 Bluetooth MIDI indicator | off when connected over USB | drawn off with NA tooltip | disabled (Bluetooth)
-SMART FADER | auto BPM blend, EQ LOW exchange, edge echo; Beat Sync forced on | master deck rate = gain-weighted base BPM of both decks; EQ LOW of ch1/ch2 crossfaded between 1/3–2/3 of crossfader travel (knob keeps showing the user value); crossfader reaching an edge → ECHO ½ beat on the deck being cut for 4 beats; other deck synced, sync key locked | works
+SMART FADER | auto BPM blend, EQ LOW exchange, edge echo; Beat Sync forced on | master deck rate = gain-weighted base BPM of both decks; EQ LOW of ch1/ch2 crossfaded between 1/3–2/3 of crossfader travel (knob keeps showing the user value); crossfader reaching an edge → ECHO ½ beat on the deck being cut for 4 beats, on its own engine FX unit 4 (BEAT FX unit 0 untouched; implemented, not fully verified); other deck synced, sync key locked | works
 Channel faders | level; SHIFT+slide = Fader Start (back cue when closed) | `fader`; SHIFT from bottom → play from cue, back to bottom → pause at cue | works
 Crossfader | balance (ch1 left, ch2 right); SHIFT = crossfader start | `xf_pos`; fixed `xf_assign` 1/2 set on mount; SHIFT edge start/back cue | works
 BEAT FX CH SELECT | 1 / 2 / 1&2 | `beat_fx_target` 1/2/3 (forced into this range on mount) | works
@@ -63,6 +63,6 @@ BEAT ◀ / ▶ | beats down/up | `beat_fx_time` list 1/16…64 (REVERB/SHIMMER s
 SHIFT+BEAT ◀ (AUTO) / ▶ (TAP) | BPM auto / tap | `beat_fx_bpm` 0 / tapped BPM | works
 LEVEL/DEPTH | parameter | `beat_fx_depth` | works
 ON/OFF | on/off, flashes when on | `beat_fx_on`; blinking when on | works
-SHIFT+ON/OFF (RELEASE FX) | FX off + Release FX | VINYL BRAKE on the selected channels for 2 beats, then the unit is restored and switched off | works
+SHIFT+ON/OFF (RELEASE FX) | manual: Beat FX is turned off and Release FX is applied | `beat_fx_on` 0 on the BEAT FX unit (unit 0), then VINYL BRAKE on engine FX unit 3 targeted at the selected channels for 2 beats, then unit 3 off and un-routed (no restore of unit 0 needed any more) | works (dedicated unit: implemented, not fully verified)
 Read-out (software screen role) | — | transient HUD over the empty logo area shows browse cursor, FX type/beat/BPM, modes | software aid
 Utilities (back spin, fader start off, crossfader reverse/cut lag, demo) | device menu | not drawn on the face | not applicable (device menu)

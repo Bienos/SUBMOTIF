@@ -240,16 +240,10 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
   };
 
   // MIX / MONITOR meters show the headphone source: main mix, or CUE while a cue is active; SPLIT CUE = cue left,
-  // program right, both mono. Telemetry (implemented, not fully verified): "0" is +4 dBu at the MIX 1 outputs and the MIX
-  // knobs only set the output level, so the mix reading is the engine master_peak divided by the master gain (master_db +
-  // master_att; approximation: reads 0 with MIX 1 fully down, balance / limiter / mono not compensated). The cue reading is
-  // the engine headphone-bus peak divided by the headphone level while CUE/ADD MIX is fully at CUE (then the bus is the
-  // pure stereo cue bus); with mix added it falls back to the summed peaks of the cued channels (post-EQ pre-fade tap).
-  const mgDb = v("master_db", 0, 0), mg = mgDb <= -59.5 ? 0 : 10 ** ((mgDb + Math.min(0, v("master_att", 0, 0))) / 20);
-  const cgDb = v("cue_db", 0, 0), cg = cgDb <= -59.5 ? 0 : 10 ** (cgDb / 20);
-  const mp = (t?.master_peak ?? [0, 0]).map((x) => (mg > 0 ? x / mg : 0));
-  const cueSum = [0, 1, 2, 3].reduce((a, c) => a + (c < n && v("cue", c, 0) > 0.5 ? t?.decks?.[c]?.peak ?? 0 : 0), 0);
-  const cp = [0, 1].map((i) => (v("cue_mix", 0, 0) < 0.02 && cg > 0 && t?.cue_peak ? t.cue_peak[i] / cg : cueSum));
+  // program right, both mono. Telemetry (implemented, not fully verified): "0" is +4 dBu at the MIX 1 outputs and the MIX knobs
+  // only set the output level, so the mix reading is mix_peak (the mix bus before MIX 1 level / attenuator / balance /
+  // limiter / mono) and the cue reading is cue_bus_peak (the cue bus before CUE/ADD MIX and the headphone level).
+  const mp = [t?.mix_peak?.[0] ?? 0, t?.mix_peak?.[1] ?? 0], cp = [t?.cue_bus_peak?.[0] ?? 0, t?.cue_bus_peak?.[1] ?? 0];
   const mon = split ? [Math.max(cp[0], cp[1]), Math.max(mp[0], mp[1])] : anyCue ? [cp[0], cp[1]] : [mp[0], mp[1]];
   const xfIdx = [0, 2, 1];  // XFADER CURVE knob, anticlockwise → clockwise: smooth (dip) · constant · sharp cut
   const xfNames = ["smooth", "constant", "sharp cut"];

@@ -1200,7 +1200,7 @@ export function OpusQuadUnit({ n, v, set, t, profile, decks, tr }: ControllerPro
     const [id, , , , u] = SEL[kk];
     if (id === bType) return;
     timeMem.current[bType] = bTime;
-    set("beat_fx_param", 0, -1); set("beat_fx_hpf", 0, 0);
+    set("beat_fx_param", 0, -1); set("beat_fx_hpf", 0, 0); set("beat_fx_lpf", 0, 0);
     set("beat_fx_type", 0, id);
     set("beat_fx_time", 0, timeMem.current[id] ?? (u === "rev" ? 0.5 : u === "pitch" ? 0 : 1));
   }
@@ -1235,27 +1235,32 @@ export function OpusQuadUnit({ n, v, set, t, profile, decks, tr }: ControllerPro
   };
   const fmtMs = (ms: number) => (ms >= 100 ? Math.round(ms).toString() : ms.toFixed(1));
   const valTxt = (b: number) => (unit === "rev" ? `${Math.round(b * 100)}%` : unit === "pitch" ? `${pct(b) > 0 ? "+" : ""}${pct(b)}` : fbt(b));
-  // XY-PAD: touch engages; X = beat value; Y = high-pass (top) / low-pass (bottom): delays/echoes/reverbs/HELIX use the
-  // engine's wet high-pass (`beat_fx_hpf`, rising towards the top); the low-pass half and the other effects use the FX
-  // frequency bands (approximation: no wet low-pass in the engine); release turns off (unless HOLD)
+  // XY-PAD: touch engages; X = beat value; Y = high-pass / low-pass (the manual: "Y: High-pass filter, low-pass filter"; which
+  // half is which is not stated, top = HPF / bottom = LPF is this app's orientation): on the wet signal of the delays /
+  // echoes / reverbs / HELIX the upper half is the engine's wet high-pass (`beat_fx_hpf`) and the lower half its wet low-pass
+  // (`beat_fx_lpf`), growing away from the centre; the other effects (TRANS, FILTER, FLANGER, PHASER, PITCH, ROLLs, VINYL
+  // BRAKE) have no wet filter in the engine, so Y selects their FX frequency band instead; release turns off (unless HOLD)
   const [xy, setXy] = useState<{ x: number; y: number } | null>(null);
-  const padHold = useRef<{ time: number; bands: number; param: number; hpf: number; wasOn: boolean } | null>(null);
-  const WET_HP = [0, 1, 2, 3, 4, 5, 15];   // DELAY, ECHO, PING PONG, SPIRAL, REVERB, SHIMMER, HELIX
+  const padHold = useRef<{ time: number; bands: number; param: number; hpf: number; lpf: number; wasOn: boolean } | null>(null);
+  const WET_HP = [0, 1, 2, 3, 4, 5, 15];   // DELAY, ECHO, PING PONG, SPIRAL, REVERB, SHIMMER, HELIX: the types the wet high-/low-pass act on
   const xyAt = (x: number, y: number) => {
     setXy({ x, y });
     const zi = Math.max(0, Math.min(list.length - 1, Math.floor(x * list.length)));
     if (unit !== "rev") set("beat_fx_time", 0, list[zi]);
     else set("beat_fx_param", 0, Math.max(0, Math.min(1, x)));   // REVERB: X = cut-off frequency of the filter → reverb tone (dark … bright)
-    if (WET_HP.includes(Math.round(bType)) && y < 0.5) { set("beat_fx_hpf", 0, Math.min(1, (0.5 - y) * 2)); set("beat_fx_bands", 0, 7); }
-    else { set("beat_fx_hpf", 0, 0); set("beat_fx_bands", 0, y < 0.33 ? 6 : y > 0.67 ? 3 : 7); }
+    if (WET_HP.includes(Math.round(bType))) {
+      set("beat_fx_hpf", 0, y < 0.5 ? Math.min(1, (0.5 - y) * 2) : 0);
+      set("beat_fx_lpf", 0, y > 0.5 ? Math.min(1, (y - 0.5) * 2) : 0);
+      set("beat_fx_bands", 0, 7);
+    } else { set("beat_fx_hpf", 0, 0); set("beat_fx_lpf", 0, 0); set("beat_fx_bands", 0, y < 0.33 ? 6 : y > 0.67 ? 3 : 7); }
   };
-  const xyDown = (x: number, y: number) => { padHold.current = { time: bTime, bands: v("beat_fx_bands", 0, 7), param: v("beat_fx_param", 0, -1), hpf: v("beat_fx_hpf", 0, 0), wasOn: bOn }; xyAt(x, y); if (!bOn) engage(); };
+  const xyDown = (x: number, y: number) => { padHold.current = { time: bTime, bands: v("beat_fx_bands", 0, 7), param: v("beat_fx_param", 0, -1), hpf: v("beat_fx_hpf", 0, 0), lpf: v("beat_fx_lpf", 0, 0), wasOn: bOn }; xyAt(x, y); if (!bOn) engage(); };
   const xyUp = () => {
     const h = padHold.current;
     if (!h) return;
     padHold.current = null; setXy(null);
     if (cfg.hold) return;
-    set("beat_fx_time", 0, h.time); set("beat_fx_bands", 0, h.bands); set("beat_fx_param", 0, h.param); set("beat_fx_hpf", 0, h.hpf);
+    set("beat_fx_time", 0, h.time); set("beat_fx_bands", 0, h.bands); set("beat_fx_param", 0, h.param); set("beat_fx_hpf", 0, h.hpf); set("beat_fx_lpf", 0, h.lpf);
     if (!h.wasOn) disengage();
   };
   const onOff = () => { if (bOn) disengage(); else engage(); };
@@ -1428,7 +1433,8 @@ export function OpusQuadUnit({ n, v, set, t, profile, decks, tr }: ControllerPro
             <span role="button" aria-label="Beat FX hold" aria-pressed={cfg.hold} onClick={() => setCfg((c) => ({ ...c, hold: !c.hold }))} style={btn(cfg.hold, { height: 54, fontSize: 20 })}>HOLD</span>
             <span role="button" aria-label="Beat FX quantize" aria-pressed={cfg.quantFx} onClick={() => setCfg((c) => ({ ...c, quantFx: !c.quantFx }))} style={btn(cfg.quantFx, { height: 54, fontSize: 20 })}>QUANTIZE</span>
           </div>
-          <div role="slider" aria-label="Beat FX XY-PAD" aria-valuetext={xy ? `touched ${unit === "rev" ? `filter cut-off ${Math.round(xy.x * 100)}%` : valTxt(list[Math.floor(xy.x * list.length)])}` : "released"} tabIndex={0}
+          <div role="slider" aria-label="Beat FX XY-PAD" aria-valuetext={xy ? `touched ${unit === "rev" ? `filter cut-off ${Math.round(xy.x * 100)}%` : valTxt(list[Math.floor(xy.x * list.length)])}, ${xy.y < 0.5 ? `high-pass ${Math.round((0.5 - xy.y) * 200)}%` : `low-pass ${Math.round((xy.y - 0.5) * 200)}%`}` : "released"} tabIndex={0}
+            title="Beat FX XY-PAD: X = beat value (REVERB: filter cut-off); Y = high-pass (upper half, beat_fx_hpf) / low-pass (lower half, beat_fx_lpf) on the wet signal of DELAY / ECHO / PING PONG / SPIRAL / REVERB / HELIX. TRANS, FILTER, FLANGER, PHASER, PITCH, ROLLs and VINYL BRAKE have no wet filter in the engine: for them Y selects the FX frequency band instead. The manual only says Y = high-pass filter, low-pass filter, not which half is which: top = HPF is this app's orientation."
             style={{ flex: 1, position: "relative", border: "1px solid #666", background: "repeating-linear-gradient(90deg,#111 0 1px,transparent 1px 10%),#070707", touchAction: "none", cursor: "crosshair" }}
             onPointerDown={(e) => { try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* */ } const [x, y] = xyOf(e); xyDown(x, y); }}
             onPointerMove={(e) => { if (padHold.current) { const [x, y] = xyOf(e); xyAt(x, y); } }}

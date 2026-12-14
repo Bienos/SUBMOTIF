@@ -870,7 +870,7 @@ export function CdjUnit({ n, d, tr, color, decks }: { n: number; d?: DeckView; t
             </div>
             <Waveform label={`Deck ${n + 1} overview`} placeholder={has ? undefined : "No track"} wf={detail?.waveform ?? null} height={18} resolution={4}
               frames={detail?.frames ?? undefined} position={pos} cues={detail?.cues}
-              onSeek={(f) => { if (!playing || (vinyl && jogTouched.current)) send({ action: "seek", frame: f }); else notify(NA("Touch Cue needs a PRO DJ LINK mixer cue path; pause (or hold the jog top in Vinyl mode) to move the playback point"), "err"); }} />
+              onSeek={(f) => { if (!playing || (vinyl && jogTouched.current)) send({ action: "seek", frame: f }); else notify(NA("Touch Cue (monitoring another part of the playing track in the headphones) needs the host to preview a deck's own track into the cue bus; the app only previews rendered transitions today. Pause (or hold the jog top in Vinyl mode) to move the playback point"), "err"); }} />
           </div>
           <div style={{ lineHeight: 1, textAlign: "right", minWidth: 14 }}>
             {d?.keylock && <b style={{ display: "block", fontSize: 3.2, color: "#ff3b30" }}>MT</b>}

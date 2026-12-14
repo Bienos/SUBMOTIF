@@ -671,6 +671,8 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
     tr(k, { action: "seek", frame: Math.max(0, pos + dir * HALF) });
     scanT.current = window.setTimeout(scan, 450);
   };
+  // Super Fast Search (manual p.41): turning the jog while a SEARCH button is held scans faster, following the jog's speed and direction.
+  const jogTr: Tr = (deck, c) => { if (c.action === "scratch" && c.touch && scanning.current) tr(deck, { ...c, speed: Math.max(-8, Math.min(8, c.speed * 3)) }); else tr(deck, c); };
   const searchUp = () => {
     if (scanT.current) { window.clearTimeout(scanT.current); scanT.current = null; }
     if (scanning.current) { scanning.current = false; tr(k, { action: "scratch", touch: false, speed: 0 }); }
@@ -696,7 +698,9 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
   const slider = ui.reset ? ui.sl : engine;
   const setPitch = (x: number) => {
     if (ui.reset) { upd({ sl: x }); return; }   // TEMPO RESET on: the slider position is kept, the track plays at its original speed
-    setLocal({ v: x, at: Date.now() }); tr(k, { action: "rate", rate: Math.max(0.25, 1 + x / 100) });
+    setLocal({ v: x, at: Date.now() });
+    if (ui.range === 100 && x <= -99.5) { tr(k, { action: "pause" }); return; }   // WIDE −100 %: "playback stops" (manual p.41)
+    tr(k, { action: "rate", rate: Math.max(0.25, 1 + x / 100) });                 // engine minimum 0.25× for −75 … −99.5 %
   };
   const tempoReset = () => {
     if (!ui.reset) { upd({ reset: true, sl: engine }); tr(k, { action: "rate", rate: 1 }); return; }
@@ -822,7 +826,7 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
         aria={d?.playing ? `Deck ${k + 1} pause` : `Deck ${k + 1} play`} disabled={!has} lit={d?.playing} blink={has && !d?.playing}
         onClick={() => tr(k, d?.playing ? { action: "pause" } : { action: "play", quantize: ui.quant })} />
       {/* jog */}
-      <SJog cx={P(JX)} cy={Y(JY)} r={L(JR)} innerR={L(257)} n={k} d={d} tr={tr} vinyl={ui.vinyl} sensitivity={1.5 - ui.jogW} color={color} />
+      <SJog cx={P(JX)} cy={Y(JY)} r={L(JR)} innerR={L(257)} n={k} d={d} tr={jogTr} vinyl={ui.vinyl} sensitivity={1.5 - ui.jogW} color={color} />
       <JogFace k={k} d={d} vinyl={ui.vinyl} cfg={cfg} detail={detail} range={ui.range} browsing={browsing} />
       {/* sync / tempo */}
       {rnd(1617, 1775, 17, "SYNC", { aria: `Deck ${k + 1} beat sync / instant doubles`, size: 1.8, fill: "#202326", color: "#ffffff", litText: "#111", lit: d?.sync, disabled: !has && !shift, ...syncBtn,
@@ -1183,10 +1187,31 @@ export function XdjXzUnit({ n, v, set, t, profile, decks, tr, colors }: Controll
   const settings = page === "utility" ? utilSet : page === "filter" ? filterSet : shortcutSet;
 
   // ---- GRID ADJUST mode on the normal playback screen: shifts the active deck's beatgrid as a new grid revision
-  const gridOp = async (op: { op: "shift"; frames: number } | { op: "set_downbeat"; frame: number }) => {
+  type GOp = { op: "shift"; frames: number } | { op: "set_downbeat"; frame: number };
+  const gridLog = useRef<GOp[][]>([[], []]);        // inverse operations of this Grid Adjust session, per deck (for RESET)
+  useEffect(() => { gridLog.current[0] = []; }, [d0?.asset_id]);
+  useEffect(() => { gridLog.current[1] = []; }, [d1?.asset_id]);
+  useEffect(() => { if (!grid) gridLog.current = [[], []]; }, [grid]);
+  const gridOp = async (op: GOp) => {
     const det = dets[active], id = decks[active]?.asset_id;
     if (!det?.grid || !id) { flash(active, "NO BEATGRID"); return; }
-    try { await api.correctGrid(id, det.grid.id, op); rels[active](); } catch (e) { fail(e); }
+    const bib = det.grid.beat_in_bar, bi = bib.findIndex((x) => x === 0);
+    const inverse: GOp = op.op === "shift" ? { op: "shift", frames: -op.frames } : { op: "set_downbeat", frame: det.grid.beats[bi >= 0 ? bi : 0] ?? 0 };
+    try { await api.correctGrid(id, det.grid.id, op); gridLog.current[active].push(inverse); rels[active](); } catch (e) { fail(e); }
+  };
+  // RESET (manual p.72: "Resets the adjusted beatgrid"): the inverse operations of this session are applied as new grid revisions.
+  const gridReset = async () => {
+    const det = dets[active], id = decks[active]?.asset_id, ops = gridLog.current[active].splice(0).reverse();
+    if (!det?.grid || !id || !ops.length) { flash(active, "NOTHING TO RESET"); return; }
+    let base = det.grid.id;
+    try { for (const op of ops) base = (await api.correctGrid(id, base, op)).id; rels[active](); } catch (e) { fail(e); }
+  };
+  // SHIFT GRID (manual p.72: "Reflects the results adjusted by using pitch bend during SYNC on the beatgrid"): the beat offset to the sync master.
+  const gridShiftToMaster = () => {
+    const dk = decks[active], m = decks.slice(0, 2).find((x, i) => i !== active && x?.is_master && x.has_track), fpbG = dets[active]?.grid?.frames_per_beat;
+    if (!dk || !m || !fpbG) { flash(active, "SHIFT GRID: NO SYNC MASTER"); return; }
+    let dl = (((dk.beat - m.beat) % 1) + 1) % 1; if (dl >= 0.5) dl -= 1;
+    if (Math.abs(dl) > 0.001) gridOp({ op: "shift", frames: dl * fpbG });
   };
   const gridTurn = (dd: number) => {
     const sr = dets[active]?.sample_rate ?? 44100, p = gridPend.current;
@@ -1245,8 +1270,10 @@ export function XdjXzUnit({ n, v, set, t, profile, decks, tr, colors }: Controll
       return;
     }
     if (page === "wave" && grid) {
-      setMenu({ title: `GRID ADJUST — DECK${active + 1}`, cursor: 1, items: [["CANCEL", () => setMenu(null)],
-        ["SNAP GRID (CUE)", () => { setMenu(null); const dk = decks[active]; if (dk) gridOp({ op: "set_downbeat", frame: dk.cue_s * (dets[active]?.sample_rate ?? 44100) }); }]] });
+      setMenu({ title: `GRID ADJUST — DECK${active + 1}`, cursor: 2, items: [["CANCEL", () => setMenu(null)],
+        ["RESET", () => { setMenu(null); gridReset(); }],
+        ["SNAP GRID (CUE)", () => { setMenu(null); const dk = decks[active]; if (dk) gridOp({ op: "set_downbeat", frame: dk.cue_s * (dets[active]?.sample_rate ?? 44100) }); }],
+        ["SHIFT GRID", () => { setMenu(null); gridShiftToMaster(); }]] });
     }
   };
   const pressT = useRef<Record<string, number>>({});

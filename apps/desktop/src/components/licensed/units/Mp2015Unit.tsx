@@ -6,7 +6,7 @@
 // Top: 3-band master ISOLATOR (LOW / MID / HIGH + two CROSSOVER knobs + ISO ACTIVE), L/R meter, MAIN, BOOTH.
 // Four deck strips: SOURCE + SUB, GAIN, HIGH / MID / LOW, meter, HP / L-H / LP filter switch + FILTER knob + on key, MIX + CUE.
 // SUBMIX strip (shared RESONANCE), FX LOOP, SESSION IN / OUT, MIC, PHONES (SPLIT, PAN, LEVEL). No crossfader.
-// Behaviour follows the operator's manual (table: scratchpad/behaviour/lic-mp2015.md):
+// Behaviour follows the operator's manual (table: VALIDATION/RESULTS/skins/lic-mp2015.md):
 //  · MIX = channel `fader`; GAIN = `trim`; EQ = active profile bands (profile 1: full-kill 3-band isolator).
 //  · Channel FILTER = the channel's one-knob `color` filter (type FILTER), shaped by the HP / L-H / LP switch: HP sweeps up
 //    from flat (full CCW), LP sweeps down from flat (full CW), L-H is flat at the centre. The key switches it in / out.
@@ -319,9 +319,9 @@ export function Mp2015Unit({ n, v, set, t, profile }: MixerProps) {
   const iso = v("master_iso_on", 0, 0) > 0.5;
   const split = v("output_mode", 0, 0) === 3;
   const mdb = v("master_db", 0, 0);
-  const mg = mdb <= -59.9 ? 0 : 10 ** (mdb / 20);
-  // the main meter reads the mix before the MAIN level (manual: "the mixer will not clip at any output level setting")
-  const mainPk = (k: number) => (mg > 0 ? (t?.master_peak?.[k] ?? 0) / mg : 0);
+  // the main meter reads the mix before the MAIN level (manual: "the mixer will not clip at any output level setting"):
+  // the engine's mix_peak, the mix bus before MAIN level / attenuator / balance / limiter / mono (implemented, not fully verified)
+  const mainPk = (k: number) => t?.mix_peak?.[k] ?? 0;
 
   return (
     <Unit w={W} h={H} bg={BG} label="Mixer" className="lic-unit">

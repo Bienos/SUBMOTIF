@@ -3,13 +3,14 @@
 // 124.3 mm; the panel depth is measured on the official top-down render, 1583 px = 674 mm ⇒ 2.3487 px/mm — the remaining
 // depth is the front knobs and rear jacks), with the rear connector strip drawn above and the front control face below at
 // the same scale (official rear / front renders). The right deck is the left deck translated by 405.5 mm, as on the unit.
-// Behaviour follows the ONE user guide v1.5 (Top / Front / Rear Panel, Pad Modes; table: scratchpad
-// behaviour/lic-raneone.md): motorised platters that turn with playback (SHIFT + SLIP = motor off, MOTOR TORQUE high/low,
+// Behaviour follows the ONE user guide v1.5 (Top / Front / Rear Panel, Pad Modes; no table file in
+// VALIDATION/RESULTS/skins — see realapp_sweep.md): motorised platters that turn with playback (SHIFT + SLIP = motor off, MOTOR TORQUE high/low,
 // STOP TIME brake), START/STOP, CUE, SYNC, RANGE/KEYLOCK, pitch fader and bend, SLIP, CENSOR/REVERSE, the needle-search
 // strip with its position LEDs, SCROLL/LOAD with instant doubles, BACK and LOAD PREP, the 8 pad modes that SUBMOTIF can
 // honour (hot cue, Pitch Play, saved loop, roll, auto loop, scratch bank, slicer, slicer loop), loops, the battle-mixer
-// channel strip, MAIN / BOOTH (interface outputs 5/6), the FX section (FX 1–6, DEPTH, BEAT, TAP and the two effect
-// paddles) on the engine's beat-FX unit, and the front panel's contours, reverses, cue mix/split/level. Microphone / aux
+// channel strip, MAIN / BOOTH (interface outputs 5/6), the FX section (FX 1–6 — one effect at a time, or several by pressing and
+// holding — DEPTH, BEAT, TAP per channel and the two effect paddles) on the engine's beat-FX units (deck 1 units 0–2, deck 2 units 3–5;
+// AUTO tempo follows the deck, TAP sets that deck's own tempo), and the front panel's contours, reverses, cue mix/split/level. Microphone / aux
 // inputs, deck source selection, the sampler, USB ports and power are drawn but disabled with the reason.
 // No manufacturer or software logos are reproduced; the model name is plain text.
 import { memo, ReactNode, useEffect, useRef, useState } from "react";
@@ -810,50 +811,75 @@ export function RaneOneUnit({ n: _n, v, set, t, profile, decks, tr, colors }: Co
   };
   const browse: Browse = { text: browseText, turn, press, back };
 
-  // ── FX: FX 1–3 / 4–6 arm one effect per software unit; the paddles route it to their channel. FX unit 1 (deck 1) runs
-  // on engine beat-FX unit 0, FX unit 2 (deck 2) on engine unit 1, so both decks can carry their own effect at once ──
-  const [active, setActive] = useState<[number, number]>([-1, -1]);
+  // ── FX: FX 1–3 (software FX unit 1, deck 1) / FX 4–6 (unit 2, deck 2) arm effects; the paddle routes them to its channel. The guide:
+  // pressing a button activates one effect at a time, pressing and holding buttons activates several at once → a plain press
+  // selects only that effect (or clears it), pressing while another key of the unit is held, or holding the key ≥ 0.45 s, adds /
+  // removes it (up to 3 per unit). Engine: deck c's k-th selected effect runs on beat-FX unit 3c + k (beat_fx_target = the deck's
+  // channel bit; unit order = chain order). The FX tempo is per channel (guide): AUTO follows that deck (beat_fx_tempo_deck), TAP
+  // sets the unit's own tempo (beat_fx_unit_bpm) for the deck whose paddle was engaged last. DEPTH and BEAT apply to all effects. ──
+  const [active, setActive] = useState<[number[], number[]]>([[], []]);   // armed slots per software unit, in selection order
   const [paddle, setPaddle] = useState<[number, number]>([0, 0]);   // 0 centre, 1 latched (LOCK), 2 momentary (ON)
   const [paddleAt, setPaddleAt] = useState<[number, number]>([0, 0]);
   const [beatIdx, setBeatIdx] = useState(3);
+  const [fxDepth, setFxDepth] = useState(0.5);
+  const [tapBpm, setTapBpm] = useState<[number, number]>([0, 0]);   // manual FX tempo per deck (0 = AUTO)
   const setPad = (c: number, p: number) => { setPaddle((a) => (c ? [a[0], p] : [p, a[1]])); setPaddleAt((a) => (c ? [a[0], Date.now()] : [Date.now(), a[1]])); };
   const fxTime = (type: number) => (type === 4 || type === 5 ? beatIdx / (BEATS.length - 1) : BEATS[beatIdx]);
   const fxTimeText = (type: number) => (type === 4 || type === 5 ? `SIZE ${Math.round(fxTime(type) * 100)}%` : `${frac(BEATS[beatIdx])} BEAT`);
-  type Eng = { c: number; type: number; at: number };
-  const eng: Eng[] = [0, 1].filter((c) => paddle[c] && active[c] >= 0).map((c) => ({ c, type: BANKS[c][active[c]], at: paddleAt[c] }));
+  const tapDeck = paddleAt[1] > paddleAt[0] ? 1 : 0;              // the channel TAP works on: the deck whose paddle was used last
+  const autoBpm = (c: number) => { const x = decks[c]; return x?.bpm ? x.bpm * (x.rate || 1) : 0; };
+  const deckFxBpm = (c: number) => tapBpm[c] || autoBpm(c);
+  type Eng = { c: number; k: number; type: number; at: number };
+  const eng: Eng[] = [0, 1].filter((c) => paddle[c]).flatMap((c) => active[c].slice(0, 3).map((i, k) => ({ c, k, type: BANKS[c][i], at: paddleAt[c] })));
   const top = [...eng].sort((a, b) => b.at - a.at)[0];
-  const unitKey = (c: number) => { const e = eng.find((x) => x.c === c); return e ? `${e.type}|${fxTime(e.type)}` : "off"; };
-  const lastKey = useRef(["off", "off"]);
-  const engKey = `${unitKey(0)}/${unitKey(1)}`;
+  const unitKey = (u: number) => { const e = eng.find((x) => x.c * 3 + x.k === u); return e ? `${e.type}|${fxTime(e.type)}|${fxDepth}|${tapBpm[e.c]}` : "off"; };
+  const lastKey = useRef<string[]>(Array(6).fill("off"));
+  const engKey = [0, 1, 2, 3, 4, 5].map(unitKey).join("/");
   useEffect(() => {
-    for (const c of [0, 1]) {
-      const e = eng.find((x) => x.c === c), key = unitKey(c);
-      if (key === lastKey.current[c]) continue;
-      lastKey.current[c] = key;
-      if (!e) { set("beat_fx_on", c, 0); continue; }
-      set("beat_fx_type", c, e.type); set("beat_fx_time", c, fxTime(e.type)); set("beat_fx_bands", c, 7); set("beat_fx_target", c, 1 << c); set("beat_fx_on", c, 1);
+    for (let u = 0; u < 6; u++) {
+      const e = eng.find((x) => x.c * 3 + x.k === u), key = unitKey(u);
+      if (key === lastKey.current[u]) continue;
+      lastKey.current[u] = key;
+      if (!e) { set("beat_fx_on", u, 0); continue; }
+      set("beat_fx_type", u, e.type); set("beat_fx_time", u, fxTime(e.type)); set("beat_fx_depth", u, fxDepth); set("beat_fx_bands", u, 7);
+      if (tapBpm[e.c] > 0) { set("beat_fx_unit_bpm", u, tapBpm[e.c]); set("beat_fx_tempo_deck", u, -1); } else { set("beat_fx_unit_bpm", u, 0); set("beat_fx_tempo_deck", u, e.c); }
+      set("beat_fx_target", u, 1 << e.c); set("beat_fx_on", u, 1);
     }
   }, [engKey]);
-  const fxBpm = v("beat_fx_bpm", 0, 0);
-  const masterBpm = fxBpm > 0 ? fxBpm : (() => { const m = decks.find((x) => x?.is_master); return m && m.bpm ? m.bpm : 120; })();
-  const fxKey = (c: number, i: number) => {
-    const on = active[c] === i ? -1 : i;
-    setActive((a) => (c ? [a[0], on] : [on, a[1]]));
-    hud(on < 0 ? `FX ${c * 3 + i + 1} OFF` : `FX ${c * 3 + i + 1}: ${FX_NAMES[BANKS[c][i]]} ${fxTimeText(BANKS[c][i])} → DECK ${c + 1}${paddle[c] ? "" : " (paddle off)"}`);
+  const fxHeld = useRef<[Set<number>, Set<number>]>([new Set(), new Set()]);   // FX keys currently down per unit (chord = several effects)
+  const fxDown = useRef<Record<string, { at: number; added: boolean; multi: boolean }>>({});
+  /** single: only this effect (or none when it was the only one); add: toggle it in the selection; ensure: make sure it is selected. */
+  const fxToggle = (c: number, i: number, how: "single" | "add" | "ensure") => {
+    const cur = active[c], has = cur.includes(i);
+    const next = how === "single" ? (has && cur.length === 1 ? [] : [i]) : how === "ensure" ? (has ? cur : [...cur, i].slice(-3)) : has ? cur.filter((x) => x !== i) : [...cur, i].slice(-3);
+    setActive((a) => (c ? [a[0], next] : [next, a[1]]));
+    hud(next.length === 0 ? `FX UNIT ${c + 1} OFF` : `FX ${next.map((x) => c * 3 + x + 1).join(" + ")}: ${next.map((x) => FX_NAMES[BANKS[c][x]]).join(" > ")} ${fxTimeText(BANKS[c][next[next.length - 1]])} → DECK ${c + 1}${paddle[c] ? "" : " (paddle off)"}`);
+  };
+  const fxPress = (c: number, i: number) => {
+    const others = [...fxHeld.current[c]].filter((x) => x !== i);
+    fxHeld.current[c].add(i);
+    fxDown.current[`${c}${i}`] = { at: Date.now(), added: others.length > 0, multi: others.length > 0 };
+    if (others.length) { others.forEach((o) => { const q = fxDown.current[`${c}${o}`]; if (q) q.multi = true; }); fxToggle(c, i, "add"); }   // pressed while another key of the unit is held
+  };
+  const fxRelease = (c: number, i: number) => {
+    fxHeld.current[c].delete(i);
+    const d = fxDown.current[`${c}${i}`]; delete fxDown.current[`${c}${i}`];
+    if (!d || d.added) return;
+    fxToggle(c, i, d.multi ? "ensure" : Date.now() - d.at >= 450 ? "add" : "single");   // held ≥ 0.45 s adds to the selection, a plain press selects only this effect
   };
   const taps = useRef<number[]>([]);
   const tapT = useRef<{ t: number; timer: number } | null>(null);
   const tapDown = () => {
-    const now = performance.now(), a = [...taps.current.filter((x) => now - x < 2500), now].slice(-5); taps.current = a;
-    if (a.length >= 2) { const iv = (a[a.length - 1] - a[0]) / (a.length - 1); if (iv > 150 && iv < 2000) { const b = Math.round((60000 / iv) * 10) / 10; set("beat_fx_bpm", 0, b); hud(`FX TAP ${b.toFixed(1)} BPM`); } }
-    else hud("TAP: keep tapping (hold 1 s: AUTO)");
-    const timer = window.setTimeout(() => { set("beat_fx_bpm", 0, 0); taps.current = []; hud("FX TEMPO AUTO"); }, 1000);
+    const c = tapDeck, now = performance.now(), a = [...taps.current.filter((x) => now - x < 2500), now].slice(-5); taps.current = a;
+    if (a.length >= 2) { const iv = (a[a.length - 1] - a[0]) / (a.length - 1); if (iv > 150 && iv < 2000) { const b = Math.round((60000 / iv) * 10) / 10; setTapBpm((q) => (c ? [q[0], b] : [b, q[1]])); hud(`DECK ${c + 1} FX TAP ${b.toFixed(1)} BPM`); } }
+    else hud(`DECK ${c + 1} TAP: keep tapping (hold 1 s: AUTO)`);
+    const timer = window.setTimeout(() => { setTapBpm((q) => (c ? [q[0], 0] : [0, q[1]])); taps.current = []; hud(`DECK ${c + 1} FX TEMPO AUTO`); }, 1000);
     tapT.current = { t: now, timer };
   };
   const tapUp = () => { if (tapT.current) window.clearTimeout(tapT.current.timer); tapT.current = null; };
 
   const paddleEl = (c: number) => {
-    const x = c === 0 ? 313.65 : M(313.65), p = paddle[c], sounding = p > 0 && active[c] >= 0;
+    const x = c === 0 ? 313.65 : M(313.65), p = paddle[c], sounding = p > 0 && active[c].length > 0;
     const off = p === 1 ? -3 : p === 2 ? 3 : 0;
     const keyDown = (e: React.KeyboardEvent) => {
       if (e.key === "ArrowUp" || e.key === " " || e.key === "Enter") { e.preventDefault(); setPad(c, p === 1 ? 0 : 1); }
@@ -940,16 +966,17 @@ export function RaneOneUnit({ n: _n, v, set, t, profile, decks, tr, colors }: Co
           format={(p) => dbFmt(posToLvl(p))} onChange={(p) => set("master_db", 0, posToLvl(p))} />
         <SKnob x={MX} y={64.75} r={7.4} aria="Booth level" value={lvlToPos(v("booth_db", 0, 0))} min={0} max={1} def={1} {...knobFinish("white")}
           title={`Booth level: ${dbFmt(v("booth_db", 0, 0))} — Booth output: interface outputs 5/6`} format={(p) => dbFmt(posToLvl(p))} onChange={(p) => set("booth_db", 0, posToLvl(p))} />
-        <SKnob x={319.5} y={92.2} r={7.4} aria="FX depth" value={v("beat_fx_depth", 0, 0.5)} min={0} max={1} def={0.5} {...knobFinish("blue")}
-          format={(y) => `${Math.round(y * 100)}% wet`} onChange={(y) => set("beat_fx_depth", 0, y)} />
-        <Key aria={`FX tap (${fxBpm > 0 ? `TAP ${fxBpm.toFixed(1)}` : `AUTO ${masterBpm.toFixed(1)}`} BPM; hold 1 s: AUTO)`} on={fxBpm > 0} onPress={tapDown} onRelease={tapUp}>
+        <SKnob x={319.5} y={92.2} r={7.4} aria="FX depth" value={fxDepth} min={0} max={1} def={0.5} {...knobFinish("blue")}
+          format={(y) => `${Math.round(y * 100)}% wet`} onChange={setFxDepth} />
+        <Key aria={`FX tap (deck ${tapDeck + 1}: ${tapBpm[tapDeck] > 0 ? `TAP ${tapBpm[tapDeck].toFixed(1)}` : `AUTO ${deckFxBpm(tapDeck).toFixed(1)}`} BPM; hold 1 s: AUTO)`} on={tapBpm[tapDeck] > 0} onPress={tapDown} onRelease={tapUp}>
           {keyArt(330.6, 100.8, 12.4, 7.1, WHITE, 1, 0.8)}</Key>
         <Encoder cx={354.6} cy={93.1} r={6} aria="FX beat" valueText={`${frac(BEATS[beatIdx])} beat`}
           onTurn={(s) => { const j = clamp(beatIdx + s, 0, BEATS.length - 1); setBeatIdx(j); hud(`FX BEAT ${frac(BEATS[j])}`); }} />
         {[0, 1].map((c) => [0, 1, 2].map((i) => {
-          const x = [318.8, MX, 355.1][i], y = c ? 136.6 : 118.5, on = active[c] === i;
+          const x = [318.8, MX, 355.1][i], y = c ? 136.6 : 118.5, on = active[c].includes(i);
           return (
-            <Key key={`${c}${i}`} aria={`FX ${c * 3 + i + 1} ${FX_NAMES[BANKS[c][i]]}`} on={on} title={`FX ${c * 3 + i + 1}: ${FX_NAMES[BANKS[c][i]]} (software FX unit ${c + 1} → deck ${c + 1} paddle)`} onPress={() => fxKey(c, i)}>
+            <Key key={`${c}${i}`} aria={`FX ${c * 3 + i + 1} ${FX_NAMES[BANKS[c][i]]}`} on={on} title={`FX ${c * 3 + i + 1}: ${FX_NAMES[BANKS[c][i]]} (software FX unit ${c + 1} → deck ${c + 1} paddle; press = this effect only, press and hold or press while another FX key of the unit is held = several effects at once, up to 3)`}
+              onPress={() => fxPress(c, i)} onRelease={() => fxRelease(c, i)}>
               {keyArt(x - 6.2, y, 12.4, 7.5, AMBER, on ? (paddle[c] ? 1 : 2) : 0, 0.8)}</Key>
           );
         }))}
@@ -962,7 +989,7 @@ export function RaneOneUnit({ n: _n, v, set, t, profile, decks, tr, colors }: Co
           <g style={{ pointerEvents: "none" }} aria-live="polite">
             <rect x={292} y={258.2} width={89.4} height={7.4} rx={1.2} fill="#000" opacity={0.85} stroke="#4bb6ef" strokeWidth={0.3} />
             <text x={MX} y={263} fontSize={2.6} fill="#d7ecff" fontWeight={700} textAnchor="middle" fontFamily={FONT}>
-              {(() => { const s = msg?.text ?? (top ? `FX ${eng.map((e) => `${FX_NAMES[e.type]} → CH ${e.c + 1}`).join(" · ")} · ${fxTimeText(top.type)} · ${masterBpm.toFixed(1)} BPM` : ""); return s.length > 52 ? s.slice(0, 51) + "…" : s; })()}
+              {(() => { const s = msg?.text ?? (top ? `FX ${eng.map((e) => `${FX_NAMES[e.type]} → CH ${e.c + 1}`).join(" · ")} · ${fxTimeText(top.type)} · ${deckFxBpm(top.c).toFixed(1)} BPM` : ""); return s.length > 52 ? s.slice(0, 51) + "…" : s; })()}
             </text>
           </g>
         )}

@@ -369,6 +369,8 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const [vinyl, setVinyl] = useState(true);
   const [jogAdj, setJogAdj] = useState(0.5);
   const [zoom, setZoom] = useState(8);
+  const [gridMode, setGridMode] = useState(false); // rotary selector pressed > 1 s: ZOOM <-> GRID ADJUST (manual p.28)
+  const [gridShown, setGridShown] = useState(0);
   const [remain, setRemain] = useState(true);
   const [autoCue, setAutoCue] = useState(false);
   const [continuous, setContinuous] = useState(false);
@@ -417,6 +419,62 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
   // USB STOP: stops the medium the track came from, i.e. unloads the deck; not during playback (the Library stands in for the USB device).
   const eject = async () => { if (!has) return; if (d?.playing) { flash("USB STOP: PAUSE FIRST"); return; } try { await api.unloadDeck(n); } catch (e) { fail(e); } };
   const reload = () => { if (d?.asset_id) api.trackDetail(d.asset_id).then(setDetail).catch(() => setDetail(null)); else setDetail(null); };
+
+  // ---- GRID ADJUST (manual p.28: "Press the rotary selector for at least 1 second. The mode switches to the [GRID ADJUST] mode. When
+  // the rotary selector is turned, the beat grid is adjusted."; MENU/UTILITY: [RESET] "Resets the adjusted beat grid", [SNAP GRID(CUE)]
+  // "Moves the first beat to the position of the currently set cue", [SHIFT GRID] "Reflects the results adjusted during synchronization
+  // (pitch bend, etc.) on the beat grid"). Every change is a new grid revision of the track (api.correctGrid, base-revision CAS).
+  type GOp = { op: "shift"; frames: number } | { op: "set_downbeat"; frame: number };
+  const gridLog = useRef<GOp[]>([]);                                    // inverse operations of this GRID ADJUST session (for RESET)
+  const gridPend = useRef<{ frames: number; timer: number | null }>({ frames: 0, timer: null });
+  const knobRef = useRef({ last: 0, acc: 0, rebase: false });
+  useEffect(() => { gridLog.current = []; }, [d?.asset_id]);
+  useEffect(() => { if (!gridMode) gridLog.current = []; }, [gridMode]);
+  const gridOp = async (op: GOp) => {
+    const det = detail, id = d?.asset_id;
+    if (!det?.grid || !id) { flash("NO BEATGRID"); return; }
+    const bib = det.grid.beat_in_bar, bi = bib.findIndex((x) => x === 0);
+    const inverse: GOp = op.op === "shift" ? { op: "shift", frames: -op.frames } : { op: "set_downbeat", frame: det.grid.beats[bi >= 0 ? bi : 0] ?? 0 };
+    try { await api.correctGrid(id, det.grid.id, op); gridLog.current.push(inverse); reload(); } catch (e) { fail(e); }
+  };
+  const gridReset = async () => {
+    const det = detail, id = d?.asset_id, ops = gridLog.current.splice(0).reverse();
+    if (!det?.grid || !id || !ops.length) { flash("NOTHING TO RESET"); return; }
+    let base = det.grid.id;
+    try { for (const op of ops) base = (await api.correctGrid(id, base, op)).id; reload(); } catch (e) { fail(e); }
+  };
+  const gridShiftToMaster = () => {
+    const m = (decks ?? []).find((x, i) => i !== n && x?.is_master && x.has_track), fpbG = detail?.grid?.frames_per_beat;
+    if (!d || !m || !fpbG) { flash("SHIFT GRID: NO SYNC MASTER"); return; }
+    let dl = (((d.beat - m.beat) % 1) + 1) % 1; if (dl >= 0.5) dl -= 1;
+    if (Math.abs(dl) > 0.001) gridOp({ op: "shift", frames: dl * fpbG });
+  };
+  const gridTurn = (dd: number) => {
+    const p = gridPend.current;
+    p.frames += dd * Math.round(sr / 1000);   // 1 ms per detent
+    setGridShown(p.frames);
+    if (p.timer) window.clearTimeout(p.timer);
+    p.timer = window.setTimeout(() => { const fr = p.frames; p.frames = 0; p.timer = null; setGridShown(0); if (fr) gridOp({ op: "shift", frames: fr }); }, 700);
+  };
+  // Rotary selector: held >= 1 s toggles ZOOM / GRID ADJUST; turned: zoom, or (GRID ADJUST) the grid by 1 ms per detent. In GRID ADJUST the
+  // knob is held at its middle so each drag/key step is an increment.
+  const KNOB_MID = 17;
+  const knobChange = (x: number) => {
+    if (!gridMode) { setZoom(Math.round(x)); return; }
+    const k = knobRef.current;
+    if (k.rebase) { k.rebase = false; k.last = x; return; }   // drag continued across the 1 s hold: the knob value jumped to its middle
+    k.acc += x - k.last; k.last = x;
+    const stp = Math.trunc(k.acc);
+    if (stp) { k.acc -= stp; gridTurn(stp); }
+  };
+  const holdT = useRef<{ timer: number | null; x: number; y: number }>({ timer: null, x: 0, y: 0 });
+  const holdEnd = () => { if (holdT.current.timer) window.clearTimeout(holdT.current.timer); holdT.current.timer = null; };
+  const holdStart = (e: { clientX: number; clientY: number }) => {
+    knobRef.current = { last: KNOB_MID, acc: 0, rebase: false };
+    holdEnd();
+    holdT.current = { x: e.clientX, y: e.clientY, timer: window.setTimeout(() => { holdT.current.timer = null; knobRef.current.rebase = true; setGridMode((g) => { flash(g ? "ZOOM" : "GRID ADJUST"); return !g; }); }, 1000) };
+  };
+  const holdMove = (e: { clientX: number; clientY: number }) => { if (holdT.current.timer && Math.hypot(e.clientX - holdT.current.x, e.clientY - holdT.current.y) > 4) holdEnd(); };
 
   // Track loaded: new detail, loop/beat-select/adjust cleared, slip cancelled (manual), history + tag state + track number.
   useEffect(() => {
@@ -742,7 +800,7 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
               <div style={{ position: "relative", height: 32, overflow: "hidden" }}>
                 <Waveform label={`Deck ${n + 1} beat view`} placeholder={has ? undefined : " "} wf={detail?.waveform ?? null} height={32} resolution={4} beats={g?.beats} beatInBar={g?.beat_in_bar}
                   cues={detail?.cues} frames={detail?.frames ?? undefined} position={pos} view={[pos - fpb * zoom, pos + fpb * zoom]} />
-                <span style={{ position: "absolute", right: 1, bottom: -0.6, fontSize: 2.1, border: "0.3px solid #9aa0a6", padding: "0 0.8px", color: "#e8e8e8", background: "#000" }}>ZOOM</span>
+                <span style={{ position: "absolute", right: 1, bottom: -0.6, fontSize: 2.1, border: "0.3px solid #9aa0a6", padding: "0 0.8px", color: "#e8e8e8", background: "#000" }}>{gridMode ? `GRID ADJUST${gridShown ? ` ${gridShown > 0 ? "+" : ""}${gridShown} fr` : ""}` : "ZOOM"}</span>
               </div>
             </> : (
               <div style={{ height: 42.2, overflow: "auto", fontSize: 3, padding: "0 0.8px" }} aria-label={`${page} screen`}>
@@ -756,6 +814,11 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
                   <div key={i} style={row}><small style={{ width: 14, color: "#9aa0a6", fontSize: 2.4 }}>PLAYER {i + 1}</small><span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>{x!.title ?? "—"}</span>
                     <span>{x!.bpm ? (x!.bpm * (x!.rate || 1)).toFixed(1) : "—"}</span><small style={{ color: x!.is_master ? "#ff9a2a" : x!.playing ? "#30d158" : "#9aa0a6", fontSize: 2.4 }}>{x!.is_master ? "MASTER" : x!.playing ? "PLAY" : "PAUSE"}</small></div>)
                   : <div style={row}>No track on the other players</div>)}
+                {page === "history" && gridMode && <div style={{ display: "flex", gap: 1.4, paddingBottom: 1 }}>
+                  <button type="button" aria-label="Grid adjust: reset the adjusted beat grid" onClick={gridReset} style={{ ...screenBtn, ...row, fontSize: 2.8 }}>RESET</button>
+                  <button type="button" aria-label="Grid adjust: snap grid to the cue point" onClick={() => { if (has) gridOp({ op: "set_downbeat", frame: d!.cue_s * sr }); }} style={{ ...screenBtn, ...row, fontSize: 2.8 }}>SNAP GRID(CUE)</button>
+                  <button type="button" aria-label="Grid adjust: shift grid (reflect the sync adjustment)" onClick={gridShiftToMaster} style={{ ...screenBtn, ...row, fontSize: 2.8 }}>SHIFT GRID</button>
+                </div>}
                 {page === "history" && (history.length ? history.map((h, i) =>
                   <button key={h.id} type="button" aria-label={`Load previous track ${h.title}`} onClick={() => { api.loadDeck(n, h.id).catch(fail); setPage("play"); }}
                     style={{ ...screenBtn, ...row, width: "100%", textAlign: "left", fontSize: 3 }}><small style={{ width: 5, color: "#9aa0a6" }}>{i + 1}</small>{h.title}</button>)
@@ -830,8 +893,12 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
         <rect x={246.4} y={35.2} width={8.6} height={0.7} rx={0.3} fill="#6a6a6a" style={{ pointerEvents: "none" }} />
         <SPush x={259} y={33.4} w={13} h={14.6} rx={1} label="" aria={tagged ? "Tag track / remove (tagged)" : "Tag track / remove"} lit={tagged} color="url(#nxs2-podkey)" fill="url(#nxs2-podkey)" ring="#0a0a0a" ringWidth={0.5}
           disabled={!has} onClick={toggleTag} title="TAG TRACK / REMOVE: add the loaded track to the “Tag list” crate, or remove it" />
-        <SKnob x={258.5} y={63.7} r={10.6} aria="Rotary selector (waveform zoom)" value={zoom} min={2} max={32} def={8} onChange={(x) => setZoom(Math.round(x))}
-          format={(x) => `zoom ${Math.round(x)} beats`} skirt="#0a0a0a" ring="#0a0a0a" tick="none" face="url(#nxs2-dark)" capFill="url(#nxs2-cone)" capScale={1.25} pointer="#9a9a9a" />
+        <g onPointerDown={holdStart} onPointerMove={holdMove} onPointerUp={holdEnd} onPointerCancel={holdEnd}
+          onKeyDownCapture={(e) => { if (gridMode && (e.key === "ArrowUp" || e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === "ArrowLeft")) { e.stopPropagation(); e.preventDefault(); gridTurn(e.key === "ArrowUp" || e.key === "ArrowRight" ? 1 : -1); } }}>
+          <SKnob x={258.5} y={63.7} r={10.6} aria={gridMode ? "Rotary selector (grid adjust, 1 ms per step; press 1 s: zoom)" : "Rotary selector (waveform zoom; press 1 s: grid adjust)"}
+            value={gridMode ? KNOB_MID : zoom} min={2} max={32} def={gridMode ? KNOB_MID : 8} onChange={knobChange}
+            format={(x) => (gridMode ? "grid adjust: 1 ms per step" : `zoom ${Math.round(x)} beats`)} skirt="#0a0a0a" ring="#0a0a0a" tick="none" face="url(#nxs2-dark)" capFill="url(#nxs2-cone)" capScale={1.25} pointer="#9a9a9a" />
+        </g>
         <circle cx={258.5} cy={63.7} r={11.2} fill="none" stroke="#f0f0f0" strokeWidth={1.6} style={{ pointerEvents: "none" }} />
         <SPush x={244.6} y={79.6} w={12.2} h={16.2} rx={1} label="" aria="Track filter / edit" fill="url(#nxs2-podkey)" ring="#0a0a0a" ringWidth={0.5}
           onClick={() => go?.("library")} title="TRACK FILTER / EDIT: filter tracks (BPM, key …) in the Library browser" />

@@ -268,9 +268,21 @@ const HOLD_MS = 600;
 const CD_FRAME = 1 / 75;                                         // Frame Search step (s)
 const PAGE = 12;                                                 // rows per page (Page Jump)
 
+/** AUTO CUE point (manual p.74, AUTO CUE LEVEL "sets the sound pressure level that Auto Cue recognizes as silence"): MEMORY = the saved
+ *  cue closest to the beginning of the track (null when there is none); a dB level = the first bin of the analysed 8-bit peak envelope above
+ *  that level (so everything below about −48 dB, the envelope's one-step floor, behaves alike), the cue sits one bin before it. */
+const autoCuePoint = (det: TrackDetail | null, level: "MEMORY" | number): number | null => {
+  if (level === "MEMORY") return (det?.cues ?? []).filter((c) => c.hotcue_slot == null && c.role === "memory").sort((a, b) => a.frame - b.frame)[0]?.frame ?? null;
+  const w = det?.waveform;
+  if (!w) return null;
+  const thr = Math.max(0.5, 255 * 10 ** (level / 20));
+  try { const b = atob(w.peak); for (let i = 0; i < b.length; i++) if (b.charCodeAt(i) > thr) return Math.max(0, i - 1) * w.frames_per_bin; } catch { /* undecodable envelope */ }
+  return null;
+};
+
 type Settings = {
   timeMode: "REMAIN" | "TIME"; autoCue: boolean; hotCueAutoLoad: boolean; quantizeBeat: number; vinylAdjust: "TOUCH&RELEASE" | "TOUCH" | "RELEASE";
-  beatJump: number; hotCueColor: boolean; playMode: "CONTINUE" | "SINGLE"; autoCueLevel: "MEMORY"; lcd: number; jogLcd: number; wavePos: "CENTER" | "LEFT";
+  beatJump: number; hotCueColor: boolean; playMode: "CONTINUE" | "SINGLE"; autoCueLevel: "MEMORY" | number; lcd: number; jogLcd: number; wavePos: "CENTER" | "LEFT";
   loadLock: boolean; slipFlashing: boolean; jogRingBright: number; jogRing: boolean; phaseMeter: boolean;
 };
 const DEFAULTS: Settings = { timeMode: "REMAIN", autoCue: true, hotCueAutoLoad: true, quantizeBeat: 1, vinylAdjust: "TOUCH", beatJump: 16, hotCueColor: false,
@@ -285,7 +297,7 @@ const UTILITY_ITEMS: Item[] = [
   { key: "beatJump", name: "BEAT JUMP BEAT VALUE", values: BJ_VALUES, fmt: beatTxt },
   { key: "hotCueAutoLoad", name: "HOT CUE AUTO LOAD", values: [true, false], fmt: onOff },
   { key: "hotCueColor", name: "HOT CUE COLOR", values: [false, true], fmt: onOff },
-  { key: "autoCueLevel", name: "AUTO CUE LEVEL", values: ["MEMORY"] },
+  { key: "autoCueLevel", name: "AUTO CUE LEVEL", values: [-78, -72, -66, -60, -54, -48, -42, -36, "MEMORY"], fmt: (v) => (v === "MEMORY" ? "MEMORY" : `${v}dB`) },
   { key: "vinylAdjust", name: "VINYL SPEED ADJUST", values: ["TOUCH&RELEASE", "TOUCH", "RELEASE"] },
   { key: "playMode", name: "PLAY MODE", values: ["CONTINUE", "SINGLE"] },
   { cat: "DISPLAY (LCD)", key: "lcd", name: "LCD BRIGHTNESS", values: [1, 2, 3, 4, 5] },
@@ -342,7 +354,11 @@ type Page = "wave" | "source" | "browse" | "tag" | "playlist" | "crate" | "searc
 type Popup = null | "beatloop" | "keyshift" | "beatjump";
 const LISTS: Page[] = ["browse", "tag", "crate", "search"];
 
-// ACTIVE LOOP (rekordbox): a memory / hot loop flagged "active" engages by itself when playback reaches it. The flag
+// ACTIVE LOOP (rekordbox): a memory / hot loop flagged "active" engages by itself when playback reaches it. DISPLAY: the
+// CDJ-3000 manual (p.56, "Using Active Loop") describes only the function: "Load a track that has an Active Loop set. After
+// the playback point passes the set point, loop playback automatically starts." It does not describe how an active loop is
+// marked on the waveform / overview, so no marker is drawn here (nothing invented); the loop shows as a normal loop once it plays.
+// The flag
 // is set on the library side (this player only reads it): `cues[i].active` in the track detail (written with api.setCueActive).
 // Older builds kept the flags in localStorage (`activeloops.<asset>`): migrated once when the track detail loads (ids that
 // are still saved loops get the library flag, then the key is removed). A change is announced with the window event
@@ -479,11 +495,11 @@ export function Cdj3000Unit({ n, d, tr, color, decks }: PlayerProps) {
     const i = d?.asset_id ? ctxList.current.indexOf(d.asset_id) : -1;
     setTrackNo(i >= 0 ? i + 1 : d?.asset_id ? 1 : 0);
   }, [d?.asset_id]);
-  useEffect(() => {  // Auto Cue (AUTO CUE LEVEL = MEMORY): the saved cue closest to the beginning becomes the cue point
+  useEffect(() => {  // Auto Cue: AUTO CUE LEVEL = MEMORY → the saved cue closest to the beginning; a dB level → the first sound above it
     if (!detail || !d?.asset_id || autoCued.current === d.asset_id || !cfg.autoCue) return;
     autoCued.current = d.asset_id;
-    const first = (detail.cues ?? []).filter((c) => c.hotcue_slot == null && c.role === "memory").sort((a, b) => a.frame - b.frame)[0];
-    if (first && !playing) { tr(n, { action: "set_cue", frame: first.frame }); tr(n, { action: "seek", frame: first.frame }); }
+    const first = autoCuePoint(detail, cfg.autoCueLevel);
+    if (first != null && !playing) { tr(n, { action: "set_cue", frame: first }); tr(n, { action: "seek", frame: first }); }
   }, [detail]);
   useEffect(() => { if (master?.asset_id) api.trackDetail(master.asset_id).then((x) => setMasterKey(x?.summary?.camelot ?? null)).catch(() => setMasterKey(null)); else setMasterKey(null); }, [master?.asset_id]);
   // VINYL SPEED ADJ. TOUCH/BRAKE: stop (TOUCH) and/or start (RELEASE) time in Vinyl mode; clockwise = faster (shorter time).
@@ -936,7 +952,7 @@ export function Cdj3000Unit({ n, d, tr, color, decks }: PlayerProps) {
           <div style={{ lineHeight: 1, textAlign: "center", width: 9 }}><small style={{ fontSize: 1.9, color: "#bfc3c6" }}>TRACK</small><b style={{ display: "block", fontSize: 5.4, fontWeight: 300 }}>{has ? trackNo || 1 : "—"}</b></div>
           <div style={{ display: "flex", flexDirection: "column", gap: 0.6, fontSize: 1.8, lineHeight: 1 }}>
             <span style={{ border: `0.3px solid ${cfg.hotCueAutoLoad ? "#ff3b30" : "#333"}`, color: cfg.hotCueAutoLoad ? "#ff3b30" : "#333", padding: "0.3px 0.5px" }}>A. HOT CUE</span>
-            <span style={{ border: `0.3px solid ${cfg.autoCue ? "#f4f6f8" : "#333"}`, color: cfg.autoCue ? "#f4f6f8" : "#333", padding: "0.3px 0.5px" }}>AUTO CUE</span>
+            <span title="AUTO CUE: white when AUTO CUE LEVEL is MEMORY (manual p.74); the colour for the dB levels is not stated (red here)" style={{ border: `0.3px solid ${cfg.autoCue ? (cfg.autoCueLevel === "MEMORY" ? "#f4f6f8" : "#ff3b30") : "#333"}`, color: cfg.autoCue ? (cfg.autoCueLevel === "MEMORY" ? "#f4f6f8" : "#ff3b30") : "#333", padding: "0.3px 0.5px" }}>AUTO CUE</span>
           </div>
           <button type="button" onClick={() => setOpt("timeMode", tm ? "TIME" : "REMAIN")} aria-label="Time display" style={{ background: "none", border: 0, padding: 0, minHeight: 0, color: "#f4f6f8", fontFamily: "inherit", cursor: "pointer", textAlign: "left", lineHeight: 1 }}>
             <small style={{ display: "block", fontSize: 1.9, color: "#9aa0a6", letterSpacing: "0.06em", height: 2 }}>{tm ? "REMAIN" : ""}</small>
@@ -965,7 +981,7 @@ export function Cdj3000Unit({ n, d, tr, color, decks }: PlayerProps) {
             </div>
             <Waveform label={`Deck ${n + 1} overview`} placeholder={has ? undefined : "No track"} wf={detail?.waveform ?? null} height={14} resolution={4}
               frames={detail?.frames ?? undefined} position={pos} cues={detail?.cues}
-              onSeek={(f) => { if (!playing || (vinyl && jogTouched.current)) send({ action: "seek", frame: f }); else notify(NA("Touch Cue needs a Touch Cue compatible DJ mixer on PRO DJ LINK; pause (or press the jog top in Vinyl mode) to move the playback point"), "err"); }} />
+              onSeek={(f) => { if (!playing || (vinyl && jogTouched.current)) send({ action: "seek", frame: f }); else notify(NA("Touch Cue (monitoring a touched point in the headphones while the deck keeps playing; manual p.48) needs a host command that plays a library track on the cue bus: audition() plays only rendered transition previews. Pause (or press the jog top in Vinyl mode) to move the playback point"), "err"); }} />
           </div>
           <div style={{ lineHeight: 1, textAlign: "center", minWidth: 13 }}>
             <b style={{ display: "block", fontSize: 2.6, color: d?.keylock ? "#ff3b30" : "#3a1010", border: `0.3px solid ${d?.keylock ? "#ff3b30" : "#3a1010"}`, marginBottom: 1 }}>MT</b>

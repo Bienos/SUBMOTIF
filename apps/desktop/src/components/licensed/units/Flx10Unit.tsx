@@ -4,6 +4,9 @@
 // operating instructions' "Top panel" drawing (identical layout, +469 mm). Depth 392 mm (panel; the spec's 400.3 mm
 // includes the rear jacks). Colours sampled from the render. No manufacturer logos are drawn. Every control follows the
 // operating instructions (rekordbox mode); controls SUBMOTIF cannot honour stay drawn but disabled with the reason.
+// Beat FX (ADR-068): MOBIUS (SAW / TRI) takes negative beats (−64 … −1/16 = falling sweep) as signed `beat_fx_time`; RELEASE FX
+// (SHIFT + ON/OFF) is one brake (ONE-SHOT BRAKE) because VINYL BRAKE is cyclic now. The DDJ-FLX10 manual could not be fetched
+// while writing this, so the signed MOBIUS list follows the ENIGMA JET convention: implemented, not verified against the manual.
 import { memo, ReactNode, useEffect, useRef, useState } from "react";
 import { api, Crate, CueInfo, DeckView, errText, fmtTime, TrackDetail, TrackSummary, TransportCmd } from "../../../api";
 import { useApp } from "../../../ctx";
@@ -246,7 +249,7 @@ function mixerArt(): string {
 
 // Beat FX select positions (printed around the selector) mapped to the engine's beat FX types. Positions the engine
 // cannot reproduce are reachable (as on the unit) but the effect stays off with the reason on the display.
-type FxDef = { name: string; label: string; t: number | null; bands?: number; size?: boolean; long?: boolean; jet?: boolean; why?: string };
+type FxDef = { name: string; label: string; t: number | null; bands?: number; size?: boolean; long?: boolean; jet?: boolean; mobius?: boolean; why?: string };
 const FX: FxDef[] = [
   { name: "LOW CUT ECHO", label: "LOW CUT ECHO", t: 1, bands: 6 }, { name: "ECHO", label: "ECHO", t: 1 }, { name: "MT DELAY", label: "MT DELAY", t: 0 },
   { name: "SPIRAL", label: "SPIRAL", t: 3 }, { name: "REVERB", label: "REVERB", t: 4, size: true }, { name: "TRANS", label: "TRANS", t: 10 },
@@ -254,17 +257,20 @@ const FX: FxDef[] = [
   { name: "FLANGER", label: "FLANGER", t: 6, long: true }, { name: "PHASER", label: "PHASER", t: 7, long: true },
   { name: "STRETCH", label: "STRETCH", t: 28 },
   { name: "SLIP ROLL", label: "SLIP ROLL", t: 11 }, { name: "ROLL", label: "ROLL", t: 11 },
-  { name: "MOBIUS (SAW)", label: "MOBIUS ⩘", t: 16, long: true }, { name: "MOBIUS (TRI)", label: "MOBIUS △", t: 16, long: true },
+  { name: "MOBIUS (SAW)", label: "MOBIUS ⩘", t: 16, mobius: true }, { name: "MOBIUS (TRI)", label: "MOBIUS △", t: 16, mobius: true },
 ];
 const FX_ANG = FX.map((_, i) => -150 + (i * 300) / 13);
 const BEATS = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16];
 const BEATS_LONG = [...BEATS, 32, 64];
-// ENIGMA JET: +1/16 … +64 beats = rising pitch, −64 … −1/16 = falling pitch (engine: time = |beats|, shape ≥ 0.5 = falling)
+// ENIGMA JET: +1/16 … +64 beats = rising pitch, −64 … −1/16 = falling pitch (engine: time = |beats|, shape ≥ 0.5 = falling).
+// MOBIUS: the same signed list; the engine takes the sign itself (`beat_fx_time` < 0 = the sweep runs downwards, min −64). The DDJ-FLX10
+// manual could not be read while writing this: the signed list follows the ENIGMA JET convention already in this unit and the engine's
+// MOBIUS note ("the DDJ-FLX10 beat list shows negative values") — implemented, not verified against the manual.
 const BEATS_JET = [...BEATS_LONG.map((b) => -b).reverse(), ...BEATS_LONG];
 const SIZES = [0.01, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
 const beatTxt = (b: number): string => (b < 0 ? `−${beatTxt(-b)}` : b >= 1 ? String(b) : b === 0.75 ? "3/4" : `1/${Math.round(1 / b)}`);
-const fxList = (f: FxDef) => (f.size ? SIZES : f.jet ? BEATS_JET : f.long ? BEATS_LONG : BEATS);
-const defBeat = (f: FxDef) => (f.jet ? BEATS_JET.indexOf(1) : 5);
+const fxList = (f: FxDef) => (f.size ? SIZES : f.jet || f.mobius ? BEATS_JET : f.long ? BEATS_LONG : BEATS);
+const defBeat = (f: FxDef) => (f.jet || f.mobius ? BEATS_JET.indexOf(1) : 5);
 // BEAT FX CH select: SP MIC 3 1 2 4 MST (target bits; SP/MIC are not channels SUBMOTIF has)
 const CHSEL = [{ l: "SP", bit: 0, a: -114 }, { l: "MIC", bit: 0, a: -87 }, { l: "3", bit: 4, a: -45 }, { l: "1", bit: 1, a: -17 }, { l: "2", bit: 2, a: 20 }, { l: "4", bit: 8, a: 51 }, { l: "MST", bit: 64, a: 88 }];
 // SOUND COLOR FX keys → engine colour FX type
@@ -603,8 +609,8 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
   const pushFx = (i: number, bi: number) => {
     const f = FX[i], list = fxList(f), b = list[Math.min(list.length - 1, bi)];
     if (f.t == null) { set("beat_fx_on", 0, 0); return; }
-    set("beat_fx_type", 0, f.t); set("beat_fx_bands", 0, f.bands ?? 7); set("beat_fx_time", 0, Math.abs(b));
-    // MOBIUS (SAW) / (TRI) waveform; ENIGMA JET rising (+ beats) / falling (− beats)
+    set("beat_fx_type", 0, f.t); set("beat_fx_bands", 0, f.bands ?? 7); set("beat_fx_time", 0, f.mobius ? b : Math.abs(b));
+    // MOBIUS (SAW) / (TRI) waveform (negative beats go to the engine signed: falling sweep); ENIGMA JET rising (+ beats) / falling (− beats) via shape
     set("beat_fx_shape", 0, f.t === 16 ? (f.name.includes("TRI") ? 0.5 : 0) : f.jet ? (b < 0 ? 1 : 0) : -1);
   };
 
@@ -1273,7 +1279,7 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
   const fxOnOff = (e?: React.MouseEvent) => {
     if (anyShift || e?.shiftKey) {
       if (release) { for (const [k, x] of Object.entries(release)) set(k, 0, x); setRelease(null); }
-      else { setRelease({ beat_fx_on: v("beat_fx_on", 0, 0), beat_fx_type: v("beat_fx_type", 0, 1), beat_fx_time: v("beat_fx_time", 0, 1), beat_fx_bands: v("beat_fx_bands", 0, 7) }); set("beat_fx_type", 0, 14); set("beat_fx_time", 0, 1); set("beat_fx_bands", 0, 7); set("beat_fx_on", 0, 1); }
+      else { setRelease({ beat_fx_on: v("beat_fx_on", 0, 0), beat_fx_type: v("beat_fx_type", 0, 1), beat_fx_time: v("beat_fx_time", 0, 1), beat_fx_bands: v("beat_fx_bands", 0, 7) }); set("beat_fx_type", 0, 35); set("beat_fx_time", 0, 1); set("beat_fx_bands", 0, 7); set("beat_fx_on", 0, 1); }   // RELEASE FX = one brake (ONE-SHOT BRAKE 35: VINYL BRAKE 14 is cyclic now)
       setShift([false, false]);
       return;
     }
@@ -1376,7 +1382,7 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
         <SKnob x={452} y={331.6} r={6} aria="Beat FX level/depth" value={v("beat_fx_depth", 0, 0.5)} min={0} max={1} def={0.5} onChange={(x) => set("beat_fx_depth", 0, x)} format={(x) => (fxDef.t === 28 ? `stretch ×${(1 + 3 * x).toFixed(1)}` : `${Math.round(x * 100)}%`)} {...knob} />
         <SPush cx={452} cy={367.6} r={8.6} label="" fill={fxOn ? "url(#flx-fxon)" : "url(#flx-fxoff)"} ring="#1a1a1a" ringWidth={1} color="url(#flx-fxon)"
           aria={`Beat FX on/off (SHIFT: release FX ${release ? "on" : "off"})`} lit={fxOn} blink={fxOn} onClick={(e) => fxOnOff(e)}
-          title={fxDef.t == null ? `${fxDef.name}: ${NA(fxDef.why ?? "")}` : "BEAT FX ON/OFF (flashes while on); SHIFT: Release FX (VINYL BRAKE) on/off"} />
+          title={fxDef.t == null ? `${fxDef.name}: ${NA(fxDef.why ?? "")}` : "BEAT FX ON/OFF (flashes while on); SHIFT: Release FX (one 1-beat brake, ONE-SHOT BRAKE) on/off"} />
       </Unit>
     </div>
   );
