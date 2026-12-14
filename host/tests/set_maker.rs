@@ -113,16 +113,14 @@ fn set_maker_end_to_end() {
     let (_, mut s1) = project::head(&d, &pid).unwrap();
     project::add_lock(&mut s1, vec!["p0".into(), "p1".into()]).unwrap();
     let rev2 = project::commit(&d, &pid, Some(&rev1), &s1, "user", "lock opening").unwrap();
-    let prefix = project::locked_prefix(&s1);
-    assert_eq!(prefix.len(), 2);
-    let mut b2 = brief.clone();
-    b2.seed = 7;
-    let r2 = planner::plan_with_prefix(&models, &b2, &prefix, &[]).unwrap();
+    let mut g = project::regeneration_inputs(&s1, 7).unwrap();
+    assert_eq!(g.islands.len(), 1);
+    assert!(g.islands[0].at_start && g.islands[0].steps.len() == 2);
+    let r2 = planner::plan_with_locks(&models, &g.brief, &g.islands).unwrap();
     assert_eq!(r2.status, "estimated");
     let mut regen = None;
     for cand in &r2.candidates {
-        let mut s2 = project::snapshot_from_candidate(&s1, cand, &models, &b2);
-        s2.locks = s1.locks.clone();
+        let s2 = project::snapshot_from_candidate(&s1, cand, &models, &g.brief);
         match project::commit(&d, &pid, Some(&rev2), &s2, "planner", "regenerate after lock") { Ok(r) => { regen = Some(r); break; } Err(e) => eprintln!("regen rejected: {} {:?}", e.message, cand.steps.iter().map(|s| (s.title.as_str(), s.entry_bar, s.junction)).collect::<Vec<_>>()) }
     }
     let rev3 = regen.expect("a regenerated tail preserving locked hashes");
@@ -133,6 +131,27 @@ fn set_maker_end_to_end() {
     // undo moves the head back (history retained)
     assert_eq!(project::undo(&d, &pid, &rev3).unwrap(), rev2);
     assert_eq!(project::revisions(&d, &pid).unwrap().len(), 4);
+    // a lock in the middle (not the opening): regenerate around it and commit through the lock check
+    let (rev_m, mut sm) = project::head(&d, &pid).unwrap();
+    assert!(sm.placements.len() >= 3);
+    let mid = sm.placements.len() / 2;
+    let mid_id = sm.placements[mid].id.clone();
+    let (mid_asset, mid_entry) = (sm.placements[mid].asset_id.clone(), sm.placements[mid].entry_bar);
+    sm.locks.clear();
+    project::add_lock(&mut sm, vec![mid_id]).unwrap();
+    let rev_m2 = project::commit(&d, &pid, Some(&rev_m), &sm, "user", "unlock").unwrap();
+    g = project::regeneration_inputs(&sm, 5).unwrap();
+    assert!(!g.islands[0].at_start, "middle lock is not an opening run");
+    let rm = planner::plan_with_locks(&models, &g.brief, &g.islands).unwrap();
+    eprintln!("middle-lock regenerate: {} candidates {:?}", rm.candidates.len(), rm.diagnostics);
+    let c = rm.candidates.first().expect("a set around the middle lock");
+    let sm2 = project::snapshot_from_candidate(&sm, c, &models, &g.brief);
+    let kept = sm2.placements.iter().find(|p| p.id == sm2.locks[0].placement_ids[0]).unwrap();
+    assert_eq!((&kept.asset_id, kept.entry_bar), (&mid_asset, mid_entry));
+    assert!(c.issues.is_empty(), "{:?}", c.issues);
+    project::commit(&d, &pid, Some(&rev_m2), &sm2, "planner", "regenerate around middle lock").unwrap();
+    project::undo(&d, &pid, &project::head(&d, &pid).unwrap().0).unwrap();
+    project::undo(&d, &pid, &rev_m2).unwrap();
     let sheet = project::cue_sheet(&s1);
     assert!(sheet.contains("Alpha"));
     let m3u = project::m3u(&d, &s1).unwrap();

@@ -184,7 +184,7 @@ function Project({ id }: { id: string }) {
           <Timeline label="Proposed set timeline" schedule={candidate.schedule} titles={candTitle} />
           {candidate.development && <DevelopmentChart dev={candidate.development} titles={candidate.steps.map((s) => s.title)} />}
           <ol style={{ margin: "8px 0", paddingLeft: 20 }}>
-            {candidate.steps.map((s, i) => <li key={i}>{fmtTime(s.start_s)} <b>{s.title}</b> {s.junction ? <span className="text2">— {RECIPE_NAMES[s.junction.recipe]} {s.junction.overlap_bars} bars, est. {s.estimate?.score.toFixed(2)}</span> : <span className="text2">— opens</span>}{s.estimate && s.estimate.notes.length > 0 && <div className="muted why" style={{ fontSize: 12 }}>{s.estimate.notes.join(" · ")}</div>} <span className="muted num">({((s.rate - 1) * 100).toFixed(1)}%)</span></li>)}
+            {candidate.steps.map((s, i) => <li key={i}>{fmtTime(s.start_s)} {s.locked_id && <span aria-label="locked" title="Locked: kept from the accepted set">🔒 </span>}<b>{s.title}</b> {s.junction ? <span className="text2">— {RECIPE_NAMES[s.junction.recipe]} {s.junction.overlap_bars} bars, est. {s.estimate?.score.toFixed(2)}</span> : <span className="text2">— opens</span>}{s.estimate && s.estimate.notes.length > 0 && <div className="muted why" style={{ fontSize: 12 }}>{s.estimate.notes.join(" · ")}</div>} <span className="muted num">({((s.rate - 1) * 100).toFixed(1)}%)</span></li>)}
           </ol>
           {candidate.layers.length > 0 && <div className="text2" style={{ margin: "4px 0 8px" }}><b>Layers</b> (extra decks, low end removed):
             <ul style={{ margin: "4px 0", paddingLeft: 20 }}>{candidate.layers.map((l) => <li key={l.segment_id}>{fmtTime(l.out_start / candidate.schedule.rate_hz)} <b>{l.title}</b> on deck {l.deck + 1}{l.kind === "bridge" ? ` — bridge into ${candidate.steps.find((s) => s.asset_id === l.bridge_to)?.title ?? "the next track"}` : ""}, {l.bars} bars at {l.gain_db.toFixed(0)} dB — {l.reasons.join("; ")}</li>)}</ul></div>}
@@ -212,7 +212,7 @@ function Project({ id }: { id: string }) {
             <button className="btn" disabled={lockSel.size === 0} onClick={() => api.lockPlacements(id, pv.revision_id, [...lockSel]).then(() => { setLockSel(new Set()); load(); notify("Locked: future regeneration keeps these exactly"); }).catch((e) => notify(errText(e), "err"))}>Lock selected</button>
             <button className="btn" disabled={locked.size === 0} onClick={() => { if (confirm("Remove all locks? Locked tracks may then be changed by regeneration.")) api.unlockAll(id, pv.revision_id).then(load).catch((e) => notify(errText(e), "err")); }}>Unlock all</button>
             <button className="btn primary" disabled={locked.size === 0 || !!busy} onClick={() => generate(true)}>Regenerate after locks</button>
-            <span className="muted">Lock the opening tracks you like, then regenerate: only the unlocked rest is replaced.</span>
+            <span className="muted">Lock any tracks you like (opening, middle or closing), then regenerate: locked tracks keep their passage and the transitions between locked neighbours; everything else is replaced, so a locked track may move earlier or later.</span>
           </div>
         </div>
         <aside>

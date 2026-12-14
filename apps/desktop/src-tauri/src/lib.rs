@@ -262,9 +262,9 @@ async fn regenerate_after_locks(app: State<'_, App>, project_id: String, base_re
     let db = app.db.clone();
     let (rev, snap) = project::head(&db.lock().unwrap(), &project_id)?;
     if rev != base_rev { return Err(HostError::conflict("project changed; reload")); }
-    let project::Regeneration { brief, prefix, keep_layers } = project::regeneration_inputs(&snap, seed)?;
+    let project::Regeneration { brief, islands } = project::regeneration_inputs(&snap, seed)?;
     let b2 = brief.clone();
-    let result = blocking(move || planner::plan_with_prefix(&models(&db)?, &b2, &prefix, &keep_layers)).await?;
+    let result = blocking(move || planner::plan_with_locks(&models(&db)?, &b2, &islands)).await?;
     Ok(store_plan(&app, project_id, base_rev, brief, result, None))
 }
 

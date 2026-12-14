@@ -44,8 +44,6 @@ fn solo_kind() -> String { "solo".into() }
 #[derive(Debug, Clone, Copy)]
 pub struct LayerOptions {
     pub max_decks: u16, pub max_layers: usize, pub max_rate_change: f64, pub master_bpm: f64,
-    /// output frame before which no new layer may start (end of a locked span; 0 = anywhere)
-    pub not_before: i64,
 }
 
 const LAYER_GAIN_DB: f64 = -6.0;
@@ -101,7 +99,8 @@ fn assess(base: &TrackModel, bb: (i64, i64), lay: &TrackModel, lb: (i64, i64), r
 /// Adds layers on decks 3..max_decks over solo spans of `sched` (built by the planner). `used` are ids
 /// never used as layers: the main-sequence tracks and anything the brief excludes. Returns the layers added.
 /// `fixed`: layers kept verbatim (inside a locked span), placed first on their own decks.
-pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], fixed: &[Layer], o: LayerOptions) -> Vec<Layer> {
+/// `protected`: output spans of locked runs; no new layer may overlap them.
+pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], fixed: &[Layer], protected: &[(i64, i64)], o: LayerOptions) -> Vec<Layer> {
     if o.max_decks <= 2 { return vec![]; }
     let fs = sched.rate_hz as f64;
     let main: Vec<DeckSegment> = sched.segments.iter().filter(|s| s.deck < 2).cloned().collect();
@@ -109,12 +108,12 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
     let mut out: Vec<Layer> = Vec::new();
     let mut taken: Vec<String> = used.to_vec();
     let mut busy: [Vec<(i64, i64)>; 4] = Default::default();
-    for l in fixed { place(models, sched, &mut out, &mut busy, &mut taken, l.clone(), o, fs, true); }
+    for l in fixed { place(models, sched, &mut out, &mut busy, &mut taken, l.clone(), o, fs, protected, true); }
     // bridges first: continuity matters most where the foundation changes hands
     for b in bridges(models, &main, &taken, o, fs) {
         if out.len() >= o.max_layers { break; }
         if taken.contains(&b.asset_id) { continue; }
-        place(models, sched, &mut out, &mut busy, &mut taken, b, o, fs, false);
+        place(models, sched, &mut out, &mut busy, &mut taken, b, o, fs, protected, false);
     }
     for (gi, g) in main.iter().enumerate() {
         if out.len() >= o.max_layers { break; }
@@ -159,7 +158,7 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
             }
         }
         let Some((_, l)) = best else { continue };
-        place(models, sched, &mut out, &mut busy, &mut taken, l, o, fs, false);
+        place(models, sched, &mut out, &mut busy, &mut taken, l, o, fs, protected, false);
     }
     // a solo layer added after a bridge may have been appended out of time order
     out.sort_by_key(|l| l.out_start);
@@ -168,10 +167,10 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
 }
 
 /// Puts a chosen layer on the first free extra deck (if any) and writes its segment and automation.
-/// `keep`: a layer carried over from a locked span keeps its deck and is exempt from `not_before`.
+/// `keep`: a layer carried over from a locked span keeps its deck and may lie inside `protected`.
 #[allow(clippy::too_many_arguments)]
-fn place(models: &[TrackModel], sched: &mut Schedule, out: &mut Vec<Layer>, busy: &mut [Vec<(i64, i64)>; 4], taken: &mut Vec<String>, mut l: Layer, o: LayerOptions, fs: f64, keep: bool) {
-    if !keep && l.out_start < o.not_before { return; }
+fn place(models: &[TrackModel], sched: &mut Schedule, out: &mut Vec<Layer>, busy: &mut [Vec<(i64, i64)>; 4], taken: &mut Vec<String>, mut l: Layer, o: LayerOptions, fs: f64, protected: &[(i64, i64)], keep: bool) {
+    if !keep && protected.iter().any(|&(a, b)| l.out_start < b && l.out_end > a) { return; }
     let free = |d: u16| busy[d as usize].iter().all(|&(a, b)| l.out_end <= a || l.out_start >= b);
     let deck = if keep { Some(l.deck).filter(|&d| (2..o.max_decks.min(4)).contains(&d) && free(d)) } else { (2..o.max_decks.min(4)).find(|&d| free(d)) };
     let Some(deck) = deck else { return };

@@ -69,3 +69,19 @@ Verified here: `cargo test -q --lib` 26/26 (new `project::tests` ×2, both faili
 `--test multideck --test set_maker --test security --test live --test library_analysis` all pass; the new
 multideck locked-layer assertion fails when kept layers are withheld (negative check); desktop crate
 `cargo check` clean. Not run: app UI smoke (Xvfb + tauri-driver), 2 h soak — the UI was not changed.
+
+### 14 Dec 2026 — Set Maker: locks anywhere in the set (ADR-065)
+"Regenerate after locks" now works with locks at the start, middle or end. Consecutive locked tracks form a
+run (`planner::Island`) replayed exactly (tracks, passages, tempo, transitions between locked neighbours);
+everything between runs is regenerated, and runs may move in time (penalised by distance from their
+accepted position). The lock check is position-independent and compares base vs new content, so locks
+follow renumbered placements; old projects need no migration. Layers inside a locked span move with it.
+API: `planner::plan_with_locks(models, brief, &islands)` replaces `plan_with_prefix`;
+`project::regeneration_inputs` returns `{ brief, islands }`. Set screen marks locked steps in proposals.
+
+Verified here: `cargo test -q --lib` 28/28 (new: middle run kept while the rest changes; run moves,
+is renumbered and its inner automation is shifted not recomputed; lock check refuses changed or re-pointed
+locks; all-locked/none-locked refused); `--test multideck --test set_maker --test security --test live
+--test library_analysis` pass (E2E commits a middle-lock regeneration through the real CAS path);
+desktop `cargo check` and `tsc --noEmit` clean. Not run: app UI smoke, 2 h soak; planner latency with
+many locked runs on long real libraries.

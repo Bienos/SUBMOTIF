@@ -95,8 +95,9 @@ fn three_deck_plan_layers_complementary_percussion() {
         project::add_lock(&mut s, (0..n).map(|i| format!("p{i}")).collect()).unwrap();
         let rev_lock = project::commit(&d, &pid, Some(&rev3), &s, "user", "lock").unwrap();
         let g = project::regeneration_inputs(&s, 99).unwrap();
-        assert!(g.keep_layers.contains(l0), "layer inside the locked span is carried over");
-        let r = planner::plan_with_prefix(&models, &g.brief, &g.prefix, &g.keep_layers).unwrap();
+        let keep: Vec<_> = g.islands.iter().flat_map(|i| i.layers.iter().cloned()).collect();
+        assert!(keep.contains(l0), "layer inside the locked span is carried over");
+        let r = planner::plan_with_locks(&models, &g.brief, &g.islands).unwrap();
         assert!(!r.candidates.is_empty(), "{:?}", r.diagnostics);
         let seg = |sc: &submotif_host::schedule::Schedule, l: &submotif_host::layering::Layer| {
             let x = sc.segments.iter().find(|x| x.deck >= 2 && x.asset_id == l.asset_id && x.out_start == l.out_start).cloned().unwrap();
@@ -105,13 +106,13 @@ fn three_deck_plan_layers_complementary_percussion() {
         let mut committed = false;
         for c in &r.candidates {
             let span_end = c.schedule.segments.iter().find(|x| x.id == format!("p{n}")).unwrap().out_start;
-            for k in g.keep_layers.iter().filter(|l| l.out_end <= span_end) {
+            for k in keep.iter().filter(|l| l.out_end <= span_end) {
                 let got = c.layers.iter().find(|x| x.asset_id == k.asset_id && x.out_start == k.out_start).expect("kept layer present");
                 assert_eq!((got.deck, got.source_bar, got.bars, got.out_end), (k.deck, k.source_bar, k.bars, k.out_end));
                 assert_eq!(seg(&c.schedule, got), seg(&s3.schedule, k), "kept layer plays identically");
                 assert!(!c.steps.iter().any(|st| st.asset_id == k.asset_id), "a kept layer's track is not reused as a main track");
             }
-            for l in c.layers.iter().filter(|l| !g.keep_layers.iter().any(|k| k.asset_id == l.asset_id && k.out_start == l.out_start)) {
+            for l in c.layers.iter().filter(|l| !keep.iter().any(|k| k.asset_id == l.asset_id && k.out_start == l.out_start)) {
                 assert!(l.out_start >= span_end, "new layer {} starts inside the locked span", l.title);
             }
             let s2 = project::snapshot_from_candidate(&s, c, &models, &g.brief);
