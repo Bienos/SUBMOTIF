@@ -26,7 +26,7 @@ no Windows host (Wine broken here).
   ACTIVE LOOP markers only where a manual describes one, NA entries reviewed). Details: DECISIONS/ADR-068.md.
 
 ### Works (verified here)
-- `engine_tests` 43/43; `cd host && cargo test -q --release` (see the command output recorded in ADR-068's Verification table); `tsc` 0 errors.
+- `engine_tests` 43/43; `cd host && cargo test -q --release` all ok, 0 failed (lib 24; library_analysis 1, live 1, multideck 2, security 4, set_maker 1, stems 1; `musicbrainz_live` and `soak` are ignored/opt-in); `tsc` 0 errors.
 - Real app (licensed build, Xvfb + tauri-driver): `smoke.py` 46/46; `licensed_controls.py` 344/349 (5 n/a), 0 failed; `licensed_newfeatures.py` 10/10;
   `licensed_newfeatures_adr068.py` 218/218 (after fixing 3 real defects found by the first run, 205/218); full sweep 2972 controls, 553 re-tested,
   0 without effect (VALIDATION/RESULTS/skins/realapp_sweep.md).
@@ -72,7 +72,7 @@ Phases 00–09 done earlier (qualified local Linux beta, ADR-044…050). Phase 1
 ## How to verify (commands used this session)
 ```bash
 cmake -S engine -B engine/build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build engine/build
-engine/build/engine_tests                                  # 29/29
+engine/build/engine_tests                                  # 43/43
 python3 -I engine/tests/analyzer_fixtures.py engine/build  # 5/5
 cd host && cargo test -q --lib                             # 24
 cargo test -q --test multideck --test set_maker --test security --test live --test library_analysis
