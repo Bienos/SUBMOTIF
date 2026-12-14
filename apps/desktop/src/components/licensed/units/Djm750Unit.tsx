@@ -468,7 +468,11 @@ const CHS: [string, number | null, string][] = [["CROSS FADER B", 32, "B"], ["CR
 const blinkA = (dur: string) => <animate attributeName="opacity" values="1;1;0.15;0.15" keyTimes="0;0.5;0.5;1" dur={dur} repeatCount="indefinite" />;
 /** UTILITY items that have an app equivalent (the rest of the unit's settings menu is device configuration). */
 type UItem = { name: string; opts: string[] };
-const UTIL: UItem[] = [{ name: "BOOTH OUT MONO/ST", opts: ["MONO", "STEREO"] }, { name: "OLED BRIGHTNESS", opts: ["1", "2", "3"] }];
+const UTIL: UItem[] = [{ name: "BOOTH OUT MONO/ST", opts: ["MONO", "STEREO"] }, { name: "OLED BRIGHTNESS", opts: ["1", "2", "3"] },
+  { name: "PEAK LIMITER", opts: ["OFF", "ON"] }, { name: "MASTER ATT.", opts: ["0 dB", "−3 dB", "−6 dB"] },
+  { name: "BOOTH ATT.", opts: ["0 dB", "−3 dB", "−6 dB"] }, { name: "MASTER MONO/ST", opts: ["MONO", "STEREO"] }];
+const ATT_DB = [0, -3, -6];
+const attIdx = (db: number) => ATT_DB.reduce((bi, x, k) => (Math.abs(x - db) < Math.abs(ATT_DB[bi] - db) ? k : bi), 0);
 
 export function Djm750Unit({ n, v, set, t, profile }: MixerProps) {
   const split = v("output_mode", 0, 0) === 3;
@@ -549,8 +553,10 @@ export function Djm750Unit({ n, v, set, t, profile }: MixerProps) {
   const [bright, setBright] = useState(3);
   const holdT = useRef<number | null>(null);
   useEffect(() => () => { if (holdT.current) window.clearTimeout(holdT.current); }, []);
-  const uGet = (i: number) => (i === 0 ? (v("booth_mono", 0, 0) > 0.5 ? 0 : 1) : bright - 1);
-  const uSet = (i: number, k: number) => (i === 0 ? set("booth_mono", 0, k === 0 ? 1 : 0) : setBright(k + 1));
+  const uGet = (i: number) => (i === 0 ? (v("booth_mono", 0, 0) > 0.5 ? 0 : 1) : i === 1 ? bright - 1 : i === 2 ? (v("master_limiter", 0, 0) > 0.5 ? 1 : 0)
+    : i === 3 ? attIdx(v("master_att", 0, 0)) : i === 4 ? attIdx(v("booth_att", 0, 0)) : v("master_mono", 0, 0) > 0.5 ? 0 : 1);
+  const uSet = (i: number, k: number) => (i === 0 ? set("booth_mono", 0, k === 0 ? 1 : 0) : i === 1 ? setBright(k + 1) : i === 2 ? set("master_limiter", 0, k)
+    : i === 3 ? set("master_att", 0, ATT_DB[k]) : i === 4 ? set("booth_att", 0, ATT_DB[k]) : set("master_mono", 0, k === 0 ? 1 : 0));
   const onTap = () => {
     setTapHeld(true);
     if (util) { if (util.edit == null) setUtil({ ...util, edit: uGet(util.item) }); else { uSet(util.item, util.edit); setUtil({ ...util, edit: null }); } return; }
@@ -758,7 +764,7 @@ export function Djm750Unit({ n, v, set, t, profile }: MixerProps) {
           : "TAP (BPM measurement is AUTO — press AUTO/TAP for TAP mode first); hold and turn TIME to set the BPM"} />
       <SPush cx={X(2750)} cy={Y(1595)} r={L(33)} label="●" size={3.2} fill="#262626" ring="#4a4a4a" ringWidth={0.7} textColor={util ? "#ff3030" : "#c81010"} aria="Utility (wake up)"
         lit={false} onDown={utilDown} onUp={utilUp}
-        title={util ? "UTILITY screen open (indicator lit) — press to close" : "UTILITY: press and hold for over a second to open the settings the app has (booth mono/stereo, display brightness)"} />
+        title={util ? "UTILITY screen open (indicator lit) — press to close" : "UTILITY: press and hold for over a second to open the settings the app has (booth mono/stereo, display brightness, peak limiter, master/booth attenuators, master mono/stereo)"} />
       {util && <circle cx={X(2750)} cy={Y(1595)} r={L(12)} fill="#ff3030" filter="url(#glow)" style={{ pointerEvents: "none" }} />}
       {[["LOW", 2375, 1], ["MID", 2533, 2], ["HI", 2692, 4]].map(([l, x, bit]) => {
         const onB = (bBands & (bit as number)) !== 0;

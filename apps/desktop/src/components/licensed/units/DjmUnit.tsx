@@ -1,8 +1,8 @@
 // LICENSED SKIN (compiled only with SUBMOTIF_LICENSED_SKINS=1). True-scale DJM-A9 top panel (407.4 × 424.2 mm,
 // the panel itself without the rear connector strip). Every position below is measured in pixels on the official
 // 1000 × 1137 top-down product image (panel spans x 50…950, y 138…1075) and converted with X()/Y()/L().
-// Enabled controls drive the engine; mic, CUE B / headphones B, booth, beat FX, multi I/O and the delay-based
-// colour FX are drawn but disabled with the reason.
+// Enabled controls drive the engine; mic, CUE B / headphones B, Bluetooth, MIDI, USB audio and multi I/O are drawn but
+// disabled with the reason.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { EqProfile, Telemetry } from "../../../api";
 import { Label, SFader, SKnob, SMeter, SPush, Unit } from "../../rig/Svg";
@@ -381,13 +381,14 @@ const FX: [string, number, number, number][] = [["SPACE", 4, 0, 0], ["DUB ECHO",
 // --- BEAT FX model (manual "Beat FX types and settings"; engine time unit = beats, REVERB = size 0…1) ----------------
 /** Selector positions clockwise from DELAY to MOBIUS: [engine type id, name, TIME range ms, beat list]. */
 const B_STD = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16];
+const B_LONG = [...B_STD, 32, 64];   // FLANGER / PHASER / FILTER / MOBIUS reach 64 beats
 const B_TRI = [1 / 12, 1 / 6, 1 / 3, 2 / 3, 1, 4 / 3, 2, 8 / 3, 4];
 const B_REV = [0.01, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
 const SEL: [number, string, number, number, number[]][] = [
   [0, "DELAY", 1, 4000, B_STD], [1, "ECHO", 1, 4000, B_STD], [2, "PING PONG", 10, 4000, B_STD], [3, "SPIRAL", 10, 4000, B_STD],
-  [15, "HELIX", 10, 4000, B_STD], [4, "REVERB", 0, 0, B_REV], [6, "FLANGER", 10, 32000, B_STD], [7, "PHASER", 10, 32000, B_STD],
-  [8, "FILTER", 10, 32000, B_STD], [9, "TRIPLET FILTER", 10, 32000, B_TRI], [10, "TRANS", 10, 16000, B_STD], [11, "ROLL", 10, 4000, B_STD],
-  [12, "TRIPLET ROLL", 10, 4000, B_TRI], [16, "MOBIUS", 10, 32000, B_STD],
+  [15, "HELIX", 10, 4000, B_STD], [4, "REVERB", 0, 0, B_REV], [6, "FLANGER", 10, 32000, B_LONG], [7, "PHASER", 10, 32000, B_LONG],
+  [8, "FILTER", 10, 32000, B_LONG], [9, "TRIPLET FILTER", 10, 32000, B_TRI], [10, "TRANS", 10, 16000, B_STD], [11, "ROLL", 10, 4000, B_STD],
+  [12, "TRIPLET ROLL", 10, 4000, B_TRI], [16, "MOBIUS", 10, 32000, B_LONG],
 ];
 const REVERB = 4;
 const FRAC: Record<string, string> = { "0.0625": "1/16", "0.125": "1/8", "0.25": "1/4", "0.5": "1/2", "0.75": "3/4", "0.0833": "1/12", "0.1667": "1/6", "0.3333": "1/3", "0.6667": "2/3", "1.3333": "4/3", "2.6667": "8/3" };
@@ -451,8 +452,8 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
   const [quant, setQuant] = useState(false);
   const pending = useRef<number | null>(null);
   useEffect(() => () => { if (pending.current) window.clearTimeout(pending.current); }, []);
-  // the A9 has no sub-parameter control: the engine's beat FX sub-parameter stays at the type default (X-PAD excepted)
-  useEffect(() => { if (v("beat_fx_param", 0, -1) !== -1) set("beat_fx_param", 0, -1); }, []);
+  // the A9 has no sub-parameter control: the engine's beat FX sub-parameters stay at the type defaults (X-PAD excepted)
+  useEffect(() => { if (v("beat_fx_param", 0, -1) !== -1) set("beat_fx_param", 0, -1); if (v("beat_fx_shape", 0, -1) !== -1) set("beat_fx_shape", 0, -1); }, []);
   const cancelPending = () => { if (pending.current) { window.clearTimeout(pending.current); pending.current = null; } };
   /** ON (with QUANTIZE: on the next beat of the master deck's grid). */
   const engage = () => {
@@ -472,7 +473,7 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
     timeMem.current[bType] = bTime;
     set("beat_fx_type", 0, id);
     set("beat_fx_time", 0, timeMem.current[id] ?? (id === REVERB ? 0.5 : 1));
-    set("beat_fx_param", 0, -1);  // the X-PAD parameter starts from the type's default
+    set("beat_fx_param", 0, -1); set("beat_fx_shape", 0, -1);  // the X-PAD parameter starts from the type's default
   };
   const [selPos, setSelPos] = useState<number | null>(null);
   const [tapHeld, setTapHeld] = useState(false);
@@ -497,7 +498,7 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
   const curBeat = beats.findIndex((b) => Math.abs(b - bTime) < 1e-4);
   const nearBeat = curBeat >= 0 ? curBeat : beats.reduce((bi, b, i) => (Math.abs(b - bTime) < Math.abs(beats[bi] - bTime) ? i : bi), 0);
   // TIME knob: a rotary encoder; ms on a log scale (REVERB: 1…100 %); with TAP held it sets the BPM
-  const lo = Math.max(msMin, 1), hi = Math.min(msMax, 16 * beatMs);
+  const lo = Math.max(msMin, 1), hi = Math.max(lo * 1.01, Math.min(msMax, 64 * beatMs));
   const msNow = bTime * beatMs;
   const timeU = tapHeld ? (bpm - 40) / 260 : isRev ? bTime : Math.log(Math.min(hi, Math.max(lo, msNow)) / lo) / Math.log(hi / lo);
   const onTime = (u: number) => {
@@ -506,16 +507,19 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
     set("beat_fx_time", 0, (lo * (hi / lo) ** u) / beatMs);
   };
   // X-PAD: touch engages the effect at the touched beat value; release restores. REVERB: the pad sets the cut-off of the
-  // effect's filter, modelled by the engine's reverb tone sub-parameter (left dark … right bright); release returns it to default.
+  // effect's filter, modelled by the engine's reverb tone sub-parameter (left dark … right bright); MOBIUS: the pad sets the
+  // oscillator waveform (beat_fx_shape: left third saw up, middle triangle, right third saw down); release returns to default.
   const [pad, setPad] = useState<number | null>(null);
   const padHold = useRef<{ time: number; wasOn: boolean } | null>(null);
   const padRef = useRef<SVGRectElement>(null);
-  const padParam = !isRev && bType !== 16;
+  const isMob = bType === 16;
+  const padParam = !isRev && !isMob;
   const padAt = (frac: number) => {
     const f0 = Math.min(0.999, Math.max(0, frac));
     setPad(f0);
     if (padParam) set("beat_fx_time", 0, beats[Math.floor(f0 * beats.length)]);
     else if (isRev) set("beat_fx_param", 0, f0);
+    else if (isMob) set("beat_fx_shape", 0, f0);
   };
   const padDown = (frac: number) => {
     padHold.current = { time: bTime, wasOn: bOn };
@@ -529,6 +533,7 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
     setPad(null);
     if (padParam) set("beat_fx_time", 0, h.time);
     else if (isRev) set("beat_fx_param", 0, -1);
+    else if (isMob) set("beat_fx_shape", 0, -1);
     if (!h.wasOn) disengage();
   };
   const padFrac = (e: React.PointerEvent) => { const r = padRef.current!.getBoundingClientRect(); return (e.clientX - r.left) / r.width; };
@@ -701,7 +706,7 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
           if (padHold.current && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { padAt((pad ?? 0) + (e.key === "ArrowRight" ? 1 : -1) / beats.length); e.preventDefault(); }
         }}
         onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") padUp(); }}>
-        <title>X-PAD: touch to turn the effect on at that beat value, release to turn it off{padParam ? "" : isRev ? " (REVERB: the pad sets the filter cut-off — left dark, right bright; modelled by the reverb tone)" : ` (${name}: the pad's oscillator waveform is not in the engine; touching engages only)`}</title>
+        <title>X-PAD: touch to turn the effect on at that beat value, release to turn it off{padParam ? "" : isRev ? " (REVERB: the pad sets the filter cut-off — left dark, right bright; modelled by the reverb tone)" : " (MOBIUS: the pad sets the oscillator waveform — left saw up, middle triangle, right saw down)"}</title>
       </rect>
       <SPush {...key(795, 525, 832, 542)} fill="#141414" ring="#4a4a4a" ringWidth={0.6} textColor="#eeeeee" label="◀" size={3.4} aria="Beat FX beat left" onClick={() => step(-1)}
         title={tapHeld ? "BPM −0.1" : "Shorter beat value"} />

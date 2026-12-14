@@ -72,7 +72,8 @@ Utility BOOTH/MASTER2 terminal MASTER/BOOTH* | booth or second master | MASTER: 
 Utility BOOTH OUT STEREO*/MONO | booth mono | `booth_mono` | works
 Utility FACTORY RESET | restores defaults | resets the implemented Utility values | works
 Utility AUX INPUT LEVEL, MIC LOW CUT, MIC TO BOOTH, MIC LIMITER | input settings | shown at factory value, changes refused | disabled (AUX / microphone input)
-Utility MASTER LIMITER, MASTER OUT, PC UTILITY | unit settings | shown, refused | disabled (device menu with no app equivalent)
+Utility MASTER LIMITER ON*/OFF, MASTER OUT STEREO*/MONO | master peak limiter / mono master | `master_limiter` (factory ON), `master_mono`, kept with the other Utility settings and applied to the engine | implemented
+Utility PC UTILITY | Setting Utility auto-launch | shown, refused | disabled (device menu with no app equivalent)
 Utility VERSION | firmware version on the meters | not included | disabled (no firmware)
 
 Counts: 66 rows. 54 work (4 of them approximations: cue fader, Scratch Cutter patterns, 7-step curves mapped onto 3 engine curves, one FX per unit). 12 are disabled: input selectors, MIC LEVEL, AUX LEVEL, FEELING ADJUST, Sampler / Scratch Bank / Saved Flip / User pads, Transport SHIFT + key lock (DVS modes), and 7 Utility items. The PHONES jacks row is drawing only.

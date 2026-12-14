@@ -62,7 +62,7 @@ pub fn registry() -> Vec<ControlDef> {
         c("filter_lfo_hz", "Filter LFO rate", Filter, 0.02, 20.0, 1.0, "Hz", param::FILTER_LFO_HZ),
         // beat FX (one unit; tempo from the master deck)
         c("beat_fx_on", "Beat FX on", Global, 0.0, 1.0, 0.0, "on/off", param::BEAT_FX_ON),
-        c("beat_fx_type", "Beat FX type", Global, 0.0, 16.0, 1.0,
+        c("beat_fx_type", "Beat FX type", Global, 0.0, 25.0, 1.0,
           "delay/echo/ping pong/spiral/reverb/shimmer/flanger/phaser/filter/triplet filter/trans/roll/triplet roll/pitch/vinyl brake/helix/mobius", param::BEAT_FX_TYPE),
         c("beat_fx_time", "Beat FX time", Global, -1.0, 64.0, 0.5, "beats (reverb: size 0..1, pitch: -1..1)", param::BEAT_FX_TIME),
         c("beat_fx_depth", "Beat FX level/depth", Global, 0.0, 1.0, 0.5, "", param::BEAT_FX_DEPTH),

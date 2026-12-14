@@ -293,6 +293,8 @@ const FX: { name: string; id: number; kind: Kind; ms: [number, number] }[] = [
   { name: "PITCH", id: 13, kind: "pitch", ms: [-50, 100] }, { name: "VINYL BRAKE", id: 14, kind: "beat", ms: [10, 4000] },
 ];
 const BEATS: [string, number][] = [["1/16", 1 / 16], ["1/8", 1 / 8], ["1/4", 1 / 4], ["1/2", 1 / 2], ["3/4", 3 / 4], ["1", 1], ["2", 2], ["4", 4], ["8", 8], ["16", 16]];
+/** FLANGER / PHASER / FILTER (TIME up to 32000 ms) also reach 32 and 64 beats. */
+const BEATS_LONG: [string, number][] = [...BEATS, ["32", 32], ["64", 64]];
 const LEVELS = [1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const PITCHES = [-50, -25, 0, 25, 50, 75, 100];
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
@@ -302,9 +304,9 @@ const stepList = (list: number[], cur: number, dir: number) => {
   i = clamp(i + dir, 0, list.length - 1);
   return list[i];
 };
-// isolator knob: centre = 0 dB, clockwise to +6 dB (engine max), counter-clockwise to −∞
-const isoDb = (p: number) => (p >= 0.5 ? (p - 0.5) * 12 : p < 0.004 ? -80 : Math.max(-80, 40 * Math.log10(p / 0.5)));
-const isoPos = (db: number) => (db >= 0 ? 0.5 + db / 12 : db <= -79.5 ? 0 : 0.5 * Math.pow(10, db / 40));
+// isolator knob: centre = 0 dB, clockwise to +9 dB, counter-clockwise to −∞
+const isoDb = (p: number) => (p >= 0.5 ? (p - 0.5) * 18 : p < 0.004 ? -80 : Math.max(-80, 40 * Math.log10(p / 0.5)));
+const isoPos = (db: number) => (db >= 0 ? 0.5 + db / 18 : db <= -79.5 ? 0 : 0.5 * Math.pow(10, db / 40));
 // booth EQ: −12 dB … 0 (centre) … +6 dB
 const bEqDb = (p: number) => (p >= 0.5 ? (p - 0.5) * 12 : (p - 0.5) * 24);
 const bEqPos = (db: number) => (db >= 0 ? 0.5 + db / 12 : 0.5 + db / 24);
@@ -382,11 +384,12 @@ export function DjmV10Unit({ n, v, set, t, profile }: MixerProps) {
   const bpmUnknown = !tapMode && !deckBpm;
   const toggleTarget = (bit: number) => set("beat_fx_target", 0, target ^ bit);
   const msOf = (beats: number) => (beats * 60000) / bpm;
-  const beatsOf = (ms: number) => clamp((ms * bpm) / 60000, 1 / 16, 16);
+  const beatList = fx.ms[1] >= 32000 ? BEATS_LONG : BEATS;
+  const beatsOf = (ms: number) => clamp((ms * bpm) / 60000, 1 / 16, beatList[beatList.length - 1][1]);
   const pct = fx.kind === "level" ? clamp(Math.round(fxTime * 100), 1, 100) : Math.round(clamp(fxTime, -0.5, 1) * 100);
-  const beatLabel = BEATS.find(([, b]) => Math.abs(b - fxTime) < 0.02 * b)?.[0];
+  const beatLabel = beatList.find(([, b]) => Math.abs(b - fxTime) < 0.02 * b)?.[0];
   const beatStep = (dir: number) => {
-    if (fx.kind === "beat") set("beat_fx_time", 0, stepList(BEATS.map((b) => b[1]), fxTime, dir));
+    if (fx.kind === "beat") set("beat_fx_time", 0, stepList(beatList.map((b) => b[1]), fxTime, dir));
     else if (fx.kind === "level") set("beat_fx_time", 0, stepList(LEVELS, pct, dir) / 100);
     else set("beat_fx_time", 0, stepList(PITCHES, pct, dir) / 100);
   };
@@ -413,23 +416,24 @@ export function DjmV10Unit({ n, v, set, t, profile }: MixerProps) {
   };
   // X-PAD: touching a position engages the effect at that value; releasing turns it off again. REVERB: the pad sets the
   // cut-off of the effect's filter, modelled by the engine's reverb tone sub-parameter (left dark … right bright), back to
-  // the default on release. SHIMMER's sparkle rate has no engine equivalent (touch engages only).
+  // the default on release. SHIMMER: the pad sets the sparkle rate (beat_fx_rate, left slow ×¼ … right fast ×4; default on release).
   const xpadRef = useRef<SVGRectElement>(null);
   const xpad = useRef<{ was: boolean } | null>(null);
-  const xRev = fx.id === 4;
-  const xCells: [string, number][] = fx.kind === "beat" ? BEATS : fx.kind === "pitch" ? PITCHES.map((p) => [`${p > 0 ? "+" : ""}${p}`, p / 100]) : [];
+  const xRev = fx.id === 4, xShim = fx.id === 5;
+  const xCells: [string, number][] = fx.kind === "beat" ? beatList : fx.kind === "pitch" ? PITCHES.map((p) => [`${p > 0 ? "+" : ""}${p}`, p / 100]) : [];
   const xPick = (clientX: number) => {
     if (!xpadRef.current) return;
     const b = xpadRef.current.getBoundingClientRect();
     const f = clamp((clientX - b.left) / b.width, 0, 1);
     if (xRev) { set("beat_fx_param", 0, f); return; }
+    if (xShim) { set("beat_fx_rate", 0, f); return; }
     if (!xCells.length) return;
     const k = clamp(Math.floor(f * xCells.length), 0, xCells.length - 1);
     set("beat_fx_time", 0, xCells[k][1]);
   };
-  const xRelease = () => { if (xpad.current) { set("beat_fx_on", 0, 0); if (xRev) set("beat_fx_param", 0, -1); } xpad.current = null; };
+  const xRelease = () => { if (xpad.current) { set("beat_fx_on", 0, 0); if (xRev) set("beat_fx_param", 0, -1); if (xShim) set("beat_fx_rate", 0, -1); } xpad.current = null; };
   // the V10 has no sub-parameter control: the engine's beat FX sub-parameter stays at the type default (X-PAD excepted)
-  useEffect(() => { if (v("beat_fx_param", 0, -1) !== -1) set("beat_fx_param", 0, -1); }, []);
+  useEffect(() => { if (v("beat_fx_param", 0, -1) !== -1) set("beat_fx_param", 0, -1); if (v("beat_fx_rate", 0, -1) !== -1) set("beat_fx_rate", 0, -1); }, []);
   const [page, setPage] = useState<"main" | "curve" | "bpm">("main");
   const bpmHold = useRef<{ timer: number; used: boolean } | null>(null);
 
@@ -591,9 +595,9 @@ export function DjmV10Unit({ n, v, set, t, profile }: MixerProps) {
         <Label x={420.6} y={215.4} size={2.3} fill="#9b9ea3" anchor="end">{quantize ? "QUANTIZE" : tapMode ? "TAP BPM" : bpmUnknown ? "AUTO BPM —" : "AUTO BPM"}</Label>
         <Label x={354.0} y={216.6} size={2.3} fill={fxOn ? "#ff5a66" : "#6b6e73"} anchor="start">{fxOn ? "● ON" : "OFF"}</Label>
         {fx.kind === "beat"
-          ? BEATS.map(([l], k) => <g key={l}>
-              <rect x={352.6 + k * 6.88} y={218.6} width={6.4} height={5} rx={0.6} fill={beatLabel === l ? "#e9eaec" : "#141518"} />
-              <Label x={355.8 + k * 6.88} y={222.0} size={2.3} weight={700} fill={beatLabel === l ? "#0b0b0c" : "#b7b9bd"}>{l}</Label></g>)
+          ? beatList.map(([l], k) => { const cw = 68.8 / beatList.length; return <g key={l}>
+              <rect x={352.6 + k * cw} y={218.6} width={cw - 0.48} height={5} rx={0.6} fill={beatLabel === l ? "#e9eaec" : "#141518"} />
+              <Label x={352.6 + k * cw + cw / 2 - 0.24} y={222.0} size={beatList.length > 10 ? 2.0 : 2.3} weight={700} fill={beatLabel === l ? "#0b0b0c" : "#b7b9bd"}>{l}</Label></g>; })
           : <Label x={354.0} y={222.6} size={3} weight={700} fill="#e9eaec" anchor="start">{fx.kind === "level" ? `LEVEL ${pct}%` : `PITCH ${pct > 0 ? "+" : ""}${pct}%`}</Label>}
         <Label x={354.0} y={228.0} size={2.3} fill="#9b9ea3" anchor="start">{fx.kind === "beat" ? `TIME ${Math.round(msOf(fxTime))} ms` : "TIME"}</Label>
         <Label x={420.6} y={228.0} size={2.3} fill="#9b9ea3" anchor="end">{`FREQ ${["LOW", "MID", "HI"].filter((_, k) => bands & (1 << k)).join(" ")}`}</Label>
@@ -603,7 +607,7 @@ export function DjmV10Unit({ n, v, set, t, profile }: MixerProps) {
           onPointerMove={(e) => { if (xpad.current) xPick(e.clientX); }}
           onPointerUp={xRelease} onPointerCancel={xRelease}>
           <title>{xRev ? "X-PAD (REVERB): touch = on, position = filter cut-off (left dark, right bright; modelled by the reverb tone), release = off"
-            : fx.id === 5 ? "X-PAD (SHIMMER): touch = on, release = off — the sparkle rate is not in the engine" : "X-PAD: touch = on at that value, slide to change, release = off"}</title>
+            : xShim ? "X-PAD (SHIMMER): touch = on, position = sparkle rate (left slow, right fast), release = off" : "X-PAD: touch = on at that value, slide to change, release = off"}</title>
         </rect>
         {xCells.map(([l], k) => <Label key={l} x={352.6 + (k + 0.5) * (68.8 / xCells.length)} y={250.6} size={2.3} fill="#6f8ea3">{l}</Label>)}
         {xCells.map(([l], k) => k > 0 && <path key={`d${l}`} d={`M${352.6 + k * (68.8 / xCells.length)} 231v21.4`} stroke="#1f3040" strokeWidth={0.25} pointerEvents="none" />)}
@@ -640,7 +644,7 @@ export function DjmV10Unit({ n, v, set, t, profile }: MixerProps) {
           onClick={() => { const nb = bands ^ bit; if (nb) set("beat_fx_bands", 0, nb); }} />)}
       <Detent x={387.1} y={326.7} r={5.0} n={FX.length} value={fxIdx} names={FX.map((f) => f.name)} aria="Beat FX select"
         onPick={(i) => {
-          set("beat_fx_type", 0, FX[i].id); setPage("main"); set("beat_fx_param", 0, -1);
+          set("beat_fx_type", 0, FX[i].id); setPage("main"); set("beat_fx_param", 0, -1); set("beat_fx_rate", 0, -1);
           if (FX[i].kind !== fx.kind) set("beat_fx_time", 0, FX[i].kind === "beat" ? 1 / 2 : FX[i].kind === "level" ? 0.5 : 0);
         }} />
       <K x={387.1} y={358.0} r={6.6} aria={tapHeld ? "Beat FX time (BPM while TAP is held)" : "Beat FX time"} finish={{ pointer: "none" }} {...timeKnob} />

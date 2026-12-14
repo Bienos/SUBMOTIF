@@ -55,22 +55,22 @@ Master channel BEAT FX ASSIGN | beat FX on master | beat_fx_target bit 64 | work
 Master channel CUE A | master to headphones | `master_cue` on/off, lit when on | implemented
 Master channel CUE B | master to PHONES B | — | disabled (second headphone output)
 ISOLATOR ON | on/off, lit when on | master_iso_on | works
-ISOLATOR HI/MID/LOW (−∞…+9 dB) | band level | master_iso_hi/mid/lo; centre 0 dB, CCW −∞, CW +6 dB (engine max; panel prints +9) | works (range capped at +6)
+ISOLATOR HI/MID/LOW (−∞…+9 dB) | band level | master_iso_hi/mid/lo; centre 0 dB, CCW −∞, CW +9 dB | implemented
 BOOTH HI / LOW (−12…+6) | booth EQ | booth_eq_hi / booth_eq_lo (centre 0 dB) | works (interface outputs 5/6)
 BOOTH LEVEL | booth volume | booth_db | works (interface outputs 5/6)
 ## MULTI I/O
 MODE / CH SELECT / LEVEL / ON/OFF / USB port | external FX loop or mobile device | — | disabled (MULTI I/O send/return / USB device hardware)
 ## BEAT FX
 Selector (14 positions) | DELAY ECHO PING PONG SPIRAL HELIX REVERB SHIMMER FLANGER PHASER FILTER TRANS ROLL PITCH VINYL BRAKE | beat_fx_type (0,1,2,3,15,4,5,6,7,8,10,11,13,14); detented, arrows step | works
-BEAT ◀ ▶ | beat fraction 1/16…16 (REVERB/SHIMMER level %, PITCH %) | beat_fx_time (beats; level 0.01–1; pitch −0.5…1) | works (32/64-beat cycles of FLANGER/PHASER/FILTER capped at 16: engine range)
+BEAT ◀ ▶ | beat fraction 1/16…16 (FLANGER/PHASER/FILTER to 64; REVERB/SHIMMER level %, PITCH %) | beat_fx_time (beats; 32/64 added for the 32000 ms types; level 0.01–1; pitch −0.5…1) | implemented
 TAP | >2 taps = BPM from mean interval, beat set to 1/1; hold = AUTO; TIME while held = BPM | beat_fx_bpm (tap BPM; 0 = AUTO), beat_fx_time 1 | works
 FX FREQUENCY LOW/MID/HI | band select, lit | beat_fx_bands bits 1/2/4 (last lit band cannot be turned off: engine needs ≥1) | works
-TIME | delay/cycle time in ms per type range (1–4000, 10–4000, 10–16000, 10–32000), REVERB/SHIMMER level %, PITCH % | beat_fx_time = ms × BPM / 60000 (clamped 1/16…16 beats) | works
+TIME | delay/cycle time in ms per type range (1–4000, 10–4000, 10–16000, 10–32000), REVERB/SHIMMER level %, PITCH % | beat_fx_time = ms × BPM / 60000 (clamped 1/16…16 beats, 1/16…64 for FLANGER/PHASER/FILTER) | works
 LEVEL/DEPTH | dry/wet, fully CCW = original | beat_fx_depth | works
 ON/OFF | toggles; blinks when on | beat_fx_on | works
 Touch display AUTO/TAP | touch switches mode; hold in TAP = BPM SETTING page (±0.1) | beat_fx_bpm | works
 Touch display QUANTIZE | red when on, QUANTIZE/NO GRID alternate when no grid, grey off | local; on = tempo from the master deck's grid (beat_fx_bpm 0); NO GRID when master deck has no valid grid | works (grid = master deck analysis, not PRO DJ LINK)
 Touch display effect name, beat/parameter highlight, BPM (blinks if not measurable), TIME ms | as manual | derived from beat_fx_* and master deck BPM | works
-X-PAD | touch = effect on at that position's value, slide changes it, release = off | beat_fx_on 1 while touched + beat_fx_time per cell (beat types: 1/16…16, PITCH: −50…+100%) | works; REVERB: pad position → `beat_fx_param` (engine reverb tone, left dark … right bright, as the filter cut-off; default on release and on type change) — implemented, an approximation; SHIMMER sparkle rate has no engine equivalent (X-PAD only engages)
+X-PAD | touch = effect on at that position's value, slide changes it, release = off | beat_fx_on 1 while touched + beat_fx_time per cell (beat types: 1/16…16, to 64 for FLANGER/PHASER/FILTER; PITCH: −50…+100%) | works; REVERB: pad position → `beat_fx_param` (engine reverb tone, left dark … right bright, as the filter cut-off; default on release and on type change) — implemented, an approximation; SHIMMER: pad position → `beat_fx_rate` (sparkle rate, left slow ×¼ … right fast ×4; default on release and on type change) — implemented
 Fader curve key → FADER CURVE SETTING page | CH FADER CURVE (3 curves) [+ crossfader curve on the crossfader model] | fader_curve 1/2/0, xf_curve 1/2/0 | works
 UTILITY / MY SETTINGS key | device settings | — | disabled (unit utility menu)

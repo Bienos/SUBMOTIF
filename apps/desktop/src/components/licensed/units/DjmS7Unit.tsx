@@ -385,6 +385,8 @@ const FXT: Record<string, FxDef> = {
   ECHO: { id: 1, min: 1 / 32, max: 16 }, SPIRAL: { id: 3, min: 1 / 16, max: 16 }, HELIX: { id: 15, min: 1 / 16, max: 16 }, DELAY: { id: 0, min: 1 / 32, max: 4 },
   REVERB: { id: 4, min: 0, max: 0, pct: true }, "VINYL BRAKE": { id: 14, min: 1 / 16, max: 64 }, FLANGER: { id: 6, min: 1 / 16, max: 64 }, PHASER: { id: 7, min: 1 / 16, max: 64 },
   TRANS: { id: 10, min: 1 / 16, max: 16 }, ROLL: { id: 11, min: 1 / 16, max: 16 },
+  "BACK SPIN": { id: 25, min: 1 / 16, max: 64 }, "DUCKING ECHO": { id: 18, min: 1 / 32, max: 16 }, "ECHO OUT": { id: 19, min: 1 / 32, max: 16 },
+  "HP FILTER": { id: 22, min: 1 / 16, max: 64 }, "LP FILTER": { id: 23, min: 1 / 16, max: 64 }, "FADER SYNTH": { id: 24, min: 1 / 16, max: 16 },
 };
 const FX_NAMES = Object.keys(FXT);
 const PRINT = ["ECHO", "BACK SPIN", "FLANGER", "REVERB", "VINYL BRAKE", "PHASER"];
@@ -402,16 +404,24 @@ const LOOP_MIDI: LmFn[][] = [
   [{ k: "key", dir: 1 }, { k: "key", dir: -1 }, { k: "censor" }, { k: "hot", slot: 0 }, { k: "sampler", slot: 1 }, { k: "mute" }],
 ];
 const lmName = (fn: LmFn) => fn.k === "hot" ? `HOT CUE ${fn.slot + 1}` : fn.k === "key" ? (fn.dir > 0 ? "KEY UP" : "KEY DOWN") : fn.k === "censor" ? "CENSOR" : fn.k === "mute" ? "MUTE" : `SAMPLER ${fn.slot}`;
-const COLOR_FX: [string, number][] = [["FILTER", 0], ["DUB ECHO", 5], ["NOISE", 2]];
+const COLOR_FX: [string, number][] = [["FILTER", 0], ["DUB ECHO", 5], ["NOISE", 2], ["PITCH", 7], ["WIDE FILTER", 8]];
 const STORE = "s7.fx";
 type Bank = { slots: string[]; filter: number };
 type FxStore = { slots: string[]; filter: number; banks: [Bank, Bank]; fstart: boolean; led: number; bank: number; subs: Record<string, number> };
 const DEF_STORE = (): FxStore => ({ slots: [...PRINT], filter: 0, banks: [{ slots: [...PRINT], filter: 0 }, { slots: [...PRINT], filter: 0 }], fstart: false, led: 1, bank: 0, subs: {} });
-/** Beat FX sub parameter (1–9, SHIFT + ◀PARAMETER / PARAMETER▶) as the manual lists it per effect. Only TRANS's (duty) is in
- *  the engine (beat_fx_param = gate duty 0.1…0.9); the others are refused with the reason. */
+/** Beat FX sub parameter (1–9, SHIFT + ◀PARAMETER / PARAMETER▶) as the manual lists it per effect, and the engine control it
+ *  drives (value (n − 1)/8): ECHO/REVERB HPF cut-off → beat_fx_hpf (1 = off … 9 = 8 kHz), DELAY swing → beat_fx_swing,
+ *  SPIRAL speed / VINYL BRAKE brake speed → beat_fx_rate (5 = ×1, 1 = ×¼, 9 = ×4), FLANGER/PHASER depth → beat_fx_mod_depth,
+ *  ROLL mute amount → beat_fx_mute, TRANS duty → beat_fx_param (gate 0.1…0.9). Starting values = the engine's defaults
+ *  for the type. HELIX speed: the engine's HELIX has no speed control (refused with the reason). */
 const SUB_NAME: Record<string, string> = { ECHO: "HPF cut-off", SPIRAL: "speed", HELIX: "speed", DELAY: "swing", REVERB: "HPF cut-off", "VINYL BRAKE": "brake speed",
   FLANGER: "flanger depth", PHASER: "phaser depth", TRANS: "duty", ROLL: "mute amount" };
-const SUB_OK = new Set(["TRANS"]);
+const SUB_ID: Record<string, string> = { ECHO: "beat_fx_hpf", REVERB: "beat_fx_hpf", DELAY: "beat_fx_swing", SPIRAL: "beat_fx_rate", "VINYL BRAKE": "beat_fx_rate",
+  FLANGER: "beat_fx_mod_depth", PHASER: "beat_fx_mod_depth", ROLL: "beat_fx_mute", TRANS: "beat_fx_param" };
+const SUB_DEF: Record<string, number> = { ECHO: 1, REVERB: 1, DELAY: 1, SPIRAL: 5, "VINYL BRAKE": 5, FLANGER: 9, PHASER: 9, ROLL: 1, TRANS: 5 };
+const SUB_RESET: Record<string, number> = { beat_fx_param: -1, beat_fx_hpf: 0, beat_fx_swing: 0, beat_fx_rate: -1, beat_fx_mod_depth: -1, beat_fx_mute: -1 };
+const SUB_OK = new Set(Object.keys(SUB_ID));
+const subWant = (name: string | null, k: number): Record<string, number> => (name && SUB_ID[name] ? { ...SUB_RESET, [SUB_ID[name]]: (k - 1) / 8 } : SUB_RESET);
 
 // --- pad modes (Serato DJ Pro layout printed on the unit) ----------------------------------------------------------------
 type Mode = "hotcue" | "roll" | "savedloop" | "sampler" | "pitchplay" | "slicer" | "savedflip" | "scratchbank" | "gatecue" | "cueloop" | "autoloop" | "transport";
@@ -728,12 +738,15 @@ const crossGains = (x: number, curve: number) => {
 
 // --- Utility menu (hold PANEL/UTILITY > 1 s; BEAT ◀▶ select, SHIFT enter/confirm, PANEL/UTILITY back) -----------------
 type UItem = { name: string; vals?: string[]; na?: string; pc?: boolean };
+/** Output attenuators (MASTER ATT. / BOOTH ATT.): engine master_att / booth_att in dB. */
+const ATT_VALS = ["0 dB", "−3 dB", "−6 dB"], ATT_DB = [0, -3, -6];
+const attIdx = (db: number) => ATT_DB.reduce((bi, x, k) => (Math.abs(x - db) < Math.abs(ATT_DB[bi] - db) ? k : bi), 0);
 const UTIL: UItem[] = [
   { name: "BLUETOOTH INPUT", na: "Bluetooth input" }, { name: "BT LINK TONE", na: "Bluetooth input" }, { name: "AUX INPUT LEVEL", na: "AUX input" },
   { name: "MIC TALKOVER", na: "microphone input" }, { name: "TALKOVER LEVEL", na: "microphone input" }, { name: "MIC LOW CUT", na: "microphone input" },
-  { name: "MIC TO BOOTH", na: "microphone input" }, { name: "MASTER ATT.", na: "MASTER 1/2 output attenuator (unit setting)" },
-  { name: "MASTER LIMITER", na: "MASTER output limiter (unit setting)" }, { name: "MASTER OUT", na: "MASTER mono/stereo output (unit setting)" },
-  { name: "BOOTH ATT.", na: "BOOTH output attenuator (unit setting)" }, { name: "BOOTH OUT", vals: ["STEREO", "MONO"] },
+  { name: "MIC TO BOOTH", na: "microphone input" }, { name: "MASTER ATT.", vals: ATT_VALS },
+  { name: "MASTER LIMITER", vals: ["OFF", "ON"] }, { name: "MASTER OUT", vals: ["STEREO", "MONO"] },
+  { name: "BOOTH ATT.", vals: ATT_VALS }, { name: "BOOTH OUT", vals: ["STEREO", "MONO"] },
   { name: "AUTO STANDBY", na: "unit standby (power)" }, { name: "LED BRIGHTNESS", vals: ["1", "2", "3"] }, { name: "PC UTILITY", na: "launching the PC Setting Utility" },
   { name: "FACTORY RESET", vals: ["Cancel", "reset"] },
   // PC Setting Utility functions (PREFERENCE / FX BANK tabs on the real unit) — reachable here because SUBMOTIF is the host application
@@ -795,11 +808,11 @@ export function DjmS7Unit({ n, v, set, t, profile }: MixerProps) {
   const master = decks.find((d, i) => i < n && d?.is_master && d.has_track);
   const fxBpmSet = v("beat_fx_bpm", 0, 0);
   const fxBpm = fxBpmSet > 0 ? fxBpmSet : master?.bpm ? master.bpm * (master.rate || 1) : 120;
-  const subOf = (nm: string | null) => (nm ? cfg.subs?.[nm] ?? 5 : 5);
-  const fxParam = mode === 0 && fxName && SUB_OK.has(fxName) ? (subOf(fxName) - 1) / 8 : -1;
+  const subOf = (nm: string | null) => (nm ? cfg.subs?.[nm] ?? SUB_DEF[nm] ?? 5 : 5);
+  const fxSub = subWant(mode === 0 ? fxName : null, subOf(fxName));
   const want: Record<string, number> = mode === 0 && fxName && padBits
-    ? { beat_fx_type: FXT[fxName].id, beat_fx_time: fxTime(fxName, beatVal), beat_fx_param: fxParam, beat_fx_target: padBits, beat_fx_on: 1 }
-    : { ...(mode === 0 && fxName ? { beat_fx_type: FXT[fxName].id, beat_fx_time: fxTime(fxName, beatVal) } : {}), beat_fx_param: fxParam, beat_fx_on: 0 };
+    ? { beat_fx_type: FXT[fxName].id, beat_fx_time: fxTime(fxName, beatVal), ...fxSub, beat_fx_target: padBits, beat_fx_on: 1 }
+    : { ...(mode === 0 && fxName ? { beat_fx_type: FXT[fxName].id, beat_fx_time: fxTime(fxName, beatVal) } : {}), ...fxSub, beat_fx_on: 0 };
   const wantKey = JSON.stringify(want);
   useEffect(() => { for (const [id, x] of Object.entries(want)) if (Math.abs(v(id, 0, -999) - x) > 1e-6) set(id, 0, x); }, [wantKey]);
   // FILTER knob type follows the loaded FX bank setting
@@ -858,15 +871,21 @@ export function DjmS7Unit({ n, v, set, t, profile }: MixerProps) {
   const [uIdx, setUIdx] = useState(0);
   const [uEdit, setUEdit] = useState<number | null>(null);
   const uVal = (it: UItem): number => it.name === "BOOTH OUT" ? (v("booth_mono", 0, 0) > 0.5 ? 1 : 0) : it.name === "LED BRIGHTNESS" ? cfg.led - 1
+    : it.name === "MASTER ATT." ? attIdx(v("master_att", 0, 0)) : it.name === "BOOTH ATT." ? attIdx(v("booth_att", 0, 0))
+    : it.name === "MASTER LIMITER" ? (v("master_limiter", 0, 0) > 0.5 ? 1 : 0) : it.name === "MASTER OUT" ? (v("master_mono", 0, 0) > 0.5 ? 1 : 0)
     : it.name === "FADER START" ? (cfg.fstart ? 1 : 0) : it.name === "FILTER TYPE" ? Math.max(0, COLOR_FX.findIndex((x) => x[1] === cfg.filter)) : 0;
   const uCommit = (it: UItem, k: number) => {
     if (it.name === "BOOTH OUT") set("booth_mono", 0, k);
+    else if (it.name === "MASTER ATT.") set("master_att", 0, ATT_DB[k]);
+    else if (it.name === "BOOTH ATT.") set("booth_att", 0, ATT_DB[k]);
+    else if (it.name === "MASTER LIMITER") set("master_limiter", 0, k);
+    else if (it.name === "MASTER OUT") set("master_mono", 0, k);
     else if (it.name === "LED BRIGHTNESS") setCfg((c) => ({ ...c, led: k + 1 }));
     else if (it.name === "FADER START") setCfg((c) => ({ ...c, fstart: k === 1 }));
     else if (it.name === "FILTER TYPE") setCfg((c) => ({ ...c, filter: COLOR_FX[k][1] }));
     else if (it.name === "SAVE FX BANK" && k > 0) { setCfg((c) => { const b: [Bank, Bank] = [...c.banks] as [Bank, Bank]; b[k - 1] = { slots: [...c.slots], filter: c.filter }; return { ...c, banks: b }; }); say(`BANK ${k === 1 ? "A" : "B"}`, "saved"); }
     else if (it.name === "FACTORY RESET" && k === 1) {
-      setCfg(() => DEF_STORE()); set("booth_mono", 0, 0); localStorage.removeItem(FREV); setFrev([false, false]); setFxSel(null); setMode(0); setLmSel([]); say("FACTORY RESET", "done");
+      setCfg(() => DEF_STORE()); set("booth_mono", 0, 0); set("master_att", 0, 0); set("booth_att", 0, 0); set("master_limiter", 0, 1); set("master_mono", 0, 0); localStorage.removeItem(FREV); setFrev([false, false]); setFxSel(null); setMode(0); setLmSel([]); say("FACTORY RESET", "done");
     }
   };
   const beatKey = (dir: -1 | 1) => {
@@ -879,7 +898,7 @@ export function DjmS7Unit({ n, v, set, t, profile }: MixerProps) {
     if (shift) {
       unshift();
       if (mode !== 0 || !fxName) return;
-      if (!SUB_OK.has(fxName)) { notify(NA(`${fxName} sub parameter (${SUB_NAME[fxName] ?? "—"}) — the beat FX engine has no such parameter`), "warn"); return; }
+      if (!SUB_OK.has(fxName)) { notify(SUB_NAME[fxName] ? NA(`${fxName} sub parameter (${SUB_NAME[fxName]}) — the engine's ${fxName} has no such control`) : `${fxName}: no sub parameter`, "warn"); return; }
       const k = clampN(subOf(fxName) + dir, 1, 9);
       setCfg((c) => ({ ...c, subs: { ...(c.subs ?? {}), [fxName]: k } }));
       say(fxName, `SUB ${k} (${SUB_NAME[fxName]})`);

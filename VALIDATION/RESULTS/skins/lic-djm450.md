@@ -63,7 +63,7 @@ Unit file: apps/desktop/src/components/licensed/units/Djm450Unit.tsx. Booth: 2 d
 
 ## Other
 - POWER (rear) / USB (computer) legends | power, computer USB audio/MIDI | printed only | n/a (hardware)
-- UTILITY (SEND/RETURN ON/OFF at power-on: PEAK LIMITER, MASTER ATT, MONO/STEREO, MIDI CH, OLED BRIGHTNESS, AUTO STANDBY …) | unit settings | not drawn as a control | disabled: device menu with no app equivalent
+- UTILITY (SEND/RETURN ON/OFF at power-on: PEAK LIMITER, MASTER ATT, MONO/STEREO, MIDI CH, OLED BRIGHTNESS, AUTO STANDBY …) | unit settings | not drawn as a control | disabled: the menu is entered by holding SEND/RETURN ON/OFF at power-on, which the app has no equivalent for (the engine has `master_limiter`, `master_att`, `master_mono`, but the DJM-450 offers no other way into the menu)
 - MIDI output | sends control messages / clock | — | disabled: MIDI output
 
 Counts: 51 face controls/indicators — 41 work (incl. meters, CLIP, display, WAKE UP LED), 10 disabled (AUX selector, AUX LEVEL, MIC LEVEL, MIC TONE, 2 channel input

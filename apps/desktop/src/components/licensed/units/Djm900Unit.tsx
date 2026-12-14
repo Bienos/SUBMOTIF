@@ -4,7 +4,7 @@
 // Behaviour follows the DJM-900NXS2 operating instructions (behaviour table: scratchpad/behaviour/lic-djm900nxs2.md):
 // SOUND COLOR FX keys blink while selected and cancel on a second press, BEAT FX with AUTO/TAP, QUANTIZE, beat ◀ ▶,
 // TIME (ms), X-PAD, effect / channel selectors and the effect display, LINK CUE, booth. Hardware the app does not have
-// (microphones, USB audio, MIDI out, send/return effector) and the master balance are disabled with the reason.
+// (microphones, USB audio, MIDI out, send/return effector) is disabled with the reason.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Label, SFader, SKnob, SPush, Unit } from "../../rig/Svg";
 import { dbFmt, NA, type MixerProps } from "./common";
@@ -437,9 +437,10 @@ const M_LBL = [15, 12, 9, 6, 3, 0, -3, -6, -9, -12, -15, -18, -21, -24, -27];
 
 // --- BEAT FX model (operating instructions, "Types of BEAT FX"; engine time unit = beats, REVERB size 0…1, PITCH −1…1) --
 type Unit_ = "beat" | "rev" | "pitch";
-/** Beat values reachable with BEAT ◀ ▶ (manual: 1/16 … 16 beats; FILTER / FLANGER / PHASER go to 64 on the unit, the
- *  engine stops at 16). REVERB: 1 … 100 %. PITCH: −50 … +100 %. */
+/** Beat values reachable with BEAT ◀ ▶ (manual: 1/16 … 16 beats; FILTER / FLANGER / PHASER go to 64).
+ *  REVERB: 1 … 100 %. PITCH: −50 … +100 %. */
 const B_STD = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16];
+const B_LONG = [...B_STD, 32, 64];
 const B_REV = [0.01, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
 const B_PIT = [-50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((p) => (p < 0 ? p / 50 : p / 100));
 /** X-PAD zones as printed (top row then bottom row). */
@@ -494,7 +495,7 @@ export function Djm900Unit({ n, v, set, t, profile }: MixerProps) {
   const [selIdx, setSelIdx] = useState(() => Math.max(0, SEL.findIndex((e) => e[0] === bType)));
   const sIdx = SEL[selIdx][0] === bType ? selIdx : Math.max(0, SEL.findIndex((e) => e[0] === bType));
   const [, name, msMin, msMax, unit] = SEL[sIdx];
-  const list = unit === "rev" ? B_REV : unit === "pitch" ? B_PIT : B_STD;
+  const list = unit === "rev" ? B_REV : unit === "pitch" ? B_PIT : msMax >= 32000 ? B_LONG : B_STD;
   const master = t?.decks?.find((d) => d.is_master && d.playing && d.bpm > 0);
   const lastBpm = useRef(120);
   if (master) lastBpm.current = master.bpm;
@@ -560,9 +561,9 @@ export function Djm900Unit({ n, v, set, t, profile }: MixerProps) {
   };
   const curBeat = list.findIndex((b) => Math.abs(b - bTime) < 1e-4);
   const nearBeat = curBeat >= 0 ? curBeat : list.reduce((bi, b, i) => (Math.abs(b - bTime) < Math.abs(list[bi] - bTime) ? i : bi), 0);
-  // TIME: ms on a log scale within the type's range (and ≤ 16 beats, the engine's limit); % for REVERB / PITCH;
+  // TIME: ms on a log scale within the type's range (and ≤ 64 beats); % for REVERB / PITCH;
   // with TAP held it sets the BPM (1 BPM steps, 0.1 with AUTO/TAP also held)
-  const lo = Math.max(msMin, 1), hi = Math.max(lo * 1.01, Math.min(msMax, 16 * beatMs));
+  const lo = Math.max(msMin, 1), hi = Math.max(lo * 1.01, Math.min(msMax, 64 * beatMs));
   const msNow = bTime * beatMs;
   const timeU = tapHeld ? (bpm - 40) / 260 : unit === "rev" ? bTime : unit === "pitch" ? (pct(bTime) + 50) / 150
     : Math.log(Math.min(hi, Math.max(lo, msNow)) / lo) / Math.log(hi / lo);
@@ -714,7 +715,8 @@ export function Djm900Unit({ n, v, set, t, profile }: MixerProps) {
       })()}
       <Pills x={1608} rows={MROW} labels={M_LBL} reds={2} peak={mPeak[0] ?? 0} label="Master level left" />
       <Pills x={1716} rows={MROW} labels={M_LBL} reds={2} peak={mPeak[1] ?? 0} label="Master level right" />
-      <Kn x={XM} y={1362} r={48} centre={0} aria="Master balance" value={0} min={-1} max={1} def={0} {...DEAD("master L/R balance (the engine has no balance control)")} />
+      <Kn x={XM} y={1362} r={48} centre={0} aria="Master balance" value={v("master_balance", 0, 0)} min={-1} max={1} def={0}
+        format={(x) => (Math.abs(x) < 0.01 ? "centre" : `${x < 0 ? "L" : "R"} ${Math.round(Math.abs(x) * 100)}`)} onChange={(x) => set("master_balance", 0, Math.abs(x) < 0.02 ? 0 : x)} />
       {(() => {
         const on = v("master_cue", 0, 0) > 0.5;
         return <SPush {...key(1595, 1507, 1731, 1567)} {...ORANGE} label="CUE" size={3.4} lit={on} aria="Master cue"

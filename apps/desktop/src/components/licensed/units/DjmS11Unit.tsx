@@ -391,17 +391,27 @@ type FxDef = { id: number; min: number; max: number; pct?: boolean };
 const FXT: Record<string, FxDef> = {
   ECHO: { id: 1, min: 1 / 32, max: 16 }, DELAY: { id: 0, min: 1 / 32, max: 4 }, SPIRAL: { id: 3, min: 1 / 16, max: 16 }, HELIX: { id: 15, min: 1 / 16, max: 16 },
   REVERB: { id: 4, min: 0, max: 0, pct: true }, "VINYL BRAKE": { id: 14, min: 1 / 16, max: 16 }, FLANGER: { id: 6, min: 1 / 16, max: 16 }, PHASER: { id: 7, min: 1 / 16, max: 16 },
-  TRANS: { id: 10, min: 1 / 16, max: 16 }, ROLL: { id: 11, min: 1 / 16, max: 16 },
+  TRANS: { id: 10, min: 1 / 16, max: 16 }, ROLL: { id: 11, min: 1 / 16, max: 16 }, "BACK SPIN": { id: 25, min: 1 / 16, max: 16 },
 };
 const FX_NAMES = Object.keys(FXT);
+const CFX_NAME = ["FILTER", "CRUSH", "NOISE", "SWEEP", "SPACE", "DUB ECHO", "WASH OUT", "PITCH", "WIDE FILTER"];
 const SLOT_DEFAULT = ["ECHO", "BACK SPIN", "FLANGER", "REVERB", "VINYL BRAKE", "PHASER"];
 const SLOT_KEY = "s11.beatfx_slots";
 const SUB_KEY = "s11.beatfx_sub";
-/** Beat FX sub parameter (1–9, FX SETTING screen) as the manual lists it per effect. Only TRANS's (duty) is in the engine
- *  (beat_fx_param = gate duty 0.1…0.9); the others are shown greyed with the reason. */
+/** Beat FX sub parameter (1–9, FX SETTING screen) as the manual lists it per effect, and the engine control it drives
+ *  (value (n − 1)/8): ECHO/REVERB HPF cut-off → beat_fx_hpf (1 = off … 9 = 8 kHz), DELAY swing → beat_fx_swing,
+ *  SPIRAL speed / VINYL BRAKE brake speed → beat_fx_rate (5 = ×1, 1 = ×¼, 9 = ×4), FLANGER/PHASER depth → beat_fx_mod_depth,
+ *  ROLL mute amount → beat_fx_mute, TRANS duty → beat_fx_param (gate 0.1…0.9). Starting values = the engine's defaults
+ *  for the type, so an untouched sub parameter sounds as before. HELIX speed: the engine's HELIX has no speed. */
 const SUB_NAME: Record<string, string> = { ECHO: "HPF cut-off", DELAY: "swing", SPIRAL: "speed", HELIX: "speed", REVERB: "HPF cut-off", "VINYL BRAKE": "brake speed",
   FLANGER: "flanger depth", PHASER: "phaser depth", TRANS: "duty", ROLL: "mute amount" };
-const SUB_OK = new Set(["TRANS"]);
+const SUB_ID: Record<string, string> = { ECHO: "beat_fx_hpf", REVERB: "beat_fx_hpf", DELAY: "beat_fx_swing", SPIRAL: "beat_fx_rate", "VINYL BRAKE": "beat_fx_rate",
+  FLANGER: "beat_fx_mod_depth", PHASER: "beat_fx_mod_depth", ROLL: "beat_fx_mute", TRANS: "beat_fx_param" };
+const SUB_DEF: Record<string, number> = { ECHO: 1, REVERB: 1, DELAY: 1, SPIRAL: 5, "VINYL BRAKE": 5, FLANGER: 9, PHASER: 9, ROLL: 1, TRANS: 5 };
+/** Engine sub-parameter controls at their type defaults (sent whenever the effect or its sub parameter changes). */
+const SUB_RESET: Record<string, number> = { beat_fx_param: -1, beat_fx_hpf: 0, beat_fx_swing: 0, beat_fx_rate: -1, beat_fx_mod_depth: -1, beat_fx_mute: -1 };
+const SUB_OK = new Set(Object.keys(SUB_ID));
+const subWant = (name: string | null, k: number): Record<string, number> => (name && SUB_ID[name] ? { ...SUB_RESET, [SUB_ID[name]]: (k - 1) / 8 } : SUB_RESET);
 const fxValues = (name: string | null) => { const d = name ? FXT[name] : null; return !d ? BEATS : d.pct ? REV_PCT : BEATS.filter((b) => b >= d.min - 1e-9 && b <= d.max + 1e-9); };
 const fxTime = (name: string | null, val: number) => (name && FXT[name]?.pct ? val / 100 : val);
 
@@ -768,7 +778,7 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
   const [slots, setSlots] = useState<string[]>(() => { try { const j = JSON.parse(localStorage.getItem(SLOT_KEY) ?? "null"); return Array.isArray(j) && j.length === 6 ? j : SLOT_DEFAULT; } catch { return SLOT_DEFAULT; } });
   const saveSlots = (s: string[]) => { setSlots(s); localStorage.setItem(SLOT_KEY, JSON.stringify(s)); };
   const [subs, setSubs] = useState<Record<string, number>>(() => { try { const j = JSON.parse(localStorage.getItem(SUB_KEY) ?? "{}"); return j && typeof j === "object" ? j : {}; } catch { return {}; } });
-  const subOf = (nm: string | null) => (nm ? subs[nm] ?? 5 : 5);
+  const subOf = (nm: string | null) => (nm ? subs[nm] ?? SUB_DEF[nm] ?? 5 : 5);
   const setSub = (nm: string, k: number) => { const nx = { ...subs, [nm]: clampN(Math.round(k), 1, 9) }; setSubs(nx); localStorage.setItem(SUB_KEY, JSON.stringify(nx)); };
   const [fxSel, setFxSel] = useState<number | null>(() => { const ty = v("beat_fx_type", 0, -1); const k = slots.findIndex((s) => FXT[s]?.id === ty); return k >= 0 ? k : null; });
   const fxName = fxSel != null && FXT[slots[fxSel]] ? slots[fxSel] : null;
@@ -785,12 +795,12 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
   const touchBits = touch ? touchCh.reduce((b, on, c) => (on && live(c) ? b | (1 << c) : b), 0) : 0;
   const tVals = touch ? vals[clampN(Math.floor(touch.x * vals.length), 0, vals.length - 1)] : beatVal;
   const chBits = Array.from({ length: Math.min(n, 2) }, (_, c) => 1 << c).reduce((a, b) => a | b, 0);
-  const fxParam = fxName && SUB_OK.has(fxName) ? (subOf(fxName) - 1) / 8 : -1;
+  const fxSub = subWant(fxName, subOf(fxName));
   const want: Record<string, number> = fxName && (padBits || touchBits)
-    ? { beat_fx_type: FXT[fxName].id, beat_fx_time: fxTime(fxName, touch ? tVals : beatVal), beat_fx_depth: touch ? touch.y : depthKnob, beat_fx_param: fxParam, beat_fx_target: padBits | touchBits, beat_fx_on: 1 }
-    : seOn && seFire ? { beat_fx_type: 1, beat_fx_time: se.beats, beat_fx_depth: se.level, beat_fx_param: -1, beat_fx_target: seFire.bits, beat_fx_on: 1 }
-      : seOn ? { beat_fx_type: 1, beat_fx_time: se.beats, beat_fx_depth: se.level, beat_fx_param: -1, beat_fx_target: chBits || 1, beat_fx_on: 0 }
-        : { ...(fxName ? { beat_fx_type: FXT[fxName].id, beat_fx_time: fxTime(fxName, beatVal) } : {}), beat_fx_depth: depthKnob, beat_fx_param: fxParam, beat_fx_on: 0 };
+    ? { beat_fx_type: FXT[fxName].id, beat_fx_time: fxTime(fxName, touch ? tVals : beatVal), beat_fx_depth: touch ? touch.y : depthKnob, ...fxSub, beat_fx_target: padBits | touchBits, beat_fx_on: 1 }
+    : seOn && seFire ? { beat_fx_type: 1, beat_fx_time: se.beats, beat_fx_depth: se.level, ...SUB_RESET, beat_fx_target: seFire.bits, beat_fx_on: 1 }
+      : seOn ? { beat_fx_type: 1, beat_fx_time: se.beats, beat_fx_depth: se.level, ...SUB_RESET, beat_fx_target: chBits || 1, beat_fx_on: 0 }
+        : { ...(fxName ? { beat_fx_type: FXT[fxName].id, beat_fx_time: fxTime(fxName, beatVal) } : {}), beat_fx_depth: depthKnob, ...fxSub, beat_fx_on: 0 };
   const wantKey = JSON.stringify(want);
   useEffect(() => { for (const [id, x] of Object.entries(want)) if (Math.abs(v(id, 0, -999) - x) > 1e-6) set(id, 0, x); }, [wantKey]);
   const selectFx = (k: number) => { if (fxSel === k) setFxSel(null); else setFxSel(k); };
@@ -910,7 +920,7 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
       <div style={{ display: "flex", alignItems: "center", gap: 0.8, fontSize: 3.4, fontWeight: 700 }}>
         <span style={{ fontSize: 2.2, background: "#cfd3d6", color: "#000", padding: "0 0.5px", borderRadius: 0.3 }}>{fxBpmSet > 0 ? "TAP" : "AUTO"}</span>
         <span>{fxBpm.toFixed(1)}</span><span style={{ color: "#7b8288" }}>◂</span><span>{fxName && FXT[fxName].pct ? `${beatVal}%` : beatTxt(beatVal)}</span><span style={{ color: "#7b8288" }}>▸</span>
-        <span style={{ flex: 1, textAlign: "right", fontSize: 2.6 }}>{["FILTER", "CRUSH", "NOISE", "SWEEP", "SPACE", "DUB ECHO"][v("color_fx", 0, 0)] ?? "FILTER"}</span>
+        <span style={{ flex: 1, textAlign: "right", fontSize: 2.6 }}>{CFX_NAME[v("color_fx", 0, 0)] ?? "FILTER"}</span>
         <span style={{ fontSize: 3.6 }}>≡</span>
       </div>
     </div>
@@ -1001,16 +1011,16 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
     <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 0.9, fontSize: 2.6, overflow: "hidden" }}>
       <b style={{ fontSize: 2.8 }}>FILTER</b>
       <div style={{ display: "flex", gap: 0.6, flexWrap: "wrap" }}>
-        {([["FILTER", 0], ["DUB ECHO", 5], ["NOISE", 2], ["PITCH", -1], ["WIDE FILTER", -1]] as [string, number][]).map(([l, id]) =>
-          btn(cfx === id, l, id >= 0 ? () => set("color_fx", 0, id) : undefined, id < 0 ? NA(`${l} is not in the colour FX engine`) : undefined, { flex: "1 0 30%", fontSize: 2.4 }))}
+        {([["FILTER", 0], ["DUB ECHO", 5], ["NOISE", 2], ["PITCH", 7], ["WIDE FILTER", 8]] as [string, number][]).map(([l, id]) =>
+          btn(cfx === id, l, () => set("color_fx", 0, id), undefined, { flex: "1 0 30%", fontSize: 2.4 }))}
       </div>
-      <label style={{ display: "flex", gap: 1, alignItems: "center" }}>{cfx === 5 ? "Feedback" : cfx === 2 ? "Noise vol." : "Resonance"}
-        <input type="range" min={0} max={1} step={0.01} value={v("color_res", 0, 0.3)} onChange={(e) => set("color_res", 0, Number(e.target.value))} style={{ flex: 1, height: 3 }} /></label>
+      <label style={{ display: "flex", gap: 1, alignItems: "center", color: cfx === 7 ? "#6a7078" : undefined }} title={cfx === 7 ? "PITCH: the FILTER knob sets the pitch (left down to −1 octave, right up to +1 octave); no further parameter" : undefined}>
+        {cfx === 5 ? "Feedback" : cfx === 2 ? "Noise vol." : cfx === 7 ? "—" : "Resonance"}
+        <input type="range" min={0} max={1} step={0.01} value={v("color_res", 0, 0.3)} disabled={cfx === 7} onChange={(e) => set("color_res", 0, Number(e.target.value))} style={{ flex: 1, height: 3 }} /></label>
       <b style={{ fontSize: 2.8 }}>BEAT FX SELECT</b>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 0.6 }}>
         {slots.map((s, k) => (
           <select key={k} aria-label={`Beat FX select key ${k + 1}`} value={s} style={sel2} onChange={(e) => { const nx = [...slots]; nx[k] = e.target.value; saveSlots(nx); }}>
-            {k === 1 && <option value="BACK SPIN" disabled>BACK SPIN</option>}
             {FX_NAMES.map((x) => <option key={x} value={x}>{x}</option>)}
           </select>
         ))}
@@ -1018,7 +1028,7 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
       {(() => {
         const ok = !!fxName && SUB_OK.has(fxName), k = subOf(fxName);
         return <label style={{ display: "flex", gap: 1, alignItems: "center", color: ok ? undefined : "#6a7078" }}
-          title={!fxName ? "Select a BEAT FX to set its sub parameter" : ok ? `${fxName} sub parameter: ${SUB_NAME[fxName]} ${k} (1–9)` : NA(`${fxName} sub parameter (${SUB_NAME[fxName] ?? "—"}) — the beat FX engine has no such parameter`)}>
+          title={!fxName ? "Select a BEAT FX to set its sub parameter" : ok ? `${fxName} sub parameter: ${SUB_NAME[fxName]} ${k} (1–9)` : (SUB_NAME[fxName] ? NA(`${fxName} sub parameter (${SUB_NAME[fxName]}) — the engine's ${fxName} has no such control`) : `${fxName}: no sub parameter`)}>
           {`SUB ${fxName ? `${fxName} ${SUB_NAME[fxName] ?? ""}` : "—"}`.toUpperCase()}
           <input type="range" aria-label="Beat FX sub parameter" min={1} max={9} step={1} value={k} disabled={!ok} onChange={(e) => fxName && setSub(fxName, Number(e.target.value))} style={{ flex: 1, height: 3 }} />
           <span>{ok ? k : "–"}</span></label>;
@@ -1124,7 +1134,7 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
                 format={(x) => (b.kill && x <= floor ? "kill" : dbFmt(x))} {...(on ? { onChange: (x: number) => set(b.control, c, b.kill && x <= floor ? -80 : x) } : off)} />;
             })}
             <TK x={cx - 0.25} y={396.3} r={19} fin="spun" aria={`Channel ${c + 1} filter`} value={v("color", c, 0)} min={-1} max={1} def={0}
-              format={(x) => `${["FILTER", "CRUSH", "NOISE", "SWEEP", "SPACE", "DUB ECHO"][v("color_fx", 0, 0)] ?? "FILTER"} ${Math.abs(x) < 0.03 ? "off" : `${x < 0 ? "◀" : "▶"} ${Math.round(Math.abs(x) * 100)}`}`}
+              format={(x) => `${CFX_NAME[v("color_fx", 0, 0)] ?? "FILTER"} ${Math.abs(x) < 0.03 ? "off" : `${x < 0 ? "◀" : "▶"} ${Math.round(Math.abs(x) * 100)}`}`}
               {...(on ? { onChange: (x: number) => set("color", c, x) } : off)} />
             {/* FX paddle */}
             <Paddle p0={c ? 564 : 309.5} state={pads[c]} lit={!!fxName && pads[c] !== "off" && on} aria={`Channel ${c + 1} FX paddle`}

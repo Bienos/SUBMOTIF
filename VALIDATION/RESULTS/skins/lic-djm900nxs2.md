@@ -27,7 +27,7 @@ CROSS FADER ASSIGN A/THRU/B | route to crossfader side | xf_assign 1/0/2 | works
 Crossfader | A↔B | xf_pos | works
 MASTER LEVEL | master output | master_db | works
 Master CLIP / master meters (15 … −27) | output level | t.master_peak | works
-BALANCE | master L/R balance | — | disabled (engine has no balance control)
+BALANCE | master L/R balance | `master_balance` (−1 L … +1 R, centre detent) | implemented
 Master CUE | master into headphones | `master_cue` on/off, lit when on | implemented
 Master BEAT FX indicator | lit when selector = MASTER | beat_fx_target = 64 | works
 BOOTH MONITOR (−∞ … 0) | booth output level | booth_db −60 … 0 dB; title "Booth output: interface outputs 5/6" | works
@@ -42,8 +42,8 @@ SEND/RETURN source (1/4" JACK / USB), RETURN TYPE (AUX / INSERT), LEVEL, ON/OFF,
 POWER | power | — | static legend
 Beat effect selector (14 positions) | DELAY, ECHO, PING PONG, SPIRAL, REVERB, TRANS, FILTER, FLANGER, PHASER, PITCH, SLIP ROLL, ROLL, VINYL BRAKE, HELIX | beat_fx_type 0,1,2,3,4,10,8,6,7,13,11,11,14,15; each type remembers its time value; SLIP ROLL uses the engine's ROLL | works (SLIP ROLL = ROLL)
 FX channel selector | CF B, CF A, MIC, 1–4, MASTER | beat_fx_target 32,16,—,1,2,4,8,64; MIC position skipped | works (MIC: no microphone)
-BEAT ◀ ▶ | beat fraction 1/16 … 16 (FILTER/FLANGER/PHASER to 64); REVERB 1–100 %; PITCH −50…+100 % | beat_fx_time stepping through the list; REVERB size 0.01…1; PITCH −1…1 | works (32/64 beats: engine limit 16)
-TIME | ms per type (1–4000, 10–16000 TRANS, 10–32000 FILTER/FLANGER/PHASER), % for REVERB/PITCH; TAP held + TIME = BPM, + AUTO/TAP = 0.1 steps | ms on log scale → beats via BPM (≤16 beats); display shows ms for 1.5 s | works
+BEAT ◀ ▶ | beat fraction 1/16 … 16 (FILTER/FLANGER/PHASER to 64); REVERB 1–100 %; PITCH −50…+100 % | beat_fx_time stepping through the list; REVERB size 0.01…1; PITCH −1…1 | works (32/64 beats for FILTER/FLANGER/PHASER)
+TIME | ms per type (1–4000, 10–16000 TRANS, 10–32000 FILTER/FLANGER/PHASER), % for REVERB/PITCH; TAP held + TIME = BPM, + AUTO/TAP = 0.1 steps | ms on log scale → beats via BPM (≤64 beats); display shows ms for 1.5 s | works
 LEVEL/DEPTH | dry/wet or effect amount; left stop = original | beat_fx_depth | works
 ON/OFF | turns effect on, blinks while on; press again off | beat_fx_on, blink | works
 X-PAD | touch = on at touched beat, slide changes, release = off; ON/OFF while touching keeps it on; PITCH sets pitch | 8 printed zones → beat_fx_time (PITCH: −50…+100 %), engage/restore on release | works; REVERB: zones 1…8 → `beat_fx_param` 0…1 (engine reverb tone as the filter cut-off; default on release unless ON/OFF kept it, and on type change) — implemented, an approximation

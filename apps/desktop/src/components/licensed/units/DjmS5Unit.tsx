@@ -597,8 +597,8 @@ const crossGains = (x: number, curve: number) => {
 };
 
 // --- Utility settings (manual p. 64–75), shown on the level indicators ------------------------------------------------
-type Util = { xfCurve: number; cfhc: number; chRev: number; chCurve: number; phones: number; boothTerm: number; boothOut: number };
-const U_DEF: Util = { xfCurve: 4, cfhc: 1, chRev: 1, chCurve: 4, phones: 0, boothTerm: 1, boothOut: 0 };
+type Util = { xfCurve: number; cfhc: number; chRev: number; chCurve: number; phones: number; boothTerm: number; boothOut: number; limiter: number; mOut: number };
+const U_DEF: Util = { xfCurve: 4, cfhc: 1, chRev: 1, chCurve: 4, phones: 0, boothTerm: 1, boothOut: 0, limiter: 0, mOut: 0 };
 const U_KEY = "s5.utility";
 type Item = { name: string; k?: keyof Util; num?: [number, number]; opts?: [string, string]; fixed?: number; dead?: string; reset?: boolean };
 /** Item order = indicator code (CH1 LED = group, MASTER LED = position). Two-choice values: first option = upper 4 LEDs of CH2. */
@@ -613,8 +613,8 @@ const ITEMS: Item[] = [
   { name: "MIC LIMITER", opts: ["ON", "OFF"], fixed: 0, dead: "microphone input" },
   { name: "PHONES OUT", k: "phones", opts: ["STEREO", "MONO SPLIT"] },
   { name: "BOOTH/MASTER2 terminal setting", k: "boothTerm", opts: ["MASTER", "BOOTH"] },
-  { name: "MASTER LIMITER", opts: ["ON", "OFF"], fixed: 0, dead: "unit setting with no SUBMOTIF equivalent (no master limiter control)" },
-  { name: "MASTER OUT", opts: ["STEREO", "MONO"], fixed: 0, dead: "unit setting with no SUBMOTIF equivalent (no master mono control)" },
+  { name: "MASTER LIMITER", k: "limiter", opts: ["ON", "OFF"] },
+  { name: "MASTER OUT", k: "mOut", opts: ["STEREO", "MONO"] },
   { name: "BOOTH OUT", k: "boothOut", opts: ["STEREO", "MONO"] },
   { name: "PC UTILITY", opts: ["ON", "OFF"], fixed: 0, dead: "unit setting with no SUBMOTIF equivalent (Setting Utility auto-launch)" },
   { name: "FACTORY RESET", opts: ["RESET", "CANCEL"], fixed: 1, reset: true },
@@ -684,7 +684,8 @@ export function DjmS5Unit({ n, v, set, t, profile }: MixerProps) {
   const [cfHot, setCfHot] = useState(false);
   const chRev = U.chRev === 0;
   const xc = steep ? 1 : xfEngine(U.xfCurve);
-  const sys: Record<string, number> = { xf_curve: xc, fader_curve: fcEngine(U.chCurve), output_mode: U.phones ? 3 : 0, booth_mono: U.boothTerm === 1 && U.boothOut === 1 ? 1 : 0, color_fx: 0 };
+  const sys: Record<string, number> = { xf_curve: xc, fader_curve: fcEngine(U.chCurve), output_mode: U.phones ? 3 : 0, booth_mono: U.boothTerm === 1 && U.boothOut === 1 ? 1 : 0, color_fx: 0,
+    master_limiter: U.limiter === 0 ? 1 : 0, master_mono: U.mOut };
   if (U.boothTerm === 0) sys.booth_db = v("master_db", 0, 0);   // BOOTH/MASTER2 = MASTER: the terminals carry the master mix at master level
   const sysKey = JSON.stringify(sys);
   useEffect(() => { for (const [id, x] of Object.entries(sys)) if (Math.abs(v(id, 0, -999) - x) > 1e-6) set(id, 0, x); }, [sysKey]);
@@ -1048,7 +1049,7 @@ export function DjmS5Unit({ n, v, set, t, profile }: MixerProps) {
 
       {/* engine read-back of the controls this unit drives (inspection / tests) */}
       <g data-s5-engine={JSON.stringify(Object.fromEntries(["beat_fx_type", "beat_fx_time", "beat_fx_on", "beat_fx_target", "beat_fx_depth", "beat_fx_bpm", "xf_curve", "fader_curve",
-        "output_mode", "booth_mono", "color_fx"].map((id) => [id, v(id, 0, -1)]).concat([["xf_assign0", v("xf_assign", 0, -1)], ["xf_assign1", v("xf_assign", 1, -1)], ["key_shift0", v("key_shift", 0, 0)]])))} />
+        "output_mode", "booth_mono", "color_fx", "master_limiter", "master_mono"].map((id) => [id, v(id, 0, -1)]).concat([["xf_assign0", v("xf_assign", 0, -1)], ["xf_assign1", v("xf_assign", 1, -1)], ["key_shift0", v("key_shift", 0, 0)]])))} />
 
       {/* ================= front panel ================= */}
       <g role="group" aria-label="Front panel">
