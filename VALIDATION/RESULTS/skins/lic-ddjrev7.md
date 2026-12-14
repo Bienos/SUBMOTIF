@@ -38,15 +38,15 @@ Power indicator ⏻ (left deck) | printed | drawn static | decoration
 ## Mixer / effects
 Input selector A / PHONO-LINE / B ×2 | source select | drawn, disabled | disabled (input selector; hardware inputs)
 TRIM ×2 | −∞…+9 dB | `trim` −24…+9 dB, 0 dB at 12 o'clock; bottom stop = off (−∞, `trim` −80) | works
-FILTER ×2 (LPF/HPF) | filter or effect chosen in Setting Utility (FILTER, DUB ECHO, NOISE, PITCH, WIDE FILTER) | `color` −1…+1; type = Utility "FILTER TYPE" → `color_fx` (FILTER 0, DUB ECHO 5, NOISE 2, WIDE FILTER → filter 0) | works; PITCH type n/a (no pitch colour FX — knob disabled with reason while selected)
+FILTER ×2 (LPF/HPF) | filter or effect chosen in Setting Utility (FILTER, DUB ECHO, NOISE, PITCH, WIDE FILTER) | `color` −1…+1; type = Utility "FILTER TYPE" → `color_fx` (FILTER 0, DUB ECHO 5, NOISE 2, PITCH 7 (±1 octave), WIDE FILTER 8) | implemented (PITCH range is the engine's ±1 octave; the manual's sub parameters of the filter types are not exposed)
 HI / MID / LOW ×2 | −∞…+6 dB isolator | EQ profile bands (Booth profile), kill at full left | works
 BOOTH LEVEL | booth volume | `booth_db` −∞…0 (+ BOOTH ATT. offset); title "Booth output: interface outputs 5/6" | works
 MASTER LEVEL | master volume (−∞…0…+5 dB) | `master_db` | works
-Effect section display | bank, AUTO/TAP, BPM (blinks if not detected), effect name, beat/parameter, sub parameter | drawn from state; sub parameter shown for TRANS (Duty 1–9), "–" for the others | works (other sub parameters n/a)
-◀ / ▶ (SHIFT: PARAMETER) | beat value; SHIFT = sub parameter | beat list per effect (1/32…64, REVERB 1…100 %) → `beat_fx_time`; SHIFT: TRANS Duty 1–9 → `beat_fx_param` 0.1…0.9 (kept per effect); other effects' sub parameters (HPF cut-off, rate, speed, swing, depth, mute amount…) show NA — not in the engine | works / other sub parameters n/a
+Effect section display | bank, AUTO/TAP, BPM (blinks if not detected), effect name, beat/parameter, sub parameter | drawn from state; sub parameter value shown for effects that have it in the engine, "–" otherwise | implemented
+◀ / ▶ (SHIFT: PARAMETER) | beat value; SHIFT = sub parameter (manual "Beat FX types and settings") | beat list per effect (1/32…64, REVERB 1…100 %) → `beat_fx_time`; FADER SYNTH ◀/▶ = base oscillation level −3…+3 → `beat_fx_param`; SHIFT = sub parameter 1–9 kept per effect: ECHO/DUCKING ECHO/ECHO OUT/REVERB HPF → `beat_fx_hpf`, TIME SWEEP RATE / SPIRAL / HELIX / SPIN / BRAKE speed → `beat_fx_rate`, DELAY swing → `beat_fx_swing`, FLANGER/PHASER depth → `beat_fx_mod_depth`, TRANS duty → `beat_fx_param` 0.1…0.9, ROLL mute amount → `beat_fx_mute`, FILL OUT beats 1/2/4 → `beat_fx_time`, DUCK DOWN fade-out time (2…18 beats, transport-rendered); untouched = engine default | implemented; n/a: HELIX OUT fade-out time, HP/LP FILTER fine-fluctuation cycle, FADER SYNTH scale, FILL OUT fill sound 1–7/R (one pattern)
 TAP (SHIFT: AUTO BPM) | tap BPM; SHIFT = auto | `beat_fx_bpm` from taps (lit in TAP); SHIFT sets 0 = AUTO | works
 LEVEL/DEPTH | effect amount | `beat_fx_depth` | works
-FX SELECT ×6 (ECHO, SPIN, FLANGER / REVERB, BRAKE, DUCK DOWN) | select Beat FX; hold + rotary = assign; SHIFT+ECHO = Beat FX, SHIFT+SPIN = software FX, SHIFT+BRAKE/DUCK DOWN = load bank A/B | select one (lit, blinks while applied) → `beat_fx_type` (ECHO 1, FLANGER 6, REVERB 4, BRAKE = VINYL BRAKE 14; SPIN = transport backspin under slip; DUCK DOWN = slip roll + falling key + fade); hold + turn assigns any of the 20 manual effects (SPIRAL, HELIX, DELAY, PHASER, TRANS, ROLL work; TIME SWEEP/DUCKING/ECHO OUT/FILL OUT/HELIX OUT/HP-LP FILTER/FADER SYNTH selectable but not available); banks A/B from Utility "SAVE FX BANK" | works; software FX mode n/a
+FX SELECT ×6 (ECHO, SPIN, FLANGER / REVERB, BRAKE, DUCK DOWN) | select Beat FX; hold + rotary = assign; SHIFT+ECHO = Beat FX, SHIFT+SPIN = software FX, SHIFT+BRAKE/DUCK DOWN = load bank A/B | select one (lit, blinks while applied) → `beat_fx_type` (ECHO 1, FLANGER 6, REVERB 4, BRAKE = VINYL BRAKE 14, SPIN = BACK SPIN 25; DUCK DOWN = slip roll + falling key + fade); hold + turn assigns any of the 20 manual effects: SPIRAL 3, HELIX 15, DELAY 0, PHASER 7, TRANS 10, ROLL 11, TIME SWEEP ECHO 17, DUCKING ECHO 18, ECHO OUT 19, FILL OUT 20, HELIX OUT 21, HP FILTER 22, LP FILTER 23, FADER SYNTH 24 (saw voice, not fader-played); banks A/B from Utility "SAVE FX BANK" | implemented; software FX mode n/a
 Effect lever ×2 (LOCK ON up / ON down) | apply to the channel; ON momentary, LOCK ON latched | `beat_fx_target` bit per channel + `beat_fx_on`; LED lit while on | works
 SHIFT | second functions | latched | works
 PARAMETER 1 ◀ / ▶ ×2 (SHIFT: PARAMETER 2) | per pad mode: roll range, pitch range (SHIFT ±1 st), slicer quantize (SHIFT domain), saved-loop length, sampler bank | as manual (sampler bank n/a) | works
@@ -77,12 +77,13 @@ SMOOTH ECHO CROSSFADER/CH FADER/HOT CUE/SILENT CUE/LOAD, BEATS, BEATS TO TRIGGER
 MOTOR TORQUE LOW/HI | spin-up time + platter feel | works (model)
 PHONES OUT STEREO/MONO SPLIT | `output_mode` 0/3 | works
 BOOTH OUT STEREO/MONO | `booth_mono` | works
-BOOTH ATT. 0/−6/−12 dB | offsets `booth_db` | works
+BOOTH ATT. 0/−6/−12 dB | `booth_att` (engine booth output attenuator) | implemented
 JOG DISP. BRT. 1–5, LED BRIGHTNESS 1–3, SLIP FLASHING, SLIP LIT TYPE | display/LED behaviour | works
 FACTORY RESET | restores the defaults | works
 FILTER TYPE (FX BANK), SAVE FX BANK A/B (Setting Utility items) | works
 MIC ECHO BEATS, TALKOVER MODE/LEVEL, MIC LOW CUT, MIC TO BOOTH, MIC LMT ×2 | n/a (mic input)
-POWER MANAGEMENT, DEMO/S.SAVER, MASTER OUT, MASTER ATT., MASTER LIMITER, MIDI MODE | n/a (unit power / output / MIDI device settings)
+MASTER OUT STEREO/MONO, MASTER ATT. 0/−6/−12 dB, MASTER LIMITER OFF/ON | `master_mono`, `master_att`, `master_limiter` (FACTORY RESET: STEREO, 0 dB, limiter ON as the manual's defaults) | implemented
+POWER MANAGEMENT, DEMO/S.SAVER, MIDI MODE | n/a (unit power / MIDI device settings)
 
 ## Verification
 `npx tsc --noEmit` clean for the file; Playwright preview test scratchpad/rev7tools/behave.cjs: 43/43 PASS (preview mocks transport/api, so

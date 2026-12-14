@@ -84,13 +84,14 @@ TIME | ms parameter | beat_fx_time from ms ÷ beat | works
 LEVEL/DEPTH | dry/wet | beat_fx_depth | works
 ON/OFF | on/off, blinks when on; Quantize (screen) aligns to the beat | beat_fx_on | works
 Beat FX channel selector (screen) | MIC / CH1–4 / MASTER | beat_fx_target 1/2/4/8/64 | works (MIC disabled)
-XY-PAD / HOLD / QUANTIZE / Beat FX Bank (screen) | touch engages (X time — REVERB: X = filter cut-off, Y HPF/LPF), release off unless HOLD; 4 banks | X → beat value (REVERB: X → `beat_fx_param`, reverb tone dark…bright; restored on release, reset when the effect changes), Y → FX frequency bands (approximation of the filter); bank in localStorage | works (Y axis approximate)
+XY-PAD / HOLD / QUANTIZE / Beat FX Bank (screen) | touch engages (X time — REVERB: X = filter cut-off, Y HPF/LPF), release off unless HOLD; 4 banks | X → beat value (REVERB: X → `beat_fx_param`, reverb tone dark…bright; restored on release, reset when the effect changes); Y upper half on DELAY/ECHO/PING PONG/SPIRAL/REVERB/SHIMMER/HELIX → wet high-pass `beat_fx_hpf` 0…1 (restored on release, reset on effect change); Y lower half and the other effects → FX frequency bands (approximation); bank in localStorage | implemented (Y high-pass on the wet signal; low-pass half still approximate — the engine has no wet low-pass)
 
 ## Settings (SHORTCUT / UTILITY)
 Works: Time Mode, Auto Cue, Quantize Beat Value, Deck Color 1–4, Waveform Color (value only), Overall Waveform Display 2/4deck, LCD Brightness main/deck,
 EQ/ISO, Channel Fader Curve, Crossfader Curve, Headphones Mono Split, Load Lock, Hot Cue Color, Overwrite Current Cue with Hot Cue, Vinyl Speed Adjust,
 Play Mode (Single/Continue), Jog Ring Brightness, Jog Ring Indicator, On Air Display, Waveform Current Position, Waveform Divisions (value only).
+Implemented (Audio Output category): Master Attenuator / Booth Monitor Attenuator 0/−6/−12 dB (`master_att` / `booth_att`), Master Peak Limiter On/Off (`master_limiter`).
 Hot Cue Auto Load: always On (shown fixed). Disabled (device/hardware): My Settings, Zone/Zone Assign/Zone Attenuator, Rec/Track Mark, Channel Input Select Memory,
-USB Output Level, Mic Output to Booth, Talkover Mode/Level, Master Attenuator, Master Peak Limiter, Booth Monitor Attenuator, Wi-Fi, Bluetooth, Language,
+USB Output Level, Mic Output to Booth, Talkover Mode/Level, Wi-Fi, Bluetooth, Language,
 Screen Saver, Power Management. Touch Cue / Touch Preview (headphone preview of another point) not available: touching the overall waveform only moves the
 playback point while paused.

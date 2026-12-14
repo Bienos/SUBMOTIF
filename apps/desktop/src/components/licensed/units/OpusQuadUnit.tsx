@@ -968,6 +968,12 @@ export function OpusQuadUnit({ n, v, set, t, profile, decks, tr }: ControllerPro
     ["HEADPHONES MONO SPLIT/STEREO", v("output_mode", 0, 0) === 3 ? "MONO SPLIT" : "STEREO", () => set("output_mode", 0, v("output_mode", 0, 0) === 3 ? 0 : 3)],
     ["ZONE", "OFF", null], ["ZONE ASSIGN", "—", null], ["REC", "—", null], ["TRACK MARK", "—", null],
   ];
+  // Output attenuators / peak limiter (engine `master_att` / `booth_att` −24…0 dB, `master_limiter`): unit settings 0/−6/−12 dB
+  const attSet = (name: string, id: string): Setting => {
+    const x = v(id, 0, 0), cur = [0, -6, -12].reduce((b, y) => (Math.abs(y - x) < Math.abs(b - x) ? y : b), 0);
+    return [name, `${cur}dB`, () => set(id, 0, cur === 0 ? -6 : cur === -6 ? -12 : 0)];
+  };
+  const limSet = (name: string, on: string, off: string): Setting => [name, v("master_limiter", 0, 0) > 0.5 ? on : off, () => set("master_limiter", 0, v("master_limiter", 0, 0) > 0.5 ? 0 : 1)];
   const utilSet: Setting[] = [
     ["LOAD LOCK", cfg.loadLock ? "LOCK" : "UNLOCK", () => setCfg((c) => ({ ...c, loadLock: !c.loadLock }))],
     ["QUANTIZE BEAT VALUE (DECK)", bt(cfg.qBeat), () => setCfg((c) => ({ ...c, qBeat: cycle([1 / 8, 1 / 4, 1 / 2, 1], c.qBeat) }))],
@@ -984,7 +990,7 @@ export function OpusQuadUnit({ n, v, set, t, profile, decks, tr }: ControllerPro
     ["WAVEFORM DIVISIONS", cfg.phrase ? "PHRASE" : "TIME SCALE", () => setCfg((c) => ({ ...c, phrase: !c.phrase }))],
     ...deckSet.slice(-4, -1),
     ["CHANNEL INPUT SELECT MEMORY", "—", null], ["USB OUTPUT LEVEL", "—", null], ["MIC OUTPUT TO BOOTH", "—", null], ["TALKOVER MODE", "—", null], ["TALKOVER LEVEL", "—", null],
-    ["MASTER ATTENUATOR", "—", null], ["MASTER PEAK LIMITER", "—", null], ["BOOTH MONITOR ATTENUATOR", "—", null], ["ZONE ATTENUATOR", "—", null],
+    attSet("MASTER ATTENUATOR", "master_att"), limSet("MASTER PEAK LIMITER", "ON", "OFF"), attSet("BOOTH MONITOR ATTENUATOR", "booth_att"), ["ZONE ATTENUATOR", "—", null],
     ["WI-FI SETTING", "—", null], ["BLUETOOTH SETTING", "—", null], ["LANGUAGE", "—", null], ["SCREEN SAVER", "—", null], ["POWER MANAGEMENT", "—", null],
   ];
   const filterSet: Setting[] = [
@@ -1135,7 +1141,7 @@ export function OpusQuadUnit({ n, v, set, t, profile, decks, tr }: ControllerPro
     const [id, , , , u] = SEL[kk];
     if (id === bType) return;
     timeMem.current[bType] = bTime;
-    set("beat_fx_param", 0, -1);
+    set("beat_fx_param", 0, -1); set("beat_fx_hpf", 0, 0);
     set("beat_fx_type", 0, id);
     set("beat_fx_time", 0, timeMem.current[id] ?? (u === "rev" ? 0.5 : u === "pitch" ? 0 : 1));
   }
@@ -1170,23 +1176,27 @@ export function OpusQuadUnit({ n, v, set, t, profile, decks, tr }: ControllerPro
   };
   const fmtMs = (ms: number) => (ms >= 100 ? Math.round(ms).toString() : ms.toFixed(1));
   const valTxt = (b: number) => (unit === "rev" ? `${Math.round(b * 100)}%` : unit === "pitch" ? `${pct(b) > 0 ? "+" : ""}${pct(b)}` : fbt(b));
-  // XY-PAD: touch engages; X = beat value, Y = high-pass (top) / low-pass (bottom) via the FX frequency bands; release turns off (unless HOLD)
+  // XY-PAD: touch engages; X = beat value; Y = high-pass (top) / low-pass (bottom): delays/echoes/reverbs/HELIX use the
+  // engine's wet high-pass (`beat_fx_hpf`, rising towards the top); the low-pass half and the other effects use the FX
+  // frequency bands (approximation: no wet low-pass in the engine); release turns off (unless HOLD)
   const [xy, setXy] = useState<{ x: number; y: number } | null>(null);
-  const padHold = useRef<{ time: number; bands: number; param: number; wasOn: boolean } | null>(null);
+  const padHold = useRef<{ time: number; bands: number; param: number; hpf: number; wasOn: boolean } | null>(null);
+  const WET_HP = [0, 1, 2, 3, 4, 5, 15];   // DELAY, ECHO, PING PONG, SPIRAL, REVERB, SHIMMER, HELIX
   const xyAt = (x: number, y: number) => {
     setXy({ x, y });
     const zi = Math.max(0, Math.min(list.length - 1, Math.floor(x * list.length)));
     if (unit !== "rev") set("beat_fx_time", 0, list[zi]);
     else set("beat_fx_param", 0, Math.max(0, Math.min(1, x)));   // REVERB: X = cut-off frequency of the filter → reverb tone (dark … bright)
-    set("beat_fx_bands", 0, y < 0.33 ? 6 : y > 0.67 ? 3 : 7);
+    if (WET_HP.includes(Math.round(bType)) && y < 0.5) { set("beat_fx_hpf", 0, Math.min(1, (0.5 - y) * 2)); set("beat_fx_bands", 0, 7); }
+    else { set("beat_fx_hpf", 0, 0); set("beat_fx_bands", 0, y < 0.33 ? 6 : y > 0.67 ? 3 : 7); }
   };
-  const xyDown = (x: number, y: number) => { padHold.current = { time: bTime, bands: v("beat_fx_bands", 0, 7), param: v("beat_fx_param", 0, -1), wasOn: bOn }; xyAt(x, y); if (!bOn) engage(); };
+  const xyDown = (x: number, y: number) => { padHold.current = { time: bTime, bands: v("beat_fx_bands", 0, 7), param: v("beat_fx_param", 0, -1), hpf: v("beat_fx_hpf", 0, 0), wasOn: bOn }; xyAt(x, y); if (!bOn) engage(); };
   const xyUp = () => {
     const h = padHold.current;
     if (!h) return;
     padHold.current = null; setXy(null);
     if (cfg.hold) return;
-    set("beat_fx_time", 0, h.time); set("beat_fx_bands", 0, h.bands); set("beat_fx_param", 0, h.param);
+    set("beat_fx_time", 0, h.time); set("beat_fx_bands", 0, h.bands); set("beat_fx_param", 0, h.param); set("beat_fx_hpf", 0, h.hpf);
     if (!h.wasOn) disengage();
   };
   const onOff = () => { if (bOn) disengage(); else engage(); };

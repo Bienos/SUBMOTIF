@@ -17,7 +17,20 @@ const JX = 83.2, JY = 112.4, JR = 71;            // jog centre / radius (deck-lo
 const OR = "#ff9a33", ORD = "#5a3519", LIME = "#d0f621", LEG = "#d2d2d2", SUB = "#9c9c9c";
 const PADX = [49.4, 71.8, 94.2, 116.6];
 const PAD_ROWS = [221, 243.5];
-const RANGES = [6, 10, 16, 100];                  // ±6 / ±10 / ±16 / WIDE (rate clamps to the engine's 0.25…3)
+const RANGES = [6, 10, 16, 100];                  // ±6 / ±10 / ±16 / WIDE (rate clamps to the engine's 0.25…4)
+// rekordbox Active Loop flags: per track a set of loop cue ids under the key every unit shares (`activeloops.<asset>`).
+const loadActive = (): Record<string, string[]> => {
+  const out: Record<string, string[]> = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith("activeloops.")) continue;
+      const j = JSON.parse(localStorage.getItem(k) ?? "[]");
+      if (Array.isArray(j)) out[k.slice(12)] = j.filter((x): x is string => typeof x === "string");
+    }
+  } catch { /* storage unavailable */ }
+  return out;
+};
 const LOOPS = [1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32]; // Beat Loop pads (manual p.64)
 const JUMP = [-1, 1, -2, 2, -4, 4, -8, 8];        // Beat Jump pads, default set (manual p.59)
 const KEYS = [4, 5, 6, 7, 0, 1, 2, 3];            // Keyboard / Key Shift pads, default (manual p.63/65)
@@ -332,6 +345,19 @@ function Deck({ n, ox, d, tr, color, shift, consume, v, set, hud, override, sync
   const startLoop = (a: number, b: number) => { tr(n, { action: "seek", frame: a }); tr(n, { action: "loop_set", start: a, end: b }); };
   const loopNow = (): [number, number] | null => (d?.loop_active && d.loop_end_s > d.loop_start_s ? [d.loop_start_s * sr, d.loop_end_s * sr] : null);
   const keyShift = v("key_shift", n, 0);
+  // Active Loop: flagged saved loops (hot/memory loops); the first one ahead of the playhead is armed (`loop_arm`) and
+  // engages when playback reaches it; re-armed on load and after each loop engages / exits.
+  const [active, setActive] = useState<string[]>([]);
+  useEffect(() => { setActive(d?.asset_id ? loadActive()[d.asset_id] ?? [] : []); }, [d?.asset_id]);
+  const loopCues = cues.filter((c) => c.loop_end_frame != null && c.loop_end_frame > c.frame).sort((a, b) => a.frame - b.frame);
+  const nextActive = has && !d?.loop_active ? loopCues.find((c) => active.includes(c.id) && c.frame > pos + 32) ?? null : null;
+  const armed = useRef("");
+  const armKey = nextActive ? `${nextActive.id}@${nextActive.frame}-${nextActive.loop_end_frame}` : "";
+  useEffect(() => {
+    if (d?.loop_active || armKey === armed.current) return;
+    armed.current = armKey;
+    if (has) tr(n, nextActive ? { action: "loop_arm", start: nextActive.frame, end: nextActive.loop_end_frame! } : { action: "loop_arm", start: 0, end: 0 });
+  }, [armKey, d?.loop_active, d?.asset_id]);
 
   // ── loop section ──
   const loopScale = (k: number) => {
@@ -353,9 +379,14 @@ function Deck({ n, ox, d, tr, color, shift, consume, v, set, hud, override, sync
   };
   const fourBeat = (k: boolean) => {
     if (!has) return;
-    if (sh(k)) { // ACTIVE: re-engage / cancel the last loop (the app keeps one loop per deck)
-      if (d!.loop_active) tr(n, { action: "loop_exit" });
-      else if (d!.loop_end_s > d!.loop_start_s) { tr(n, { action: "reloop" }); hud("ACTIVE LOOP"); } else hud("NO LOOP TO ACTIVATE");
+    if (sh(k)) { // ACTIVE: set/cancel the playing saved loop, else the saved loop nearest the playback position, as Active Loop
+      const id = d!.asset_id; if (!id) return;
+      const c = d!.loop_active ? loopCues.find((x) => Math.abs(x.frame - d!.loop_start_s * sr) < sr * 0.02) : [...loopCues].sort((a, b) => Math.abs(a.frame - pos) - Math.abs(b.frame - pos))[0];
+      if (!c) { hud("NO SAVED LOOP"); return; }
+      const on = !active.includes(c.id), nx = on ? [...active, c.id] : active.filter((x) => x !== c.id);
+      setActive(nx); armed.current = "";
+      try { localStorage.setItem(`activeloops.${id}`, JSON.stringify(nx)); } catch { /* storage unavailable */ }
+      hud(`ACTIVE LOOP ${on ? "ON" : "OFF"}`);
       return;
     }
     if (d!.loop_active) { tr(n, { action: "loop_exit" }); setLoopIn(null); setAdjust(null); } else { tr(n, { action: "loop", beats: 4 }); setLastLoop(4); }
@@ -387,7 +418,7 @@ function Deck({ n, ox, d, tr, color, shift, consume, v, set, hud, override, sync
   };
   // ── sync / tempo ──
   const syncDown = (k: boolean) => {
-    if (sh(k)) { const r = RANGES[(RANGES.indexOf(range) + 1) % RANGES.length]; setRange(r); if (tp != null) tr(n, { action: "rate", rate: clamp(1 + (tp * r) / 100, 0.25, 3) }); hud(`TEMPO RANGE ${r === 100 ? "WIDE" : `±${r}%`}`); syncT.current = { t: Date.now(), long: false, timer: null, shifted: true }; return; }
+    if (sh(k)) { const r = RANGES[(RANGES.indexOf(range) + 1) % RANGES.length]; setRange(r); if (tp != null) tr(n, { action: "rate", rate: clamp(1 + (tp * r) / 100, 0.25, 4) }); hud(`TEMPO RANGE ${r === 100 ? "WIDE" : `±${r}%`}`); syncT.current = { t: Date.now(), long: false, timer: null, shifted: true }; return; }
     const s = { t: Date.now(), long: false, timer: null as number | null, shifted: false };
     s.timer = window.setTimeout(() => { s.long = true; if (has) { tr(n, { action: "master" }); hud(`DECK ${n + 1} MASTER`); } }, 1000);
     syncT.current = s;
@@ -573,7 +604,7 @@ function Deck({ n, ox, d, tr, color, shift, consume, v, set, hud, override, sync
       <SFader x={142.7} y={182.9} w={3.2} h={60.8} aria={`Deck ${n + 1} tempo`} value={ratePct} min={-range} max={range} def={0} invert centerDetent tickSide="none"
         capw={17.8} caph={18.6} capFill="url(#flx4-fcap)" capLine="#e8e8e8" slotFill="transparent"
         format={(x) => `${x >= 0 ? "+" : ""}${x.toFixed(range === 100 ? 0 : 2)} % (${range === 100 ? "WIDE" : `±${range}%`})`}
-        onChange={(x) => { setTp(x / range); if (has) tr(n, { action: "rate", rate: clamp(1 + x / 100, 0.25, 3) }); }} />
+        onChange={(x) => { setTp(x / range); if (has) tr(n, { action: "rate", rate: clamp(1 + x / 100, 0.25, 4) }); }} />
     </g>
   );
 }
@@ -751,7 +782,7 @@ export function Flx4Unit({ n: _n, v, set, t, profile, decks, tr, colors }: Contr
     if (b[0] > 0 && b[1] > 0 && g0 + g1 > 1e-3) {
       const target = (b[0] * g0 + b[1] * g1) / (g0 + g1);
       const m = decks[1]?.is_master ? 1 : 0;
-      tr(m, { action: "rate", rate: clamp(target / b[m], 0.25, 3) });
+      tr(m, { action: "rate", rate: clamp(target / b[m], 0.25, 4) });
     }
     const u = (xf + 1) / 2, k = clamp((u - 1 / 3) * 3, 0, 1);
     const lows: [number, number] = [userLow.current[0] + (lowMin - userLow.current[0]) * k, lowMin + (userLow.current[1] - lowMin) * k];
@@ -813,7 +844,7 @@ export function Flx4Unit({ n: _n, v, set, t, profile, decks, tr, colors }: Contr
     if (!base) { hud(`DECK ${c + 1}: TAP needs an analysed track`); return; }
     if (list.length < 2) { hud(`DECK ${c + 1} TAP…`); return; }
     const bpm = 60000 / ((list[list.length - 1] - list[0]) / (list.length - 1));
-    tr(c, { action: "rate", rate: clamp(bpm / base, 0.25, 3) }); hud(`DECK ${c + 1} TAP ${bpm.toFixed(1)} BPM`);
+    tr(c, { action: "rate", rate: clamp(bpm / base, 0.25, 4) }); hud(`DECK ${c + 1} TAP ${bpm.toFixed(1)} BPM`);
   };
 
   // ── browse ──

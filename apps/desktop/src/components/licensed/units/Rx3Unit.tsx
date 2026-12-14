@@ -1064,13 +1064,18 @@ export function Rx3Unit({ n, v, set, t, profile, decks, tr, colors }: Controller
     ["HEADPHONES MONO SPLIT/STEREO", v("output_mode", 0, 0) === 3 ? "MONO SPLIT" : "STEREO", () => set("output_mode", 0, v("output_mode", 0, 0) === 3 ? 0 : 3)],
     ["CHANNEL FADER CURVE", `CURVE${({ 1: 1, 0: 2, 2: 3 } as Record<number, number>)[v("fader_curve", 0, 0)] ?? 2}`, () => set("fader_curve", 0, ({ 1: 0, 0: 2, 2: 1 } as Record<number, number>)[v("fader_curve", 0, 0)] ?? 0)],
   ];
+  // Output attenuators (engine `master_att` / `booth_att` −24…0 dB): MIXER settings 0/−6/−12 dB
+  const attSet = (name: string, id: string): Setting => {
+    const x = v(id, 0, 0), cur = [0, -6, -12].reduce((b, y) => (Math.abs(y - x) < Math.abs(b - x) ? y : b), 0);
+    return [name, `${cur}dB`, () => set(id, 0, cur === 0 ? -6 : cur === -6 ? -12 : 0)];
+  };
   const utilSet: Setting[] = [...deckSet,
     ["NEEDLE LOCK", cfg.needleLock ? "LOCK" : "UNLOCK", () => setCfg((c) => ({ ...c, needleLock: !c.needleLock }))],
     ["HOT CUE COLOR", cfg.hcColor ? "ON" : "OFF", () => setCfg((c) => ({ ...c, hcColor: !c.hcColor }))],
     ["PLAY MODE", cfg.playMode, () => setCfg((c) => ({ ...c, playMode: cycle(["CONTINUE", "SINGLE", "REPEAT"], c.playMode) as Cfg["playMode"] }))],
     ["ON AIR DISPLAY", cfg.onAir ? "ON" : "OFF", () => setCfg((c) => ({ ...c, onAir: !c.onAir }))],
     ["VINYL SPEED ADJUST", cfg.vsaMode, () => setCfg((c) => ({ ...c, vsaMode: cycle(["TOUCH&RELEASE", "TOUCH", "RELEASE"], c.vsaMode) as Cfg["vsaMode"] }))],
-    ...mixSet];
+    ...mixSet, attSet("MASTER ATTENUATOR", "master_att"), attSet("BOOTH MONITOR ATTENUATOR", "booth_att")];
   const filterSet: Setting[] = [
     ["TRACK FILTER", filterOn ? "ON" : "OFF", () => setFilterOn((x) => !x)],
     ["BPM (MASTER DECK ±6 %)", filterCond.bpm ? "✓" : "—", () => setFilterCond((c) => ({ ...c, bpm: !c.bpm }))],

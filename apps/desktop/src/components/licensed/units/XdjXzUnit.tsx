@@ -1069,6 +1069,12 @@ export function XdjXzUnit({ n, v, set, t, profile, decks, tr, colors }: Controll
   const shortcutSet: Setting[] = [
     ["TRACK", "▶", () => openCategory("TRACK")], ["PLAYLIST", "▶", () => openCategory("PLAYLIST")], ["SEARCH", "▶", () => openPage("search", true)],
     ["ACTIVE DECK", `DECK${active + 1}`, () => setActive((a) => 1 - a)], sQBeat, sHcAuto, sJogMode, sEq, sFader, sXf, sPhones, sLcd, sJogLcd];
+  // Output attenuators / peak limiter (engine `master_att` / `booth_att` −24…0 dB, `master_limiter`): unit settings 0/−6/−12 dB
+  const attSet = (name: string, id: string): Setting => {
+    const x = v(id, 0, 0), cur = [0, -6, -12].reduce((b, y) => (Math.abs(y - x) < Math.abs(b - x) ? y : b), 0);
+    return [name, `${cur}dB`, () => set(id, 0, cur === 0 ? -6 : cur === -6 ? -12 : 0)];
+  };
+  const limSet = (name: string, on: string, off: string): Setting => [name, v("master_limiter", 0, 0) > 0.5 ? on : off, () => set("master_limiter", 0, v("master_limiter", 0, 0) > 0.5 ? 0 : 1)];
   const utilSet: Setting[] = [
     ["LOAD LOCK", cfg.loadLock ? "LOCK" : "UNLOCK", () => setCfg((c) => ({ ...c, loadLock: !c.loadLock }))],
     ["NEEDLE LOCK", cfg.needleLock ? "LOCK" : "UNLOCK", () => setCfg((c) => ({ ...c, needleLock: !c.needleLock }))],
@@ -1084,6 +1090,7 @@ export function XdjXzUnit({ n, v, set, t, profile, decks, tr, colors }: Controll
     ["AUTO PLAY MODE", cfg.autoPlay ? "ON" : "OFF", () => setCfg((c) => ({ ...c, autoPlay: !c.autoPlay }))],
     sEq, sFader, sXf,
     ["MASTER EQUALIZER", "MASTER AND BOOTH OUT", () => notify?.("SUBMOTIF's booth output is fed after the master EQ, so the master EQ always applies to MASTER and BOOTH", "info")],
+    attSet("MASTER ATTENUATOR", "master_att"), attSet("BOOTH MONITOR ATTENUATOR", "booth_att"), limSet("PEAK LIMITER", "ON", "OFF"),
     sPhones,
     ["PAD/BUTTON BRIGHTNESS", String(cfg.padBright), () => setCfg((c) => ({ ...c, padBright: (c.padBright % 4) + 1 }))],
     sLcd, sJogLcd];

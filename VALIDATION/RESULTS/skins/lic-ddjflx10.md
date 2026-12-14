@@ -12,12 +12,12 @@ DECK SELECT (3/1, 2/4) | switches the deck the side controls; SHIFT: Dual Deck o
 ACTIVE PART DRUMS/VOCAL/INST (+SHIFT ×2 PART INSTANT DOUBLES) | stem mute/solo | — | disabled (stems need source separation)
 IN · 1/2X | loop in; in loop: halve (not when paused at loop in); SHIFT in loop: IN ADJUST with jog | loop in (quantized, real-time cue while playing); loop_set ×½; SHIFT: jog moves loop start (loop_set), button flashes | works
 OUT · 2X | loop out + start; in loop: double; SHIFT: RELOOP; SHIFT in loop: OUT ADJUST | loop_set(in, out); ×2; reloop; jog moves loop end | works
-4 BEAT / EXIT | 4-beat auto loop; in loop: exit; SHIFT: Active Loop | loop 4 / loop_exit (slip: returns to background position); SHIFT → message | works; SHIFT Active Loop disabled (the rekordbox Active Loop flag is not stored; the loops themselves are — see MEMORY / hot loops)
+4 BEAT / EXIT | 4-beat auto loop; in loop: exit; SHIFT: Active Loop (toggle the loop nearest the playback position / the called-up loop) | loop 4 / loop_exit (slip: returns to background position); SHIFT toggles the active flag of the playing saved loop, else of the hot/memory loop nearest the playhead (flags kept per track in local storage `flx10.activeLoops` — the library has no flag field); the first active loop ahead of the playhead is armed with transport `loop_arm` (re-armed on load and after each loop engages/exits) and engages when playback reaches it | implemented (engine arm/engage verified by engine tests; unit wiring not run here)
 IN/OUT LEDs | lit orange; flash during loop | lit with a track, flash while loop_active / adjust | works
 SLIP REVERSE | reverse with slip while held, auto-cancel after 8 beats; SHIFT: reverse latch | slip on + reverse on hold; release / 8-beat timer restores; SHIFT: reverse toggle | works
 CUE/LOOP CALL ◀ ▶ | call previous/next cue (memory) point; SHIFT ◀: MEMORY; SHIFT ▶: DELETE | seek + set_cue to previous/next memory cue (pause), a memory loop is set again (`loop_set` to `loop_end_frame`); MEMORY: api.addMemoryCue at the cue point, during a loop with the loop end (memory loop); api.deleteCue at current point | works
 MIX POINT SELECT ◀ ▶ | choose mix point (hot cues / cue) of the deck to be mixed; SHIFT ◀ EXIT; SHIFT ▶ DECK (select On Air deck) | cycles hot cues + cue point (message shows point/time); EXIT cancels link + selection; DECK cycles the partner deck | works
-LINK (SHIFT: SILENT) | Mix Point Link: next track starts from its mix point when the On Air deck reaches its mix point | link {from On Air deck, to this deck}; when from-deck position ≥ its mix point (selected or next hot cue ahead) → seek + play; jog display shows link screen + countdown; LINK flashes | works; SILENT disabled (needs a per-channel mute)
+LINK (SHIFT: SILENT) | Mix Point Link: next track starts from its mix point when the On Air deck reaches its mix point; SHIFT: Silent — the track starts from its beginning muted until the called-up point (SHIFT again cancels) | link {from On Air deck, to this deck}; when from-deck position ≥ its mix point (selected or next hot cue ahead) → seek + play; SHIFT with a link set records the silent point (selected mix point, else the deck position) → at the start the deck plays from frame 0 with channel `mute` on until the silent point (also cleared if the deck stops / track changes); link screen shows "SILENT to …"; LINK flashes | implemented
 Rotary selector | turn: cursor; SHIFT turn: waveform zoom; press: load / open; press twice: INSTANT DOUBLES | browser on the On Jog Display: tree (Collection, crates, Related Tracks) / track list (api.listTracks, api.listCrates); press opens crate / api.loadDeck (refused while playing); double press loads the playing deck's track at the same position and plays; SHIFT: zoom of Waveform mode | works
 BACK (SHIFT: PLAYLIST PALETTE) | cursor tree ↔ track list | focus toggle; SHIFT: opens the Library | works
 VIEW (hold: TAG TRACK; SHIFT: RELATED TRACKS) | enlarge browse; hold add/remove Tag List; related tracks | press: Library screen; hold 1 s: toggle selected/loaded track in crate "Tag list"; SHIFT: api.similar → "Related Tracks" list | works
@@ -36,7 +36,7 @@ BEAT JUMP (SHIFT: BEAT LOOP) | pads ±1/2/4/8 beats (PAGE changes); beat loops 1
 SAMPLER (SHIFT: KEY SHIFT) | sampler pads; key shift pads +4…+7 / 0…+3 (PAGE ±8) | SAMPLER: message; KEY SHIFT: key_shift | KEY SHIFT works; SAMPLER disabled (no sampler)
 PAGE ◀ ▶ (hold PAD INFO; SHIFT DISPLAY MODE) | pad page; hold shows pad functions; SHIFT switches display mode | pages per mode; hold 0.5 s shows the pad map on the jog display; SHIFT cycles Deck Info/Waveform/Artwork/Logo | works (HOT CUE page I–P: SUBMOTIF stores 8 hot cues)
 Performance pads | per mode (hot cue set/call, SHIFT delete; hot loop when set during a loop; slip hot cue while held; keyboard; pad FX; jump; loop; key shift) | api.setHotcue (with `loopEnd` during a loop)/deleteCue, seek+play, hot loop = `loop_set` + play; slip on + playing: `slip_jump` hold on press / release (engine returns to the background position); keyboard: key_shift + seek to the chosen hot cue | works
-BEAT SYNC (hold SYNC RATE; SHIFT MASTER) | sync on/off; master | sync toggle; master | works; SYNC RATE ×½/×2 disabled (engine sync has no ratio)
+BEAT SYNC (hold SYNC RATE; SHIFT MASTER) | sync on/off; hold during sync: Sync Rate original / double / half; master | sync toggle; hold ≥ 0.6 s during sync cycles `sync_ratio` 1 → 2 → 0.5 (both decks in Dual Deck), press to cancel sync resets it to 1; SHIFT master | implemented
 TEMPO RESET (SHIFT: TEMPO RANGE) | original speed regardless of slider; range ±6/±10/±16/WIDE | toggle: rate 1 with slider position held; range cycle (WIDE = ±100 %, clamped to engine 0.25×) | works
 KEY SYNC (SHIFT: KEY RESET) | match the other deck's key; reset | key_shift = semitones from this key to the master (else other side) deck's effective key (Camelot/key of track detail); reset 0; lit while shifted | works
 TEMPO slider | playing speed | rate (top = −) with centre detent; dual deck → both decks | works
@@ -50,7 +50,7 @@ Crossfader assign A/THRU/B | xf assign | xf_assign 1/0/2 | works
 Crossfader (SHIFT: Crossfader Start) | xfade; SHIFT start/back cue | xf_pos; with SHIFT: channels on the far side start from cue / back cue | works
 COLOR knobs | per-channel colour FX | color, only while a SOUND COLOR FX key is selected (otherwise the engine gets 0) | works
 SOUND COLOR FX SPACE / DUB ECHO / CRUSH / NOISE / FILTER | select (flashes), press again cancels; one type for all channels | color_fx 4/5/1/2/0 | works
-SOUND COLOR FX PITCH | pitch colour FX | — | disabled (engine colour FX has no pitch)
+SOUND COLOR FX PITCH | pitch colour FX | `color_fx` 7 (knob left −1 octave … right +1 octave) | implemented
 MASTER LEVEL | master volume (−∞…0 dB dot…+5) | master_db (audio taper, 0 dB at the printed dot) | works
 BOOTH LEVEL | booth output | booth_db −∞…0 dB (title: Booth output: interface outputs 5/6) | works
 CLIP / master level indicator | slow/fast flash near/at clipping; L/R | master_peak meters; CLIP flashes ≥ −0.2 dBFS | works
@@ -61,15 +61,14 @@ MIC1/MIC2 LEVEL, MIC EQ HI/LOW, MIC OFF/ON/TALKOVER, MIC indicator | microphone 
 FX PART SELECT VOCAL/DRUMS/INST | effect per stem | — | disabled (stems)
 Effects display | effect name, AUTO/TAP, BPM, beat / %, channel | type, AUTO/TAP + BPM (beat_fx_bpm or master deck), beat value or REVERB %, CH n / MST; "NOT AVAILABLE" for ENIGMA JET / STRETCH | works
 BEAT ◀ ▶ (SHIFT ◀ AUTO, SHIFT ▶ TAP) | beats 1/16…16 (FLANGER/PHASER/MOBIUS to 64, REVERB 1–100 %); BPM auto / tap | beat_fx_time; beat_fx_bpm 0 / tapped BPM (each SHIFT ▶ is a tap) | works
-BEAT FX select (14 positions) | LOW CUT ECHO, ECHO, MT DELAY, SPIRAL, REVERB, TRANS, ENIGMA JET, FLANGER, PHASER, STRETCH, SLIP ROLL, ROLL, MOBIUS SAW/TRI | beat_fx_type: ECHO (LOW CUT ECHO = bands MID+HI), DELAY (multi-tap approx.), SPIRAL, REVERB, TRANS, FLANGER, PHASER, ROLL (SLIP ROLL and ROLL), MOBIUS (both waves) | works; ENIGMA JET and STRETCH positions reachable but effect stays off (not in engine)
+BEAT FX select (14 positions) | LOW CUT ECHO, ECHO, MT DELAY, SPIRAL, REVERB, TRANS, ENIGMA JET, FLANGER, PHASER, STRETCH, SLIP ROLL, ROLL, MOBIUS SAW/TRI | beat_fx_type: ECHO (LOW CUT ECHO = bands MID+HI), DELAY (multi-tap approx.), SPIRAL, REVERB, TRANS, FLANGER, PHASER, ROLL (SLIP ROLL and ROLL), MOBIUS with `beat_fx_shape` saw (0) / triangle (0.5) | works; ENIGMA JET and STRETCH positions reachable but effect stays off (not in engine); MOBIUS negative beats (falling pitch) not on the beat list
 BEAT FX CH select (SP, MIC, 3, 1, 2, 4, MST) | target | beat_fx_target bits 4/1/2/8/64; SP/MIC skipped | works; SP/MIC disabled (sampler / mic)
 BEAT FX channel indicators | lit for the selected channel (all for MST), flash when on | per strip LED, flashing while beat_fx_on | works
 LEVEL/DEPTH | effect parameter | beat_fx_depth | works
 ON/OFF (SHIFT: RELEASE FX) | effect on/off, flashes on | beat_fx_on (flashing); SHIFT toggles Release FX = VINYL BRAKE on the selected target (previous FX restored on second press) | works
 Drag & drop | — | drop a Library track on the left/right half → loads to that side's active deck | works
 
-Counts: 150 interactive controls drawn (43 per deck side × 2, 64 mixer/effects); 129 work, 21 disabled: 9 stems
-(6 ACTIVE PART, 3 FX PART SELECT), 5 microphone (2 level, 2 EQ, OFF/ON/TALKOVER), 4 input selectors, 2 sampler (VOL, CUE),
-1 PITCH colour FX. Partial (button works, one function disabled): 4 BEAT/EXIT SHIFT Active Loop, LINK SHIFT Silent, BEAT
-SYNC hold Sync Rate, SAMPLER key (its SHIFT KEY SHIFT works), BEAT FX select positions ENIGMA JET / STRETCH.
-Test: /tmp/claude-0/s/540642663294/scratchpad/flx10tools/behave.cjs — 33/33 PASS (preview, mocked transport/api).
+Counts: 150 interactive controls drawn (43 per deck side × 2, 64 mixer/effects); 130 work, 20 disabled: 9 stems
+(6 ACTIVE PART, 3 FX PART SELECT), 5 microphone (2 level, 2 EQ, OFF/ON/TALKOVER), 4 input selectors, 2 sampler (VOL, CUE).
+Partial (button works, one function disabled): SAMPLER key (its SHIFT KEY SHIFT works), BEAT FX select positions ENIGMA JET / STRETCH.
+Test: /tmp/claude-0/s/540642663294/scratchpad/flx10tools/behave.cjs — 33/33 PASS (preview, mocked transport/api; run before the Active Loop / Silent / Sync Rate / PITCH / MOBIUS shape binding, which is type-checked only).

@@ -16,6 +16,23 @@ const DX = 469.0;                 // right deck = left deck + DX (measured on th
 const JX = 123.2, JY = 176.8;     // left jog centre
 const CX = [304, 340, 376, 412];  // mixer strips, printed 3 1 2 4
 const STRIP_CH = [2, 0, 1, 3];    // engine channel / deck of each strip
+// rekordbox Active Loop flags: per track a set of loop cue ids under the key every unit shares (`activeloops.<asset>`),
+// so a loop flagged here engages on the other players too (the library has no flag field).
+const loadActive = (): Record<string, string[]> => {
+  const out: Record<string, string[]> = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith("activeloops.")) continue;
+      const j = JSON.parse(localStorage.getItem(k) ?? "[]");
+      if (Array.isArray(j)) out[k.slice(12)] = j.filter((x): x is string => typeof x === "string");
+    }
+  } catch { /* storage unavailable */ }
+  return out;
+};
+const saveActive = (all: Record<string, string[]>) => {
+  try { for (const [a, ids] of Object.entries(all)) localStorage.setItem(`activeloops.${a}`, JSON.stringify(ids)); } catch { /* storage unavailable */ }
+};
 const LEG = "#e6e6e6", SUBF = "#4e4e4e", SUBT = "#c4c4c4";
 const ORANGE = "#ffb02e", RED = "#ef4a3c", LIME = "#b9e43a", BLUE = "#2f7cf6", WHITE = "#eeeeee";
 const PART_WHY = "track separation (stems: Active Part, Part ISO, FX Part Select) needs a source-separation model that is not in SUBMOTIF builds";
@@ -245,10 +262,10 @@ const SIZES = [0.01, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
 const beatTxt = (b: number) => (b >= 1 ? String(b) : b === 0.75 ? "3/4" : `1/${Math.round(1 / b)}`);
 // BEAT FX CH select: SP MIC 3 1 2 4 MST (target bits; SP/MIC are not channels SUBMOTIF has)
 const CHSEL = [{ l: "SP", bit: 0, a: -114 }, { l: "MIC", bit: 0, a: -87 }, { l: "3", bit: 4, a: -45 }, { l: "1", bit: 1, a: -17 }, { l: "2", bit: 2, a: 20 }, { l: "4", bit: 8, a: 51 }, { l: "MST", bit: 64, a: 88 }];
-// SOUND COLOR FX keys → engine colour FX type (PITCH has no engine equivalent)
+// SOUND COLOR FX keys → engine colour FX type
 const SCFX: { l: string; t: number | null; x: number; y: number }[] = [
   { l: "SPACE", t: 4, x: 257, y: 167.5 }, { l: "D.ECHO", t: 5, x: 277, y: 167.5 }, { l: "CRUSH", t: 1, x: 257, y: 184 },
-  { l: "PITCH", t: null, x: 277, y: 184 }, { l: "NOISE", t: 2, x: 257, y: 200.4 }, { l: "FILTER", t: 0, x: 277, y: 200.4 },
+  { l: "PITCH", t: 7, x: 277, y: 184 }, { l: "NOISE", t: 2, x: 257, y: 200.4 }, { l: "FILTER", t: 0, x: 277, y: 200.4 },
 ];
 const BG = DEFS + `<rect x="0" y="0" width="245" height="${H}" rx="3" fill="url(#flx-deck)"/><rect x="0" y="0" width="245" height="${H}" rx="3" fill="url(#flx-grain)"/>`
   + `<rect x="471" y="0" width="245" height="${H}" rx="3" fill="url(#flx-deckr)"/><rect x="471" y="0" width="245" height="${H}" rx="3" fill="url(#flx-grain)"/>`
@@ -281,7 +298,7 @@ const PADFX: Record<"fx1" | "fx2", PadFx[][]> = {
 };
 const JUMP_BASE = [1, 2, 4, 8];
 const LOOP_PAGES = [[1 / 64, 1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2], [4, 8, 16, 32, 64, 128, 256, 512]];
-const RANGES = [6, 10, 16, 100]; // WIDE = ±100 % (engine rate 0.25…3)
+const RANGES = [6, 10, 16, 100]; // WIDE = ±100 % (engine rate 0.25…4)
 
 /** Camelot / key name → tonic pitch class of the relative major (for KEY SYNC). */
 function keyPc(s?: { key: string | null; camelot: string | null } | null): number | null {
@@ -390,7 +407,7 @@ function Slide3({ x, y, w, h, pos, aria, names, onPick, why }: { x: number; y: n
 
 // ---------------------------------------------------------------------------------------------------------------
 type Browse = { tree: number; focus: "tree" | "tracks"; cur: number; at: number; related: { id: string; title: string }[] | null };
-type Link = { from: number; to: number; fromF: number; toF: number };
+type Link = { from: number; to: number; fromF: number; toF: number; silentF?: number };   // silentF: SILENT — muted from the track start to this frame
 
 export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: ControllerProps) {
   const { notify, go } = useApp() as any;
@@ -423,6 +440,11 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
   const [mpIdx, setMpIdx] = useState<(number | null)[]>([null, null, null, null]);
   const [mixWith, setMixWith] = useState<(number | null)[]>([null, null, null, null]);
   const [link, setLink] = useState<Link | null>(null);
+  const [silentRun, setSilentRun] = useState<({ f: number; at: number; seen?: boolean } | null)[]>([null, null, null, null]);   // SILENT pre-roll running: unmute at this frame
+  // Active Loop (rekordbox): loop cue ids flagged active, per track (the library has no flag field — kept here)
+  const [activeLoops, setActiveLoops] = useState<Record<string, string[]>>(() => loadActive());
+  useEffect(() => { saveActive(activeLoops); }, [activeLoops]);
+  const syncHold = useRef([{ t: 0, fired: false, pend: 0 }, { t: 0, fired: false, pend: 0 }]);
   const [fxSel, setFxSel] = useState(() => Math.max(0, FX.findIndex((f) => f.t === Math.round(v("beat_fx_type", 0, 1)))));
   const [fxBeat, setFxBeat] = useState<Record<number, number>>({});
   const [tapMode, setTapMode] = useState(() => v("beat_fx_bpm", 0, 0) > 0);
@@ -492,12 +514,41 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
     const f = D(link.from), sr = details[link.from]?.sample_rate ?? 44100;
     if (!f?.playing) return;
     if (f.position_s * sr >= link.fromF) {
-      tr(link.to, { action: "seek", frame: link.toF });
+      if (link.silentF != null) {   // SILENT: start from the beginning, muted until the silent point
+        set("mute", link.to, 1); setSilentRun((x) => upd(x, link.to, { f: link.silentF!, at: Date.now() }));
+        tr(link.to, { action: "seek", frame: 0 });
+      } else tr(link.to, { action: "seek", frame: link.toF });
       tr(link.to, { action: "play", quantize: false });
       flash(sideOf(link.to), "MIX POINT LINK: START");
       setLink(null);
     }
   });
+  // SILENT pre-roll ends (unmute) at the silent point, or when the track changes / the deck stops.
+  useEffect(() => {
+    silentRun.forEach((r, dk) => {
+      if (r == null) return;
+      const d = D(dk), sr = details[dk]?.sample_rate ?? 44100, settled = Date.now() - r.at > 1000;   // telemetry catches up with seek + play
+      if (d && d.position_s * sr < r.f) r.seen = true;   // the restart from the track beginning has reached the telemetry
+      if (!d?.has_track || (settled && !d.playing) || (r.seen && d.position_s * sr >= r.f)) { set("mute", dk, 0); setSilentRun((x) => upd(x, dk, null)); }
+    });
+  });
+  // Active Loop: arm the first active loop ahead of the playhead (engaged by the engine when playback reaches it).
+  const loopCues = (dk: number) => (details[dk]?.cues ?? []).filter((c) => c.loop_end_frame != null && c.loop_end_frame > c.frame).sort((a, b) => a.frame - b.frame);
+  const nextActive = (dk: number) => {
+    const d = D(dk); if (!d?.asset_id || d.loop_active) return null;
+    const ids = activeLoops[d.asset_id] ?? [], pos = d.position_s * (details[dk]?.sample_rate ?? 44100);
+    return loopCues(dk).find((c) => ids.includes(c.id) && c.frame > pos + 32) ?? null;
+  };
+  const armKey = [0, 1, 2, 3].map((dk) => `${D(dk)?.asset_id ?? ""}:${D(dk)?.loop_active ? 1 : 0}:${nextActive(dk)?.id ?? ""}`).join("|");
+  const armed = useRef<string[]>(["", "", "", ""]);
+  useEffect(() => {
+    for (let dk = 0; dk < Math.min(4, n); dk++) {
+      const c = nextActive(dk), k = c ? `${c.id}@${c.frame}-${c.loop_end_frame}` : "";
+      if (k === armed.current[dk] || D(dk)?.loop_active) continue;
+      armed.current[dk] = k;
+      if (D(dk)?.has_track) tr(dk, c ? { action: "loop_arm", start: c.frame, end: c.loop_end_frame! } : { action: "loop_arm", start: 0, end: 0 });
+    }
+  }, [armKey]);
 
   // ---- per-deck helpers ------------------------------------------------------------------------------------
   const srOf = (dk: number) => details[dk]?.sample_rate ?? 44100;
@@ -542,6 +593,7 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
     const f = FX[i], list = f.size ? SIZES : f.long ? BEATS_LONG : BEATS;
     if (f.t == null) { set("beat_fx_on", 0, 0); return; }
     set("beat_fx_type", 0, f.t); set("beat_fx_bands", 0, f.bands ?? 7); set("beat_fx_time", 0, list[Math.min(list.length - 1, bi)]);
+    set("beat_fx_shape", 0, f.t === 16 ? (f.name.includes("TRI") ? 0.5 : 0) : -1);   // MOBIUS (SAW) / (TRI) waveform
   };
 
   // ---- deck section ---------------------------------------------------------------------------------------
@@ -592,7 +644,17 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
     };
     const beat4 = (e?: React.MouseEvent) => {
       if (!d || !has) return;
-      if (sh(side, e)) { used(side); flash(side, "ACTIVE LOOP: N/A"); return; }
+      if (sh(side, e)) { // Active Loop: toggle the loop being played, else the loop nearest the playback position
+        used(side);
+        const ls = loopCues(dk), id = d.asset_id; if (!id) return;
+        const c = d.loop_active ? ls.find((x) => Math.abs(x.frame - d.loop_start_s * sr) < sr * 0.02) : [...ls].sort((a, b) => Math.abs(a.frame - pos) - Math.abs(b.frame - pos))[0];
+        if (!c) { flash(side, "NO SAVED LOOP"); return; }
+        const on = !(activeLoops[id] ?? []).includes(c.id);
+        setActiveLoops((m) => ({ ...m, [id]: on ? [...(m[id] ?? []), c.id] : (m[id] ?? []).filter((x) => x !== c.id) }));
+        armed.current[dk] = "";
+        flash(side, `ACTIVE LOOP ${on ? "ON" : "OFF"} ${fmtTime(c.frame / sr)}`);
+        return;
+      }
       if (d.loop_active) tx(side, { action: "loop_exit" }); else if (d.grid_valid) tx(side, { action: "loop", beats: 4 });
     };
     // CUE/LOOP CALL ◀ ▶ (SHIFT: MEMORY / DELETE)
@@ -642,7 +704,16 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
       setMpIdx((x) => upd(x, dk, ni)); flash(side, `MIX POINT: ${ps[ni].l} ${fmtTime(ps[ni].f / sr)}`);
     };
     const linkPress = (e?: React.MouseEvent) => {
-      if (sh(side, e)) { used(side); flash(side, "SILENT: N/A"); return; }
+      if (sh(side, e)) { // SILENT: mute this deck from the track start to the called-up point when the link starts it
+        used(side);
+        if (!link || link.to !== dk) { flash(side, "SET MIX POINT LINK FIRST"); return; }
+        if (link.silentF != null) { setLink({ ...link, silentF: undefined }); flash(side, "SILENT OFF"); return; }
+        const pt = mpIdx[dk] != null ? points(dk)[mpIdx[dk]!]?.f : undefined;
+        const f = pt ?? (pos > 16 ? pos : link.toF);
+        if (f <= 16) { flash(side, "CALL UP A POINT FIRST"); return; }
+        setLink({ ...link, silentF: f }); flash(side, `SILENT TO ${fmtTime(f / sr)}`);
+        return;
+      }
       if (link && link.to === dk) { setLink(null); flash(side, "MIX POINT LINK OFF"); return; }
       const from = linkPartner(dk), fd = D(from);
       if (!fd?.has_track || !has) { flash(side, "LOAD BOTH DECKS"); return; }
@@ -718,7 +789,27 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
       setQuantize((q) => !q);
     };
     // BEAT SYNC: press toggles; SHIFT: master
-    const syncPress = (e?: React.MouseEvent) => { if (!has) return; if (sh(side, e)) { used(side); tx(side, { action: "master" }); return; } tx(side, { action: "sync", on: !d?.sync }); };
+    const syncDks = dual[side] && four ? [dk, partner(dk)] : [dk];
+    const syncPress = (e?: React.MouseEvent) => {
+      if (!has) return;
+      if (sh(side, e)) { used(side); tx(side, { action: "master" }); return; }
+      if (d?.sync) for (const k of syncDks) if (v("sync_ratio", k, 1) !== 1) set("sync_ratio", k, 1);
+      tx(side, { action: "sync", on: !d?.sync });
+    };
+    // Hold BEAT SYNC during sync: Sync Rate — original → double → half (`sync_ratio`)
+    const sh0 = syncHold.current[side];
+    const syncDown = () => {
+      sh0.fired = false; window.clearTimeout(sh0.t);
+      if (!has || !d?.sync || shift[side]) return;
+      sh0.t = window.setTimeout(() => {
+        sh0.fired = true;
+        const r = v("sync_ratio", dk, 1), nx = r > 1.5 ? 0.5 : r < 0.75 ? 1 : 2;
+        for (const k of syncDks) set("sync_ratio", k, nx);
+        flash(side, `SYNC RATE ${nx === 1 ? "ORIGINAL" : nx === 2 ? "×2" : "×1/2"}`);
+      }, 600);
+    };
+    const syncUp = () => { window.clearTimeout(sh0.t); if (!sh0.fired) sh0.pend = window.setTimeout(() => syncPress(), 0); };
+    const syncClick = (e: React.MouseEvent) => { window.clearTimeout(sh0.pend); if (sh0.fired) { sh0.fired = false; return; } syncPress(e); };
     // pad mode keys
     const modeKey = (normal: Mode | "sampler", shifted: Mode, e?: React.MouseEvent) => {
       if (sh(side, e)) { setMode((x) => upd(x, dk, shifted)); used(side); if (shifted === "kbd") setKbCue((k) => upd(k, dk, null)); return; }
@@ -902,7 +993,7 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
         {round(168.5, 50.6, 4.4, "▶", { aria: `Deck ${deckNo} mix point select forward (SHIFT: deck)`, onClick: (e: React.MouseEvent) => mpSelect(1, e) })}
         <SPush cx={X(190.2)} cy={50.6} r={4.6} label="LINK" size={2.1} fill="#151515" ring={LIME} ringWidth={1.1} textColor={LIME} color={LIME} litText="#0a0a0a"
           aria={`Deck ${deckNo} mix point link (SHIFT: silent)`} lit={!!link && link.to === dk} blink={!!link && link.to === dk} onClick={(e) => linkPress(e)}
-          title={`MIX POINT LINK: start this deck from its mix point when the On Air deck reaches its mix point. SHIFT (SILENT): ${NA("pre-roll muting needs a per-channel mute the engine does not have")}`} />
+          title={`MIX POINT LINK: start this deck from its mix point when the On Air deck reaches its mix point. SHIFT (SILENT): start from the track beginning muted until the called-up point${link?.to === dk && link.silentF != null ? ` (set: ${fmtTime(link.silentF / srOf(dk))})` : ""}`} />
         {/* browse */}
         <Encoder x={X(219)} y={24.3} r={9.4} aria={`Deck ${deckNo} rotary selector`} text={br.focus === "tree" ? tree[br.tree] ?? "" : tracks[br.cur]?.title ?? "—"}
           onStep={rotStep} onPress={rotPressed} title="Rotary selector: turn = move the cursor (SHIFT: waveform zoom); press = load / open; press twice = INSTANT DOUBLES" />
@@ -945,8 +1036,8 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
             aria={`Deck ${deckNo} pad ${i + 1}: ${p.label}${p.on ? " (lit)" : ""}${S2}`} {...(p.live && has ? { onDown: () => padDown(i), onUp: padUp } : { disabled: true, title: NA(p.why ?? "pad not available") })} />;
         })}
         {/* tempo column */}
-        {key(194.3, 281.2, 13.1, 7.1, "BEAT SYNC", "#e8e8ff", { size: 1.9, aria: `Deck ${deckNo} beat sync (SHIFT: master)`, lit: !!d?.sync, disabled: !has, onClick: (e: React.MouseEvent) => syncPress(e),
-          title: `BEAT SYNC on/off; SHIFT: set as master. Hold (SYNC RATE ×½/×2): ${NA("the engine's sync has no tempo ratio")}` })}
+        {key(194.3, 281.2, 13.1, 7.1, "BEAT SYNC", "#e8e8ff", { size: 1.9, aria: `Deck ${deckNo} beat sync (SHIFT: master; hold: sync rate)`, lit: !!d?.sync, disabled: !has, onDown: syncDown, onUp: syncUp, onClick: syncClick,
+          title: `BEAT SYNC on/off; SHIFT: set as master. Hold during sync: SYNC RATE original → ×2 → ×½ (now ${(() => { const r = v("sync_ratio", dk, 1); return r > 1.5 ? "×2" : r < 0.75 ? "×½" : "original"; })()})` })}
         <SPush cx={X(201.3)} cy={315.6} r={4.6} label="" fill="#151515" ring={LIME} ringWidth={1.2} color={LIME} lit={resetOn[dk]} aria={`Deck ${deckNo} tempo reset (SHIFT: tempo range ${rg === 100 ? "WIDE" : `±${rg}%`})`}
           disabled={!d} onClick={() => toggleReset()} />
         <circle cx={X(201.3)} cy={315.6} r={1.5} fill={resetOn[dk] || Math.abs(pitch) < 0.005 ? "#f6f27a" : "#3a3a1a"} style={{ pointerEvents: "none" }} />
@@ -1064,7 +1155,7 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
       body = <g>
         <text x={cx} y={cy - 12} fontSize={2.6} fontWeight={700} fill={LIME} textAnchor="middle">MIX POINT LINK</text>
         <text x={cx} y={cy - 5} fontSize={2.4} fill="#e8e8e8" textAnchor="middle">{`DECK ${link.from + 1} ${fmtTime(fd?.position_s)} → ${fmtTime(link.fromF / fsr)}`}</text>
-        <text x={cx} y={cy + 1} fontSize={2.4} fill="#e8e8e8" textAnchor="middle">{`DECK ${link.to + 1} from ${fmtTime(link.toF / srOf(link.to))}`}</text>
+        <text x={cx} y={cy + 1} fontSize={2.4} fill="#e8e8e8" textAnchor="middle">{link.silentF != null ? `DECK ${link.to + 1} SILENT to ${fmtTime(link.silentF / srOf(link.to))}` : `DECK ${link.to + 1} from ${fmtTime(link.toF / srOf(link.to))}`}</text>
         <text x={cx} y={cy + 11} fontSize={6} fill="#fff" textAnchor="middle">{fmtTime(toGo)}<animate attributeName="opacity" values="1;0.15;1" dur="0.8s" repeatCount="indefinite" /></text>
       </g>;
     } else if (mode2 === 2 || mode2 === 3) {
@@ -1194,7 +1285,7 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
         {SCFX.map((s, i) => (
           <SPush key={s.l} x={s.x - 5} y={s.y - 2.8} w={10} h={5.6} rx={0.8} label={s.l} size={1.7} fill="#2a2a2c" ring="#e8e8f0" ringWidth={0.5} textColor="#e8e8f0" color="#e8e8ff" litText="#111"
             aria={`Sound color FX ${s.l}`} lit={scfx === i} blink={scfx === i}
-            {...(s.t == null ? { disabled: true, title: NA("PITCH sound colour FX (the engine's colour FX are filter, crush, noise, sweep, space, dub echo)") } : { onClick: () => pickScfx(i) })} />
+            onClick={() => pickScfx(i)} />
         ))}
         {/* SAMPLER / HEADPHONES */}
         <SPush x={257} y={220.5} w={18} h={6} rx={0.8} label="CUE" size={2.6} fill="#2a2414" ring={ORANGE} ringWidth={0.6} textColor={ORANGE} color={ORANGE} aria="Sampler cue" disabled title={NA(SAMPLER_WHY)} />
