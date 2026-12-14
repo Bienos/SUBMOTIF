@@ -9,7 +9,7 @@
 // RELOOP / LOOP IN / LOOP OUT); pads in Hot Cue, Pitch Play, Saved Loop, Roll and Transport modes; INSTANT DOUBLES (normal /
 // sync / silent cue); SCROLL-LOAD (double press = instant doubles), BACK, LOAD PREP ("Prepare" crate); the effects section
 // (FX MODE flex / software, six FX keys, LOCK FX paddles latch / momentary, parameter knob = FX tempo, joystick = focus /
-// beat division, DEPTH, TAP with 3-s hold = auto, SHIFT + TAP = main menu) on the engine's beat-FX unit; the display shows
+// beat division, DEPTH, TAP with 3-s hold = auto, SHIFT + TAP = main menu; MULTI FX / MIX FLEX FX stacking) on the engine's two beat-FX units; the display shows
 // the Flex FX / Software FX pages, the secondary-parameter page, the browser line and the main menu.
 // Mic, session I/O, deck source, sampler, Flip / custom pad sets and device-only menu settings are drawn but disabled.
 // The crossfader on this mixer always acts on both channels (no THRU), so a channel left on THRU is put on its side.
@@ -214,7 +214,8 @@ const PITCH_RANGE = ["DOWN", "MIDDLE", "UP"];
 const FLEX = [{ name: "ECHO", type: 1 }, { name: "REVERB", type: 4 }, { name: "BRAKE", type: 14 }, { name: "FLANGER", type: 6 }, { name: "PHASER", type: 7 }, { name: "DELAY", type: 0 }];
 const FX_NAMES = ["DELAY", "ECHO", "PING PONG", "SPIRAL", "REVERB", "SHIMMER", "FLANGER", "PHASER", "FILTER", "TRIPLET FILTER", "TRANS", "ROLL", "TRIPLET ROLL",
   "PITCH", "BRAKE", "HELIX", "MOBIUS",
-  "TIME SWEEP ECHO", "DUCKING ECHO", "ECHO OUT", "FILL OUT", "HELIX OUT", "HP FILTER", "LP FILTER", "FADER SYNTH", "BACK SPIN"];
+  "TIME SWEEP ECHO", "DUCKING ECHO", "ECHO OUT", "FILL OUT", "HELIX OUT", "HP FILTER", "LP FILTER", "FADER SYNTH", "BACK SPIN",
+  "TIMEWARP", "ENIGMA JET", "STRETCH", "BIT CRUSH", "REV ROLL", "BEAT BREAK"];
 const BEATS_MODES = ["SIMPLE", "EXTENDED", "NO DOTTED", "NO TRIPLET"];
 const BASE = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32];
 /** Beat-division list: Flex FX per the Beats setting (1/32T … 32D), software effects 1/16 … 8. */
@@ -486,7 +487,9 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
   const [fxMode, setFxMode] = useState<"flex" | "soft">("flex");
   const [flexSel, setFlexSel] = useState(-1);
   const [softTypes, setSoftTypes] = useState<number[][]>([[1, 4, 6], [7, 0, 8]]);
-  const [softSel, setSoftSel] = useState([-1, -1]);
+  const [softSel, setSoftSel] = useState<number[][]>([[], []]);   // selected slots per bank, in selection order
+  const [multiFx, setMultiFx] = useState(false);     // SOFTWARE FX > MULTI FX: up to three stacked effects per bank
+  const [mixFlex, setMixFlex] = useState(false);     // SOFTWARE FX > MIX FLEX FX: software effects + a Flex effect together
   const [picking, setPicking] = useState<{ b: number; s: number } | null>(null);   // SHIFT + FX (software): choose the effect
   const [flexParam, setFlexParam] = useState({ fx: 0, row: 0 });
   const [fxd, setFxd] = useState<FxDeck[]>([FXD0, FXD0]);
@@ -496,36 +499,59 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
   const [paddleAt, setPaddleAt] = useState([0, 0]);
   const setPad = (c: number, p: number) => { upd(setPaddle, c, p); upd(setPaddleAt, c, Date.now()); };
   const soft = fxMode === "soft";
-  const effOf = (c: number) => (soft ? (softSel[c] >= 0 ? softTypes[c][softSel[c]] : null) : flexSel >= 0 ? FLEX[flexSel].type : null);
+  const effOf = (c: number) => (soft ? (softSel[c].length ? softTypes[c][softSel[c][softSel[c].length - 1]] : null) : flexSel >= 0 ? FLEX[flexSel].type : null);
+  /** Every effect a deck's LOCK FX toggle engages, in signal order: the software (bank) effects first, then the Flex
+   *  effect (the mixer's internal effect sits after the software's deck audio). Without MIX FLEX FX only one mode holds
+   *  selections (switching the mode clears the other). */
+  const chainOf = (c: number): { type: number; soft: boolean }[] => [...softSel[c].map((s) => ({ type: softTypes[c][s], soft: true })), ...(flexSel >= 0 ? [{ type: FLEX[flexSel].type, soft: false }] : [])];
   const autoBpm = (c: number) => { const d = dk(c); return d?.bpm ? d.bpm * (d.rate || 1) : 0; };
   const fxBpm = (c: number) => fxd[c].bpm || autoBpm(c);
   const dl = divList(beatsMode, soft);
   const divText = (c: number) => dl[nearest(dl, fxd[c].div)].t;
-  const fxTime = (type: number, c: number) => {
-    const x = fxd[c];
-    if (type === 4 || type === 5) return Math.max(0.05, x.decay * (soft || revRoom ? 1 : 0.6));     // reverb: DECAY (and ROOM)
+  const fxTime = (type: number, c: number, sft = soft) => {
+    const x = fxd[c], l = divList(beatsMode, sft);
+    if (type === 4 || type === 5) return Math.max(0.05, x.decay * (sft || revRoom ? 1 : 0.6));     // reverb: DECAY (and ROOM)
     if (type === 13) return x.decay * 2 - 1;
     if (type === 14) return 2 ** (-2 + x.depth * 6);                                                  // brake: LENGTH 1/4 … 16 beats
-    return dl[nearest(dl, x.div)].b;
+    return l[nearest(l, x.div)].b;
   };
-  type Eng = { c: number; type: number; at: number };
-  const eng: Eng[] = [];
-  for (const c of [0, 1]) { const ty = effOf(c); if (live(c) && paddle[c] && ty != null) eng.push({ c, type: ty, at: paddleAt[c] }); }
-  const topE = [...eng].sort((a, b) => b.at - a.at)[0];
-  const target = eng.reduce((m, e) => m | (1 << e.c), 0);
-  const hpf = topE && !soft ? (topE.type === 1 ? hpfVal(echoHpf) : topE.type === 4 ? hpfVal(revHpf) : 0) : 0;
-  const flexEcho = !!topE && !soft && topE.type === 1;
-  const fb = topE ? (soft ? -1 : flexFb[topE.type] ?? -1) : -1;
-  const engVals = topE ? { type: flexEcho && echoType === 1 ? 18 : topE.type, time: fxTime(topE.type, topE.c), depth: topE.type === 14 ? 1 : fxd[topE.c].depth, bpm: Math.round(fxBpm(topE.c) * 10) / 10, hpf,
-    param: flexEcho && echoType === 2 ? 0.4 + 0.6 * (fb < 0 ? 0.5 : fb) : fb, pol: !soft && topE.type === 6 ? flPol : 0 } : null;
-  const engKey = engVals ? `${JSON.stringify(engVals)}|${target}` : "off";
-  const lastKey = useRef("off");
-  useEffect(() => {
-    if (!engVals) { if (lastKey.current !== "off") set("beat_fx_on", 0, 0); lastKey.current = "off"; return; }
-    set("beat_fx_type", 0, engVals.type); set("beat_fx_time", 0, engVals.time); set("beat_fx_depth", 0, engVals.depth); set("beat_fx_bpm", 0, engVals.bpm); set("beat_fx_param", 0, engVals.param);
-    set("beat_fx_bands", 0, 7); set("beat_fx_hpf", 0, engVals.hpf); set("beat_fx_polarity", 0, engVals.pol); set("beat_fx_target", 0, target); set("beat_fx_on", 0, 1);
-    lastKey.current = engKey;
-  }, [engKey]);
+  // Two engine beat-FX units (FX 1, FX 2). Each engaged deck asks for its chain; identical effects (same type and
+  // settings) on both decks share one unit (target bits OR-ed), otherwise each needs its own. Units are filled newest
+  // toggle first; within a deck FX 1 comes before FX 2 (stacked: FX 1's output runs through FX 2). More than two
+  // different effects at once: the newest two sound. The FX tempo is one engine value: the newest deck's tempo.
+  type Req = { c: number; at: number; vals: { type: number; time: number; depth: number; param: number; hpf: number; pol: number } };
+  const reqs: Req[] = [];
+  for (const c of [0, 1]) {
+    if (!live(c) || !paddle[c]) continue;
+    chainOf(c).forEach((e, k) => {
+      const flexEcho = !e.soft && e.type === 1, fb = e.soft ? -1 : flexFb[e.type] ?? -1;
+      reqs.push({ c, at: paddleAt[c] * 4 + k, vals: {
+        type: flexEcho && echoType === 1 ? 18 : e.type, time: fxTime(e.type, c, e.soft), depth: e.type === 14 ? 1 : fxd[c].depth,
+        param: flexEcho && echoType === 2 ? 0.4 + 0.6 * (fb < 0 ? 0.5 : fb) : fb,
+        hpf: e.soft ? 0 : e.type === 1 ? hpfVal(echoHpf) : e.type === 4 ? hpfVal(revHpf) : 0, pol: !e.soft && e.type === 6 ? flPol : 0 } });
+    });
+  }
+  const newestDeck = reqs.length ? [...reqs].sort((a, b) => b.at - a.at)[0].c : 0;
+  const units: { key: string; vals: Req["vals"]; target: number; at: number }[] = [];
+  for (const r of [...reqs].sort((a, b) => (a.c === newestDeck ? 0 : 1) - (b.c === newestDeck ? 0 : 1) || a.at - b.at)) {
+    const key = JSON.stringify(r.vals), u = units.find((x) => x.key === key);
+    if (u) u.target |= 1 << r.c; else if (units.length < 2) units.push({ key, vals: r.vals, target: 1 << r.c, at: r.at });
+  }
+  units.sort((a, b) => a.at % 4 - b.at % 4);                 // a deck's earlier chain position goes to FX 1
+  const fxBpmNow = reqs.length ? Math.round(fxBpm(newestDeck) * 10) / 10 : 0;
+  const lastKey = useRef(["off", "off"]);
+  const sendUnit = (u: number) => {
+    const x = units[u], key = x ? `${x.key}|${x.target}|${fxBpmNow}` : "off";
+    if (key === lastKey.current[u]) return;
+    if (!x) { set("beat_fx_on", u, 0); lastKey.current[u] = "off"; return; }
+    const e = x.vals;
+    set("beat_fx_type", u, e.type); set("beat_fx_time", u, e.time); set("beat_fx_depth", u, e.depth); set("beat_fx_bpm", 0, fxBpmNow); set("beat_fx_param", u, e.param);
+    set("beat_fx_bands", u, 7); set("beat_fx_hpf", u, e.hpf); set("beat_fx_polarity", u, e.pol); set("beat_fx_target", u, x.target); set("beat_fx_on", u, 1);
+    lastKey.current[u] = key;
+  };
+  const unitsKey = `${units.map((x) => `${x.key}|${x.target}`).join("/")}|${fxBpmNow}`;
+  useEffect(() => { sendUnit(0); sendUnit(1); }, [unitsKey]);
+  const soundsOn = (c: number) => units.filter((x) => x.target & (1 << c)).map((x) => FX_NAMES[x.vals.type]);
 
   const fxKey = (i: number) => {
     const s = sh(); if (s) used();
@@ -537,9 +563,15 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
     }
     const b = i < 3 ? 0 : 1, slot = i % 3;
     if (s) { setPicking({ b, s: slot }); setPage("fx"); return; }
-    upd(setSoftSel, b, softSel[b] === slot ? -1 : slot);
+    const cur = softSel[b];
+    upd(setSoftSel, b, cur.includes(slot) ? cur.filter((x) => x !== slot) : multiFx ? [...cur, slot] : [slot]);
   };
-  const toggleMode = () => { setFxMode((m) => (m === "flex" ? "soft" : "flex")); setFlexSel(-1); setSoftSel([-1, -1]); setPicking(null); if (page === "flexparam") setPage("fx"); };
+  // MIX FLEX FX off: switching the mode deselects the previous mode's effect(s); on: they stay active.
+  const toggleMode = () => {
+    const to = fxMode === "flex" ? "soft" : "flex";
+    setFxMode(to); setPicking(null); if (page === "flexparam") setPage("fx");
+    if (!mixFlex) { if (to === "soft") setFlexSel(-1); else setSoftSel([[], []]); }
+  };
 
   // ---- TAP (taps the focused deck's FX tempo; hold 3 s = back to auto; SHIFT + TAP = main menu) ----
   const taps = useRef<number[]>([]);
@@ -576,9 +608,12 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
       { l: "REVERB HPF", val: () => HPF[revHpf], step: (d) => setRevHpf((k) => cyc(k, d, HPF.length)) },
       { l: "DEFAULTS", press: () => { setBeatsMode(0); setEchoHpf(0); setRevRoom(1); setRevHpf(0); setEchoType(0); setFlPol(0); notify("Flex FX settings restored", "ok"); } },
     ] },
-    { l: "SOFTWARE FX", items: [{ l: "MULTI FX", na: "stacked effects (one engine beat-FX unit)" }, { l: "MIX FLEX FX", na: "stacked effects (one engine beat-FX unit)" }, { l: "USB INSERT", na: NAV }] },
+    { l: "SOFTWARE FX", items: [
+      { l: "MULTI FX", val: () => (multiFx ? "ON" : "OFF"), step: () => { if (multiFx) setSoftSel((a) => a.map((x) => x.slice(-1))); setMultiFx(!multiFx); } },
+      { l: "MIX FLEX FX", val: () => (mixFlex ? "ON" : "OFF"), step: () => { if (mixFlex) { if (soft) setFlexSel(-1); else setSoftSel([[], []]); } setMixFlex(!mixFlex); } },
+      { l: "USB INSERT", na: NAV }] },
     { l: "VERSION", items: [{ l: "SUBMOTIF REPLICA" }] },
-    { l: "FACTORY RESET", items: [{ l: "PRESS TO RESET", press: () => { setDaytime(false); setIdblMode(0); setBeatsMode(0); setEchoHpf(0); setRevRoom(1); setRevHpf(0); setEchoType(0); setFlPol(0); set("master_balance", 0, 0); set("master_mono", 0, 0); set("color_res", 0, 0.3); notify("Settings reset to defaults", "ok"); } }] },
+    { l: "FACTORY RESET", items: [{ l: "PRESS TO RESET", press: () => { setDaytime(false); setIdblMode(0); setBeatsMode(0); setEchoHpf(0); setRevRoom(1); setRevHpf(0); setEchoType(0); setFlPol(0); setMultiFx(false); setMixFlex(false); setSoftSel((a) => a.map((x) => x.slice(-1))); set("master_balance", 0, 0); set("master_mono", 0, 0); set("color_res", 0, 0.3); notify("Settings reset to defaults", "ok"); } }] },
   ];
   const menuRows = menu.pg < 0 ? MENU.map((m) => ({ l: m.l } as MItem)) : MENU[menu.pg].items;
   const [saved1, setSaved1] = useState(0);
@@ -712,14 +747,14 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
   };
 
   const paddleEl = (c: number) => {
-    const x = c === 0 ? 86.4 : M(86.4), p = paddle[c], ok = live(c), sounding = p > 0 && effOf(c) != null;
+    const x = c === 0 ? 86.4 : M(86.4), p = paddle[c], ok = live(c), fxs = p > 0 ? soundsOn(c) : [], sounding = fxs.length > 0;
     const off = p === 1 ? -2.6 : p === 2 ? 2.6 : 0, on = "#3dff6e", dim = "#1c4d28";
     const keyDown = (e: React.KeyboardEvent) => {
       if (e.key === "ArrowUp" || e.key === " " || e.key === "Enter") { e.preventDefault(); setPad(c, p === 1 ? 0 : 1); }
       if (e.key === "ArrowDown" && !e.repeat) { e.preventDefault(); setPad(c, p === 1 ? 0 : 2); }
     };
     return (
-      <g key={`pdl${c}`} role="slider" aria-label={`Lock FX toggle deck ${c + 1}`} aria-valuetext={`${["centre (off)", "latched on", "momentary on"][p]}${sounding ? ` — ${FX_NAMES[effOf(c)!]} on` : ""}`} aria-disabled={!ok}
+      <g key={`pdl${c}`} role="slider" aria-label={`Lock FX toggle deck ${c + 1}`} aria-valuetext={`${["centre (off)", "latched on", "momentary on"][p]}${sounding ? ` — ${fxs.join(" + ")} on` : ""}`} aria-disabled={!ok}
         tabIndex={ok ? 0 : -1} className={ok ? "" : "dead"} onKeyDown={ok ? keyDown : undefined}
         onKeyUp={ok ? (e) => { if (e.key === "ArrowDown" && p === 2) setPad(c, 0); } : undefined}>
         <title>{ok ? `LOCK FX toggle deck ${c + 1}: push away (upper half) to latch, pull and hold (lower half) for momentary — applies the selected effect to deck ${c + 1}` : NA("channel not in use")}</title>
@@ -819,7 +854,7 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
     <>
       {!soft ? <div style={{ textAlign: "center", fontWeight: 800, fontSize: 3.1, letterSpacing: 0.2 }}>{flexSel >= 0 ? FLEX[flexSel].name : "FLEX FX"}</div>
         : <div style={{ display: "flex", gap: 1.2 }}>{[0, 1].map((b) => <div key={b} style={{ flex: 1, display: "flex", flexDirection: "column", gap: 0.15, fontSize: 2.3, textAlign: b ? "right" : "left" }}>
-          {softTypes[b].map((ty, s) => { const pk = picking?.b === b && picking.s === s; return <span key={s} style={{ whiteSpace: "nowrap", overflow: "hidden", padding: "0 0.4px", ...(softSel[b] === s ? S.inv : {}), ...(pk ? { textDecoration: "underline" } : {}) }}>{pk ? "▸" : ""}{FX_NAMES[ty]}</span>; })}
+          {softTypes[b].map((ty, s) => { const pk = picking?.b === b && picking.s === s; return <span key={s} style={{ whiteSpace: "nowrap", overflow: "hidden", padding: "0 0.4px", ...(softSel[b].includes(s) ? S.inv : {}), ...(pk ? { textDecoration: "underline" } : {}) }}>{pk ? "▸" : ""}{FX_NAMES[ty]}</span>; })}
         </div>)}</div>}
       <div style={{ display: "flex", gap: 2 }}>{meter(fxd[0].depth, secLabel(0))}{meter(fxd[1].depth, secLabel(1))}</div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: 2.6 }}><b>{divCell(0)}</b><span style={{ ...S.lab, fontSize: 2.3 }}>BEATS</span><b>{divCell(1)}</b></div>
@@ -912,7 +947,7 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
           {FLEX.map((fxn, i) => {
             const soft_ = soft, b = i < 3 ? 0 : 1, s = i % 3;
             const name = soft_ ? FX_NAMES[softTypes[b][s]] : fxn.name;
-            const lit = soft_ ? softSel[b] === s : flexSel === i, blink = soft_ && picking?.b === b && picking.s === s;
+            const lit = soft_ ? softSel[b].includes(s) : flexSel === i, blink = soft_ && picking?.b === b && picking.s === s;
             return <g key={i}>
               <Label x={fxKeyX[i] + 6.3} y={118.7} size={2.4} fill={INK} weight={700}>{fxn.name}</Label>
               <Key x={fxKeyX[i]} y={120.4} w={12.6} h={7.4} tint={soft_ ? "#ffb43c" : "#8fb0ff"} lit={lit} blink={blink} glow={0.72} aria={`FX ${i + 1}: ${name}`}

@@ -810,7 +810,8 @@ export function RaneOneUnit({ n: _n, v, set, t, profile, decks, tr, colors }: Co
   };
   const browse: Browse = { text: browseText, turn, press, back };
 
-  // ── FX: FX 1–3 / 4–6 arm one effect per software unit; the paddles route it to their channel (one beat-FX unit) ──
+  // ── FX: FX 1–3 / 4–6 arm one effect per software unit; the paddles route it to their channel. FX unit 1 (deck 1) runs
+  // on engine beat-FX unit 0, FX unit 2 (deck 2) on engine unit 1, so both decks can carry their own effect at once ──
   const [active, setActive] = useState<[number, number]>([-1, -1]);
   const [paddle, setPaddle] = useState<[number, number]>([0, 0]);   // 0 centre, 1 latched (LOCK), 2 momentary (ON)
   const [paddleAt, setPaddleAt] = useState<[number, number]>([0, 0]);
@@ -821,13 +822,17 @@ export function RaneOneUnit({ n: _n, v, set, t, profile, decks, tr, colors }: Co
   type Eng = { c: number; type: number; at: number };
   const eng: Eng[] = [0, 1].filter((c) => paddle[c] && active[c] >= 0).map((c) => ({ c, type: BANKS[c][active[c]], at: paddleAt[c] }));
   const top = [...eng].sort((a, b) => b.at - a.at)[0];
-  const target = eng.reduce((m, e) => m | (1 << e.c), 0);
-  const engKey = top ? `${top.type}|${fxTime(top.type)}|${target}` : "off";
-  const lastKey = useRef("off");
+  const unitKey = (c: number) => { const e = eng.find((x) => x.c === c); return e ? `${e.type}|${fxTime(e.type)}` : "off"; };
+  const lastKey = useRef(["off", "off"]);
+  const engKey = `${unitKey(0)}/${unitKey(1)}`;
   useEffect(() => {
-    if (!top) { if (lastKey.current !== "off") set("beat_fx_on", 0, 0); lastKey.current = "off"; return; }
-    set("beat_fx_type", 0, top.type); set("beat_fx_time", 0, fxTime(top.type)); set("beat_fx_bands", 0, 7); set("beat_fx_target", 0, target); set("beat_fx_on", 0, 1);
-    lastKey.current = engKey;
+    for (const c of [0, 1]) {
+      const e = eng.find((x) => x.c === c), key = unitKey(c);
+      if (key === lastKey.current[c]) continue;
+      lastKey.current[c] = key;
+      if (!e) { set("beat_fx_on", c, 0); continue; }
+      set("beat_fx_type", c, e.type); set("beat_fx_time", c, fxTime(e.type)); set("beat_fx_bands", c, 7); set("beat_fx_target", c, 1 << c); set("beat_fx_on", c, 1);
+    }
   }, [engKey]);
   const fxBpm = v("beat_fx_bpm", 0, 0);
   const masterBpm = fxBpm > 0 ? fxBpm : (() => { const m = decks.find((x) => x?.is_master); return m && m.bpm ? m.bpm : 120; })();
@@ -957,7 +962,7 @@ export function RaneOneUnit({ n: _n, v, set, t, profile, decks, tr, colors }: Co
           <g style={{ pointerEvents: "none" }} aria-live="polite">
             <rect x={292} y={258.2} width={89.4} height={7.4} rx={1.2} fill="#000" opacity={0.85} stroke="#4bb6ef" strokeWidth={0.3} />
             <text x={MX} y={263} fontSize={2.6} fill="#d7ecff" fontWeight={700} textAnchor="middle" fontFamily={FONT}>
-              {(() => { const s = msg?.text ?? (top ? `FX ${FX_NAMES[top.type]} ${fxTimeText(top.type)} → CH ${[0, 1].filter((c) => target & (1 << c)).map((c) => c + 1).join("+")} · ${masterBpm.toFixed(1)} BPM` : ""); return s.length > 52 ? s.slice(0, 51) + "…" : s; })()}
+              {(() => { const s = msg?.text ?? (top ? `FX ${eng.map((e) => `${FX_NAMES[e.type]} → CH ${e.c + 1}`).join(" · ")} · ${fxTimeText(top.type)} · ${masterBpm.toFixed(1)} BPM` : ""); return s.length > 52 ? s.slice(0, 51) + "…" : s; })()}
             </text>
           </g>
         )}

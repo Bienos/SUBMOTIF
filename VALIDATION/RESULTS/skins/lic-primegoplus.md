@@ -36,15 +36,15 @@ Channel fader (14) | volume | `fader` 0…1 | works
 Crossfader (15) | mix deck 1 ↔ deck 2 | `xf_pos` −1…+1; on first use the unit wires channel 1 to the left (`xf_assign` 1) and channel 2 to the right (2), as the hardware is fixed | works
 
 ## FX (top left) — engine beat-FX unit
-FX SELECT (31) | choose the effect | endless encoder over the guide's BPM FX that the engine has: ECHO, ECHO OUT (engine 19), DELAY, PING PONG, REVERB, FLANGER, PHASER, ROLL, LFO FILTER, GATE (engine TRANS), BRAKE, BACKSPIN (engine 25; PARAMETER = SPEED LOW / MEDIUM / HIGH → `beat_fx_rate` 0.25 / 0.5 / 0.75), PITCH (`beat_fx_type`) | works
+FX SELECT (31) | choose the effect | endless encoder over the guide's BPM FX that the engine has: ECHO, ECHO OUT (engine 19), DELAY, PING PONG, REVERB, FLANGER, PHASER, ROLL, LFO FILTER, GATE (engine TRANS), BRAKE, BACKSPIN (engine 25; PARAMETER = SPEED LOW / MEDIUM / HIGH → `beat_fx_rate` 0.25 / 0.5 / 0.75), PITCH, BEATBREAK (engine 31 BEAT BREAK) and CRUSH (engine 29 BIT CRUSH) (`beat_fx_type`) | implemented (BEATBREAK / CRUSH added)
 FX TIME (32) turn | rate of time-based effects | timed types: `beat_fx_time` through 1/32 … 64 beats; REVERB: room size; PITCH: pitch | works
-FX TIME push (32) | toggle FX Time / FX Parameter control | toggles the mode (FX bar highlight). Parameter mode: ECHO / FLANGER / PHASER FEEDBACK and LFO FILTER RESONANCE (`beat_fx_param` 0…1 in 5 % steps, reset to the type default −1 on effect change), REVERB size, PITCH amount; DELAY / PING PONG / ROLL / GATE / BRAKE keep adjusting time (FX bar says so) | works (feedback / resonance implemented)
+FX TIME push (32) | toggle FX Time / FX Parameter control | toggles the mode (FX bar highlight). Parameter mode: ECHO / FLANGER / PHASER FEEDBACK and LFO FILTER RESONANCE (`beat_fx_param` 0…1 in 5 % steps, reset to the type default −1 on effect change), REVERB size, PITCH amount; DELAY / PING PONG / ROLL / GATE / BRAKE keep adjusting time (FX bar says so) | works (feedback / resonance implemented). CRUSH (Crush 0…100 % → `beat_fx_param`) and BEATBREAK (PATTERN → `beat_fx_pattern` 16-step mask; only the three patterns the Engine DJ appendix prints — ███_ ×4, every 8th note, █__█ — of its 10) have no time: the encoder edits their parameter in either mode | implemented (7 BeatBreak patterns undocumented)
 FX WET/DRY (33) | wet/dry mix | `beat_fx_depth` 0…1 | works
 FX ON (30) | effect on/off | `beat_fx_on`, lit blue | works
 SHIFT + FX ON | show / hide the FX bar | toggles the screen FX bar | works
 FX ASSIGN 1 / 2 (34, 35) | route the effect to deck 1 / deck 2 | toggles bit 1 / 2 of `beat_fx_target` (clears the MASTER bit); lit blue | works
 Battery charging LED (29) | green while charging | no battery in SUBMOTIF | disabled (battery / power)
-Engine DJ FX not in the engine (Hold Echo, Crush, Reverb Drop/Rise, Filter Roll …) | — | not offered in the list | not offered
+Engine DJ FX not in the engine (Hold Echo, Reverb Drop/Rise, Filter Roll …) | — | not offered in the list (Crush and BeatBreak now offered, see FX SELECT) | not offered
 
 ## Channel LEVEL / EQ (top panels, both decks)
 LEVEL (36) | pre-fader, pre-EQ level | `trim` −24…+12 dB | works

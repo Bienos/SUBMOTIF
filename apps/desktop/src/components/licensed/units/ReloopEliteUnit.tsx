@@ -347,12 +347,13 @@ const clampN = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 const TW = [{ name: "FILTER", fx: 0, col: "#2fa8ff" }, { name: "BITCRUSH", fx: 1, col: "#ff4b3b" }, { name: "WHITE NOISE", fx: 2, col: "#f4f6f8" }, { name: "FLANGER", fx: -1, col: "#58f07a" }];
 // Beat FX types (engine ids) with the display's abbreviated spelling.
 const FXN = ["DELAY", "ECHO", "PING PONG", "SPIRAL", "REVERB", "SHIMMER", "FLANGER", "PHASER", "FILTER", "TRIPLET FILTER", "TRANS", "ROLL", "TRIPLET ROLL", "PITCH", "VINYL BRAKE", "HELIX", "MOBIUS",
-  "TIME SWEEP ECHO", "DUCKING ECHO", "ECHO OUT", "FILL OUT", "HELIX OUT", "HP FILTER", "LP FILTER", "FADER SYNTH", "BACK SPIN"];
-const FXA = ["DLY", "ECHO", "PING", "SPRL", "RVRB", "SHMR", "FLNG", "PHSR", "FLTR", "TFLT", "TRNS", "ROLL", "TROL", "PTCH", "BRAK", "HLIX", "MOBS", "TSWP", "DUCK", "EOUT", "FILL", "HOUT", "HPF", "LPF", "SYNT", "SPIN"];
+  "TIME SWEEP ECHO", "DUCKING ECHO", "ECHO OUT", "FILL OUT", "HELIX OUT", "HP FILTER", "LP FILTER", "FADER SYNTH", "BACK SPIN",
+  "TIMEWARP", "ENIGMA JET", "STRETCH", "BIT CRUSH", "REV ROLL", "BEAT BREAK"];
+const FXA = ["DLY", "ECHO", "PING", "SPRL", "RVRB", "SHMR", "FLNG", "PHSR", "FLTR", "TFLT", "TRNS", "ROLL", "TROL", "PTCH", "BRAK", "HLIX", "MOBS", "TSWP", "DUCK", "EOUT", "FILL", "HOUT", "HPF", "LPF", "SYNT", "SPIN", "TWRP", "EJET", "STRC", "BITC", "RROL", "BBRK"];
 const FX_BEATS = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16, 32];
 const frac = (b: number) => (b >= 1 ? `${b}` : b === 0.75 ? "3/4" : `1/${Math.round(1 / b)}`);
 const fxTime = (type: number, i: number) => (type === 4 || type === 5 ? i / (FX_BEATS.length - 1) : type === 13 ? -1 + (2 * i) / (FX_BEATS.length - 1) : FX_BEATS[i]);
-const fxTimeText = (type: number, i: number) => (type === 4 || type === 5 ? `SIZE ${Math.round(fxTime(type, i) * 100)}%` : type === 13 ? `${fxTime(type, i) > 0 ? "+" : ""}${Math.round(fxTime(type, i) * 100)}%` : `${frac(FX_BEATS[i])} BEAT`);
+const fxTimeText = (type: number, i: number) => (type === 29 || type === 31 ? "—" : type === 4 || type === 5 ? `SIZE ${Math.round(fxTime(type, i) * 100)}%` : type === 13 ? `${fxTime(type, i) > 0 ? "+" : ""}${Math.round(fxTime(type, i) * 100)}%` : `${frac(FX_BEATS[i])} BEAT`);
 type Unit = { types: number[]; armed: number; beat: number; on: boolean; hold: boolean; at: number; adv: boolean; depth: number };
 const UNIT0: Unit = { types: [1, 4, 6], armed: -1, beat: 5, on: false, hold: false, at: 0, adv: false, depth: 0.5 };
 const PRESET_B = [0, 7, 8];
@@ -500,7 +501,7 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
     flash(c, "TWEAK FX", TW[next].name);
   };
 
-  // ---- FX units (unit 1 → deck 1, unit 2 → deck 2) on the one beat-FX engine ----
+  // ---- FX units (unit 1 → deck 1, unit 2 → deck 2) on the engine's two beat-FX units ----
   const [units, setUnits] = useState<Unit[]>([UNIT0, UNIT0]);
   const [presets, setPresets] = useState<number[][][]>([[UNIT0.types, PRESET_B], [UNIT0.types, PRESET_B]]);   // BANK A / BANK B per unit
   const uUpd = (c: number, fn: (u: Unit) => Unit) => setUnits((a) => a.map((u, i) => (i === c ? fn(u) : u)));
@@ -547,25 +548,35 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
     if (sh()) { set("beat_fx_bpm", 0, clampN(Math.round(fxBpm) + d, 40, 300)); return; }   // SHIFT + turn = FX BPM ±1
     uUpd(c, (u) => ({ ...u, beat: clampN(u.beat + d, 0, FX_BEATS.length - 1) }));
   };
-  // engine claims: each unit with an armed slot while ON / HOLD, and the TweakFX flanger per channel (newest type wins;
-  // channels whose claim has another type wait — the display shows it)
-  type Claim = { c: number; type: number; time: number; depth: number; at: number };
+  // engine claims: each FX unit with an armed slot while ON / HOLD, and the TweakFX flanger per channel. The engine has
+  // two beat-FX units: claims are placed newest first (identical effects share a unit, target bits OR-ed); an FX-unit
+  // effect goes before the channel's TweakFX flanger (stacked on FX 2). A third different claim waits (display: WAIT).
+  type Claim = { c: number; type: number; time: number; depth: number; at: number; k: number };
   const claims: Claim[] = [];
   for (const c of [0, 1]) {
     const u = units[c];
-    if (live(c) && (u.on || u.hold) && u.armed >= 0) claims.push({ c, type: u.types[u.armed], time: fxTime(u.types[u.armed], u.beat), depth: u.depth, at: u.at });
-    if (live(c) && twMode(c) === 3 && flgPos[c] !== 0) claims.push({ c, type: 6, time: flgPos[c] < 0 ? 16 : 2, depth: Math.abs(flgPos[c]), at: flgAt[c] });
+    if (live(c) && (u.on || u.hold) && u.armed >= 0) claims.push({ c, type: u.types[u.armed], time: fxTime(u.types[u.armed], u.beat), depth: u.depth, at: u.at, k: 0 });
+    if (live(c) && twMode(c) === 3 && flgPos[c] !== 0) claims.push({ c, type: 6, time: flgPos[c] < 0 ? 16 : 2, depth: Math.abs(flgPos[c]), at: flgAt[c], k: 1 });
   }
-  const top = [...claims].sort((a, b) => b.at - a.at)[0];
-  const target = top ? claims.filter((q) => q.type === top.type).reduce((m, q) => m | (1 << q.c), 0) : 0;
-  const sounding = (c: number) => !!top && (target & (1 << c)) !== 0;
-  const engKey = top ? `${top.type}|${top.time}|${top.depth.toFixed(3)}|${target}` : "off";
-  const lastKey = useRef("off");
+  const eng: (Claim & { key: string; target: number; from: number })[] = [];
+  for (const q of [...claims].sort((a, b) => b.at - a.at)) {
+    const key = `${q.type}|${q.time}|${q.depth.toFixed(3)}`, u = eng.find((x) => x.key === key);
+    if (u) { u.target |= 1 << q.c; u.from |= 1 << (q.c * 2 + q.k); } else if (eng.length < 2) eng.push({ ...q, key, target: 1 << q.c, from: 1 << (q.c * 2 + q.k) });
+  }
+  eng.sort((a, b) => a.k - b.k || a.c - b.c);
+  /** Is channel c's FX-unit effect (k 0) / TweakFX flanger (k 1) on an engine unit? */
+  const sounding = (c: number, k = 0) => eng.some((x) => x.from & (1 << (c * 2 + k)));
+  const engKey = eng.map((x) => `${x.key}|${x.target}`).join("/");
+  const lastKey = useRef(["off", "off"]);
   useEffect(() => {
-    if (!top) { if (lastKey.current !== "off") set("beat_fx_on", 0, 0); lastKey.current = "off"; return; }
-    set("beat_fx_type", 0, top.type); set("beat_fx_time", 0, top.time); set("beat_fx_depth", 0, top.depth);
-    set("beat_fx_bands", 0, 7); set("beat_fx_target", 0, target); set("beat_fx_on", 0, 1);
-    lastKey.current = engKey;
+    for (const n of [0, 1]) {
+      const x = eng[n], key = x ? `${x.key}|${x.target}` : "off";
+      if (key === lastKey.current[n]) continue;
+      lastKey.current[n] = key;
+      if (!x) { set("beat_fx_on", n, 0); continue; }
+      set("beat_fx_type", n, x.type); set("beat_fx_time", n, x.time); set("beat_fx_depth", n, x.depth);
+      set("beat_fx_bands", n, 7); set("beat_fx_target", n, x.target); set("beat_fx_on", n, 1);
+    }
   }, [engKey]);
 
   // ---- LOOP section ----

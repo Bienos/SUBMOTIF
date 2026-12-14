@@ -39,14 +39,15 @@ const FX_PARAM: Record<number, FxP> = { 0: P("SWING", 0, "beat_fx_swing"), 1: P(
   5: P("TONE", 0.7), 6: P("FEEDBACK", 0.67), 7: P("FEEDBACK", 0.56), 8: P("RESONANCE", 0.5), 9: P("RESONANCE", 0.5), 10: P("GATE", 0.5),
   11: P("MUTE", 0, "beat_fx_mute"), 12: P("MUTE", 0, "beat_fx_mute"), 14: P("SPEED", 0.5, "beat_fx_rate", true), 15: P("SPEED", 0.5, "beat_fx_rate", true),
   16: P("RESONANCE", 0.5), 17: P("FEEDBACK", 0.6), 18: P("FEEDBACK", 0.6), 19: P("FEEDBACK", 0.6), 22: P("RESONANCE", 0.3), 23: P("RESONANCE", 0.3),
-  24: P("PITCH", 0.5), 25: P("SPEED", 0.5, "beat_fx_rate", true) };
+  24: P("PITCH", 0.5), 25: P("SPEED", 0.5, "beat_fx_rate", true),
+  26: P("DECAY", 0.5), 27: P("FEEDBACK", 0.5), 29: P("BITS", 0.5) };
 /** Controls reset to the engine default when the effect changes (the new effect loads its default parameter). */
 const FX_P_RESET: [string, number][] = [["beat_fx_param", -1], ["beat_fx_swing", 0], ["beat_fx_mute", -1], ["beat_fx_rate", -1]];
 const FX_TYPES = ["DELAY", "ECHO", "PING PONG", "SPIRAL", "REVERB", "SHIMMER", "FLANGER", "PHASER", "FILTER", "TRIPLET FILTER", "TRANS", "ROLL", "TRIPLET ROLL", "PITCH", "VINYL BRAKE", "HELIX", "MOBIUS",
-  "TIME SWEEP ECHO", "DUCKING ECHO", "ECHO OUT", "FILL OUT", "HELIX OUT", "HP FILTER", "LP FILTER", "FADER SYNTH", "BACK SPIN"];
+  "TIME SWEEP ECHO", "DUCKING ECHO", "ECHO OUT", "FILL OUT", "HELIX OUT", "HP FILTER", "LP FILTER", "FADER SYNTH", "BACK SPIN",
+  "TIMEWARP", "ENIGMA JET", "STRETCH", "BIT CRUSH", "REV ROLL", "BEAT BREAK"];
 const FX_BEATS = [1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16, 32, 64];
 const LOOPS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32];
-const SEND_TYPES = ["SHORT DELAY", "LONG DELAY", "DUB ECHO", "REVERB"];
 const beatTxt = (b: number) => (b < 1 ? (b === 0.75 ? "3/4" : `1/${Math.round(1 / b)}`) : `${b}`);
 const RANGE = 0.08; // TEMPO fader ±8 % (TRAKTOR default range)
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -369,65 +370,45 @@ function DeckSide({ side, n, decks, tr, v, set, ds, setDs, quant, snap, lib, cra
     api.correctGrid(d.asset_id, g.id, { op: "shift", frames }).then(() => { flash(`GRID ${frames > 0 ? "+" : ""}${(frames / sr * 1000).toFixed(0)} ms`); reload(); }).catch(fail);
   };
 
-  // ---- FX unit (left: FX 1 → engine BEAT FX; right: FX 2 → engine SEND FX) ----
+  // ---- FX unit (left: FX 1 → engine beat-FX unit 0; right: FX 2 → engine beat-FX unit 1 — TRAKTOR's two identical FX units) ----
+  const u = side;
   const fxKnob = (k: number, kx: number) => {
     const common = { x: XX(kx), y: Y(238), r: 7.6, labelSize: 0.01, skirt: "#0a0a0b", face: "url(#s4-knob)", capFill: "#141516", pointer: "#f1f1f1", tick: "#8d8d8d" } as const;
-    if (side === 0) {
-      const type = Math.round(v("beat_fx_type", 0, 1));
-      const time = v("beat_fx_time", 0, 0.5);
-      if (k === 0) return <SKnob key={k} {...common} aria="FX 1 knob 1 DRY/WET" value={v("beat_fx_depth", 0, 0.5)} min={0} max={1} def={0.5} format={(x) => `D/W ${Math.round(x * 100)} %`} onChange={(x) => { set("beat_fx_depth", 0, x); flash(`FX1 D/W ${Math.round(x * 100)}%`); }} />;
-      if (k === 1) {
-        const sizeT = type === 4 || type === 5, pitchT = type === 13;
-        const idx = FX_BEATS.reduce((b, x, i) => (Math.abs(x - time) < Math.abs(FX_BEATS[b] - time) ? i : b), 0);
-        const q = idx / (FX_BEATS.length - 1);
-        const val = sizeT ? clamp(time, 0, 1) : pitchT ? (clamp(time, -1, 1) + 1) / 2 : Math.round(acc.time * (FX_BEATS.length - 1)) === idx ? acc.time : q;
-        const txt = (x: number) => (sizeT ? `SIZE ${Math.round(x * 100)} %` : pitchT ? `PITCH ${Math.round((x * 2 - 1) * 100)}` : `${beatTxt(FX_BEATS[Math.round(x * (FX_BEATS.length - 1))])} BEAT`);
-        return <SKnob key={k} {...common} aria="FX 1 knob 2 time" value={val} min={0} max={1} def={0.5} format={txt}
-          onChange={(x) => { setAcc((a) => ({ ...a, time: x })); set("beat_fx_time", 0, sizeT ? x : pitchT ? x * 2 - 1 : FX_BEATS[Math.round(x * (FX_BEATS.length - 1))]); flash(`FX1 ${txt(x)}`); }} />;
-      }
-      if (k === 2) return <SKnob key={k} {...common} aria="FX 1 knob 3 effect select" value={Math.round(acc.type) === type ? acc.type : type} min={0} max={FX_TYPES.length - 1} def={1} format={(x) => FX_TYPES[Math.round(x)]}
-        onChange={(x) => { setAcc((a) => ({ ...a, type: x })); const t = Math.round(x); if (t !== type) { set("beat_fx_type", 0, t); FX_P_RESET.forEach(([id, d]) => set(id, 0, d)); flash(`FX1 ${FX_TYPES[t]}`); } }} />;
-      const fp = FX_PARAM[type];
-      if (!shift) {  // knob 4 = the effect's second parameter (loaded at its default when the effect changes); SHIFT + knob 4 = FX tempo
-        if (!fp) return <SKnob key={k} {...common} aria="FX 1 knob 4 parameter" value={0} min={0} max={1} def={0} disabled title={`${FX_TYPES[type]} has no second parameter (SHIFT + knob 4 = FX tempo)`} />;
-        const pv = v(fp.id, 0, -1), val = pv < 0 ? fp.def : pv;
-        const ft = (x: number) => (fp.speed ? `${fp.name} ×${(0.25 * 16 ** x).toFixed(2)}` : `${fp.name} ${Math.round(x * 100)} %`);
-        return <SKnob key={k} {...common} aria={`FX 1 knob 4 ${fp.name.toLowerCase()}`} value={val} min={0} max={1} def={fp.def} format={ft}
-          title={`${FX_TYPES[type]} ${ft(val)} (SHIFT + knob 4 = FX tempo)`} onChange={(x) => { set(fp.id, 0, x); flash(`FX1 ${ft(x)}`); }} />;
-      }
-      const bpm = v("beat_fx_bpm", 0, 0);
-      const bv = bpm <= 0 ? 0 : clamp((bpm - 60) / 140, 0.02, 1);
-      const bt = (x: number) => (x < 0.02 ? "TEMPO AUTO" : `${Math.round(60 + x * 140)} BPM`);
-      return <SKnob key={k} {...common} aria="FX 1 SHIFT + knob 4 tempo" value={bv} min={0} max={1} def={0} format={bt} onChange={(x) => { set("beat_fx_bpm", 0, x < 0.02 ? 0 : Math.round(60 + x * 140)); flash(`FX1 ${bt(x)}`); }} />;
+    const type = Math.round(v("beat_fx_type", u, 1));
+    const time = v("beat_fx_time", u, 0.5);
+    if (k === 0) return <SKnob key={k} {...common} aria={`FX ${u + 1} knob 1 DRY/WET`} value={v("beat_fx_depth", u, 0.5)} min={0} max={1} def={0.5} format={(x) => `D/W ${Math.round(x * 100)} %`} onChange={(x) => { set("beat_fx_depth", u, x); flash(`FX${u + 1} D/W ${Math.round(x * 100)}%`); }} />;
+    if (k === 1) {
+      const sizeT = type === 4 || type === 5, pitchT = type === 13;
+      const idx = FX_BEATS.reduce((b, x, i) => (Math.abs(x - time) < Math.abs(FX_BEATS[b] - time) ? i : b), 0);
+      const q = idx / (FX_BEATS.length - 1);
+      const val = sizeT ? clamp(time, 0, 1) : pitchT ? (clamp(time, -1, 1) + 1) / 2 : Math.round(acc.time * (FX_BEATS.length - 1)) === idx ? acc.time : q;
+      const txt = (x: number) => (sizeT ? `SIZE ${Math.round(x * 100)} %` : pitchT ? `PITCH ${Math.round((x * 2 - 1) * 100)}` : `${beatTxt(FX_BEATS[Math.round(x * (FX_BEATS.length - 1))])} BEAT`);
+      return <SKnob key={k} {...common} aria={`FX ${u + 1} knob 2 time`} value={val} min={0} max={1} def={0.5} format={txt}
+        onChange={(x) => { setAcc((a) => ({ ...a, time: x })); set("beat_fx_time", u, sizeT ? x : pitchT ? x * 2 - 1 : FX_BEATS[Math.round(x * (FX_BEATS.length - 1))]); flash(`FX${u + 1} ${txt(x)}`); }} />;
     }
-    if (k === 0) {
-      const on = v("send_return", 0, 0) > 0;
-      return <SKnob key={k} {...common} aria="FX 2 knob 1 DRY/WET (return level)" value={on ? v("send_return", 0, 0) : sendLevel.current} min={0} max={1} def={0.6} format={(x) => `D/W ${Math.round(x * 100)} %`}
-        onChange={(x) => { sendLevel.current = Math.max(0.01, x); if (on) set("send_return", 0, Math.max(0.01, x)); flash(`FX2 D/W ${Math.round(x * 100)}%`); }} />;
+    if (k === 2) return <SKnob key={k} {...common} aria={`FX ${u + 1} knob 3 effect select`} value={Math.round(acc.type) === type ? acc.type : type} min={0} max={FX_TYPES.length - 1} def={1} format={(x) => FX_TYPES[Math.round(x)]}
+      onChange={(x) => { setAcc((a) => ({ ...a, type: x })); const t = Math.round(x); if (t !== type) { set("beat_fx_type", u, t); FX_P_RESET.forEach(([id, d]) => set(id, u, d)); flash(`FX${u + 1} ${FX_TYPES[t]}`); } }} />;
+    const fp = FX_PARAM[type];
+    if (!shift) {  // knob 4 = the effect's second parameter (loaded at its default when the effect changes); SHIFT + knob 4 = FX tempo
+      if (!fp) return <SKnob key={k} {...common} aria={`FX ${u + 1} knob 4 parameter`} value={0} min={0} max={1} def={0} disabled title={`${FX_TYPES[type]} has no second parameter (SHIFT + knob 4 = FX tempo)`} />;
+      const pv = v(fp.id, u, -1), val = pv < 0 ? fp.def : pv;
+      const ft = (x: number) => (fp.speed ? `${fp.name} ×${(0.25 * 16 ** x).toFixed(2)}` : `${fp.name} ${Math.round(x * 100)} %`);
+      return <SKnob key={k} {...common} aria={`FX ${u + 1} knob 4 ${fp.name.toLowerCase()}`} value={val} min={0} max={1} def={fp.def} format={ft}
+        title={`${FX_TYPES[type]} ${ft(val)} (SHIFT + knob 4 = FX tempo)`} onChange={(x) => { set(fp.id, u, x); flash(`FX${u + 1} ${ft(x)}`); }} />;
     }
-    if (k === 1) return <SKnob key={k} {...common} aria="FX 2 knob 2 size/feedback" value={v("send_size", 0, 0.5)} min={0} max={1} def={0.5} format={(x) => `SIZE ${Math.round(x * 100)} %`} onChange={(x) => { set("send_size", 0, x); flash(`FX2 SIZE ${Math.round(x * 100)}%`); }} />;
-    if (k === 2) return <SKnob key={k} {...common} aria="FX 2 knob 3 time" value={v("send_time", 0, 0.5)} min={0} max={1} def={0.5} format={(x) => `TIME ${Math.round(x * 100)} %`} onChange={(x) => { set("send_time", 0, x); flash(`FX2 TIME ${Math.round(x * 100)}%`); }} />;
-    return <SKnob key={k} {...common} aria="FX 2 knob 4 tone" value={v("send_tone", 0, 0)} min={-1} max={1} def={0} format={(x) => (Math.abs(x) < 0.02 ? "TONE FLAT" : x < 0 ? `TONE LPF ${Math.round(-x * 100)}` : `TONE HPF ${Math.round(x * 100)}`)} onChange={(x) => { set("send_tone", 0, x); flash(`FX2 TONE ${x.toFixed(2)}`); }} />;
+    const bpm = v("beat_fx_bpm", 0, 0);
+    const bv = bpm <= 0 ? 0 : clamp((bpm - 60) / 140, 0.02, 1);
+    const bt = (x: number) => (x < 0.02 ? "TEMPO AUTO" : `${Math.round(60 + x * 140)} BPM`);
+    return <SKnob key={k} {...common} aria={`FX ${u + 1} SHIFT + knob 4 tempo`} value={bv} min={0} max={1} def={0} format={bt} onChange={(x) => { set("beat_fx_bpm", 0, x < 0.02 ? 0 : Math.round(60 + x * 140)); flash(`FX${u + 1} ${bt(x)}`); }} />;
   };
-  const sendLevel = useRef(0.6);
   const [acc, setAcc] = useState({ type: 1, time: 0.3 }); // fractional positions of the stepped FX knobs (keyboard steps smaller than one detent)
   const fxOn = (k: number) => {
     const bx = [52, 176, 300, 424][k];
     const p = { x: XX(bx), y: Y(296), w: L(90), h: L(34), rx: 1, label: "", fill: "#1b1b1c", ring: "#3b3b3c", color: side ? "#f2b84a" : "#f2b84a" };
     let lit = false, aria = "", onClick: () => void = () => {};
-    if (side === 0) {
-      const bands = Math.round(v("beat_fx_bands", 0, 7));
-      if (k === 0) { lit = v("beat_fx_on", 0, 0) > 0.5; aria = "FX 1 ON (effect on)"; onClick = () => { set("beat_fx_on", 0, lit ? 0 : 1); flash(lit ? "FX1 OFF" : `FX1 ${FX_TYPES[Math.round(v("beat_fx_type", 0, 1))]} ON`); }; }
-      else { const bit = [0, 1, 2, 4][k]; lit = !!(bands & bit); aria = `FX 1 button ${k + 1}: ${["", "LOW", "MID", "HI"][k]} band`; onClick = () => { let b = bands ^ bit; if (!b) b = bit; set("beat_fx_bands", 0, b); flash(`FX1 BANDS ${[b & 1 ? "L" : "-", b & 2 ? "M" : "-", b & 4 ? "H" : "-"].join("")}`); }; }
-    } else {
-      const ty = Math.round(v("send_type", 0, 0));
-      if (k === 0) { lit = v("send_return", 0, 0) > 0; aria = "FX 2 ON (unit on)"; onClick = () => { set("send_return", 0, lit ? 0 : sendLevel.current); flash(lit ? "FX2 OFF" : `FX2 ${SEND_TYPES[ty]} ON`); }; }
-      else {
-        const types = k === 1 ? [0, 1] : k === 2 ? [2] : [3];
-        lit = types.includes(ty); aria = `FX 2 button ${k + 1}: ${k === 1 ? "DELAY (short/long)" : k === 2 ? "DUB ECHO" : "REVERB"}`;
-        onClick = () => { const t = k === 1 ? (ty === 0 ? 1 : 0) : types[0]; set("send_type", 0, t); flash(`FX2 ${SEND_TYPES[t]}`); };
-      }
-    }
+    const bands = Math.round(v("beat_fx_bands", u, 7));
+    if (k === 0) { lit = v("beat_fx_on", u, 0) > 0.5; aria = `FX ${u + 1} ON (effect on)`; onClick = () => { set("beat_fx_on", u, lit ? 0 : 1); flash(lit ? `FX${u + 1} OFF` : `FX${u + 1} ${FX_TYPES[Math.round(v("beat_fx_type", u, 1))]} ON`); }; }
+    else { const bit = [0, 1, 2, 4][k]; lit = !!(bands & bit); aria = `FX ${u + 1} button ${k + 1}: ${["", "LOW", "MID", "HI"][k]} band`; onClick = () => { let b = bands ^ bit; if (!b) b = bit; set("beat_fx_bands", u, b); flash(`FX${u + 1} BANDS ${[b & 1 ? "L" : "-", b & 2 ? "M" : "-", b & 4 ? "H" : "-"].join("")}`); }; }
     return <g key={k}><SPush {...p} lit={lit} aria={aria} onClick={onClick} />
       <rect x={XX(bx) + 1.4} y={Y(296) + 1.6} width={1.6} height={1.6} fill={lit ? "#1b1b1c" : "#bdbdbd"} style={{ pointerEvents: "none" }} />
       <Label x={XX(bx) + 3.6} y={Y(296) + 3.2} size={2.2} anchor="start" fill={lit ? "#1b1b1c" : LEG} weight={700}>ON</Label></g>;
@@ -657,7 +638,7 @@ export function S4Mk3Unit({ n, v, set, t, profile, decks, tr, colors: _colors }:
   const selIdx = Math.max(0, MFX.findIndex((m) => m.fx === colorFx));
   // per-channel Mixer FX (FX SELECT held + channel ON) — `color_fx_ch` −1 follows the global selection
   const chIdx = (ch: number) => { const t = Math.round(v("color_fx_ch", ch, -1)); const i = t >= 0 ? MFX.findIndex((m) => m.fx === t) : -1; return i >= 0 ? i : selIdx; };
-  const target = Math.round(v("beat_fx_target", 0, 64));
+  const target = Math.round(v("beat_fx_target", 0, 64)), target2 = Math.round(v("beat_fx_target", 1, 64));
 
   const channel = (ch: number, cx: number) => {
     const live = ch < n;
@@ -665,7 +646,7 @@ export function S4Mk3Unit({ n, v, set, t, profile, decks, tr, colors: _colors }:
     const amt = mfxOn[ch] ? v("color", ch, 0) : mfxStore.current[ch];
     const mi = chIdx(ch), fxCol = MFX[mi].col;
     const bit = 1 << ch;
-    const fx1 = !!(target & bit), fx2 = v("send", ch, 0) > 0.5;
+    const fx1 = !!(target & bit), fx2 = !!(target2 & bit);
     const kn = { skirt: "#0a0a0b", face: "url(#s4-knob)", capFill: "#141516", pointer: "#f1f1f1", tick: "#8d8d8d", labelSize: 0.01 } as const;
     return (
       <g key={ch}>
@@ -676,7 +657,7 @@ export function S4Mk3Unit({ n, v, set, t, profile, decks, tr, colors: _colors }:
         <SPush x={X(cx - 46)} y={Y(285)} w={L(30)} h={L(30)} rx={0.6} label="◀" size={2.2} fill="#1b1c1d" ring="#3a3b3d" color="#f2b84a" lit={fx1} aria={`Channel ${LETTER[ch]} assign FX unit 1`}
           {...(live ? { onClick: () => set("beat_fx_target", 0, (target & 15) ^ bit) } : { disabled: true, title: why })} />
         <SPush x={X(cx + 17)} y={Y(285)} w={L(30)} h={L(30)} rx={0.6} label="▶" size={2.2} fill="#1b1c1d" ring="#3a3b3d" color="#f2b84a" lit={fx2} aria={`Channel ${LETTER[ch]} assign FX unit 2`}
-          {...(live ? { onClick: () => set("send", ch, fx2 ? 0 : 1) } : { disabled: true, title: why })} />
+          {...(live ? { onClick: () => set("beat_fx_target", 1, (target2 & 15) ^ bit) } : { disabled: true, title: why })} />
         {profile.bands.slice(0, 3).map((b, k) => {
           // HI / MID / LOW: centre detent = 0 dB (as on the unit); left half → band minimum (kill where the profile has one), right half → maximum.
           const db = v(b.control, ch, 0);

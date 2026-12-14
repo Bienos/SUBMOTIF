@@ -26,8 +26,8 @@ SMP FX (UNIT 1 / UNIT 2), SHIFT = AUX FX | sampler / aux into an FX unit | drawn
 
 ## FX units (A), unit 1 → deck 1, unit 2 → deck 2 (fixed, as in the manual)
 Effect display | multi view: the 3 slot effects abbreviated, BPM, beat length; advanced view: the loaded effect | SScreen: multi (armed slot inverted, BPM, beat/size, pad mode, ON/WAIT/depth) or ADVANCED (full name, BPM, beat). Overlays for 2.5 s: browse, pad mode, LOOP size, KEY, BANK, SELECT FX | works
-FX 1 / FX 2 / FX 3 | arm a slot (lights); the effect starts with ON or HOLD | press toggles the armed slot. Only one slot per unit is armed at a time, because the engine has one beat-FX unit | works (one slot at a time)
-Hold FX n + turn BEATS | choose the slot's effect | hold + turn, or long-press (≥ 0.5 s), then turn; the key blinks; push BEATS to finish. Types: the 26 engine beat FX (the nine added ones type-check only) | works
+FX 1 / FX 2 / FX 3 | arm a slot (lights); the effect starts with ON or HOLD | press toggles the armed slot (one slot per unit). FX unit 1 and FX unit 2 run on the engine's two beat-FX units at the same time, each with its own effect / beat / depth; slot effects chosen from the engine's 32 types (incl. TIMEWARP, ENIGMA JET, STRETCH, BIT CRUSH, REV ROLL, BEAT BREAK) | implemented (one armed slot per unit: Serato's Multi mode with several slots on at once is not built — two engine units are used by the two FX units)
+Hold FX n + turn BEATS | choose the slot's effect | hold + turn, or long-press (≥ 0.5 s), then turn; the key blinks; push BEATS to finish. Types: the 32 engine beat FX (TIMEWARP, ENIGMA JET, STRETCH, BIT CRUSH, REV ROLL, BEAT BREAK added: TWRP EJET STRC BITC RROL BBRK; BIT CRUSH / BEAT BREAK show — for the beat value) (the nine added ones type-check only) | works
 SHIFT + FX1 / FX2 | recall presets 1 / 2 (BANK A / B) | loads the stored slot types | works (presets are session memory)
 SHIFT + FX3 = SAVE | store the bank A selection | saves the current slots into BANK A | works
 BEATS encoder | effect beat length | 1/16 … 32 beats (REVERB/SHIMMER: size, PITCH: amount) → `beat_fx_time` | works
@@ -38,7 +38,7 @@ ON | effect on/off (latching) | unit on: lit; blinks while another unit's / Twea
 HOLD | effect on while held | momentary | works
 SHIFT + HOLD = TAP | tap the FX BPM | `beat_fx_bpm` from the tap interval (2–5 taps) | works
 SHIFT + ON = MODE | switch the Multi / Advanced view | toggles the display view | works
-Engine routing | send/return per deck | beat_fx_target = the claiming channels (bit 0/1); when claims conflict, the newest effect type wins | works (one beat-FX engine)
+Engine routing | send/return per deck | each claim (FX unit while ON/HOLD, TweakFX flanger) gets engine FX 1 / FX 2 with beat_fx_target = its channel (identical effects share a unit); an FX-unit effect runs before the channel's TweakFX flanger (stacked); with three different claims the oldest waits (display FX WAIT) | implemented (two engine beat-FX units)
 
 ## Loop section (C), per deck
 LOOP encoder turn (SIZE) | loop length; shown on the bar | 1/32 … 32 beats; also resizes an active loop from its start (`loop_set`) | works

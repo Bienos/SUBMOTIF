@@ -34,18 +34,24 @@ const JUMPS = [1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32, 64];
 const SIZES = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32, 64];
 const PADSIZES = [1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16];
 const ROLLS = [1 / 8, 1 / 6, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 1, 2]; // 1/8, 1/4T, 1/4, 1/2T, 1/2, 1T, 1, 2 (user guide)
-// BPM FX of the guide's appendix that the engine's beat-FX unit implements (FX 1), and the send bus types (FX 2).
-const FX1: [string, number, "beats" | "size" | "pitch"][] = [["ECHO", 1, "beats"], ["ECHO OUT", 19, "beats"], ["DELAY", 0, "beats"], ["PING PONG", 2, "beats"], ["REVERB", 4, "size"], ["FLANGER", 6, "beats"],
-  ["PHASER", 7, "beats"], ["ROLL", 11, "beats"], ["LFO FILTER", 8, "beats"], ["GATE", 10, "beats"], ["BRAKE", 14, "beats"], ["BACKSPIN", 25, "beats"], ["PITCH", 13, "pitch"]];
-const FX2: [string, number][] = [["DELAY", 0], ["ECHO", 1], ["DUB ECHO", 2], ["REVERB", 3]];
+// BPM FX of the guide's appendix that the engine's beat-FX units implement. FX 1 and FX 2 are identical BPM FX units
+// (guide: "FX Select: … the active effect for FX 1 and FX 2"), on the engine's two beat-FX units (target 0 / 1).
+type Kind = "beats" | "size" | "pitch" | "none";
+const FX1: [string, number, Kind][] = [["ECHO", 1, "beats"], ["ECHO OUT", 19, "beats"], ["DELAY", 0, "beats"], ["PING PONG", 2, "beats"], ["REVERB", 4, "size"], ["FLANGER", 6, "beats"],
+  ["PHASER", 7, "beats"], ["ROLL", 11, "beats"], ["BEATBREAK", 31, "none"], ["LFO FILTER", 8, "beats"], ["GATE", 10, "beats"], ["BRAKE", 14, "beats"], ["BACKSPIN", 25, "beats"], ["CRUSH", 29, "none"],
+  ["PITCH", 13, "pitch"]];
+// BeatBreak PATTERN (FX Parameter knob): the guide has 10 patterns but prints only these three (16 steps, block = hit,
+// line = rest) → the engine's BEAT BREAK mask (bit k = strike on 16th k of the bar).
+const BB_PATTERNS = ["███_███_███_███_", "█_█_█_█_█_█_█_█_", "█__██__██__██__█"];
+const bbMask = (p: string) => [...p].reduce((m, ch, k) => (ch === "█" ? m | (1 << k) : m), 0);
 const FXBEATS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 3, 1 / 2, 3 / 4, 1, 3 / 2, 2, 3, 4, 8, 16, 32, 64];
-const SEND_T: Record<number, [number, number]> = { 0: [0.03, 0.17], 1: [0.2, 0.8], 2: [0.25, 0.75] }; // send delay seconds = base + span · time
 // Sweep FX keys → engine sound-colour type (WASH = the engine's WASH OUT: beat echo takes over while the dry channel fades).
 // The guide's WASH OUT (1-beat echo counter-clockwise, 1/2-beat clockwise) matches the engine's directions.
 const SWEEP: [string, number][] = [["FILTER", 0], ["ECHO", 5], ["WASH", 6], ["NOISE", 2]];
 // FX 1 PARAMETER for the timed types the guide gives a second parameter the engine has (beat_fx_param; appendix "FX Parameters").
 // BACKSPIN "Speed" (High / Medium / Low) is the engine's spin speed `beat_fx_rate` (0.25 ×0.5, 0.5 ×1, 0.75 ×2).
-const FX1PAR: Record<number, string> = { 1: "FEEDBACK", 6: "FEEDBACK", 7: "FEEDBACK", 8: "RESONANCE", 25: "SPEED" };
+// CRUSH "Crush 0–100 %" = the engine's bit depth (beat_fx_param).
+const FX1PAR: Record<number, string> = { 1: "FEEDBACK", 6: "FEEDBACK", 7: "FEEDBACK", 8: "RESONANCE", 25: "SPEED", 29: "CRUSH" };
 const fx1PId = (code: number) => (code === 25 ? "beat_fx_rate" : "beat_fx_param");
 const SPEEDS = ["LOW", "MEDIUM", "HIGH"];
 const speedIdx = (y: number) => (y < 0.375 ? 0 : y < 0.625 ? 1 : 2);
@@ -267,15 +273,28 @@ function JogFace({ cx, cy, d, msg, touch, warn, deckNo, color }: { cx: number; c
 }
 
 type Mode = "hotcue" | "mloop" | "aloop" | "roll" | "slicer" | "sliceloop" | "sampler";
-/** A saved loop pad: a memory loop stored with the track (cue id, source frames) + the session's active-loop flag. */
+/** A saved loop pad: a memory loop stored with the track (cue id, source frames) + its ACTIVE LOOP flag (library). */
 type Saved = { id: string; start: number; end: number; active: boolean };
-// Saved-loop pad order and the ACTIVE LOOP flags, per track (asset id). The library stores the loops themselves (memory
-// cues with a loop end) but has no active flag or pad slot, so these live in localStorage like the units' slot orders.
+// Saved-loop pad order per track (asset id). The library stores the loops themselves (memory cues with a loop end) and
+// their ACTIVE LOOP flag (`cues[i].active`, written with api.setCueActive); the pad slot has no library field, so it
+// lives in localStorage like the units' slot orders.
 const LS_SLOTS = "submotif.lic.prime4.loopSlots";
-// ACTIVE LOOP flags: a per-track set of cue ids under the key every unit shares (`activeloops.<asset>`), so a loop
-// flagged on one player engages on another, like flags stored with the track in Engine DJ / rekordbox.
+// ACTIVE LOOP flags used to live in localStorage (`activeloops.<asset>`): migrated once into the library flag.
+const ACTIVE_EVT = "submotif:active-loops";
+const activeChanged = (asset: string) => window.dispatchEvent(new CustomEvent(ACTIVE_EVT, { detail: asset }));
 const activeKey = (asset: string) => `activeloops.${asset}`;
-const readActiveIds = (asset: string): string[] => { try { const j = JSON.parse(localStorage.getItem(activeKey(asset)) ?? "[]"); return Array.isArray(j) ? j.filter((x): x is string => typeof x === "string") : []; } catch { return []; } };
+const migrating = new Set<string>();
+/** One-time migration of the old localStorage flags into the library: ids still saved loops get setCueActive(id, true). */
+const migrateActive = (asset: string, cues: CueInfo[], done: () => void) => {
+  let ids: unknown;
+  try { const raw = localStorage.getItem(activeKey(asset)); if (raw == null || migrating.has(asset)) return; ids = JSON.parse(raw); } catch { ids = []; }
+  migrating.add(asset);
+  const keep = (Array.isArray(ids) ? ids : []).filter((x): x is string => typeof x === "string" && cues.some((c) => c.id === x && c.loop_end_frame != null && c.loop_end_frame > c.frame + 16 && !c.active));
+  Promise.all(keep.map((id) => api.setCueActive(id, true))).then(() => {
+    try { localStorage.removeItem(activeKey(asset)); } catch { /* storage unavailable */ }
+    if (keep.length) { activeChanged(asset); done(); }
+  }).catch(() => { /* keep the key: retried on the next load */ }).finally(() => migrating.delete(asset));
+};
 const lsGet = <X,>(k: string): Record<string, X> => { try { const j = JSON.parse(localStorage.getItem(k) ?? "null"); return j && typeof j === "object" && !Array.isArray(j) ? j : {}; } catch { return {}; } };
 const lsPut = <X,>(k: string, asset: string, x: X) => { try { localStorage.setItem(k, JSON.stringify({ ...lsGet<X>(k), [asset]: x })); } catch { /* storage unavailable */ } };
 const MODE_NAME: Record<Mode, string> = { hotcue: "HOT CUE", mloop: "MANUAL LOOP", aloop: "AUTO LOOP", roll: "ROLL", slicer: "SLICER", sliceloop: "SLICER LOOP", sampler: "SAMPLER" };
@@ -310,9 +329,8 @@ function Side({ side, n, dn, setDn, decks, tr, colors, shift, setShift, quantize
   const [censor, setCensor] = useState(false);
   const [touch, setTouch] = useState(false);
   const [slots, setSlots] = useState<Record<string, (string | null)[]>>(() => lsGet(LS_SLOTS));   // asset → memory-loop cue id per pad
-  const [activeL, setActiveL] = useState<Record<string, string[]>>(() => (d?.asset_id ? { [d.asset_id]: readActiveIds(d.asset_id) } : {}));        // asset → active-loop cue ids
-  // the other deck section may have written the same track: re-read the stored maps when this deck's track changes
-  useEffect(() => { setSlots(lsGet(LS_SLOTS)); setActiveL(d?.asset_id ? { [d.asset_id]: readActiveIds(d.asset_id) } : {}); }, [d?.asset_id]);
+  // the other deck section may have written the same track: re-read the stored slot map when this deck's track changes
+  useEffect(() => { setSlots(lsGet(LS_SLOTS)); }, [d?.asset_id]);
   const [pendIn, setPendIn] = useState<{ pad: number; start: number } | null>(null);
   const [arm, setArm] = useState(false);
   const [page, setPage] = useState<"grid" | "adjust" | null>(null);
@@ -369,7 +387,7 @@ function Side({ side, n, dn, setDn, decks, tr, colors, shift, setShift, quantize
     const placed: (CueInfo | null)[] = Array.from({ length: 8 }, (_, i) => memLoops.find((c) => c.id === map[i]) ?? null);
     const rest = memLoops.filter((c) => !placed.includes(c));
     for (let i = 0; i < 8 && rest.length; i++) if (!placed[i]) placed[i] = rest.shift()!;
-    return placed.map((c) => (c ? { id: c.id, start: c.frame, end: c.loop_end_frame!, active: !!d?.asset_id && (activeL[d.asset_id] ?? []).includes(c.id) } : null));
+    return placed.map((c) => (c ? { id: c.id, start: c.frame, end: c.loop_end_frame!, active: !!c.active } : null));
   })();
   const saveLoop = (i: number, start: number, end: number) => {
     const id = d?.asset_id; if (!id) return;
@@ -378,11 +396,13 @@ function Side({ side, n, dn, setDn, decks, tr, colors, shift, setShift, quantize
   const activeIs = (s: Saved | null) => !!s && !!d?.loop_active && Math.abs(d.loop_start_s * sr - s.start) < 2 && Math.abs(d.loop_end_s * sr - s.end) < 2;
   const toggleActive = (s: Saved) => {
     const id = d?.asset_id; if (!id) return;
-    setActiveL((all) => { const l = (all[id] ?? []).filter((x) => x !== s.id); if (!s.active) l.push(s.id); try { localStorage.setItem(activeKey(id), JSON.stringify(l)); } catch { /* storage unavailable */ } return { ...all, [id]: l }; });
+    api.setCueActive(s.id, !s.active).then(() => { reload(); activeChanged(id); }).catch(fail);
   };
   // ACTIVE LOOP: the first active saved loop ahead of the playhead is armed in the engine (`loop_arm`), which engages it
   // sample-accurately when playback reaches its start; re-armed after it engages / exits, after seeks and flag changes.
-  const nextActive = mySaved.filter((s): s is Saved => !!s && s.active && s.start > pos + 1).sort((a, b) => a.start - b.start)[0] ?? null;
+  // Every library loop flagged active counts (also one flagged on another player or not placed on a pad).
+  const nextActive = cues.filter((c) => c.active && c.loop_end_frame != null && c.loop_end_frame > c.frame + 16 && c.frame > pos + 1)
+    .map((c) => ({ start: c.frame, end: c.loop_end_frame! })).sort((a, b) => a.start - b.start)[0] ?? null;
   const armKey = nextActive ? `${nextActive.start}:${nextActive.end}` : "";
   const armed = useRef("");
   useEffect(() => {
@@ -763,11 +783,15 @@ export function Prime4Unit({ n, v, set, t, profile, decks, tr, colors }: Control
   const reload = (id: string | null | undefined) => { if (id) api.trackDetail(id).then((x) => setDetails((m) => ({ ...m, [id]: x }))).catch(() => setDetails((m) => ({ ...m, [id]: null }))); };
   const ids = decks.map((d) => d?.asset_id ?? "").join("|");
   useEffect(() => { for (const d of decks) if (d?.asset_id && !(d.asset_id in details)) reload(d.asset_id); }, [ids]);
+  // ACTIVE LOOP flags: migrate the old localStorage set once per loaded track; reload when any unit changes a flag
+  useEffect(() => { for (const [id, x] of Object.entries(details)) if (x?.cues) migrateActive(id, x.cues, () => reload(id)); }, [details]);
+  useEffect(() => {
+    const on = (e: Event) => { const id = (e as CustomEvent).detail; if (typeof id === "string" && decksRef.current.some((d) => d?.asset_id === id)) reload(id); };
+    window.addEventListener(ACTIVE_EVT, on); return () => window.removeEventListener(ACTIVE_EVT, on);
+  }, []);
   const det = (dk: number) => (decks[dk]?.asset_id ? details[decks[dk]!.asset_id!] ?? null : null);
   const decksRef = useRef(decks); decksRef.current = decks;
   const setKey = (dk: number, s: number) => { const x = Math.max(-12, Math.min(12, Math.round(s))); setKeyShift((k) => ({ ...k, [dk]: x })); api.setControl("key_shift", dk, x).catch(fail); };
-  const masterIdx = decks.findIndex((d) => !!d?.is_master && !!d?.has_track);
-  const masterBpm = masterIdx >= 0 && decks[masterIdx]?.bpm ? decks[masterIdx]!.bpm * (decks[masterIdx]!.rate || 1) : 120;
   const syncSemisFor = (dk: number) => { const m = decks.findIndex((d, i) => i !== dk && !!d?.is_master && !!d?.has_track); return m < 0 ? null : keySyncSemis(det(dk)?.summary?.camelot, det(m)?.summary?.camelot); };
   useEffect(() => { if (n < 4) setFocus(([a, b]) => [a % 2 === 0 ? 0 : a, b === 3 ? 1 : b]); }, [n]);
 
@@ -810,31 +834,26 @@ export function Prime4Unit({ n, v, set, t, profile, decks, tr, colors }: Control
   const viewDid = useRef(false);
   const viewLast = useRef(0);
 
-  // ---- FX 1 (engine beat FX) ----
-  const t1 = Math.max(0, FX1.findIndex((x) => x[1] === v("beat_fx_type", 0, 1)));
-  const [fx1Name, , fx1Kind] = FX1[t1];
-  const fx1Time = v("beat_fx_time", 0, 1);
-  const [fx1Freq, setFx1Freq] = useState(0);
-  const target = v("beat_fx_target", 0, 64);
-  const fx1On = v("beat_fx_on", 0, 0) > 0.5;
-  const fx1Def = (k: "beats" | "size" | "pitch") => (k === "size" ? 0.5 : k === "pitch" ? 0 : 1);
-  const pickFx1 = (i: number) => { const [, code, k] = FX1[i]; set("beat_fx_type", 0, code); set("beat_fx_param", 0, -1); set("beat_fx_rate", 0, -1); if (k !== fx1Kind) set("beat_fx_time", 0, fx1Def(k)); };
-  const fx1Par = FX1PAR[FX1[t1][1]];
-  const fx1PCode = FX1[t1][1], fx1Speed = fx1PCode === 25;
-  const fx1PVal = v(fx1PId(fx1PCode), 0, -1);
-  const beatIdx1 = FXBEATS.reduce((b, x, i) => (Math.abs(x - fx1Time) < Math.abs(FXBEATS[b] - fx1Time) ? i : b), 0);
-  const stepFx1 = (s: number) => set("beat_fx_time", 0, FXBEATS[Math.max(0, Math.min(FXBEATS.length - 1, beatIdx1 + s))]);
-  const setFreq1 = (x: number) => { setFx1Freq(x); set("beat_fx_bands", 0, freqBands(x)); };
-  // ---- FX 2 (send / return bus) ----
-  const t2 = Math.max(0, FX2.findIndex((x) => x[1] === v("send_type", 0, 0)));
-  const [fx2On, setFx2On] = useState(false);
-  const [fx2Assign, setFx2Assign] = useState([false, false, false, false]);
-  const [fx2Beats, setFx2Beats] = useState(FXBEATS.indexOf(1 / 4));
-  const applySend = (on: boolean, as: boolean[]) => as.forEach((a, c) => live(c) && set("send", c, on && a ? 1 : 0));
-  const sendT = SEND_T[FX2[t2][1]];
-  const sendSec = (FXBEATS[fx2Beats] * 60) / masterBpm;
-  useEffect(() => { if (sendT) set("send_time", 0, Math.max(0, Math.min(1, (sendSec - sendT[0]) / sendT[1]))); }, [fx2Beats, t2, Math.round(masterBpm * 10)]);
-  const sendClamped = sendT ? sendSec < sendT[0] - 1e-3 || sendSec > sendT[0] + sendT[1] + 1e-3 : false;
+  // ---- FX 1 / FX 2 (engine beat-FX units 0 / 1) ----
+  const [fxFreq, setFxFreq] = useState([0, 0]);
+  const fxS = (u: number) => {
+    const ti = Math.max(0, FX1.findIndex((x) => x[1] === v("beat_fx_type", u, 1)));
+    const [name, code, kind] = FX1[ti];
+    const time = v("beat_fx_time", u, 1);
+    const par = FX1PAR[code];
+    return { ti, name, code, kind, time, par, speed: code === 25, pval: v(fx1PId(code), u, -1), on: v("beat_fx_on", u, 0) > 0.5, target: v("beat_fx_target", u, 64),
+      beatIdx: FXBEATS.reduce((b, x, i) => (Math.abs(x - time) < Math.abs(FXBEATS[b] - time) ? i : b), 0),
+      bb: Math.max(0, BB_PATTERNS.findIndex((p) => bbMask(p) === v("beat_fx_pattern", u, 4369))) };
+  };
+  const fxDef = (k: Kind) => (k === "size" ? 0.5 : k === "pitch" ? 0 : 1);
+  const pickFx = (u: number, i: number) => {
+    const [, code, k] = FX1[i], cur = fxS(u);
+    set("beat_fx_type", u, code); set("beat_fx_param", u, -1); set("beat_fx_rate", u, -1);
+    if (code === 31) set("beat_fx_pattern", u, bbMask(BB_PATTERNS[0]));
+    if (k !== cur.kind) set("beat_fx_time", u, fxDef(k));
+  };
+  const stepFx = (u: number, st: number) => set("beat_fx_time", u, FXBEATS[Math.max(0, Math.min(FXBEATS.length - 1, fxS(u).beatIdx + st))]);
+  const setFreq = (u: number, x: number) => { setFxFreq((a) => a.map((y, i) => (i === u ? x : y))); set("beat_fx_bands", u, freqBands(x)); };
 
   // ---- Sweep FX ----
   const [sweep, setSweep] = useState<number | null>(0); // index into SWEEP, null = off
@@ -845,8 +864,8 @@ export function Prime4Unit({ n, v, set, t, profile, decks, tr, colors }: Control
     if (next != null) set("color_fx", 0, SWEEP[next][1]);
     [0, 1, 2, 3].forEach((c) => live(c) && set("color", c, next == null ? 0 : sk[c]));
   };
-  // the unit's own state on first use: Sweep FX = FILTER, FX 2 not sending
-  useEffect(() => { set("color_fx", 0, 0); applySend(false, [false, false, false, false]); }, []);
+  // the unit's own state on first use: Sweep FX = FILTER, nothing on the send bus (the FX units are beat-FX units)
+  useEffect(() => { set("color_fx", 0, 0); [0, 1, 2, 3].forEach((c) => live(c) && set("send", c, 0)); }, []);
   const turnSweep = (c: number, x: number) => { setSk((s) => s.map((y, i) => (i === c ? x : y))); if (sweep != null) set("color", c, x); };
 
   const sideProps = (side: 0 | 1) => ({
@@ -977,10 +996,8 @@ export function Prime4Unit({ n, v, set, t, profile, decks, tr, colors }: Control
     const bands = profile.bands.slice(0, 3);
     return (
       <g key={c}>
-        {key(x - 26, 505, x - 5, 519, "1", { size: 2.6, aria: `Channel ${c + 1} to FX 1`, lit: !!(target & (1 << c)) && !(target & 64), color: "#2a6cff", litText: "#fff",
-          ...(ok ? { onClick: () => { const base = target & 64 ? 0 : target; set("beat_fx_target", 0, base ^ (1 << c)); } } : noUse) })}
-        {key(x + 6, 505, x + 27, 519, "2", { size: 2.6, aria: `Channel ${c + 1} to FX 2`, lit: fx2Assign[c], color: "#2a6cff", litText: "#fff",
-          ...(ok ? { onClick: () => { const as = fx2Assign.map((a, i) => (i === c ? !a : a)); setFx2Assign(as); applySend(fx2On, as); } } : noUse) })}
+        {[0, 1].map((u) => { const tg = fxS(u).target; return <g key={`fa${u}`}>{key(x + (u ? 6 : -26), 505, x + (u ? 27 : -5), 519, `${u + 1}`, { size: 2.6, aria: `Channel ${c + 1} to FX ${u + 1}`, lit: !!(tg & (1 << c)) && !(tg & 64), color: "#2a6cff", litText: "#fff",
+          ...(ok ? { onClick: () => { const base = tg & 64 ? 0 : tg; set("beat_fx_target", u, base ^ (1 << c)); } } : noUse) })}</g>; })}
         {knob(x, 553, 14, { aria: `Channel ${c + 1} level (trim)`, value: v("trim", c, 0), min: -24, max: 12, def: 0, format: dbFmt, ...(ok ? { onChange: (y: number) => set("trim", c, y) } : noUse) }, true)}
         {bands.map((b, i) => {
           const floor = b.kill ? -26 : b.min;
@@ -1003,40 +1020,28 @@ export function Prime4Unit({ n, v, set, t, profile, decks, tr, colors }: Control
     const xs = u ? [1110, 1202, 1295, 1387] : [200, 287, 380, 472];
     const k0 = (i: number, aria: string, p: KnobX & { value: number; min: number; max: number; def: number }) => knob(xs[i], 428, 15, { aria, pointer: "none", ...p }); // rubber encoders: read-out on the OLED
     const bx = (x: number, l: string, extra: KeyX) => key(x - 15, 460, x + 15, 474, l, { size: 2.4, ...extra });
-    if (!u) {
-      const pv = fx1Par ? (fx1PVal < 0 ? 0.5 : fx1PVal) : fx1Kind === "size" ? fx1Time : fx1Kind === "pitch" ? (fx1Time + 1) / 2 : beatIdx1 / (FXBEATS.length - 1);
-      return <g>
-        <Oled xs={xs} type={fx1Name} pname={fx1Par ?? (fx1Kind === "size" ? "ROOM SIZE" : fx1Kind === "pitch" ? "PITCH" : "TIME")} pval={pv} freq={fx1Freq}
-          beats={fx1Kind === "beats" ? `${beatsTxt(FXBEATS[beatIdx1])} BEAT` : fx1Kind === "size" ? `${Math.round(fx1Time * 100)}%` : `${fx1Time >= 0 ? "+" : ""}${Math.round(fx1Time * 100)}%`} />
-        {k0(0, "FX 1 select", { value: t1, min: 0, max: FX1.length - 1, def: 0, format: (y) => FX1[Math.round(y)][0], onChange: (y) => pickFx1(Math.round(y)) })}
-        {k0(1, `FX 1 parameter (${fx1Par ? fx1Par.toLowerCase() : fx1Kind === "size" ? "room size" : fx1Kind === "pitch" ? "pitch" : "time in beats"})`, fx1Par
-          ? fx1Speed ? { value: fx1PVal < 0 ? 0.5 : fx1PVal, min: 0, max: 1, def: 0.5, format: (y) => SPEEDS[speedIdx(y)], onChange: (y) => set("beat_fx_rate", 0, [0.25, 0.5, 0.75][speedIdx(y)]) }
-            : { value: fx1PVal < 0 ? 0.5 : fx1PVal, min: 0, max: 1, def: 0.5, format: (y) => `${Math.round(y * 100)}%`, onChange: (y) => set("beat_fx_param", 0, y) }
-          : fx1Kind === "size" ? { value: fx1Time, min: 0, max: 1, def: 0.5, format: (y) => `${Math.round(y * 100)}%`, onChange: (y) => set("beat_fx_time", 0, y) }
-          : fx1Kind === "pitch" ? { value: fx1Time, min: -1, max: 1, def: 0, format: (y) => `${Math.round(y * 100)}%`, onChange: (y) => set("beat_fx_time", 0, y) }
-          : { value: beatIdx1, min: 0, max: FXBEATS.length - 1, def: FXBEATS.indexOf(1), format: (y) => `${beatsTxt(FXBEATS[Math.round(y)])} beat`, onChange: (y) => set("beat_fx_time", 0, FXBEATS[Math.round(y)]) })}
-        {k0(2, "FX 1 frequency", { value: fx1Freq, min: -1, max: 1, def: 0, format: (y) => ["low", "low + mid", "all bands", "mid + high", "high"][[1, 3, 7, 6, 4].indexOf(freqBands(y))], onChange: setFreq1 })}
-        {k0(3, "FX 1 wet/dry", { value: v("beat_fx_depth", 0, 0.5), min: 0, max: 1, def: 0.5, format: (y) => `${Math.round(y * 100)}%`, onChange: (y) => set("beat_fx_depth", 0, y) })}
-        {bx(xs[0], "FX ON", { aria: "FX 1 on", lit: fx1On, color: "#2a6cff", litText: "#fff", onClick: () => set("beat_fx_on", 0, fx1On ? 0 : 1) })}
-        {bx(xs[1], "PARAM", { aria: "FX 1 parameter reset", onClick: () => (fx1Par ? set(fx1PId(fx1PCode), 0, -1) : set("beat_fx_time", 0, fx1Def(fx1Kind))) })}
-        {bx(xs[2], "RESET", { aria: "FX 1 reset frequency (SHIFT: effect default, wet/dry 0)", onClick: () => { setFreq1(0); if (anyShift) { set("beat_fx_time", 0, fx1Def(fx1Kind)); set("beat_fx_param", 0, -1); set("beat_fx_rate", 0, -1); set("beat_fx_depth", 0, 0); clearShift(); } } })}
-        {key(441, 460, 469, 474, "◀", { size: 2.8, aria: "FX 1 beats down", disabled: fx1Kind !== "beats", onClick: () => stepFx1(-1) })}
-        {key(474, 460, 502, 474, "▶", { size: 2.8, aria: "FX 1 beats up", disabled: fx1Kind !== "beats", onClick: () => stepFx1(1) })}
-      </g>;
-    }
-    const code = FX2[t2][1];
+    const F = fxS(u), N = `FX ${u + 1}`, bb = F.code === 31;
+    const pv = bb ? F.bb / (BB_PATTERNS.length - 1) : F.par ? (F.pval < 0 ? 0.5 : F.pval) : F.kind === "size" ? F.time : F.kind === "pitch" ? (F.time + 1) / 2 : F.kind === "beats" ? F.beatIdx / (FXBEATS.length - 1) : 0;
+    const [bl, br] = u ? [1356, 1390] : [441, 474];
     return <g>
-      <Oled xs={xs} type={FX2[t2][0]} pname={code === 3 ? "ROOM SIZE" : "FEEDBACK"} pval={v("send_size", 0, 0.5)} freq={v("send_tone", 0, 0)}
-        beats={code === 3 ? "—" : `${beatsTxt(FXBEATS[fx2Beats])} BEAT${sendClamped ? "*" : ""}`} />
-      {k0(0, "FX 2 select", { value: t2, min: 0, max: FX2.length - 1, def: 0, format: (y) => FX2[Math.round(y)][0], onChange: (y) => set("send_type", 0, FX2[Math.round(y)][1]) })}
-      {k0(1, `FX 2 parameter (${code === 3 ? "room size" : "feedback"})`, { value: v("send_size", 0, 0.5), min: 0, max: 1, def: 0.5, format: (y) => `${Math.round(y * 100)}%`, onChange: (y) => set("send_size", 0, y) })}
-      {k0(2, "FX 2 frequency (tone)", { value: v("send_tone", 0, 0), min: -1, max: 1, def: 0, format: (y) => (Math.abs(y) < 0.02 ? "all bands" : y < 0 ? `low-pass ${Math.round(-y * 100)}%` : `high-pass ${Math.round(y * 100)}%`), onChange: (y) => set("send_tone", 0, y) })}
-      {k0(3, "FX 2 wet/dry", { value: v("send_return", 0, 0), min: 0, max: 1, def: 0.5, format: (y) => `${Math.round(y * 100)}%`, onChange: (y) => set("send_return", 0, y) })}
-      {bx(xs[0], "FX ON", { aria: "FX 2 on", lit: fx2On, color: "#2a6cff", litText: "#fff", onClick: () => { setFx2On(!fx2On); applySend(!fx2On, fx2Assign); } })}
-      {bx(xs[1], "PARAM", { aria: "FX 2 parameter reset", onClick: () => set("send_size", 0, 0.5) })}
-      {bx(xs[2], "RESET", { aria: "FX 2 reset frequency (SHIFT: effect default, wet/dry 0)", onClick: () => { set("send_tone", 0, 0); if (anyShift) { set("send_size", 0, 0.5); set("send_return", 0, 0); clearShift(); } } })}
-      {key(1356, 460, 1384, 474, "◀", { size: 2.8, aria: "FX 2 beats down", disabled: code === 3, title: sendClamped ? "* the send delay is limited to its time range at this tempo" : undefined, onClick: () => setFx2Beats((b) => Math.max(0, b - 1)) })}
-      {key(1390, 460, 1418, 474, "▶", { size: 2.8, aria: "FX 2 beats up", disabled: code === 3, onClick: () => setFx2Beats((b) => Math.min(FXBEATS.length - 1, b + 1)) })}
+      <Oled xs={xs} type={F.name} pname={bb ? `PATTERN ${F.bb + 1}` : F.par ?? (F.kind === "size" ? "ROOM SIZE" : F.kind === "pitch" ? "PITCH" : F.kind === "beats" ? "TIME" : "—")} pval={pv} freq={fxFreq[u]}
+        beats={bb ? BB_PATTERNS[F.bb] : F.kind === "beats" ? `${beatsTxt(FXBEATS[F.beatIdx])} BEAT` : F.kind === "size" ? `${Math.round(F.time * 100)}%` : F.kind === "pitch" ? `${F.time >= 0 ? "+" : ""}${Math.round(F.time * 100)}%` : "—"} />
+      {k0(0, `${N} select`, { value: F.ti, min: 0, max: FX1.length - 1, def: 0, format: (y) => FX1[Math.round(y)][0], onChange: (y) => pickFx(u, Math.round(y)) })}
+      {bb ? k0(1, `${N} parameter (pattern)`, { value: F.bb, min: 0, max: BB_PATTERNS.length - 1, def: 0, format: (y) => `pattern ${Math.round(y) + 1}: ${BB_PATTERNS[Math.round(y)]}`, onChange: (y) => set("beat_fx_pattern", u, bbMask(BB_PATTERNS[Math.round(y)])) })
+        : k0(1, `${N} parameter (${F.par ? F.par.toLowerCase() : F.kind === "size" ? "room size" : F.kind === "pitch" ? "pitch" : F.kind === "beats" ? "time in beats" : "none"})`, F.par
+        ? F.speed ? { value: F.pval < 0 ? 0.5 : F.pval, min: 0, max: 1, def: 0.5, format: (y) => SPEEDS[speedIdx(y)], onChange: (y) => set("beat_fx_rate", u, [0.25, 0.5, 0.75][speedIdx(y)]) }
+          : { value: F.pval < 0 ? 0.5 : F.pval, min: 0, max: 1, def: 0.5, format: (y) => `${Math.round(y * 100)}%`, onChange: (y) => set("beat_fx_param", u, y) }
+        : F.kind === "size" ? { value: F.time, min: 0, max: 1, def: 0.5, format: (y) => `${Math.round(y * 100)}%`, onChange: (y) => set("beat_fx_time", u, y) }
+        : F.kind === "pitch" ? { value: F.time, min: -1, max: 1, def: 0, format: (y) => `${Math.round(y * 100)}%`, onChange: (y) => set("beat_fx_time", u, y) }
+        : F.kind === "beats" ? { value: F.beatIdx, min: 0, max: FXBEATS.length - 1, def: FXBEATS.indexOf(1), format: (y) => `${beatsTxt(FXBEATS[Math.round(y)])} beat`, onChange: (y) => set("beat_fx_time", u, FXBEATS[Math.round(y)]) }
+        : { value: 0, min: 0, max: 1, def: 0, disabled: true, title: "this effect has no parameter" })}
+      {k0(2, `${N} frequency`, { value: fxFreq[u], min: -1, max: 1, def: 0, format: (y) => ["low", "low + mid", "all bands", "mid + high", "high"][[1, 3, 7, 6, 4].indexOf(freqBands(y))], onChange: (y) => setFreq(u, y) })}
+      {k0(3, `${N} wet/dry`, { value: v("beat_fx_depth", u, 0.5), min: 0, max: 1, def: 0.5, format: (y) => `${Math.round(y * 100)}%`, onChange: (y) => set("beat_fx_depth", u, y) })}
+      {bx(xs[0], "FX ON", { aria: `${N} on`, lit: F.on, color: "#2a6cff", litText: "#fff", onClick: () => set("beat_fx_on", u, F.on ? 0 : 1) })}
+      {bx(xs[1], "PARAM", { aria: `${N} parameter reset`, onClick: () => (bb ? set("beat_fx_pattern", u, bbMask(BB_PATTERNS[0])) : F.par ? set(fx1PId(F.code), u, -1) : set("beat_fx_time", u, fxDef(F.kind))) })}
+      {bx(xs[2], "RESET", { aria: `${N} reset frequency (SHIFT: effect default, wet/dry 0)`, onClick: () => { setFreq(u, 0); if (anyShift) { set("beat_fx_time", u, fxDef(F.kind)); set("beat_fx_param", u, -1); set("beat_fx_rate", u, -1); if (bb) set("beat_fx_pattern", u, bbMask(BB_PATTERNS[0])); set("beat_fx_depth", u, 0); clearShift(); } } })}
+      {key(bl, 460, bl + 28, 474, "◀", { size: 2.8, aria: `${N} beats down`, disabled: F.kind !== "beats", onClick: () => stepFx(u, -1) })}
+      {key(br, 460, br + 28, 474, "▶", { size: 2.8, aria: `${N} beats up`, disabled: F.kind !== "beats", onClick: () => stepFx(u, 1) })}
     </g>;
   };
 

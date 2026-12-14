@@ -35,8 +35,14 @@ const SIZES = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32, 64];
 const PADSIZES = [1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16];
 const ROLLS = [1 / 8, 1 / 6, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 1, 2]; // 1/8, 1/4T, 1/4, 1/2T, 1/2, 1T, 1, 2 (user guide)
 // BPM FX of the guide's appendix that the engine's beat-FX unit implements.
-const FX: [string, number, "beats" | "size" | "pitch"][] = [["ECHO", 1, "beats"], ["ECHO OUT", 19, "beats"], ["DELAY", 0, "beats"], ["PING PONG", 2, "beats"], ["REVERB", 4, "size"], ["FLANGER", 6, "beats"],
-  ["PHASER", 7, "beats"], ["ROLL", 11, "beats"], ["LFO FILTER", 8, "beats"], ["GATE", 10, "beats"], ["BRAKE", 14, "beats"], ["BACKSPIN", 25, "beats"], ["PITCH", 13, "pitch"]];
+type Kind = "beats" | "size" | "pitch" | "none";
+const FX: [string, number, Kind][] = [["ECHO", 1, "beats"], ["ECHO OUT", 19, "beats"], ["DELAY", 0, "beats"], ["PING PONG", 2, "beats"], ["REVERB", 4, "size"], ["FLANGER", 6, "beats"],
+  ["PHASER", 7, "beats"], ["ROLL", 11, "beats"], ["BEATBREAK", 31, "none"], ["LFO FILTER", 8, "beats"], ["GATE", 10, "beats"], ["BRAKE", 14, "beats"], ["BACKSPIN", 25, "beats"], ["CRUSH", 29, "none"],
+  ["PITCH", 13, "pitch"]];
+// BeatBreak PATTERN (Engine DJ appendix: 10 patterns, only these three printed; 16 steps, block = hit, line = rest)
+// → the engine's BEAT BREAK mask (bit k = strike on 16th k of the bar).
+const BB_PATTERNS = ["███_███_███_███_", "█_█_█_█_█_█_█_█_", "█__██__██__██__█"];
+const bbMask = (p: string) => [...p].reduce((m, ch, k) => (ch === "█" ? m | (1 << k) : m), 0);
 const FXBEATS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 3, 1 / 2, 3 / 4, 1, 3 / 2, 2, 3, 4, 8, 16, 32, 64];
 const FREQ = [[1, "LOW"], [3, "LOW+MID"], [7, "FULL"], [6, "MID+HIGH"], [4, "HIGH"]] as const;
 
@@ -216,7 +222,8 @@ type Mode = "hotcue" | "mloop" | "aloop" | "roll" | "sampler";
 type Saved = { id: string; start: number; end: number };
 // FX PARAMETER for the timed types the guide gives a second parameter the engine has (beat_fx_param; appendix "FX Parameters").
 // BACKSPIN "Speed" (Low / Medium / High) is the engine's spin speed `beat_fx_rate` (0.25 ×0.5, 0.5 ×1, 0.75 ×2).
-const FXPAR: Record<number, string> = { 1: "FEEDBACK", 6: "FEEDBACK", 7: "FEEDBACK", 8: "RESONANCE", 25: "SPEED" };
+// CRUSH "Crush 0–100 %" = the engine's bit depth (beat_fx_param).
+const FXPAR: Record<number, string> = { 1: "FEEDBACK", 6: "FEEDBACK", 7: "FEEDBACK", 8: "RESONANCE", 25: "SPEED", 29: "CRUSH" };
 const SPEEDS = ["LOW", "MEDIUM", "HIGH"], SPEED_V = [0.25, 0.5, 0.75];
 const speedIdx = (y: number) => (y < 0.375 ? 0 : y < 0.625 ? 1 : 2);
 const MODE_NAME: Record<Mode, string> = { hotcue: "HOT CUE", mloop: "MANUAL LOOP", aloop: "AUTO LOOP", roll: "ROLL", sampler: "SAMPLER" };
@@ -608,21 +615,25 @@ export function PrimeGoUnit({ v, set, t, profile, decks, tr, colors }: Controlle
   const target = v("beat_fx_target", 0, 64);
   const fxOn = v("beat_fx_on", 0, 0) > 0.5;
   const bands = v("beat_fx_bands", 0, 7);
-  const fxDef = (k: "beats" | "size" | "pitch") => (k === "size" ? 0.5 : k === "pitch" ? 0 : 1);
-  const pickFx = (i: number) => { const [, code, k] = FX[i]; set("beat_fx_type", 0, code); set("beat_fx_param", 0, -1); set("beat_fx_rate", 0, -1); if (k !== fxKind) set("beat_fx_time", 0, fxDef(k)); };
+  const fxDef = (k: Kind) => (k === "size" ? 0.5 : k === "pitch" ? 0 : 1);
+  const pickFx = (i: number) => { const [, code, k] = FX[i]; set("beat_fx_type", 0, code); set("beat_fx_param", 0, -1); set("beat_fx_rate", 0, -1); if (code === 31) set("beat_fx_pattern", 0, bbMask(BB_PATTERNS[0])); if (k !== fxKind) set("beat_fx_time", 0, fxDef(k)); };
+  const fxBB = FX[ti][1] === 31, bbI = Math.max(0, BB_PATTERNS.findIndex((p) => bbMask(p) === v("beat_fx_pattern", 0, 4369)));
   const fxPar = FXPAR[FX[ti][1]];
   const fxSpeed = FX[ti][1] === 25;
   const fxPV = v(fxSpeed ? "beat_fx_rate" : "beat_fx_param", 0, -1), fxPVal = fxPV < 0 ? 0.5 : fxPV;
   const beatI = FXBEATS.reduce((b, x, i) => (Math.abs(x - fxTime) < Math.abs(FXBEATS[b] - fxTime) ? i : b), 0);
   const fxStep = (s: number) => {
+    // BEATBREAK / CRUSH have no time: the encoder edits their parameter in either mode
+    if (fxBB) { set("beat_fx_pattern", 0, bbMask(BB_PATTERNS[Math.max(0, Math.min(BB_PATTERNS.length - 1, bbI + s))])); return; }
+    if (fxKind === "none" && fxPar) { set("beat_fx_param", 0, Math.max(0, Math.min(1, Math.round((fxPVal + s * 0.05) * 20) / 20))); return; }
     if (fxParam && fxSpeed) { set("beat_fx_rate", 0, SPEED_V[Math.max(0, Math.min(2, speedIdx(fxPVal) + s))]); return; }
     if (fxParam && fxPar) { set("beat_fx_param", 0, Math.max(0, Math.min(1, Math.round((fxPVal + s * 0.05) * 20) / 20))); return; }
     if (fxKind === "beats") set("beat_fx_time", 0, FXBEATS[Math.max(0, Math.min(FXBEATS.length - 1, beatI + s))]);
     else if (fxKind === "size") set("beat_fx_time", 0, Math.max(0, Math.min(1, fxTime + s * 0.05)));
     else set("beat_fx_time", 0, Math.max(-1, Math.min(1, fxTime + s * 0.05)));
   };
-  const fxVal = fxKind === "beats" ? `${beatsTxt(FXBEATS[beatI])} BEAT` : fxKind === "size" ? `${Math.round(fxTime * 100)}%` : `${fxTime >= 0 ? "+" : ""}${Math.round(fxTime * 100)}%`;
-  const pName = fxKind === "size" ? "ROOM SIZE" : fxKind === "pitch" ? "PITCH" : "TIME";
+  const fxVal = fxBB ? `PATTERN ${bbI + 1} ${BB_PATTERNS[bbI]}` : fxKind === "none" ? `${fxPar} ${Math.round(fxPVal * 100)}%` : fxKind === "beats" ? `${beatsTxt(FXBEATS[beatI])} BEAT` : fxKind === "size" ? `${Math.round(fxTime * 100)}%` : `${fxTime >= 0 ? "+" : ""}${Math.round(fxTime * 100)}%`;
+  const pName = fxBB ? "PATTERN" : fxKind === "none" ? (fxPar ?? "PARAMETER") : fxKind === "size" ? "ROOM SIZE" : fxKind === "pitch" ? "PITCH" : "TIME";
   const assigned = (c: number) => !!(target & (1 << c)) && !(target & 64);
   const assign = (c: number) => { const base = target & 64 ? 0 : target; set("beat_fx_target", 0, base ^ (1 << c)); };
 
@@ -765,7 +776,7 @@ export function PrimeGoUnit({ v, set, t, profile, decks, tr, colors }: Controlle
     <div style={{ display: "grid", gridTemplateColumns: "1.1fr 1fr 1fr 1.6fr 1fr", gap: 1, height: 9, flexShrink: 0, fontSize: 2.3, color: "#c3c6ca", borderTop: "0.3px solid #2a2d31", paddingTop: 0.6 }}>
       <span style={{ display: "flex", flexDirection: "column" }}><i style={{ fontStyle: "normal", color: "#8a8f94" }}>FX SELECT{fxOn ? " · ON" : ""}</i><b style={{ color: fxOn ? "#3aa0ff" : "#f2f2f2" }}>{fxName}</b></span>
       <span style={{ display: "flex", flexDirection: "column", color: fxParam ? "#8a8f94" : "#f2f2f2" }}><i style={{ fontStyle: "normal" }}>{fxParam ? "○" : "●"} {fxKind === "beats" ? "BEATS" : pName}</i><b>{fxVal}</b></span>
-      <span style={{ display: "flex", flexDirection: "column", color: fxParam ? "#f2f2f2" : "#8a8f94" }}><i style={{ fontStyle: "normal" }}>{fxParam ? "●" : "○"} PARAMETER</i><b>{fxSpeed ? `SPEED ${SPEEDS[speedIdx(fxPVal)]}` : fxPar ? `${fxPar} ${Math.round(fxPVal * 100)}%` : fxKind === "beats" ? "time (no separate parameter)" : fxVal}</b></span>
+      <span style={{ display: "flex", flexDirection: "column", color: fxParam ? "#f2f2f2" : "#8a8f94" }}><i style={{ fontStyle: "normal" }}>{fxParam ? "●" : "○"} PARAMETER</i><b>{fxKind === "none" ? fxVal : fxSpeed ? `SPEED ${SPEEDS[speedIdx(fxPVal)]}` : fxPar ? `${fxPar} ${Math.round(fxPVal * 100)}%` : fxKind === "beats" ? "time (no separate parameter)" : fxVal}</b></span>
       <span style={{ display: "flex", flexDirection: "column" }}>
         <i style={{ fontStyle: "normal", color: "#8a8f94" }}>FREQUENCY · {FREQ.find((q) => q[0] === bands)?.[1] ?? "FULL"}</i>
         <span role="radiogroup" aria-label="FX frequency" style={{ display: "flex", gap: 0.4, height: 2.6 }}>

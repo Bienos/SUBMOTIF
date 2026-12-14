@@ -7,8 +7,8 @@
 // CUE, faders with REVERSE and DECK SWAP, crossfader with contour and REVERSE, MAIN, BOOTH (interface outputs 5/6),
 // CUE LEVEL / MIX, SPLIT CUE; pads in every buildable mode (hot cues, Pitch Play, auto / manual loops, roll, Pad FX,
 // Fader FX 5–8, slicer, transport) through api.transport / api.setHotcue / api.deleteCue on the matching deck; FX banks
-// (FX 1–3 / FLEX FX arm one effect per bank — SUBMOTIF has one beat-FX unit), BANK parameter encoders, DEPTH, the paddles
-// (latch / momentary), Touch FX and SHIFT+TAP tempo on the engine's beat FX; VIEW / BACK / LOAD-SCROLL / EFFECTS drive
+// (FX 1–3 / FLEX FX build each bank's chain FX1 > FX2 > FX3 > FLEX; banks A and B run on the engine's two beat-FX units),
+// BANK parameter encoders, DEPTH, the paddles (latch / momentary), Touch FX and SHIFT+TAP tempo on the engine's beat FX; VIEW / BACK / LOAD-SCROLL / EFFECTS drive
 // the touch screen's Waveform, Library, Effects, Touch FX and menu pages. Mic, session I/O, deck source, sampler,
 // click-flare Fader FX and device menus are drawn but disabled with the reason.
 // The crossfader on this mixer always acts on both channels (no THRU), so a channel left on THRU is put on its side.
@@ -223,17 +223,21 @@ const PADFX: { name: string; type: number | null; sizes: number[] }[] = [
 // FADER FX pads 5–8: rhythmic gates (TRANS) at the pattern's rate; the click-flare pads 1–4 need a fader-pattern sequencer
 const FADERFX = [{ name: "TRANSFORMERS", beats: 1 / 4 }, { name: "2-TO-1 ALTERNATOR", beats: 1 / 2 }, { name: "TRI-FORMS", beats: 1 / 3 }, { name: "UZI", beats: 1 / 16 }];
 const SLICE_DOMAIN = [2, 4, 8, 16, 32];
-// Beat FX: SUBMOTIF has one beat-FX unit, so each bank's FX 1–3 / FLEX FX select (exclusively) which slot is armed.
+// Beat FX: each bank's FX 1–3 / FLEX FX toggle slots in its chain (FX1 > FX2 > FX3 > FLEX FX). The engine has two
+// beat-FX units, so at most two different effects sound at once (both banks one each, or a two-effect chain).
 const FX_NAMES = ["DELAY", "ECHO", "PING PONG", "SPIRAL", "REVERB", "SHIMMER", "FLANGER", "PHASER", "FILTER", "TRIPLET FILTER", "TRANS", "ROLL", "TRIPLET ROLL",
   "PITCH", "VINYL BRAKE", "HELIX", "MOBIUS",
-  "TIME SWEEP ECHO", "DUCKING ECHO", "ECHO OUT", "FILL OUT", "HELIX OUT", "HP FILTER", "LP FILTER", "FADER SYNTH", "BACK SPIN"];
+  "TIME SWEEP ECHO", "DUCKING ECHO", "ECHO OUT", "FILL OUT", "HELIX OUT", "HP FILTER", "LP FILTER", "FADER SYNTH", "BACK SPIN",
+  "TIMEWARP", "ENIGMA JET", "STRETCH", "BIT CRUSH", "REV ROLL", "BEAT BREAK"];
 const FX_BEATS = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16];
 const fxTime = (type: number, i: number) => (type === 4 || type === 5 ? i / (FX_BEATS.length - 1) : type === 13 ? -1 + (2 * i) / (FX_BEATS.length - 1) : FX_BEATS[i]);
-const fxTimeText = (type: number, i: number) => (type === 4 || type === 5 ? `SIZE ${Math.round(fxTime(type, i) * 100)}%` : type === 13 ? `PITCH ${fxTime(type, i) > 0 ? "+" : ""}${Math.round(fxTime(type, i) * 100)}%`
+const fxTimeText = (type: number, i: number) => (type === 29 || type === 31 ? "—" : type === 4 || type === 5 ? `SIZE ${Math.round(fxTime(type, i) * 100)}%` : type === 13 ? `PITCH ${fxTime(type, i) > 0 ? "+" : ""}${Math.round(fxTime(type, i) * 100)}%`
   : `${frac(FX_BEATS[i])} BEAT`);
 const SLOT_NAMES = ["FX 1", "FX 2", "FX 3", "FLEX FX"];
-type Bank = { types: number[]; beats: number[]; active: number; focus: number; depth: number; select: boolean };
-const BANK0: Bank = { types: [1, 4, 6, 7], beats: [5, 5, 5, 5], active: -1, focus: 0, depth: 0.5, select: false };
+type Bank = { types: number[]; beats: number[]; on: boolean[]; focus: number; depth: number; select: boolean };
+const BANK0: Bank = { types: [1, 4, 6, 7], beats: [5, 5, 5, 5], on: [false, false, false, false], focus: 0, depth: 0.5, select: false };
+/** The slot Touch FX's X axis times: the Flex FX when it is on, else the first active slot (−1 = none). */
+const touchSlot = (b: Bank) => (b.on[3] ? 3 : b.on.indexOf(true));
 type Page = "deck" | "library" | "effects" | "touch" | "menu";
 
 export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
@@ -495,28 +499,38 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
     a.push(now); taps.current = a.slice(-5);
     if (a.length >= 2) { const iv = (a[a.length - 1] - a[0]) / (a.length - 1); if (iv > 150 && iv < 2000) { const b = Math.round(60000 / iv * 10) / 10; setTapBpm(b); set("beat_fx_bpm", 0, b); } }
   };
-  type Eng = { c: number; type: number; time: number; depth: number; at: number; what: string };
-  const eng: Eng[] = [];
-  for (const c of [0, 1]) {
-    const b = banks[c];
-    if (live(c) && paddle[c] && b.active >= 0) eng.push({ c, type: b.types[b.active], time: fxTime(b.types[b.active], b.beats[b.active]), depth: b.depth, at: paddleAt[c], what: SLOT_NAMES[b.active] });
+  // Requests: each engaged paddle / Touch FX asks for its bank's chain (in FX1 > FX2 > FX3 > FLEX order), Pad FX and
+  // Fader FX for one effect. Units FX 1 / FX 2 are filled newest request first; an identical effect on both decks shares
+  // one unit (target bits OR-ed); a deck's later chain position goes to FX 2 (stacked after FX 1). Beyond two: the newest.
+  type Eng = { c: number; type: number; time: number; depth: number; k: number; what: string };
+  const groups: { at: number; items: Eng[] }[] = [];
+  const chain = (c: number, what: string, timeAt?: number) => {
+    const b = banks[c], ts = touchSlot(b);
+    return b.on.flatMap((o, i) => (o ? [{ c, type: b.types[i], time: fxTime(b.types[i], i === ts && timeAt != null ? timeAt : b.beats[i]), depth: b.depth, k: i, what: `${what} ${SLOT_NAMES[i]}` }] : []));
+  };
+  for (const c of [0, 1]) if (live(c) && paddle[c]) groups.push({ at: paddleAt[c], items: chain(c, "PADDLE") });
+  if (page === "touch" && touch.on && live(touch.c)) groups.push({ at: touch.at, items: chain(touch.c, "TOUCH FX", Math.round(touch.x * (FX_BEATS.length - 1))) });
+  if (held?.kind === "padfx") { const f = PADFX[padFxSel[held.c]]; groups.push({ at: held.at, items: [{ c: held.c, type: f.type ?? 1, time: f.sizes[held.k - 4], depth: 1, k: 0, what: `PAD FX ${f.name}` }] }); }
+  if (held?.kind === "faderfx") { const f = FADERFX[held.k - 4]; groups.push({ at: held.at, items: [{ c: held.c, type: 10, time: f.beats, depth: 1, k: 0, what: `FADER FX ${f.name}` }] }); }
+  const units: (Eng & { key: string; target: number })[] = [];
+  for (const g of [...groups].sort((x, y) => y.at - x.at)) for (const it of g.items) {
+    const key = `${it.type}|${it.time}|${it.depth}`, u = units.find((x) => x.key === key);
+    if (u) u.target |= 1 << it.c; else if (units.length < 2) units.push({ ...it, key, target: 1 << it.c });
   }
-  if (page === "touch" && touch.on && live(touch.c)) {
-    const b = banks[touch.c];
-    if (b.active >= 0) { const i = Math.round(touch.x * (FX_BEATS.length - 1)); eng.push({ c: touch.c, type: b.types[b.active], time: fxTime(b.types[b.active], i), depth: b.depth, at: touch.at, what: "TOUCH FX" }); }
-  }
-  if (held?.kind === "padfx") { const f = PADFX[padFxSel[held.c]]; eng.push({ c: held.c, type: f.type ?? 1, time: f.sizes[held.k - 4], depth: 1, at: held.at, what: `PAD FX ${f.name}` }); }
-  if (held?.kind === "faderfx") { const f = FADERFX[held.k - 4]; eng.push({ c: held.c, type: 10, time: f.beats, depth: 1, at: held.at, what: `FADER FX ${f.name}` }); }
-  const top = [...eng].sort((a, b) => b.at - a.at)[0];
-  const target = eng.reduce((m, e) => m | (1 << e.c), 0);
-  const engKey = top ? `${top.type}|${top.time}|${top.depth}|${target}` : "off";
-  const lastKey = useRef("off");
+  units.sort((x, y) => x.k - y.k);
+  const top = units[0];
+  const lastKey = useRef(["off", "off"]);
+  const unitsKey = units.map((u) => `${u.key}|${u.target}`).join("/");
   useEffect(() => {
-    if (!top) { if (lastKey.current !== "off") set("beat_fx_on", 0, 0); lastKey.current = "off"; return; }
-    set("beat_fx_type", 0, top.type); set("beat_fx_time", 0, top.time); set("beat_fx_depth", 0, top.depth);
-    set("beat_fx_bands", 0, 7); set("beat_fx_target", 0, target); set("beat_fx_on", 0, 1);
-    lastKey.current = engKey;
-  }, [engKey]);
+    for (const u of [0, 1]) {
+      const x = units[u], key = x ? `${x.key}|${x.target}` : "off";
+      if (key === lastKey.current[u]) continue;
+      lastKey.current[u] = key;
+      if (!x) { set("beat_fx_on", u, 0); continue; }
+      set("beat_fx_type", u, x.type); set("beat_fx_time", u, x.time); set("beat_fx_depth", u, x.depth);
+      set("beat_fx_bands", u, 7); set("beat_fx_target", u, x.target); set("beat_fx_on", u, 1);
+    }
+  }, [unitsKey]);
   // Touch FX Y axis: high-pass (up) / low-pass (down) on the deck in focus, released → back to the knob's setting
   const touchMove = (x: number, y: number, start: boolean) => {
     const c = touch.c;
@@ -604,9 +618,9 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
           onPress={() => { if (page !== "touch") setPage("effects"); bankUpd(c, (q) => ({ ...q, select: !q.select })); }} />
         <Label x={x} y={71.6} size={2.5} fill={INK} weight={700}>BANK {bn}</Label>
         {[0, 1, 2, 3].map((i) => <g key={i}>
-          <Key x={x - 6.3} y={[76.2, 88, 99.8, 112.1][i]} w={12.5} h={i === 3 ? 7.2 : 6.9} tint={i === 3 ? "#7cc4ff" : "#ffb43c"} lit={b.active === i}
-            aria={`${SLOT_NAMES[i]} bank ${bn}`} note={`${SLOT_NAMES[i]}: ${FX_NAMES[b.types[i]]} (one effect per bank is active at a time in SUBMOTIF)`}
-            onClick={() => { bankUpd(c, (q) => ({ ...q, active: q.active === i ? -1 : i, focus: i })); if (page !== "touch") setPage("effects"); }} />
+          <Key x={x - 6.3} y={[76.2, 88, 99.8, 112.1][i]} w={12.5} h={i === 3 ? 7.2 : 6.9} tint={i === 3 ? "#7cc4ff" : "#ffb43c"} lit={b.on[i]}
+            aria={`${SLOT_NAMES[i]} bank ${bn}`} note={`${SLOT_NAMES[i]}: ${FX_NAMES[b.types[i]]} — press to add to / remove from bank ${bn}'s chain (FX1 > FX2 > FX3 > FLEX FX; two effects sound at once in SUBMOTIF)`}
+            onClick={() => { bankUpd(c, (q) => ({ ...q, on: q.on.map((o, j) => (j === i ? !o : o)), focus: i })); if (page !== "touch") setPage("effects"); }} />
           <Label x={x} y={[86.1, 97.9, 109.8, 122.6][i]} size={2.5} fill={INK} weight={700}>{SLOT_NAMES[i]}</Label>
         </g>)}
         <RKnob x={x} y={137.6} r={6.6} c="blue" aria={`Bank ${bn} depth`} value={b.depth} min={0} max={1} def={0.5} format={(y) => `${Math.round(y * 100)}% wet`}
@@ -617,7 +631,7 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
   };
 
   const paddleEl = (c: number) => {
-    const x = c === 0 ? 104.7 : M(104.7), p = paddle[c], ok = live(c), sounding = p > 0 && banks[c].active >= 0;
+    const x = c === 0 ? 104.7 : M(104.7), p = paddle[c], ok = live(c), sounding = p > 0 && units.some((u) => u.target & (1 << c));
     const off = p === 1 ? -2.4 : p === 2 ? 2.4 : 0, on = "#3dff6e", dim = "#1f5c2c";
     const keyDown = (e: React.KeyboardEvent) => {
       if (e.key === "ArrowUp" || e.key === " " || e.key === "Enter") { e.preventDefault(); setPad(c, p === 1 ? 0 : 1); }
@@ -787,7 +801,7 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
           return <div key={c} style={{ flex: 1, display: "flex", flexDirection: "column", gap: 0.9, minWidth: 0 }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800 }}><span>BANK {c === 0 ? "A" : "B"}</span><span style={S.lab}>→ {c + 1}</span></div>
             {[0, 1, 2, 3].map((i) => {
-              const act = b.active === i, foc = b.focus === i;
+              const act = b.on[i], foc = b.focus === i;
               return <div key={i} role="button" tabIndex={0} onClick={() => bankUpd(c, (q) => ({ ...q, focus: i }))}
                 style={{ cursor: "pointer", border: `0.3px solid ${foc ? "#f1f4f5" : "#1d2226"}`, borderRadius: 0.5, padding: "0.4px 0.7px", background: act ? (i === 3 ? "#174a7a" : "#6a4512") : "transparent" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 2.3, ...S.lab }}><span>{foc ? "▸ " : ""}{SLOT_NAMES[i]}</span><span>{act ? "ON" : ""}</span></div>
@@ -800,11 +814,11 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
           </div>;
         })}
       </div>
-      <div style={{ fontSize: 2.3, color: top ? "#3dff6e" : "#8e989d" }}>{top ? `ON: ${FX_NAMES[top.type]} → CH ${[0, 1].filter((c) => target & (1 << c)).map((c) => c + 1).join("+")} (${top.what})` : "FX OFF — use the paddles"}</div>
+      <div style={{ fontSize: 2.3, color: top ? "#3dff6e" : "#8e989d" }}>{top ? units.map((u, k) => `FX${k + 1} ${FX_NAMES[u.type]} → CH ${[0, 1].filter((c) => u.target & (1 << c)).map((c) => c + 1).join("+")}`).join(" · ") : "FX OFF — use the paddles"}</div>
     </>
   );
   const touchPage = () => {
-    const c = touch.c, b = banks[c], i = Math.round(touch.x * (FX_BEATS.length - 1));
+    const c = touch.c, b = banks[c], i = Math.round(touch.x * (FX_BEATS.length - 1)), ts = touchSlot(b);
     const at = (e: React.PointerEvent<HTMLDivElement>) => { const r = e.currentTarget.getBoundingClientRect(); return [Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))]; };
     return (
       <>
@@ -820,8 +834,8 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
           {touch.on && <div style={{ position: "absolute", width: 4, height: 4, borderRadius: 2, border: "0.4px solid #f1f4f5", left: `calc(${touch.x * 100}% - 2px)`, top: `calc(${touch.y * 100}% - 2px)` }} />}
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 2.4 }}>
-          <span>{b.active >= 0 ? FX_NAMES[b.types[b.active]] : "FILTER ONLY"}</span>
-          <span>{b.active >= 0 ? fxTimeText(b.types[b.active], touch.on ? i : b.beats[b.active]) : "arm FX 1–3 / FLEX"}</span></div>
+          <span>{ts >= 0 ? FX_NAMES[b.types[ts]] : "FILTER ONLY"}</span>
+          <span>{ts >= 0 ? fxTimeText(b.types[ts], touch.on ? i : b.beats[ts]) : "arm FX 1–3 / FLEX"}</span></div>
       </>
     );
   };
