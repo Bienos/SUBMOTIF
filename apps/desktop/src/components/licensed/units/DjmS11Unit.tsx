@@ -7,7 +7,11 @@
 // loop keys, the eight Serato pad modes (hot cue, roll, saved loop, pitch play, slicer loop, gate cue, cue loop, auto
 // loop, transport, combo pads), beat FX (select keys, beat ◀▶, TAP, LEVEL/DEPTH, FX paddles: up = LOCK ON, down = ON),
 // Smooth Echo, fader/crossfader start, booth, and the touch screen pages (waveform, browse, touch FX, FX setting).
-// Mic/AUX inputs, the input selectors, the DJ-software sampler / Scratch Bank / Flip and software FX units stay disabled.
+// All 22 Beat FX of the manual's list are engine effects (ADR-068): ONE-SHOT SPIN / ONE-SHOT BRAKE (once per engage),
+// BACK SPIN / VINYL BRAKE (cyclic: restart every cycle), KILL, HP/LP FILTER with the fine-fluctuation sub parameter, FADER
+// PITCH and FADER SYNTH SINE/SAW/SQUARE (the channel fader is the control: while one is on the fader no longer sets the
+// volume, as the manual says). Mic/AUX inputs, the input selectors, the DJ-software sampler / Scratch Bank / Flip and the
+// software FX units (Serato's own effects) stay disabled.
 // Behaviour table: scratchpad behaviour/lic-djms11.md.
 import { CSSProperties, KeyboardEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { api, Crate, CueInfo, DeckView, errText, fmtTime, TrackDetail, TrackSummary, TransportCmd } from "../../../api";
@@ -387,12 +391,34 @@ const dim = (hex: string, k: number) => {
 const BEATS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16, 32, 64];
 const REV_PCT = [1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const beatTxt = (b: number) => (b >= 1 ? String(b) : b === 0.75 ? "3/4" : `1/${Math.round(1 / b)}`);
-type FxDef = { id: number; min: number; max: number; pct?: boolean };
+/** list: the BEAT ◀▶ values are a fixed list (FADER PITCH octaves, FADER SYNTH base level); shape: `beat_fx_shape` of the voice
+ *  (SINE 0, SAW 0.5, SQUARE 1); fader: the channel fader is the control (engine: volume bypassed while on); start: first value. */
+type FxDef = { id: number; min: number; max: number; pct?: boolean; list?: number[]; shape?: number; fader?: boolean; start?: number };
 const FXT: Record<string, FxDef> = {
   ECHO: { id: 1, min: 1 / 32, max: 16 }, DELAY: { id: 0, min: 1 / 32, max: 4 }, SPIRAL: { id: 3, min: 1 / 16, max: 16 }, HELIX: { id: 15, min: 1 / 16, max: 16 },
   REVERB: { id: 4, min: 0, max: 0, pct: true }, "VINYL BRAKE": { id: 14, min: 1 / 16, max: 64 }, FLANGER: { id: 6, min: 1 / 16, max: 64 }, PHASER: { id: 7, min: 1 / 16, max: 64 },
   TRANS: { id: 10, min: 1 / 16, max: 16 }, ROLL: { id: 11, min: 1 / 16, max: 16 }, "BACK SPIN": { id: 25, min: 1 / 16, max: 64 },
   "DUCKING ECHO": { id: 18, min: 1 / 32, max: 16 }, "ECHO OUT": { id: 19, min: 1 / 32, max: 16 }, "HP FILTER": { id: 22, min: 1 / 16, max: 64 }, "LP FILTER": { id: 23, min: 1 / 16, max: 64 },
+  "ONE-SHOT SPIN": { id: 34, min: 1 / 16, max: 64 }, "ONE-SHOT BRAKE": { id: 35, min: 1 / 16, max: 64 }, KILL: { id: 36, min: 1 / 32, max: 64 },
+  "FADER PITCH": { id: 37, min: 0, max: 0, list: [-2, -1, 1, 2], fader: true, start: 1 },
+  "FADER SYNTH SINE": { id: 24, min: 0, max: 0, list: [-3, -2, -1, 0, 1, 2, 3], shape: 0, fader: true, start: 0 },
+  "FADER SYNTH SAW": { id: 24, min: 0, max: 0, list: [-3, -2, -1, 0, 1, 2, 3], shape: 0.5, fader: true, start: 0 },
+  "FADER SYNTH SQUARE": { id: 24, min: 0, max: 0, list: [-3, -2, -1, 0, 1, 2, 3], shape: 1, fader: true, start: 0 },
+};
+/** What each type does, from the manual (key tooltips). */
+const FX_NOTE: Record<string, string> = {
+  "BACK SPIN": "cyclic: the reverse spin restarts every cycle (BEAT)", "VINYL BRAKE": "cyclic: the brake restarts every cycle (BEAT)",
+  "ONE-SHOT SPIN": "once per engage: BEAT = reverse playback time, then silence until the effect is released", "ONE-SHOT BRAKE": "once per engage: BEAT = brake time, then the sound stays stopped until the effect is released",
+  KILL: "BEAT = attenuation time, then muted (LEVEL/DEPTH fully right = the whole time)",
+  "FADER PITCH": "BEAT = maximum pitch change in octaves; the CHANNEL FADER sets the pitch and no longer the volume while it is on (manual: the volume cannot be adjusted with the fader)",
+  "FADER SYNTH SINE": "BEAT = base frequency level −3…+3; the CHANNEL FADER plays the synth and no longer sets the volume while it is on (manual)",
+  "FADER SYNTH SAW": "BEAT = base frequency level −3…+3; the CHANNEL FADER plays the synth and no longer sets the volume while it is on (manual)",
+  "FADER SYNTH SQUARE": "BEAT = base frequency level −3…+3; the CHANNEL FADER plays the synth and no longer sets the volume while it is on (manual)",
+};
+/** LEVEL/DEPTH meaning per type (manual), where it is more than the original/effect balance. */
+const DEPTH_NOTE: Record<string, string> = {
+  "BACK SPIN": "balance and playback speed", "VINYL BRAKE": "balance and playback speed", "ONE-SHOT SPIN": "balance and playback speed", "ONE-SHOT BRAKE": "balance and playback speed",
+  KILL: "balance and attenuation time", "FADER PITCH": "balance", "FADER SYNTH SINE": "synth volume", "FADER SYNTH SAW": "synth volume", "FADER SYNTH SQUARE": "synth volume",
 };
 const FX_NAMES = Object.keys(FXT);
 const CFX_NAME = ["FILTER", "CRUSH", "NOISE", "SWEEP", "SPACE", "DUB ECHO", "WASH OUT", "PITCH", "WIDE FILTER"];
@@ -404,19 +430,40 @@ const SUB_KEY = "s11.beatfx_sub";
  *  SPIRAL speed / VINYL BRAKE brake speed → beat_fx_rate (5 = ×1, 1 = ×¼, 9 = ×4), FLANGER/PHASER depth → beat_fx_mod_depth,
  *  ROLL mute amount → beat_fx_mute, TRANS duty → beat_fx_param (gate 0.1…0.9). Starting values = the engine's defaults
  *  for the type, so an untouched sub parameter sounds as before. HELIX speed (each repeat a little faster / slower) and
- *  BACK SPIN spin speed → beat_fx_rate; DUCKING ECHO / ECHO OUT HPF → beat_fx_hpf. HP/LP FILTER fine-fluctuation cycle:
- *  not in the engine (refused with the reason). */
+ *  BACK SPIN spin speed → beat_fx_rate; DUCKING ECHO / ECHO OUT HPF → beat_fx_hpf. ONE-SHOT SPIN brake speed / ONE-SHOT BRAKE
+ *  spin speed / KILL attenuation curve → beat_fx_param (n − 1)/8. HP/LP FILTER "cycle to finely fluctuate the effect" →
+ *  beat_fx_fine (n − 1)/8; the manual gives no factory value and no off state, so it is sent only once the slider is moved
+ *  (untouched: −1, no fine fluctuation). FADER PITCH / FADER SYNTH sub parameter = scale list → beat_fx_scale (mapping below). */
+const PITCH_SCALES = ["LINEAR", "CHROMATIC", "MAJOR", "MINOR", "MAJOR P", "MINOR P", "4STEP"], PITCH_SCALE_ID = [0, 1, 2, 3, 5, 6, 11];
+const SYNTH_SCALES = ["AUTO SCALE", "MAJOR", "MINOR", "MINOR H", "JAPANESE", "CHINESE", "HAWAIIAN", "RYUKYU", "2OCT ANALOG"], SYNTH_SCALE_ID = [2, 2, 3, 4, 7, 8, 9, 10, 0];
+const SYNTH_NAMES = ["FADER SYNTH SINE", "FADER SYNTH SAW", "FADER SYNTH SQUARE"];
 const SUB_NAME: Record<string, string> = { "DUCKING ECHO": "HPF cut-off", "ECHO OUT": "HPF cut-off", "BACK SPIN": "spin speed", "HP FILTER": "fine fluctuation cycle", "LP FILTER": "fine fluctuation cycle", ECHO: "HPF cut-off", DELAY: "swing", SPIRAL: "speed", HELIX: "speed", REVERB: "HPF cut-off", "VINYL BRAKE": "brake speed",
-  FLANGER: "flanger depth", PHASER: "phaser depth", TRANS: "duty", ROLL: "mute amount" };
+  FLANGER: "flanger depth", PHASER: "phaser depth", TRANS: "duty", ROLL: "mute amount", "ONE-SHOT SPIN": "brake speed", "ONE-SHOT BRAKE": "spin speed", KILL: "attenuation curve", "FADER PITCH": "scale",
+  "FADER SYNTH SINE": "scale", "FADER SYNTH SAW": "scale", "FADER SYNTH SQUARE": "scale" };
 const SUB_ID: Record<string, string> = { ECHO: "beat_fx_hpf", REVERB: "beat_fx_hpf", "DUCKING ECHO": "beat_fx_hpf", "ECHO OUT": "beat_fx_hpf", HELIX: "beat_fx_rate", "BACK SPIN": "beat_fx_rate", DELAY: "beat_fx_swing", SPIRAL: "beat_fx_rate", "VINYL BRAKE": "beat_fx_rate",
-  FLANGER: "beat_fx_mod_depth", PHASER: "beat_fx_mod_depth", ROLL: "beat_fx_mute", TRANS: "beat_fx_param" };
-const SUB_DEF: Record<string, number> = { ECHO: 1, REVERB: 1, "DUCKING ECHO": 1, "ECHO OUT": 1, HELIX: 5, "BACK SPIN": 5, DELAY: 1, SPIRAL: 5, "VINYL BRAKE": 5, FLANGER: 9, PHASER: 9, ROLL: 1, TRANS: 5 };
+  FLANGER: "beat_fx_mod_depth", PHASER: "beat_fx_mod_depth", ROLL: "beat_fx_mute", TRANS: "beat_fx_param", "ONE-SHOT SPIN": "beat_fx_param", "ONE-SHOT BRAKE": "beat_fx_param", KILL: "beat_fx_param",
+  "HP FILTER": "beat_fx_fine", "LP FILTER": "beat_fx_fine", "FADER PITCH": "beat_fx_scale", "FADER SYNTH SINE": "beat_fx_scale", "FADER SYNTH SAW": "beat_fx_scale", "FADER SYNTH SQUARE": "beat_fx_scale" };
+const SUB_DEF: Record<string, number> = { ECHO: 1, REVERB: 1, "DUCKING ECHO": 1, "ECHO OUT": 1, HELIX: 5, "BACK SPIN": 5, DELAY: 1, SPIRAL: 5, "VINYL BRAKE": 5, FLANGER: 9, PHASER: 9, ROLL: 1, TRANS: 5,
+  "ONE-SHOT SPIN": 5, "ONE-SHOT BRAKE": 5, KILL: 5, "HP FILTER": 1, "LP FILTER": 1, "FADER PITCH": 1, "FADER SYNTH SINE": 1, "FADER SYNTH SAW": 1, "FADER SYNTH SQUARE": 1 };
+/** Value names of the list-type sub parameters (the slider shows the name). */
+const SUB_TXT: Record<string, string[]> = { "FADER PITCH": PITCH_SCALES, "FADER SYNTH SINE": SYNTH_SCALES, "FADER SYNTH SAW": SYNTH_SCALES, "FADER SYNTH SQUARE": SYNTH_SCALES };
+const SUB_MAX = (nm: string | null) => (nm && SUB_TXT[nm] ? SUB_TXT[nm].length : 9);
+/** Engine value of sub parameter k (default (k − 1)/8). */
+const subVal = (nm: string, k: number) => nm === "FADER PITCH" ? PITCH_SCALE_ID[k - 1] ?? 0 : SYNTH_NAMES.includes(nm) ? SYNTH_SCALE_ID[k - 1] ?? 2 : (k - 1) / 8;
+/** Sent only after the slider was moved (the manual gives no factory value for it). */
+const SUB_UNTOUCHED_DEFAULT = new Set(["HP FILTER", "LP FILTER"]);
 /** Engine sub-parameter controls at their type defaults (sent whenever the effect or its sub parameter changes). */
-const SUB_RESET: Record<string, number> = { beat_fx_param: -1, beat_fx_hpf: 0, beat_fx_swing: 0, beat_fx_rate: -1, beat_fx_mod_depth: -1, beat_fx_mute: -1 };
+const SUB_RESET: Record<string, number> = { beat_fx_param: -1, beat_fx_hpf: 0, beat_fx_swing: 0, beat_fx_rate: -1, beat_fx_mod_depth: -1, beat_fx_mute: -1, beat_fx_fine: -1, beat_fx_scale: 0, beat_fx_shape: -1 };
 const SUB_OK = new Set(Object.keys(SUB_ID));
-const subWant = (name: string | null, k: number): Record<string, number> => (name && SUB_ID[name] ? { ...SUB_RESET, [SUB_ID[name]]: (k - 1) / 8 } : SUB_RESET);
-const fxValues = (name: string | null) => { const d = name ? FXT[name] : null; return !d ? BEATS : d.pct ? REV_PCT : BEATS.filter((b) => b >= d.min - 1e-9 && b <= d.max + 1e-9); };
+const subWant = (name: string | null, k: number, touched = true): Record<string, number> => {
+  const sh: Record<string, number> = name && FXT[name]?.shape != null ? { beat_fx_shape: FXT[name].shape! } : {};
+  if (!name || !SUB_ID[name] || (!touched && SUB_UNTOUCHED_DEFAULT.has(name))) return { ...SUB_RESET, ...sh };
+  return { ...SUB_RESET, ...sh, [SUB_ID[name]]: subVal(name, k) };
+};
+const fxValues = (name: string | null) => { const d = name ? FXT[name] : null; return !d ? BEATS : d.pct ? REV_PCT : d.list ?? BEATS.filter((b) => b >= d.min - 1e-9 && b <= d.max + 1e-9); };
 const fxTime = (name: string | null, val: number) => (name && FXT[name]?.pct ? val / 100 : val);
+/** BEAT ◀▶ value as printed: beat fraction, REVERB %, FADER PITCH octaves / FADER SYNTH level with sign. */
+const fxBeatTxt = (name: string | null, b: number) => { const d = name ? FXT[name] : null; return d?.pct ? `${b}%` : d?.list ? (b > 0 ? `+${b}` : String(b)) : beatTxt(b); };
 
 // --- pad modes (Serato DJ Pro layout printed on the unit) ----------------------------------------------------------------
 type Mode = "hotcue" | "roll" | "savedloop" | "sampler" | "pitchplay" | "slicer" | "savedflip" | "scratchbank" | "gatecue" | "cueloop" | "autoloop" | "transport";
@@ -752,7 +799,7 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
   const cuePos = cue0 && !cue1 ? 0 : cue1 && !cue0 ? 1 : 0.5;
   const setCue = (x: number) => { const z = x < 0.3 ? 0 : x > 0.7 ? 2 : 1; if (n > 0) set("cue", 0, z !== 2 ? 1 : 0); if (n > 1) set("cue", 1, z !== 0 ? 1 : 0); };
   const mic = DEAD("microphone input");
-  const soft = DEAD("software FX units of a DJ application (the DJ software's own effects are not in SUBMOTIF; BEAT FX SELECT drives the beat FX)");
+  const soft = DEAD("software FX units — the manual's up to 6 software effects are Serato DJ Pro's own effect set, which SUBMOTIF does not have; the BEAT FX SELECT keys drive SUBMOTIF's 22 beat effects (engine FX unit 1)");
 
   // ---- SHIFT (latching: lit until the next shifted action) ----
   const [shift, setShift] = useState(false);
@@ -787,7 +834,7 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
   const fxName = fxSel != null && FXT[slots[fxSel]] ? slots[fxSel] : null;
   const vals = fxValues(fxName);
   const [beatIdx, setBeatIdx] = useState<Record<string, number>>({});
-  const bi = clampN(beatIdx[fxName ?? ""] ?? (FXT[fxName ?? ""]?.pct ? 5 : vals.indexOf(1)), 0, vals.length - 1);
+  const bi = clampN(beatIdx[fxName ?? ""] ?? (FXT[fxName ?? ""]?.pct ? 5 : FXT[fxName ?? ""]?.start != null ? vals.indexOf(FXT[fxName!].start!) : vals.indexOf(1)), 0, vals.length - 1);
   const beatVal = vals[bi];
   const depth = v("beat_fx_depth", 0, 0.5);
   const [depthKnob, setDepthKnob] = useState(depth);
@@ -798,7 +845,9 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
   const touchBits = touch ? touchCh.reduce((b, on, c) => (on && live(c) ? b | (1 << c) : b), 0) : 0;
   const tVals = touch ? vals[clampN(Math.floor(touch.x * vals.length), 0, vals.length - 1)] : beatVal;
   const chBits = Array.from({ length: Math.min(n, 2) }, (_, c) => 1 << c).reduce((a, b) => a | b, 0);
-  const fxSub = subWant(fxName, subOf(fxName));
+  const fxSub = subWant(fxName, subOf(fxName), !!fxName && subs[fxName] != null);
+  /** The channel fader is the control of FADER PITCH / FADER SYNTH while one is engaged on that channel (no volume then). */
+  const faderFx = (c: number) => !!fxName && !!FXT[fxName]?.fader && ((padBits | touchBits) & (1 << c)) !== 0;
   const want: Record<string, number> = fxName && (padBits || touchBits)
     ? { beat_fx_type: FXT[fxName].id, beat_fx_time: fxTime(fxName, touch ? tVals : beatVal), beat_fx_depth: touch ? touch.y : depthKnob, ...fxSub, beat_fx_target: padBits | touchBits, beat_fx_on: 1 }
     : seOn && seFire ? { beat_fx_type: 1, beat_fx_time: se.beats, beat_fx_depth: se.level, ...SUB_RESET, beat_fx_target: seFire.bits, beat_fx_on: 1 }
@@ -922,7 +971,7 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 0.8, fontSize: 3.4, fontWeight: 700 }}>
         <span style={{ fontSize: 2.2, background: "#cfd3d6", color: "#000", padding: "0 0.5px", borderRadius: 0.3 }}>{fxBpmSet > 0 ? "TAP" : "AUTO"}</span>
-        <span>{fxBpm.toFixed(1)}</span><span style={{ color: "#7b8288" }}>◂</span><span>{fxName && FXT[fxName].pct ? `${beatVal}%` : beatTxt(beatVal)}</span><span style={{ color: "#7b8288" }}>▸</span>
+        <span>{fxBpm.toFixed(1)}</span><span style={{ color: "#7b8288" }}>◂</span><span>{fxBeatTxt(fxName, beatVal)}</span><span style={{ color: "#7b8288" }}>▸</span>
         <span style={{ flex: 1, textAlign: "right", fontSize: 2.6 }}>{CFX_NAME[v("color_fx", 0, 0)] ?? "FILTER"}</span>
         <span style={{ fontSize: 3.6 }}>≡</span>
       </div>
@@ -1029,12 +1078,16 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
         ))}
       </div>
       {(() => {
-        const ok = !!fxName && SUB_OK.has(fxName), k = subOf(fxName);
+        const ok = !!fxName && SUB_OK.has(fxName), k = subOf(fxName), mx = SUB_MAX(fxName), kk = Math.min(k, mx);
+        const shown = ok && fxName && SUB_TXT[fxName] ? SUB_TXT[fxName][kk - 1] : String(kk);
+        const note = !fxName ? "" : fxName === "HP FILTER" || fxName === "LP FILTER" ? " — cycle to finely fluctuate the effect; the manual gives no factory value or off state, so nothing is sent until you move it"
+          : fxName === "FADER PITCH" ? " — pitch scale: LINEAR, CHROMATIC, MAJOR, MINOR, MAJOR P, MINOR P, 4STEP"
+          : SYNTH_NAMES.includes(fxName) ? " — scale: AUTO SCALE plays MAJOR (SUBMOTIF has no key detection); JAPANESE / CHINESE / HAWAIIAN / RYUKYU use textbook note sets (the manual publishes only the names)" : "";
         return <label style={{ display: "flex", gap: 1, alignItems: "center", color: ok ? undefined : "#6a7078" }}
-          title={!fxName ? "Select a BEAT FX to set its sub parameter" : ok ? `${fxName} sub parameter: ${SUB_NAME[fxName]} ${k} (1–9)` : (SUB_NAME[fxName] ? NA(`${fxName} sub parameter (${SUB_NAME[fxName]}) — the engine's ${fxName} has no such control`) : `${fxName}: no sub parameter`)}>
+          title={!fxName ? "Select a BEAT FX to set its sub parameter" : ok ? `${fxName} sub parameter: ${SUB_NAME[fxName]} ${shown} (1–${mx})${note}` : `${fxName}: the manual lists no sub parameter for this effect`}>
           {`SUB ${fxName ? `${fxName} ${SUB_NAME[fxName] ?? ""}` : "—"}`.toUpperCase()}
-          <input type="range" aria-label="Beat FX sub parameter" min={1} max={9} step={1} value={k} disabled={!ok} onChange={(e) => fxName && setSub(fxName, Number(e.target.value))} style={{ flex: 1, height: 3 }} />
-          <span>{ok ? k : "–"}</span></label>;
+          <input type="range" aria-label="Beat FX sub parameter" aria-valuetext={ok ? shown : undefined} min={1} max={mx} step={1} value={kk} disabled={!ok} onChange={(e) => fxName && setSub(fxName, Number(e.target.value))} style={{ flex: 1, height: 3 }} />
+          <span>{ok ? shown : "–"}</span></label>;
       })()}
       <b style={{ fontSize: 2.8 }}>SMOOTH ECHO</b>
       <div style={{ display: "flex", gap: 0.6 }}>
@@ -1061,7 +1114,7 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
         style={{ flex: 1, background: touch ? "#13305e" : "#0d1520", border: "0.3px solid #2f6cf0", borderRadius: 0.6, position: "relative", touchAction: "none", cursor: fxName ? "crosshair" : "not-allowed" }}
         onPointerDown={(e) => { if (!fxName) return; try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* */ } touchAt(e); }}
         onPointerMove={(e) => { if (touch) touchAt(e); }} onPointerUp={() => setTouch(null)} onPointerCancel={() => setTouch(null)}>
-        {vals.map((b, k) => <span key={k} style={{ position: "absolute", bottom: 0.4, left: `${((k + 0.5) / vals.length) * 100}%`, transform: "translateX(-50%)", fontSize: 1.9, color: "#6a7a90" }}>{fxName && FXT[fxName].pct ? b : beatTxt(b)}</span>)}
+        {vals.map((b, k) => <span key={k} style={{ position: "absolute", bottom: 0.4, left: `${((k + 0.5) / vals.length) * 100}%`, transform: "translateX(-50%)", fontSize: 1.9, color: "#6a7a90" }}>{fxName && FXT[fxName].pct ? b : fxBeatTxt(fxName, b)}</span>)}
         {touch && <div style={{ position: "absolute", left: `${touch.x * 100}%`, top: `${(1 - touch.y) * 100}%`, width: 4, height: 4, margin: -2, borderRadius: 2, background: "#fff" }} />}
         <span style={{ position: "absolute", top: 0.6, left: 0.8, fontSize: 2.6, color: "#c9d0d6" }}>{fxName ?? "No BEAT FX selected"}</span>
       </div>
@@ -1085,10 +1138,11 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
       <TK x={525} y={92} r={20} aria="Master level" value={v("master_db", 0, 0)} min={-60} max={6} def={0} centre={0} at={(60 + 135) / 270} format={dbFmt}
         onChange={(x) => set("master_db", 0, x)} />
       <SScreen x={X(406)} y={Y(140)} w={L(139)} h={L(252.5)}>{screen}</SScreen>
-      <SPush {...key(402.5, 427.5, 440, 451)} {...GKEY} label="◀" size={3.2} aria="Beat FX beat left" title="BEAT ◀ (TAP held: BPM −1, +SHIFT −0.1; SHIFT: FX bank)" onClick={() => beatKey(-1)} />
+      <SPush {...key(402.5, 427.5, 440, 451)} {...GKEY} label="◀" size={3.2} aria="Beat FX beat left" title={`BEAT ◀ (TAP held: BPM −1, +SHIFT −0.1; SHIFT: FX bank)${fxName && FXT[fxName].list ? ` — ${fxName}: ${FXT[fxName].fader && fxName === "FADER PITCH" ? "octaves −2, −1, +1, +2" : "base level −3 … +3"}` : ""}`} onClick={() => beatKey(-1)} />
       <SPush {...key(449, 427.5, 502.5, 451)} {...GKEY} label="TAP" size={3.2} aria="Beat FX tap" title="TAP tempo (SHIFT+TAP: AUTO BPM)" onDown={tapDown} onUp={() => (tapHeld.current = false)} />
-      <SPush {...key(511, 427.5, 549, 451)} {...GKEY} label="▶" size={3.2} aria="Beat FX beat right" title="BEAT ▶ (TAP held: BPM +1, +SHIFT +0.1; SHIFT: FX bank)" onClick={() => beatKey(1)} />
-      <TK x={475} y={507.5} r={18} aria="Beat FX level/depth" value={depthKnob} min={0} max={1} def={0.5} format={pct} onChange={setDepthKnob} />
+      <SPush {...key(511, 427.5, 549, 451)} {...GKEY} label="▶" size={3.2} aria="Beat FX beat right" title={`BEAT ▶ (TAP held: BPM +1, +SHIFT +0.1; SHIFT: FX bank)${fxName && FXT[fxName].list ? ` — ${fxName}: ${fxName === "FADER PITCH" ? "octaves −2, −1, +1, +2" : "base level −3 … +3"}` : ""}`} onClick={() => beatKey(1)} />
+      <TK x={475} y={507.5} r={18} aria="Beat FX level/depth" value={depthKnob} min={0} max={1} def={0.5} format={pct} onChange={setDepthKnob}
+        title={`BEAT FX LEVEL/DEPTH${fxName && DEPTH_NOTE[fxName] ? ` — ${fxName}: ${DEPTH_NOTE[fxName]}` : " — original / effect balance"}`} />
       <SPush {...key(449, 557.5, 502.5, 580)} {...GKEY} label="" size={2.9} aria="Shift" lit={shift} color="#e8e8e8" title="SHIFT (latches until the next shifted action)" onClick={() => setShift((s) => !s)} />
       <rect x={X(461)} y={Y(563)} width={L(29)} height={L(11)} rx={0.3} fill={shift ? "#ffffff" : GREY} style={{ pointerEvents: "none" }} />
       <Label x={X(475.5)} y={Y(568.5) + 1.05} size={2.9} fill="#151515" weight={700}>SHIFT</Label>
@@ -1098,8 +1152,8 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
         const name = slots[k], ok = !!FXT[name], [p, q] = PRINT[k].split("|");
         return <SPush key={`bfx${k}`} {...key(x0, y0, x0 + 35.5, y0 + 27)} {...BLUE} size={2.5} aria={`Beat FX select ${name}`} lit={fxSel === k} color="#3aa2ff" litText="#ffffff"
           label={q ? two(x0, x0 + 35.5, p, q, 2.4) : p}
-          {...(ok ? { onClick: () => selectFx(k), title: `BEAT FX: ${name}${name !== PRINT[k].replace("|", " ") ? " (assigned in FX SETTING)" : ""} — press again to deselect` }
-            : { disabled: true, title: NA(`${name} is not in the beat FX engine — assign another effect to this key in MENU › FX SETTING`) })} />;
+          {...(ok ? { onClick: () => selectFx(k), title: `BEAT FX: ${name}${name !== PRINT[k].replace("|", " ") ? " (assigned in FX SETTING)" : ""} — press again to deselect${FX_NOTE[name] ? `. ${FX_NOTE[name]}` : ""}` }
+            : { disabled: true, title: NA(`"${name}" is not one of this unit's 22 beat effects — assign another effect to this key in MENU › FX SETTING`) })} />;
       })}
       {[692.5, 735, 777.5].map((x0, i) => [0, 1].map((row) => {
         const y0 = row ? 484 : 428.5;
@@ -1141,7 +1195,7 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
               {...(on ? { onChange: (x: number) => set("color", c, x) } : off)} />
             {/* FX paddle */}
             <Paddle p0={c ? 564 : 309.5} state={pads[c]} lit={!!fxName && pads[c] !== "off" && on} aria={`Channel ${c + 1} FX paddle`}
-              title={on ? `Effect lever CH ${c + 1}: up = LOCK ON, hold down = ON — applies ${fxName ?? "the selected BEAT FX"} to CH ${c + 1}` : NA("channel not in use")}
+              title={on ? `Effect lever CH ${c + 1}: up = LOCK ON, hold down = ON — applies ${fxName ?? "the selected BEAT FX"} to CH ${c + 1}${fxName && FXT[fxName].fader ? `. While ${fxName} is on, the CH ${c + 1} fader ${fxName === "FADER PITCH" ? "sets the pitch" : "plays the synth"} and no longer sets the volume (manual)` : ""}` : NA("channel not in use")}
               onSet={(s) => on && setPads((p) => (c ? [p[0], s] : [s, p[1]]))} />
             {/* parameter, pad modes, pads */}
             <SPush {...key(pa, 559, pa + 35, 580)} {...RED} label="◀" size={3.2} aria={`Deck ${c + 1} parameter left`} title={`PARAMETER ◀: ${D.paramTitle}`} {...(on ? { onClick: () => D.param(-1) } : off)} />
@@ -1171,7 +1225,7 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
             <Leds x={c ? 502 : 448} peak={on ? decks[c]?.peak ?? 0 : 0} label={`Channel ${c + 1} level`} ys={ROWS9} />
             <SFader x={X(fc) - 0.3} y={Y(873.5)} w={0.6} h={L(103)} aria={`Fader ${c + 1}`} value={v("fader", c, 1)} min={0} max={1} def={1} invert={frev[c]}
               capw={L(54)} caph={L(30)} tickSide="none" capFill="url(#s11-chrome)" capLine="#ffffff" slotFill="#050505"
-              format={(x) => `${pct(x)}${frev[c] ? " (reverse)" : ""}`} onChange={on ? (x) => faderMove(c, x) : undefined} />
+              format={(x) => `${pct(x)}${frev[c] ? " (reverse)" : ""}${faderFx(c) ? ` — ${fxName} on: the fader ${fxName === "FADER PITCH" ? "sets the pitch" : "plays the synth"}, not the volume` : ""}`} onChange={on ? (x) => faderMove(c, x) : undefined} />
           </g>
         );
       })}

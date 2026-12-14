@@ -442,7 +442,29 @@ function useDetail(id: string | null | undefined): [TrackDetail | null, () => vo
 // Older builds kept the flags in localStorage (`activeloops.<asset>`): migrated once when the track detail loads (ids that
 // are still saved loops get the library flag, then the key is removed). A change is announced with the window event
 // ACTIVE_EVT (detail = asset id) so every unit showing that track reloads its detail.
+// DISPLAY (XDJ-XZ Operating Instructions p.50, "Using an active loop"): "The set active loop point is displayed in the waveform, as
+// indicated by [1] shown below." The figure's callout [1] points at a thin red vertical line (#ee2a26 in the figure) with a small red
+// ▼ above it, in the deck display's waveform (item 19, the overall waveform), ahead of the white playing-address line. The text gives
+// no further description; <ActiveLoopMarks> draws exactly that (at the loop-in point of every active loop) on the overall waveform.
 const ACTIVE_EVT = "submotif:active-loops";
+const ACTIVE_RED = "#ee2a26";
+/** Active-loop point markers over an overall <Waveform> (position = frame / track length). */
+function ActiveLoopMarks({ det }: { det: TrackDetail | null | undefined }) {
+  const total = det?.frames ?? (det?.waveform ? det.waveform.bins * det.waveform.frames_per_bin : 0);
+  if (!det || !(total > 0)) return null;
+  const marks = det.cues.filter((c) => c.active && c.loop_end_frame != null && c.loop_end_frame > c.frame);
+  if (!marks.length) return null;
+  return (
+    <div aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+      {marks.map((c) => (
+        <div key={c.id} data-active-loop-mark={c.id} style={{ position: "absolute", left: `${Math.min(100, Math.max(0, (c.frame / total) * 100))}%`, top: 0, bottom: 0, width: 0 }}>
+          <i style={{ position: "absolute", left: -5, top: 0, width: 0, height: 0, borderLeft: "5px solid transparent", borderRight: "5px solid transparent", borderTop: `8px solid ${ACTIVE_RED}` }} />
+          <i style={{ position: "absolute", left: -1, top: 12, bottom: 0, width: 2, background: ACTIVE_RED }} />
+        </div>
+      ))}
+    </div>
+  );
+}
 const legacyActiveKey = (asset: string) => `activeloops.${asset}`;
 async function migrateActiveLoops(det: TrackDetail): Promise<boolean> {
   const asset = det.summary?.id;
@@ -1435,9 +1457,12 @@ export function XdjXzUnit({ n, v, set, t, profile, decks, tr, colors }: Controll
           </div>
         </div>
         <div style={{ padding: "0 8px" }} onClick={(e) => e.stopPropagation()}>
-          <Waveform label={`Deck ${k + 1} overall waveform`} placeholder={has ? undefined : " "} wf={det?.waveform ?? null} height={76} resolution={0.6} cues={det?.cues}
-            frames={det?.frames ?? undefined} position={dk?.position_frames ?? 0}
-            onSeek={(f2) => { if (cfg.needleLock && dk?.playing) { flash(k, "NEEDLE LOCK"); return; } tr(k, { action: "seek", frame: f2 }); }} />
+          <div style={{ position: "relative" }}>
+            <Waveform label={`Deck ${k + 1} overall waveform`} placeholder={has ? undefined : " "} wf={det?.waveform ?? null} height={76} resolution={0.6} cues={det?.cues}
+              frames={det?.frames ?? undefined} position={dk?.position_frames ?? 0}
+              onSeek={(f2) => { if (cfg.needleLock && dk?.playing) { flash(k, "NEEDLE LOCK"); return; } tr(k, { action: "seek", frame: f2 }); }} />
+            {det?.waveform && <ActiveLoopMarks det={det} />}
+          </div>
           <div style={{ height: 10, background: "#222", position: "relative", marginTop: 4 }}>
             <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${fr}%`, background: rem ? "#222" : "#d8d8d8" }} />
             <div style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: `${100 - fr}%`, background: rem ? "#d8d8d8" : "#222" }}>

@@ -3,8 +3,10 @@
 // inlay (left), FILTER 1 column (LFO, TAP, RES, HPF/BPF/LPF, FREQ, FILTER ON), channels 1–4 (AUX 1/2, PH/LN, LEVEL,
 // HI / HM / LM / LO, FILTER and XFADE toggles, CUE, 9-LED meter, 60 mm fader), FILTER 2 column, and the master /
 // booth / monitor section on a black inlay (right); crossfader with XFADER CURVE knob and CH CURVE switch at the
-// bottom. Engine EQ profile 3 follows the guide's EQ figures. Controls SUBMOTIF has no engine for (MIC/RTN, AUX,
-// input select, booth, MIX 2, MIDI clock, VCF→XFADE, aux monitor, post-EQ cue) are drawn but disabled with the reason.
+// bottom. Engine EQ profile 3 follows the guide's EQ figures. Wired: channels, both VCF filters (incl. VCF→XFADE), crossfader
+// and curves, MIX 1, BOOTH level/mono/MUTE, MONITOR (CUE/ADD MIX, LEVEL, POST EQ, SPLIT CUE) and the meters. Drawn but
+// disabled, every remaining reason being hardware: MIC/RTN 1–2 strips, channel AUX 1/2 sends and AUX monitor switches
+// (external send hardware), PH/LN input select, MIDI TEMPO ADJ / START-STOP (MIDI clock out), MIX 2 (second master output).
 // No manufacturer logos or wordmarks are reproduced; the model name is plain text.
 import { ComponentProps, useEffect, useRef, useState } from "react";
 import { Label, SFader, SKnob, SPush, Unit } from "../../rig/Svg";
@@ -162,7 +164,10 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
   // Headphones: with no CUE active the guide's headphones hear the main mix; with a CUE active CUE/ADD MIX blends
   // the mix into the cue. The engine's cue_mix is driven from the knob only while a cue is active.
   const [addMix, setAddMix] = useState(() => (anyCue ? v("cue_mix", 0, 0) : 0));
-  useEffect(() => { set("cue_mix", 0, anyCue ? addMix : 1); }, [anyCue, addMix]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // SPLIT CUE overrides the knob (user guide): while split is on and a cue is active the engine mix is held at 0 (pure cue
+  // bus: the engine puts the cue mono on the left and the programme mono on the right); the knob position is kept.
+  const split = v("output_mode", 0, 0) === 3;
+  useEffect(() => { set("cue_mix", 0, anyCue ? (split ? 0 : addMix) : 1); }, [anyCue, addMix, split]);  // eslint-disable-line react-hooks/exhaustive-deps
   // Booth MUTE keeps the BOOTH level and sets booth_db to −60 (true silence in the engine) while lit.
   const [boothMute, setBoothMute] = useState(false);
   const [boothLvl, setBoothLvl] = useState(() => v("booth_db", 0, 0));
@@ -234,10 +239,17 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
     );
   };
 
-  const split = v("output_mode", 0, 0) === 3;
   // MIX / MONITOR meters show the headphone source: main mix, or CUE while a cue is active; SPLIT CUE = cue left,
-  // program right, both mono.
-  const mp = t?.master_peak ?? [0, 0], cp = t?.cue_peak ?? [0, 0];
+  // program right, both mono. Telemetry (implemented, not fully verified): "0" is +4 dBu at the MIX 1 outputs and the MIX
+  // knobs only set the output level, so the mix reading is the engine master_peak divided by the master gain (master_db +
+  // master_att; approximation: reads 0 with MIX 1 fully down, balance / limiter / mono not compensated). The cue reading is
+  // the engine headphone-bus peak divided by the headphone level while CUE/ADD MIX is fully at CUE (then the bus is the
+  // pure stereo cue bus); with mix added it falls back to the summed peaks of the cued channels (post-EQ pre-fade tap).
+  const mgDb = v("master_db", 0, 0), mg = mgDb <= -59.5 ? 0 : 10 ** ((mgDb + Math.min(0, v("master_att", 0, 0))) / 20);
+  const cgDb = v("cue_db", 0, 0), cg = cgDb <= -59.5 ? 0 : 10 ** (cgDb / 20);
+  const mp = (t?.master_peak ?? [0, 0]).map((x) => (mg > 0 ? x / mg : 0));
+  const cueSum = [0, 1, 2, 3].reduce((a, c) => a + (c < n && v("cue", c, 0) > 0.5 ? t?.decks?.[c]?.peak ?? 0 : 0), 0);
+  const cp = [0, 1].map((i) => (v("cue_mix", 0, 0) < 0.02 && cg > 0 && t?.cue_peak ? t.cue_peak[i] / cg : cueSum));
   const mon = split ? [Math.max(cp[0], cp[1]), Math.max(mp[0], mp[1])] : anyCue ? [cp[0], cp[1]] : [mp[0], mp[1]];
   const xfIdx = [0, 2, 1];  // XFADER CURVE knob, anticlockwise → clockwise: smooth (dip) · constant · sharp cut
   const xfNames = ["smooth", "constant", "sharp cut"];

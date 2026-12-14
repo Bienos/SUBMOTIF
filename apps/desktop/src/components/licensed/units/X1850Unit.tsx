@@ -2,11 +2,12 @@
 // top plate; the spec sheet's 445 mm depth includes the rear connectors). Every position below is measured in pixels on
 // the official top-down product image (X1850-features-topK.png, panel spans x 309…965, y 66…982) and converted with
 // X()/Y()/L(); the user guide's "Top Panel" drawing confirmed the layout.
-// Behaviour follows the X1850 PRIME User Guide v1.1 (behaviour table: scratchpad/behaviour/lic-x1850.md): BPM FX module
-// (FX SELECT, FX TIME/PARAMETER with beat/ms modes, TAP/-AUTO, Engine Connect tempo, QUANTIZE, INSTANT touch strip,
-// FX FREQUENCY, FX AMOUNT, FX CHANNEL ASSIGN, the two OLED displays, BIT CRUSH / REVROLL / BEATBREAK with the Utility
-// menu's Beat Break Edit), Sweep FX (one type for all channels, lit key
-// cancels), per-channel filters + FILTER on/off, contours, fader / crossfader start, split cue, booth, pan.
+// Behaviour follows the X1850 PRIME User Guide v1.1 (behaviour table: VALIDATION/RESULTS/skins/lic-x1850.md): BPM FX module
+// (FX SELECT with the guide's effects except SENDRTN incl. BIT CRUSH / REVROLL / BEATBREAK / SCRATCH / PUMPER / ECHO HOLD,
+// FX TIME/PARAMETER with beat/ms modes, TAP/-AUTO per FX CHANNEL ASSIGN position, Engine Connect tempo, QUANTIZE, INSTANT
+// touch strip, FX FREQUENCY, FX AMOUNT, FX CHANNEL ASSIGN, the two OLED displays, the Utility menu's Beat Break Edit),
+// Sweep FX (one type for all channels, lit key cancels; GATE = the engine's TIME GATER), per-channel filters + FILTER on/off,
+// contours, fader / crossfader start, split cue, booth, pan.
 // Hardware the app does not have (microphones, USB audio, input selectors, MIDI out, external send/return) is drawn
 // disabled with the reason.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
@@ -268,35 +269,46 @@ function buildBg(): string {
 }
 
 // --- BPM FX model (User Guide: "BPM Effect Module") ------------------------------------------------------------------
-type FxU = "beat" | "rev" | "bit" | "pat";
+type FxU = "beat" | "rev" | "bit" | "pat" | "pump";
 /** FX SELECT list in the guide's order, limited to the effects the engine has (engine beat_fx_type ids). HALL ECHO uses
- *  the engine's SPIRAL (echo with a long filtered tail); ECHO HOLD uses ECHO and, past the centre of FX AMOUNT, HELIX
- *  (repeats held at full feedback). BIT CRUSH (29: FX PARAMETER = bit average + bit depth), REVROLL (30: samples the
- *  time division and repeats it backwards) and BEATBREAK (31: FX TIME picks Pattern 0–15, a 16-step mask of the bar)
- *  are the engine's X1850 types. SCRATCH (each beat alternating forward / reverse) and PUMPER (downbeat ducking) have no
- *  engine type; SENDRTN needs external hardware — all three left out of the list. */
+ *  the engine's SPIRAL (echo with a long filtered tail). ECHO HOLD = ECHO with `beat_fx_freeze` 1 and `beat_fx_param` 1.0
+ *  (feedback exactly 1.0: the repeats recirculate until released) while FX AMOUNT is past its centre. BIT CRUSH (29: FX
+ *  PARAMETER = bit average + bit depth), REVROLL (30: samples the time division and repeats it backwards), BEATBREAK
+ *  (31: FX TIME picks Pattern 0-15, a 16-step mask of the bar), SCRATCH (32: each cell of FX TIME beats plays forwards,
+ *  then reversed) and PUMPER (33: ducks on the downbeat; FX TIME = OFFSET -1/16 ... -1/2 beat, FX PARAMETER = DUCK
+ *  -2 ... -20 dB) are the engine's X1850 types. SENDRTN needs external hardware: left out of the list. */
 const FXL: { name: string; id: number; u: FxU }[] = [
   { name: "ECHO", id: 1, u: "beat" }, { name: "DELAY", id: 0, u: "beat" }, { name: "HALL ECHO", id: 3, u: "beat" }, { name: "PING PONG", id: 2, u: "beat" },
   { name: "TRANS", id: 10, u: "beat" }, { name: "FLANGER", id: 6, u: "beat" }, { name: "FILTER", id: 8, u: "beat" }, { name: "PHASER", id: 7, u: "beat" },
   { name: "BIT CRUSH", id: 29, u: "bit" }, { name: "REVERB", id: 4, u: "rev" }, { name: "ROLL", id: 11, u: "beat" }, { name: "REVROLL", id: 30, u: "beat" },
-  { name: "BEATBREAK", id: 31, u: "pat" }, { name: "ECHO HOLD", id: 1, u: "beat" },
+  { name: "BEATBREAK", id: 31, u: "pat" }, { name: "SCRATCH", id: 32, u: "beat" }, { name: "PUMPER", id: 33, u: "pump" }, { name: "ECHO HOLD", id: 1, u: "beat" },
 ];
-const ECHO_HOLD = 13;
+const ECHO_HOLD = FXL.findIndex((e) => e.name === "ECHO HOLD");
+const PUMPER = FXL.findIndex((e) => e.name === "PUMPER");
+const SCRATCH = FXL.findIndex((e) => e.name === "SCRATCH");
+/** PUMPER OFFSET (FX TIME): the guide's four values, in beats (negative = the duck starts before the downbeat). The guide
+ *  names no default; the first listed value is used. */
+const PUMP_OFF = [-1 / 16, -1 / 8, -1 / 4, -1 / 2];
+/** PUMPER DUCK (FX PARAMETER) -2 ... -20 dB in 1 dB steps ↔ engine beat_fx_param 0 ... 1. */
+const duckDb = (p: number) => 2 + Math.round(Math.min(1, Math.max(0, p)) * 18);
 /** FX PARAMETER per FXL index (guide: ECHO "Feedback", HALL ECHO "Decay" of the echo, BIT CRUSH "Bit Average and Bit
- *  Depth") → engine beat_fx_param (feedback / bit reduction 0…1). BIT CRUSH has no time division: FX TIME turns it directly. */
-const PARAM: Record<number, string> = { 0: "FEEDBACK", 2: "DECAY", 8: "BIT" };
+ *  Depth", PUMPER "Duck") → engine beat_fx_param (feedback / bit reduction / duck 0…1). BIT CRUSH has no time division: FX
+ *  TIME turns it directly. */
+const PARAM: Record<number, string> = { 0: "FEEDBACK", 2: "DECAY", 8: "BIT", [PUMPER]: "DUCK" };
 // --- BEATBREAK patterns (Utility > FX > Beat Break Edit) ---------------------------------------------------------------
 /** The 16 patterns as engine masks: bit k = strike on 16th k of the bar; the four main beats (bits 0, 4, 8, 12) always
- *  strike. The guide prints no factory pattern list; these app defaults start with its three examples (each beat, every
- *  8th, every 16th). Edited patterns are stored with the unit's settings (localStorage, like the unit's own memory). */
+ *  strike. The guide prints NO factory pattern list (its only content is three drawn examples: a hit on each beat, on every
+ *  8th note and on every 16th note), so every slot starts as the plain 0x1111 (the four main beats) and is a user pattern;
+ *  the three documented examples are offered as presets in the editor. Edited patterns are stored with the unit's settings
+ *  (localStorage, like the unit's own memory). */
 const BB_MAIN = 0x1111;
-const bbMask = (s: string) => [...s].reduce((m, c, k) => (c === "x" ? m | (1 << k) : m), 0) | BB_MAIN;
-const BB_DEF = ["x...x...x...x...", "x.x.x.x.x.x.x.x.", "xxxxxxxxxxxxxxxx", "x...x...x...xxxx", "x...x...x.x.x.x.", "x..xx...x..xx...",
-  "x.xxx...x.xxx...", "x...x..xx...x..x", "xx..x...xx..x...", "x...xx.xx...xx.x", "x.x.x...x.x.xxxx", "x..xx..xx..xx..x",
-  "xxx.x...xxx.x...", "x...x.xxx...x.xx", "x.xxx.xxx.xxx.xx", "x...x...xxxxxxxx"].map(bbMask);
+const BB_PRESETS: [string, number][] = [["EACH BEAT", 0x1111], ["EVERY 8TH", 0x5555], ["EVERY 16TH", 0xffff]];
+const BB_DEF = Array.from({ length: 16 }, () => BB_MAIN);
 /** The 12 editable 16ths (everything but the main beats). */
 const BB_EDIT = Array.from({ length: 16 }, (_, k) => k).filter((k) => k % 4);
-const BB_STORE = "submotif.lic.x1850.beatbreak";
+/** Editor entries: the 12 editable 16ths, then the three documented example presets. */
+const BB_ITEMS = BB_EDIT.length + BB_PRESETS.length;
+const BB_STORE = "submotif.lic.x1850.beatbreak.v2";   // v1 held invented factory patterns and is no longer read
 const loadBB = (): { pats: number[]; idx: number } => {
   try {
     const j = JSON.parse(localStorage.getItem(BB_STORE) ?? "{}");
@@ -352,9 +364,11 @@ const freqOfBands = (b: number) => (b === 1 ? -1 : b === 3 ? -0.4 : b === 6 ? 0.
  *  channel fades out, rings out after the knob returns) and washes in towards the knob's ends like the guide's "most
  *  counter-clockwise / clockwise position". The guide gives a 1/2-beat echo counter-clockwise and a 1-beat echo
  *  clockwise; the engine's WASH OUT is 1 beat on the negative side and 1/2 beat on the positive side, so the knob is
- *  mirrored for WASH OUT. GATE uses the engine's SWEEP (gate-like notch / band-pass) — the engine has no per-channel
- *  tempo gate. */
-const SWEEP: [string, number, number][] = [["DUB ECHO", 5, 0.55], ["NOISE", 2, 0.6], ["WASH OUT", 6, 0.6], ["GATE", 3, 0.35]];
+ *  mirrored for WASH OUT. GATE is the engine's TIME GATER (colour FX 9): a gate on the master beat phase (cell = 1/2 beat
+ *  at PARAMETER 0.35) whose closed part grows with the knob in both directions, plus the engine's low-pass (CCW) / high-pass
+ *  (CW) flavour. The guide only says "CCW: gate synchronised with the channel's tempo; CW: gate that attenuates the
+ *  signal, the farther the greater the attenuation": the cell size and the filter flavour are the engine's, not the guide's. */
+const SWEEP: [string, number, number][] = [["DUB ECHO", 5, 0.55], ["NOISE", 2, 0.6], ["WASH OUT", 6, 0.6], ["GATE", 9, 0.35]];
 const sweepCurve = (i: number, k: number) => (i === 2 ? -Math.sign(k) * Math.min(1, Math.max(0, (Math.abs(k) - 0.55) / 0.45)) : k);
 
 // --- level tapers -------------------------------------------------------------------------------------------------------
@@ -536,7 +550,7 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
   };
 
   // ---- Sweep FX: one effect for all channels; the lit key cancels; the knob centre bypasses
-  const [swSel, setSwSel] = useState<number | null>(() => { const fx = v("color_fx", 0, 0); return fx === 5 ? 0 : fx === 2 ? 1 : fx === 6 ? 2 : fx === 3 ? 3 : null; });
+  const [swSel, setSwSel] = useState<number | null>(() => { const fx = v("color_fx", 0, 0); return fx === 5 ? 0 : fx === 2 ? 1 : fx === 6 ? 2 : fx === 9 ? 3 : null; });
   const [swKnob, setSwKnob] = useState(() => [0, 1, 2, 3].map((c) => v("color", c, 0)));
   const pickSweep = (i: number) => {
     if (swSel === i) { [0, 1, 2, 3].forEach((c) => set("color", c, 0)); setSwSel(null); return; }
@@ -818,7 +832,7 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
       {SWEEP.map(([nm], i) => {
         const cx = i % 2 ? 380 : 338, cy = i < 2 ? 552 : 594, sel = swSel === i;
         return <SPush key={nm} cx={X(cx)} cy={Y(cy)} r={L(9.5)} label="" fill="#141414" ring={sel ? "#7aff86" : "#2fb83c"} ringWidth={sel ? 1.3 : 0.9} color="#1e5a26" lit={sel} aria={`Sweep FX ${nm}`}
-          onClick={() => pickSweep(i)} title={sel ? `${nm} on (lit) — press to turn Sweep FX off` : `Select ${nm} for the Sweep FX knobs${i === 2 ? " (beat echo wash, the channel's dry signal fades out; engages towards the knob ends)" : i === 3 ? " (engine SWEEP gate-like notch / band-pass; no tempo gate in the engine)" : ""}`} />;
+          onClick={() => pickSweep(i)} title={sel ? `${nm} on (lit) — press to turn Sweep FX off` : `Select ${nm} for the Sweep FX knobs${i === 2 ? " (beat echo wash, the channel's dry signal fades out; engages towards the knob ends)" : i === 3 ? " (engine TIME GATER: a beat-synchronised gate that closes more the further the knob is turned; the filter flavour and the 1/2-beat cell are the engine's)" : ""}`} />;
       })}
 
       {/* ---- headphones */}

@@ -179,24 +179,36 @@ export function Xone43Unit({ n, v, set, t, profile }: MixerProps) {
   }, []);
 
   // Cue logic: with no CUE pressed the headphones carry the mix; with a CUE pressed CUE/MIX blends cue and mix
-  // (fully anticlockwise = cue only). The pot position is kept here while the cue logic forces the mix.
+  // (fully anticlockwise = cue only). The pot position is kept here while the cue logic forces the mix. SPLIT CUE
+  // overrides the pot (user guide): while split is on and a CUE is pressed the engine mix is held at 0 (pure cue bus,
+  // the engine puts the cue mono on the left and the programme mono on the right) and the pot position is restored
+  // when split goes off.
   const eng = v("cue_mix", 0, 0);
   const [cm, setCm] = useState(eng);
-  const wasCue = useRef(anyCue);
+  const wasCue = useRef(anyCue), wasSplit = useRef(split);
   useEffect(() => {
     if (!anyCue) { if (Math.abs(eng - 1) > 1e-3) set("cue_mix", 0, 1); }
-    else if (!wasCue.current) set("cue_mix", 0, cm);
+    else if (split) { if (eng > 1e-3) set("cue_mix", 0, 0); }
+    else if (!wasCue.current || wasSplit.current) set("cue_mix", 0, cm);
     else if (Math.abs(eng - cm) > 1e-3) setCm(eng);  // moved from elsewhere (MIDI) while cueing
-    wasCue.current = anyCue;
+    wasCue.current = anyCue; wasSplit.current = split;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anyCue, eng, cm]);
+  }, [anyCue, split, eng, cm]);
 
   // MIX meters: pre-master mix level (MASTER does not move them); with a CUE pressed they show the cue level
-  // (split cue: left = cue, right = mix). Cue level = cued channels (post-EQ, pre-fader).
+  // (split cue: left = cue, right = mix). Telemetry (implemented, not fully verified): the engine only exposes the
+  // post-master peak, so the pre-master level is master_peak divided by the master gain (master_db + master_att;
+  // approximation: reads 0 with MASTER fully down, balance / limiter / mono not compensated). The cue level is the engine
+  // headphone-bus peak divided by the headphone level while the engine mix is at CUE (cue-only bus: cued channels post-EQ
+  // pre-fade, beat-FX/send cue, preview); with the CUE/MIX pot mixed in it falls back to the summed peaks of the cued channels.
   const mdb = Math.max(-80, Math.min(6, v("master_db", 0, 0)));
-  const pre = (i: number) => (t?.master_peak?.[i] ?? 0) / 10 ** (mdb / 20);
-  const cuePk = Math.max(0, ...[0, 1, 2, 3].map((c) => (c < n && v("cue", c, 0) > 0.5 ? t?.decks?.[c]?.peak ?? 0 : 0)));
-  const meterL = anyCue ? cuePk : pre(0), meterR = anyCue && !split ? cuePk : pre(1);
+  const mg = 10 ** ((mdb + Math.min(0, v("master_att", 0, 0))) / 20);
+  const pre = (i: number) => (t?.master_peak?.[i] ?? 0) / mg;
+  const cdb = v("cue_db", 0, 0), cg = cdb <= -59.5 ? 0 : 10 ** (cdb / 20);
+  const cueSum = [0, 1, 2, 3].reduce((a, c) => a + (c < n && v("cue", c, 0) > 0.5 ? t?.decks?.[c]?.peak ?? 0 : 0), 0);
+  const cueLvl = (i: number) => (eng < 0.02 && cg > 0 && t?.cue_peak ? t.cue_peak[i] / cg : cueSum);
+  const cueMono = split ? Math.max(cueLvl(0), cueLvl(1)) : 0;
+  const meterL = anyCue ? (split ? cueMono : cueLvl(0)) : pre(0), meterR = anyCue && !split ? cueLvl(1) : pre(1);
   const xfVals = [0, 2, 1];  // XFADER switch left → right: dipped (smooth) · dipless (constant) · fast cut
   const bands = profile.bands.slice(0, 3);
   return (
@@ -232,9 +244,9 @@ export function Xone43Unit({ n, v, set, t, profile }: MixerProps) {
         <Slide x={MX} y={223.8} names={["ON", "OFF"]} values={[3, 0]} value={split ? 3 : 0} aria="Split cue" onPick={(m) => set("output_mode", 0, m)}
           title="Split cue: cue on the left, programme on the right" />
         <Label x={MX + 8.8} y={224.8} size={2.6} fill={INK} anchor="start" weight={700}>OFF</Label>
-        <XKnob x={MX} y={246} r={5.1} aria="Cue/mix" value={anyCue ? eng : cm} min={0} max={1} def={0}
+        <XKnob x={MX} y={246} r={5.1} aria="Cue/mix" value={anyCue && !split ? eng : cm} min={0} max={1} def={0}
           format={(x) => (x < 0.02 ? "CUE" : x > 0.98 ? "MIX" : `${Math.round(x * 100)}% mix`)}
-          onChange={(x) => { setCm(x); if (anyCue) set("cue_mix", 0, x); }} />
+          onChange={(x) => { setCm(x); if (anyCue && !split) set("cue_mix", 0, x); }} />
         <Label x={22.2} y={256.8} size={2.6} fill={INK} weight={700}>CUE</Label><Label x={34.6} y={256.8} size={2.6} fill={INK} weight={700}>MIX</Label>
         <XKnob x={MX} y={276.5} r={5.1} aria="Headphone level" value={toPos(v("cue_db", 0, 0), -60, 6, 0.75)} min={0} max={1} def={0.75}
           format={(p) => dbFmt(toDb(p, -60, 6, 0.75))} onChange={(p) => set("cue_db", 0, toDb(p, -60, 6, 0.75))} />
