@@ -255,8 +255,8 @@ const BG = DEFS + `<rect x="0" y="0" width="245" height="${H}" rx="3" fill="url(
   + `<rect x=".3" y=".3" width="${W - 0.6}" height="${H - 0.6}" rx="3" fill="none" stroke="#0a0a0a" stroke-width=".8"/>`
   + deckArt(0, false) + deckArt(DX, true) + mixerArt()
   + FX.map((f, i) => {
-    const left = i < 7, y = left ? 285.6 - i * 3.6 : 262.8 + (i - 7) * 3.6;
-    return f.label === "LOW CUT ECHO" ? T(446.4, 283.3, "LOW CUT", 1.7, LEG, 600, "end") + T(446.4, 285.6, "ECHO", 1.7, LEG, 600, "end")
+    const left = i < 7, y = left ? 281.3 - (i - 1) * 3.3 : 264.5 + (i - 7) * 3.3;
+    return f.label === "LOW CUT ECHO" ? T(446.4, 284.6, "LOW CUT", 1.7, LEG, 600, "end") + T(446.4, 286.8, "ECHO", 1.7, LEG, 600, "end")
       : T(left ? 446.4 : 458.6, y, f.label, 1.7, LEG, 600, left ? "end" : "start");
   }).join("")
   + CHSEL.map((c) => { const r = 9.2; return T(452 + r * Math.cos(rad(c.a)), 303.3 + r * Math.sin(rad(c.a)), c.l, 2.1, LEG, 600); }).join("");
@@ -1078,18 +1078,18 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
         <text x={cx} y={cy + 17.6} fontSize={6.4} fill="#fff" textAnchor="middle">{loopBeats ? `${beatTxt(Math.round(loopBeats * 64) / 64)} BEAT` : `-${fmtTime(rem)}`}</text>
         {mode2 === 0 && <g>
           <path d={`M${cx - 28} ${cy + 5.2}H${cx + 28}`} stroke="#5a5a5a" strokeWidth={0.3} />
-          {[-4, 0, 4, 8, 12, 16].map((b) => { const x = cx - 28.5 + ((b + 4) / 20) * 57; return <text key={b} x={x} y={cy + 8.4} fontSize={1.9} fill="#bdbdbd" textAnchor="middle">{b}</text>; })}
+          {[-4, 0, 4, 8, 12, 16].map((b) => { const x = cx - 24 + ((b + 4) / 20) * 48; return <text key={b} x={x} y={cy + 8.4} fontSize={1.9} fill="#bdbdbd" textAnchor="middle">{b}</text>; })}
           <rect x={cx + 0.5} y={cy - 2.9} width={22} height={1.2} rx={0.6} fill="#3a3a3a" /><rect x={cx + 0.5} y={cy - 2.9} width={22 * frac} height={1.2} rx={0.6} fill="#e8e8e8" />
         </g>}
-        {has && det?.waveform ? null : <text x={cx} y={cy + 1.2} fontSize={2.2} fill="#5a5a5a" textAnchor="middle">{has ? "NO WAVEFORM" : "NO TRACK"}</text>}
+        {has && det?.waveform ? null : <text x={cx - 14} y={cy + 1.2} fontSize={2.2} fill="#5a5a5a" textAnchor="middle">{has ? "NO WAVEFORM" : "NO TRACK"}</text>}
         {/* playback position line */}
-        <path d={`M${mode2 === 0 ? cx - 28.5 + (4 / 20) * 57 : cx} ${cy - 3.8}v${mode2 === 1 ? 8.6 : 7.6}`} stroke="#ffffff" strokeWidth={0.4} />
+        <path d={`M${mode2 === 0 ? cx - 14.4 : cx} ${cy - 3.8}v${mode2 === 1 ? 8.6 : 7.6}`} stroke="#ffffff" strokeWidth={0.4} />
       </g>;
     }
     // waveform canvases (Deck Info: cue scope −4…+16 bars; Waveform mode: this deck + deck for mixing)
     const wfs: ReactNode[] = [];
     if (!ms && !padInfo[side] && !browsing && !(link && (link.to === dk || link.from === dk)) && (mode2 === 0 || mode2 === 1) && det?.waveform) {
-      if (mode2 === 0) wfs.push(<SScreen key="a" x={cx - 28.5} y={cy - 3.8} w={57} h={7.6}><Waveform wf={det.waveform} height={7.6} resolution={5} cues={det.cues} position={pos} frames={det.frames ?? undefined} view={[pos - 16 * fpb, pos + 64 * fpb]} label={`Deck ${dk + 1} cue scope`} /></SScreen>);
+      if (mode2 === 0) wfs.push(<SScreen key="a" x={cx - 28.5} y={cy - 3.8} w={57} h={7.6}><Waveform wf={det.waveform} height={7.6} resolution={5} cues={det.cues} position={pos} frames={det.frames ?? undefined} view={[pos - 23.5 * fpb, pos + 71.5 * fpb]} label={`Deck ${dk + 1} cue scope`} /></SScreen>);
       else {
         wfs.push(<SScreen key="a" x={cx - 28.5} y={cy - 3.8} w={57} h={4.2}><Waveform wf={det.waveform} height={4.2} resolution={5} cues={det.cues} position={pos} frames={det.frames ?? undefined} view={[pos - span / 2, pos + span / 2]} label={`Deck ${dk + 1} enlarged waveform`} /></SScreen>);
         if (mdet?.waveform && md?.has_track) { const mp = (md.position_s ?? 0) * srOf(mixDk), msp = zoom[side] * srOf(mixDk); wfs.push(<SScreen key="b" x={cx - 28.5} y={cy + 0.6} w={57} h={4.2}><Waveform wf={mdet.waveform} height={4.2} resolution={5} cues={mdet.cues} position={mp} frames={mdet.frames ?? undefined} view={[mp - msp / 2, mp + msp / 2]} label={`Deck ${mixDk + 1} enlarged waveform`} /></SScreen>); }
