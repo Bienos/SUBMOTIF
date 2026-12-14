@@ -182,6 +182,7 @@ struct Telemetry {
   float masterPeakL, masterPeakR, cuePeakL, cuePeakR;
   float submixPeakL, submixPeakR;
   DeckTelemetry decks[kMaxDecks];
+  float mixPeakL, mixPeakR, cueBusPeakL, cueBusPeakR;  // ABI 4: pre-master mix bus, cue bus before CUE/MIX and phones level
 };
 
 struct EngineConfig {
@@ -394,7 +395,7 @@ class Engine {
   double previewPos_ = 0;
   bool previewPlaying_ = false;
 
-  dsp::PeakMeter mMasterL_, mMasterR_, mCueL_, mCueR_;
+  dsp::PeakMeter mMasterL_, mMasterR_, mCueL_, mCueR_, mMixL_, mMixR_, mCueBusL_, mCueBusR_;
   double meterDecay_;
 
   uint64_t lastApplied_ = 0, overflows_ = 0, late_ = 0, retireLeaks_ = 0, nonFinite_ = 0;

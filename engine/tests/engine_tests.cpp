@@ -1311,6 +1311,26 @@ TEST(beat_fx_chain_of_units_per_unit_tempo_time_gater) {
   }
 }
 
+// ABI 4 meters: the mix bus is tapped before the master level, the cue bus before the CUE/MIX blend and the phones level
+TEST(mix_bus_and_cue_bus_peaks_are_independent_of_master_and_cue_mix) {
+  auto peaks = [](double masterDb, double cueMix, double cueDb) {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, sine(1000, 4)));
+    e->send(param(Param::MasterDb, 0, masterDb)); e->send(param(Param::CueMix, 0, cueMix)); e->send(param(Param::CueDb, 0, cueDb));
+    e->send(param(Param::ChCue, 0, 1));
+    e->send(cmd(Cmd::Play, 0));
+    run(*e, 144000);  // long enough for the peak meters to fall to the new level
+    Telemetry t; e->readTelemetry(t);
+    return t;
+  };
+  const Telemetry a = peaks(0, 0, 0), b = peaks(-20, 1, -12);
+  std::printf("    master peak %.3f / mix bus %.3f / cue bus %.3f  ->  master -20 dB, cue/mix 1, phones -12 dB: %.3f / %.3f / %.3f\n",
+              a.masterPeakL, a.mixPeakL, a.cueBusPeakL, b.masterPeakL, b.mixPeakL, b.cueBusPeakL);
+  CHECK(a.mixPeakL > 0.1 && std::fabs(a.mixPeakL - a.masterPeakL) < 0.02 * a.mixPeakL + 1e-4, "mix bus equals the master peak at 0 dB: %.3f %.3f", a.mixPeakL, a.masterPeakL);
+  CHECK(std::fabs(b.mixPeakL - a.mixPeakL) < 0.02 * a.mixPeakL && b.masterPeakL < 0.15 * b.mixPeakL, "mix bus ignores the master level: %.3f vs %.3f (master %.3f)", b.mixPeakL, a.mixPeakL, b.masterPeakL);
+  CHECK(a.cueBusPeakL > 0.1 && std::fabs(b.cueBusPeakL - a.cueBusPeakL) < 0.02 * a.cueBusPeakL, "cue bus ignores CUE/MIX and the phones level: %.3f vs %.3f", b.cueBusPeakL, a.cueBusPeakL);
+}
+
 TEST(key_shift_and_vinyl_brake) {
   // KEY SHIFT +12 doubles the pitch at unchanged tempo; vinyl BRAKE slows the platter to a stop over its time.
   std::unique_ptr<Engine> e(stereoEngine());

@@ -243,6 +243,9 @@ pub struct TelemetryView {
     pub master_peak: [f32; 2],
     pub cue_peak: [f32; 2],
     pub submix_peak: [f32; 2],
+    /// ABI 4: pre-master mix-bus peak (before master level/attenuator/balance/limiter/mono) and cue-bus peak (before CUE/MIX and phones level).
+    pub mix_peak: [f32; 2],
+    pub cue_bus_peak: [f32; 2],
     pub preview_playing: bool,
     pub preview_position_s: f64,
     pub preview_duration_s: f64,
@@ -431,6 +434,7 @@ impl Live {
         Some(TelemetryView {
             frame: t.engine_frame, sample_rate: t.sample_rate, output_channels: t.output_channels, output_mode: t.output_mode,
             master_peak: [t.master_peak_l, t.master_peak_r], cue_peak: [t.cue_peak_l, t.cue_peak_r], submix_peak: [t.submix_peak_l, t.submix_peak_r],
+            mix_peak: [t.mix_peak_l, t.mix_peak_r], cue_bus_peak: [t.cue_bus_peak_l, t.cue_bus_peak_r],
             preview_playing: t.preview_playing != 0, preview_position_s: t.preview_position / pr, preview_duration_s: t.preview_frames / pr,
             command_overflows: t.command_overflows, late_commands: t.late_commands, nonfinite_samples: t.nonfinite_samples,
             decks, device: self.device.as_ref().map(|d| d.info.clone()), device_is_null: self.null_device,

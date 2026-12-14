@@ -11,7 +11,7 @@
 extern "C" {
 #endif
 
-#define SM_ABI_VERSION 3
+#define SM_ABI_VERSION 4
 #define SM_MAX_DECKS 4
 
 typedef struct sm_engine sm_engine;
@@ -143,6 +143,9 @@ typedef struct sm_telemetry {
   float master_peak_l, master_peak_r, cue_peak_l, cue_peak_r;
   float submix_peak_l, submix_peak_r;
   sm_deck_telemetry decks[SM_MAX_DECKS];
+  /* ABI 4: pre-master mix-bus peak (after the master isolator/EQ/filter, before master level, attenuator, balance, limiter, mono)
+     and the cue-bus peak (before the CUE/MIX blend and the headphone level) */
+  float mix_peak_l, mix_peak_r, cue_bus_peak_l, cue_bus_peak_r;
 } sm_telemetry;
 
 typedef struct sm_engine_config {

@@ -81,6 +81,8 @@ export interface DeckView { asset_id: string | null; title: string | null; playi
 export interface Telemetry {
   controls?: Record<string, number>;
   frame?: number; sample_rate?: number; output_channels?: number; output_mode?: number; master_peak?: [number, number]; cue_peak?: [number, number]; submix_peak?: [number, number];
+  /** ABI 4: mix bus before the master level/attenuator/balance/limiter/mono, and the cue bus before CUE/MIX and the phones level. */
+  mix_peak?: [number, number]; cue_bus_peak?: [number, number];
   preview_playing?: boolean; preview_position_s?: number; preview_duration_s?: number; command_overflows?: number; late_commands?: number; nonfinite_samples?: number;
   decks?: DeckView[]; device?: DeviceInfo | null; device_is_null?: boolean; over_deadline?: number; callbacks?: number; rejections: string[]; analysis_pending: number;
 }

@@ -1259,7 +1259,7 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
   for (int i = 0; i < nd; ++i) renderDeck(decks_[i], n);
   const uint32_t oc = cfg_.outputChannels;
   float cmax[kMaxDecks][2] = {};
-  float mmax[2] = {0, 0}, qmax[2] = {0, 0}, smax[2] = {0, 0};
+  float mmax[2] = {0, 0}, qmax[2] = {0, 0}, smax[2] = {0, 0}, xmax[2] = {0, 0}, bmax[2] = {0, 0};
   // beat FX insert point per unit: 4 master, 2 CF.A bus, 3 CF.B bus, 1 assigned channels (post-fader), 0 none
   int fxBus[kFxUnits];
   for (int u = 0; u < kFxUnits; ++u) {
@@ -1523,6 +1523,8 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       recordTap_[(offset + f) * 2 + 1] = float(mR);
     }
     if (masterCue_) { cL += mL; cR += mR; }  // master channel CUE (pre master level)
+    xmax[0] = std::max(xmax[0], float(std::fabs(mL))); xmax[1] = std::max(xmax[1], float(std::fabs(mR)));  // pre-master mix bus
+    bmax[0] = std::max(bmax[0], float(std::fabs(cL))); bmax[1] = std::max(bmax[1], float(std::fabs(cR)));  // cue bus
     const double mg = masterGain_.tick() * masterAtt_.tick(), bal = masterBal_.tick();
     double oL = mL * mg * std::min(1.0, 1.0 - bal), oR = mR * mg * std::min(1.0, 1.0 + bal);
     if (limiterOn_) {  // peak limiter at -0.5 dBFS: instant attack, ~150 ms release
@@ -1586,6 +1588,10 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
   mSubL_.update(smax[0], meterDecay_, n);
   mSubR_.update(smax[1], meterDecay_, n);
   mCueR_.update(qmax[1], meterDecay_, n);
+  mMixL_.update(xmax[0], meterDecay_, n);
+  mMixR_.update(xmax[1], meterDecay_, n);
+  mCueBusL_.update(bmax[0], meterDecay_, n);
+  mCueBusR_.update(bmax[1], meterDecay_, n);
 }
 
 void Engine::process(float* out, uint32_t frames) {
@@ -1632,6 +1638,7 @@ void Engine::publishTelemetry() {
   t.masterPeakL = mMasterL_.peak; t.masterPeakR = mMasterR_.peak;
   t.cuePeakL = mCueL_.peak; t.cuePeakR = mCueR_.peak;
   t.submixPeakL = mSubL_.peak; t.submixPeakR = mSubR_.peak;
+  t.mixPeakL = mMixL_.peak; t.mixPeakR = mMixR_.peak; t.cueBusPeakL = mCueBusL_.peak; t.cueBusPeakR = mCueBusR_.peak;
   for (int i = 0; i < kMaxDecks; ++i) {
     const DeckRt& d = decks_[i];
     DeckTelemetry& o = t.decks[i];
