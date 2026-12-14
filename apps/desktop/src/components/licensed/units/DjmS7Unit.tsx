@@ -1111,7 +1111,7 @@ export function DjmS7Unit({ n, v, set, t, profile }: MixerProps) {
   } else {
     const title = mode === 0 ? fxName ?? (fxSel != null ? cfg.slots[fxSel] : "----") : mode === 1 ? "SOFTWARE FX"
       : lmSel.length ? lmSel.map((k) => lmName(LOOP_MIDI[mode - 2][k])).join("+") : MODES[mode].name;
-    oled = <>{line(title, 3.3, { fontWeight: 600 })}
+    oled = <>{line(title, title.length > 14 ? 2.4 : title.length > 10 ? 2.9 : 3.3, { fontWeight: 600 })}
       <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", padding: "0 0.6px" }}>
         <div style={{ display: "flex", flexDirection: "column", lineHeight: 1, fontSize: 1.6, color: "#d8d8d8" }}><span>{fxBpmSet > 0 ? "TAP" : "AUTO"}</span><span style={{ fontSize: 2.4 }}>{fxBpm.toFixed(fxBpm % 1 ? 1 : 0)}</span></div>
         <span style={{ fontSize: 3.8, fontWeight: 600 }}>{mode === 1 ? "" : mode === 0 ? fxBeatTxt(fxName, beatVal) : beatTxt(beatVal)}</span>

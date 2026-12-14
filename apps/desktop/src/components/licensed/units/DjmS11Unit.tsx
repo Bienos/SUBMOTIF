@@ -967,7 +967,7 @@ export function DjmS11Unit({ n, v, set, t, profile }: MixerProps) {
       style={{ borderTop: "0.3px solid #2b3036", paddingTop: 0.6, cursor: "pointer", color: "#e6e8ea" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 1 }}>
         <span style={{ fontSize: 2.3, border: "0.25px solid #cfd3d6", padding: "0 0.5px", borderRadius: 0.3 }}>{seOn ? "SE" : "C"}</span>
-        <span style={{ flex: 1, textAlign: "center", fontSize: 4.2, fontWeight: 700 }}>{fxName ?? "—"}</span>
+        <span style={{ flex: 1, textAlign: "center", fontSize: (fxName ?? "").length > 14 ? 3 : 4.2, fontWeight: 700, whiteSpace: "nowrap" }}>{fxName ?? "—"}</span>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 0.8, fontSize: 3.4, fontWeight: 700 }}>
         <span style={{ fontSize: 2.2, background: "#cfd3d6", color: "#000", padding: "0 0.5px", borderRadius: 0.3 }}>{fxBpmSet > 0 ? "TAP" : "AUTO"}</span>

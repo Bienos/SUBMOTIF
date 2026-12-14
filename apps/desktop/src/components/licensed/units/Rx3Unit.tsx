@@ -827,7 +827,7 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
         title: "BEAT SYNC: press = sync on/off; press and hold = INSTANT DOUBLES (copy the other deck's track and position)" })}
       {sq(1046, 1150, 1091, 1190, "MASTER", { aria: `Deck ${k + 1} master`, size: 1.9, fill: "#2a2a2a", color: ORANGE, litText: "#2a1400", lit: d?.is_master, disabled: !has, onClick: () => tr(k, { action: "master" }) })}
       {rnd(1035, 1300, 18, "", { aria: `Tempo range ±${ui.range === 100 ? "WIDE" : ui.range}`, onClick: () => upd({ range: RANGES[(RANGES.indexOf(ui.range) + 1) % RANGES.length] }),
-        title: "TEMPO ±6/±10/±16/WIDE: tempo slider range (WIDE = ±100 %; the engine's slowest rate is 25 %)" })}
+        title: "TEMPO ±6/±10/±16/WIDE: tempo slider range (WIDE = ±100 %: −100 % stops the deck (pause); −75…−99.5 % plays at the engine's slowest rate, 25 %)" })}
       {rnd(1035, 1398, 18, "●", { aria: `Deck ${k + 1} master tempo`, size: 2.4, textColor: "#5a1a1a", litText: "#fff", color: RED, lit: d?.keylock, disabled: !has, onClick: () => tr(k, { action: "keylock", on: !d?.keylock }) })}
       <SFader x={P(1031)} y={Y(1500)} w={L(8)} h={L(440)} aria={`Deck ${k + 1} tempo`} value={pitch} min={-ui.range} max={ui.range} def={0} invert centerDetent
         onChange={has && !d?.sync ? setPitch : undefined} format={(x) => `${x >= 0 ? "+" : ""}${x.toFixed(2)} %`} capw={L(80)} caph={L(84)} tickSide="none"
