@@ -65,11 +65,11 @@ const DEFS = `<defs>
 <linearGradient id="rx3-sheen" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff" stop-opacity="0"/><stop offset=".42" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".07"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></linearGradient>
 <radialGradient id="rx3-ring" cx="50%" cy="50%" r="50%"><stop offset=".86" stop-color="#151516"/><stop offset=".93" stop-color="#232324"/><stop offset="1" stop-color="#111"/></radialGradient>
 <radialGradient id="rx3-art" cx="40%" cy="35%" r="75%"><stop stop-color="#ff5fa8"/><stop offset=".5" stop-color="#c42a62"/><stop offset="1" stop-color="#4a0a22"/></radialGradient>
-<linearGradient id="rx3-fcap" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#5a5a5a"/><stop offset=".15" stop-color="#2c2c2c"/><stop offset=".5" stop-color="#1c1c1c"/><stop offset=".85" stop-color="#2c2c2c"/><stop offset="1" stop-color="#0e0e0e"/></linearGradient>
+<linearGradient id="rx3-fcap" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#e8e8e8"/><stop offset=".3" stop-color="#9a9a9a"/><stop offset=".5" stop-color="#5a5a5a"/><stop offset=".7" stop-color="#9a9a9a"/><stop offset="1" stop-color="#3a3a3a"/></linearGradient>
 <linearGradient id="rx3-tcap" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#6a6a6a"/><stop offset=".2" stop-color="#454545"/><stop offset=".5" stop-color="#2e2e2e"/><stop offset=".8" stop-color="#454545"/><stop offset="1" stop-color="#202020"/></linearGradient>
 <linearGradient id="rx3-xcap" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#151515"/><stop offset=".35" stop-color="#3a3a3a"/><stop offset=".48" stop-color="#cfcfcf"/><stop offset=".6" stop-color="#3a3a3a"/><stop offset="1" stop-color="#151515"/></linearGradient>
 <linearGradient id="rx3-lever" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#2a2a2a"/><stop offset=".35" stop-color="#6a6a6a"/><stop offset=".7" stop-color="#4a4a4a"/><stop offset="1" stop-color="#1e1e1e"/></linearGradient>
-<linearGradient id="rx3-pad" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2a2a2b"/><stop offset="1" stop-color="#171718"/></linearGradient>
+<linearGradient id="rx3-pad" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#1c1c1d"/><stop offset="1" stop-color="#0f0f10"/></linearGradient>
 <linearGradient id="rx3-key" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#38383a"/><stop offset="1" stop-color="#232325"/></linearGradient>
 </defs>`;
 
@@ -148,6 +148,7 @@ function mixerArt(): string {
   s.push(tx(1450, 1540, "1", 6.6, { w: 700 }), tx(1752, 1540, "2", 6.6, { w: 700 }), tx(1602, 1540, "MASTER", 2.6));
   s.push(ln(1400, 1960, 1408, 1960), tx(1420, 1960, "‹A", 3.0), tx(1782, 1960, "B›", 3.0));
   // master level, meters
+  s.push(`<path d="M${f(X(1548))} ${f(Y(805))}H${f(X(1656))}L${f(X(1648))} ${f(Y(950))}H${f(X(1556))}Z" fill="#2c2c2d" stroke="#3a3a3a" stroke-width=".3"/>`, tx(1602, 818, "MASTER", 1.9));
   s.push(tx(1602, 833, "LEVEL", 2.4), dots(1602, 887, 46), tx(1567, 932, "−∞", 2.2), tx(1640, 932, "+5dB", 2.0), tx(1650, 862, "0dB", 1.8));
   s.push(box(1525, 960, 1680, 1372, "#060606", "#2a2a2a", 0.8, 0.35));
   s.push(tx(1545, 975, "CH1", 1.9), tx(1602, 975, "MASTER", 1.9), tx(1658, 975, "CH2", 1.9));
@@ -693,10 +694,10 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
   return (
     <g role="group" aria-label={`Deck ${k + 1}`}>
       {/* loop row */}
-      {rnd(240, 800, 38, "", { aria: "Loop in / 4 beat (in adjust)", fill: "#3a2408", ring: ORANGE, ringWidth: 1.6, color: ORANGE, disabled: !has,
+      {rnd(240, 800, 38, "", { aria: "Loop in / 4 beat (in adjust)", fill: "#8a5410", ring: ORANGE, ringWidth: 1.6, color: ORANGE, disabled: !has,
         lit: (loopIn != null && !d?.loop_active) || adjust?.which === "in", blink: adjust?.which === "in", ...inBtn,
         title: "LOOP IN / 4 BEAT: press = loop-in (and cue point while playing); hold = 4-beat loop; during a loop = IN ADJUST; SHIFT + press during a loop = retrigger" })}
-      {rnd(355, 800, 38, "", { aria: "Loop out (out adjust)", fill: "#3a2408", ring: ORANGE, ringWidth: 1.6, color: ORANGE, disabled: !has, lit: !!d?.loop_active || adjust?.which === "out",
+      {rnd(355, 800, 38, "", { aria: "Loop out (out adjust)", fill: "#8a5410", ring: ORANGE, ringWidth: 1.6, color: ORANGE, disabled: !has, lit: !!d?.loop_active || adjust?.which === "out",
         blink: adjust?.which === "out", onClick: outBtn, title: "LOOP OUT: sets the loop-out point; during a loop = OUT ADJUST" })}
       {rnd(487, 800, 24, "●", { aria: "Reloop / exit", size: 3, textColor: "#ffb24a", disabled: !has || !loopLen, lit: d?.loop_active, color: ORANGE,
         onClick: () => tr(k, d?.loop_active ? { action: "loop_exit" } : { action: "reloop" }) })}
@@ -717,11 +718,11 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
       {sq(998, 1028, 1072, 1074, "VINYL", { aria: "Jog mode vinyl", size: 2.5, fill: "#0e1a3a", textColor: "#6a9aff", color: BLUE, litText: "#fff", lit: ui.vinyl,
         onClick: () => upd({ vinyl: !ui.vinyl }), title: `JOG MODE: ${ui.vinyl ? "Vinyl" : "Normal"} mode` })}
       {/* track search / search / shift */}
-      {rnd(120, 1205, 22, "|◀◀", { aria: "Track search back", size: 2.4, disabled: !has, onClick: trackBack, title: "TRACK SEARCH: start of the track; twice = previous track" })}
-      {rnd(190, 1205, 22, "▶▶|", { aria: "Track search forward", size: 2.4, onClick: () => trackStep(1), title: "TRACK SEARCH: next track (Library order)" })}
-      {rnd(120, 1333, 22, "◀◀", { aria: "Search back", size: 2.4, disabled: !has, onDown: () => searchDown(-1), onUp: searchUp })}
-      {rnd(190, 1333, 22, "▶▶", { aria: "Search forward", size: 2.4, disabled: !has, onDown: () => searchDown(1), onUp: searchUp })}
-      {sq(120, 1478, 190, 1508, "SHIFT", { aria: `Deck ${k + 1} shift`, size: 2.3, lit: shift, color: "#e8e8e8", onDown: () => setShift(true), onUp: () => setShift(false) })}
+      {rnd(120, 1205, 22, "|◀◀", { aria: "Track search back", size: 2.4, fill: "url(#rx3-chrome)", textColor: "#111", disabled: !has, onClick: trackBack, title: "TRACK SEARCH: start of the track; twice = previous track" })}
+      {rnd(190, 1205, 22, "▶▶|", { aria: "Track search forward", size: 2.4, fill: "url(#rx3-chrome)", textColor: "#111", onClick: () => trackStep(1), title: "TRACK SEARCH: next track (Library order)" })}
+      {rnd(120, 1333, 22, "◀◀", { aria: "Search back", size: 2.4, fill: "url(#rx3-chrome)", textColor: "#111", disabled: !has, onDown: () => searchDown(-1), onUp: searchUp })}
+      {rnd(190, 1333, 22, "▶▶", { aria: "Search forward", size: 2.4, fill: "url(#rx3-chrome)", textColor: "#111", disabled: !has, onDown: () => searchDown(1), onUp: searchUp })}
+      {sq(120, 1478, 190, 1508, "SHIFT", { aria: `Deck ${k + 1} shift`, size: 2.3, fill: "#9a9a9a", textColor: "#111", lit: shift, color: "#e8e8e8", onDown: () => setShift(true), onUp: () => setShift(false) })}
       {/* CUE / PLAY */}
       <SPush cx={P(183)} cy={Y(1708)} r={L(68)} label="CUE" size={4} fill="url(#rx3-chrome)" ring={ORANGE} ringWidth={2} color="url(#rx3-chrome)" textColor="#1a1a1a" litText="#000"
         aria={`Deck ${k + 1} cue`} disabled={!has} lit={has && !d?.playing && Math.abs((d?.position_s ?? 0) - (d?.cue_s ?? -1)) < 0.02} blink={has && !d?.playing && Math.abs((d?.position_s ?? 0) - (d?.cue_s ?? -1)) >= 0.02}
@@ -1621,7 +1622,7 @@ export function Rx3Unit({ n, v, set, t, profile, decks, tr, colors }: Controller
               <SPush x={X(cx - 44)} y={Y(1458)} w={L(88)} h={L(40)} rx={0.8} label="CUE" size={2.5} fill="#2a1a08" ring={ORANGE} ringWidth={0.8} textColor={ORANGE} color={ORANGE} litText="#2a1400"
                 lit={v("cue", c, 0) > 0.5} aria={`Channel ${c + 1} cue`} {...(ok ? { onClick: () => set("cue", c, v("cue", c, 0) > 0.5 ? 0 : 1) } : off)} />
               <SFader x={X(cx) - L(4)} y={Y(1597)} w={L(8)} h={L(193)} aria={`Fader ${c + 1}`} value={faderVal(c)} min={0} max={1} def={1} capw={L(92)} caph={L(38)}
-                tickSide="none" capFill="url(#rx3-fcap)" capLine="#ececec" slotFill="#000" format={(x) => `${Math.round(x * 100)}%${ducked[c] != null ? " (Release FX active)" : ""}`}
+                tickSide="none" capFill="url(#rx3-fcap)" capLine="#1a1a1a" slotFill="#000" format={(x) => `${Math.round(x * 100)}%${ducked[c] != null ? " (Release FX active)" : ""}`}
                 onChange={ok ? (x) => moveFader(c, x) : undefined} />
             </g>
           );
@@ -1668,7 +1669,7 @@ export function Rx3Unit({ n, v, set, t, profile, decks, tr, colors }: Controller
           format={() => (tapHeld ? `${bpm.toFixed(1)} BPM` : unit === "beat" ? `${fmtMs(msNow)} ms` : `${valTxt(bTime)}`)} onChange={onTime} />
         <Kn x={1945} y={1710} r={30} aria="Beat FX level/depth" value={v("beat_fx_depth", 0, 0.5)} min={0} max={1} def={0.5}
           format={(x) => (x < 0.01 ? "original sound" : `${Math.round(x * 100)}%`)} onChange={(x) => set("beat_fx_depth", 0, x)} />
-        <SPush cx={X(1945)} cy={Y(1860)} r={L(46)} label="" fill="#10203a" ring="#5a8ae8" ringWidth={1} color="#6aa8ff" lit={bOn} blink={bOn} aria="Beat FX on/off" onClick={onOff}
+        <SPush cx={X(1945)} cy={Y(1860)} r={L(46)} label="" fill="#2a4a9a" ring="#5a8ae8" ringWidth={1} color="#6aa8ff" lit={bOn} blink={bOn} aria="Beat FX on/off" onClick={onOff}
           title={`Beat FX ${bOn ? "on (blinking)" : "off"} — ${fxName} → ${CHS[chsIdx][0]}`} />
       </Unit>
     </div>

@@ -55,7 +55,7 @@ const dots = (x: number, y: number, r: number, o: { top?: "dot" | "line" | "none
     const c = Math.cos(rad(a)), q = Math.sin(rad(a));
     if (Math.abs(a) < 1 && o.top === "none") continue;
     if (Math.abs(a) < 1 && o.top === "line") s += `<path d="M${f(x)} ${f(y - r - 0.7)}v1.5" stroke="${INK}" stroke-width=".4"/>`;
-    else s += `<circle cx="${f(x + c * r)}" cy="${f(y + q * r)}" r=".38" fill="${INK}"/>`;
+    else s += `<circle cx="${f(x + c * r)}" cy="${f(y + q * r)}" r=".48" fill="${INK}"/>`;
   }
   return s;
 };
@@ -94,7 +94,7 @@ const DEFS = `<defs>
 <radialGradient id="d450-blue" cx="42%" cy="38%" r="65%"><stop stop-color="#9ccaf8"/><stop offset=".5" stop-color="#4b92e7"/><stop offset="1" stop-color="#1e57b8"/></radialGradient>
 <linearGradient id="d450-bezel" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#5a5a5d"/><stop offset=".5" stop-color="#18181a"/><stop offset="1" stop-color="#48484b"/></linearGradient>
 <linearGradient id="d450-meter" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#1e1e22"/><stop offset="1" stop-color="#121215"/></linearGradient>
-<pattern id="d450-band" width=".9" height=".9" patternUnits="userSpaceOnUse"><rect width=".9" height=".9" fill="#2a2b2e"/><circle cx=".45" cy=".45" r=".17" fill="#6a6c70"/></pattern>
+<pattern id="d450-band" width=".9" height=".9" patternUnits="userSpaceOnUse"><rect width=".9" height=".9" fill="#1c1d20"/><circle cx=".45" cy=".45" r=".17" fill="#46484c"/></pattern>
 <pattern id="d450-mesh" width=".9" height=".9" patternUnits="userSpaceOnUse"><rect width=".9" height=".9" fill="#0c0c0e"/><circle cx=".45" cy=".45" r=".16" fill="#26272a"/></pattern>
 </defs>`;
 
@@ -116,7 +116,7 @@ function buildBg(): string {
   s.push(`<circle cx="207" cy="2.5" r="1.2" fill="none" stroke="${INK}" stroke-width=".3"/><path d="M207 1v1.4" stroke="${INK}" stroke-width=".3"/>`, ln(209.5, 2.5, 215, 2.5), ln(215, 2.5, 215, 1));
 
   // ---- AUX
-  s.push(band(4, 6.5, 55, 11, "AUX", 2.7));
+  s.push(band(11, 6.5, 55, 11, "AUX", 2.7));
   s.push(laptop(18, 18.6, 0.85), tx(24.8, 18.8, "LINE", 2.0), tx(33, 15.6, "RETURN", 1.9), tx(33, 18.2, "AUX", 1.9));
   for (const x of [22.5, 25, 27.5, 30]) s.push(dot(x, 20.8, 0.25));
   s.push(tx(XL, 36, "LEVEL", 2.6), shade(XL, 48, 7.2), dots(XL, 48, 10.2), tx(19.5, 60, "−∞", 2.4), tx(37, 60, "0", 2.4));
@@ -185,7 +185,7 @@ function buildBg(): string {
   s.push(tx(75.5, 287.3, "‹A", 3.2), tx(155.5, 287.3, "B›", 3.2));
 
   // ---- SEND / RETURN
-  s.push(band(175, 6.5, 225, 11, "SEND / RETURN", 2.6));
+  s.push(band(175, 6.5, 217.5, 11, "SEND / RETURN", 2.6));
   s.push(tx(186, 15.2, "RETURN TYPE", 1.9), tx(182.6, 17.9, "AUX", 1.9), tx(189.6, 17.9, "INSERT", 1.9), dot(185, 20, 0.25), dot(187.2, 20, 0.25));
   s.push(tx(211, 13.4, "⎓ 5V ⎓ 1A", 1.6, { c: "#9a9a9c" }));
   s.push(box(202.6, 15.6, 220.2, 31.6, "#050506", "#3a3a3d", 1.2, 0.4), box(204.2, 17.2, 218.6, 27.2, "#202023", "#000", 0.6, 0.3), `<path d="${arcPath(211.4, 27.2, 4.2, -90, 90)}" fill="#141416"/>`);
@@ -234,7 +234,7 @@ const BG = buildBg();
 type Fin = "dark" | "grey" | "eq" | "color" | "enc";
 const FIN: Record<Fin, { skirt: string; face: string; ring: string; teeth: string }> = {
   dark: { skirt: "#111113", face: "url(#d450-kd)", ring: "#2a2a2d", teeth: "#000" },
-  grey: { skirt: "#55585c", face: "url(#d450-kg)", ring: "#2a2a2c", teeth: "#3a3c40" },
+  grey: { skirt: "url(#d450-kg)", face: "url(#d450-kg)", ring: "#1a1a1c", teeth: "#5a5d62" },
   eq: { skirt: "#0a0a0b", face: "url(#d450-kd)", ring: "#0a0a0b", teeth: "#000" },
   color: { skirt: "#2a2a2d", face: "url(#d450-spun)", ring: "#5a5a5d", teeth: "#0a0a0b" },
   enc: { skirt: "#0e0e10", face: "url(#d450-kd)", ring: "#2a2a2d", teeth: "#000" },

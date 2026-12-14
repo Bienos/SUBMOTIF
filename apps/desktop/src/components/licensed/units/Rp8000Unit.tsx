@@ -22,7 +22,7 @@ const BASE = { 33: 1, 45: 1.35, 78: 2.34 } as const;
 const RPM_OF = (b: number) => (b === BASE[78] ? "78" : b === BASE[45] ? "45" : "33");
 const BLUE = "#29a8e0", LEG = "#c9cccf", RED = "#ff3b30", GREEN = "#30d158", YELLOW = "#ffd23a", ORANGE = "#ff9a2a";
 // Strobe rows, outer to inner: pitch offset (%) printed beside the motor knob (+7.2 / +3.3 / 0 / −3.3).
-const ROWS = [{ r: 163.4, off: 7.2, dot: 0.95 }, { r: 160.3, off: 3.3, dot: 1.2 }, { r: 157.2, off: 0, dot: 1.05 }, { r: 154.4, off: -3.3, dot: 0.8 }]
+const ROWS = [{ r: 163.3, off: 7.2, dot: 1.05 }, { r: 160.2, off: 3.3, dot: 1.35 }, { r: 157, off: 0, dot: 1.2 }, { r: 154.1, off: -3.3, dot: 0.95 }]
   .map((x) => ({ ...x, n: Math.round(180 / (1 + x.off / 100)) }));
 // Pads (top to bottom) and performance-mode keys.
 const PAD_X = 13.3, PAD_W = 15.2, PAD_H = 20, padY = (i: number) => 76.4 + i * 24.2;
@@ -169,9 +169,6 @@ function Chassis() {
       <path d="M58.8 57.6A11.6 11.6 0 0 1 62.6 63.4M62.6 72.4A11.6 11.6 0 0 1 58.8 78.2" stroke="#d9dcdf" strokeWidth={0.45} fill="none" />
       <path d="M58.2 56.2l1.8 0.2l-0.6 1.6zM58.2 79.6l1.8-0.2l-0.6-1.6z" fill="#d9dcdf" />
       {/* motor knob legends and strobe legend */}
-      <Label x={36.4} y={276} size={2.6} fill={LEG} weight={600}>OFF</Label>
-      <text x={0} y={0} fontSize={2.6} fill={LEG} fontWeight={600} transform="translate(37 294.5) rotate(38)" textAnchor="middle" style={{ pointerEvents: "none" }}>MOTOR</text>
-      <text x={0} y={0} fontSize={2.6} fill={LEG} fontWeight={600} transform="translate(53.2 290) rotate(-62)" textAnchor="middle" style={{ pointerEvents: "none" }}>ON</text>
       {["+7.2", "+3.3", "0", "−3.3"].map((t, i) => (
         <g key={t}><circle cx={63} cy={290.6 + i * 3.4} r={[0.55, 0.7, 0.62, 0.5][i]} fill="#d9dcdf" /><Label x={64.4} y={291.5 + i * 3.4} size={2.3} fill={LEG} anchor="start">{t}</Label></g>
       ))}
@@ -882,9 +879,13 @@ export function Rp8000Unit({ n, d, tr, color, decks }: PlayerProps) {
         <g style={{ pointerEvents: "none" }}>
           {lampOn && <path d="M52.6 274.6A12.8 12.8 0 0 1 54.6 292" stroke="#8fd0ff" strokeWidth={2.2} fill="none" filter="url(#glow)" />}
           <circle cx={44.4} cy={284.2} r={12.4} fill="#08090a" stroke="#2a2c30" strokeWidth={0.6} />
-          {Array.from({ length: 48 }, (_, i) => { const [x0, y0] = at(44.4, 284.2, 10.4, i * 7.5), [x1, y1] = at(44.4, 284.2, 12, i * 7.5); return <path key={i} d={`M${x0} ${y0}L${x1} ${y1}`} stroke="#2e3034" strokeWidth={0.5} />; })}
-          <circle cx={44.4} cy={284.2} r={9.6} fill="url(#rp8-enc)" stroke="#050506" strokeWidth={0.4} />
-          <g transform={`rotate(${motor ? 40 : -40} 44.4 284.2)`}><path d="M44.4 275.6v4" stroke="#e6e8ea" strokeWidth={0.8} strokeLinecap="round" /></g>
+          
+          <g transform={`rotate(${motor ? 0 : -35} 44.4 284.2)`}>
+            <circle cx={44.4} cy={284.2} r={7.4} fill="url(#rp8-enc)" stroke="#050506" strokeWidth={0.4} />
+            <text x={0} y={0} fontSize={2.6} fill="#e6e8ea" fontWeight={700} transform="translate(39.2 277.6) rotate(-40)" textAnchor="middle">OFF</text>
+            <text x={0} y={0} fontSize={2.6} fill="#e6e8ea" fontWeight={700} transform="translate(38.4 291.6) rotate(42)" textAnchor="middle">MOTOR</text>
+            <text x={0} y={0} fontSize={2.6} fill="#e6e8ea" fontWeight={700} transform="translate(51.6 289.4) rotate(-62)" textAnchor="middle">ON</text>
+          </g>
         </g>
         <SPush cx={44.4} cy={284.2} r={12.4} label="" aria="Motor on/off" fill="transparent" ring="transparent" ringWidth={0} color="transparent" lit={motor}
           onClick={motorToggle} title={`MOTOR ${motor ? "ON" : "OFF"}: motor power with platter and stylus illumination. OFF stops the platter (brake) and disables START/STOP.`} />
@@ -942,7 +943,7 @@ export function Rp8000Unit({ n, d, tr, color, decks }: PlayerProps) {
         <rect x={420.2} y={269.8} width={4} height={2} rx={0.5} fill={L(!pp && Math.abs(eff) < 0.05) ? GREEN : "#123018"} filter={L(!pp && Math.abs(eff) < 0.05) ? "url(#glow)" : undefined} style={{ pointerEvents: "none" }} />
         <SFader x={433.7} y={220.8} w={2.8} h={100} aria={`Deck ${n + 1} pitch`} value={pos * range} min={-range} max={range} def={0} invert centerDetent tickSide="none"
           onChange={onFader} format={(x) => `${x >= 0 ? "+" : ""}${x.toFixed(2)} percent${reset ? " (reset active)" : ""}${pp ? " (Platter Play active)" : ""}${want(fadRate(base, x)) !== fadRate(base, x) ? " (clamped at the engine's 3× limit)" : ""}`}
-          capw={18.8} caph={20} capFill="url(#rp8-fcap)" capLine={BLUE} slotFill="#020202" />
+          capw={16.4} caph={20} capFill="url(#rp8-fcap)" capLine={BLUE} slotFill="#020202" />
         <SPush x={392.4} y={265.8} w={19.6} h={8.8} rx={0.6} label="" fill="url(#rp8-key)" ring="#0a0b0d" ringWidth={0.4} color="#3a3c3f" lit={false}
           aria={`Pitch reset${reset ? " (on)" : ""}${pp ? " — Platter Play on" : ""}`} onClick={resetPress}
           title={pp ? "Platter Play is on: press RESET to leave it" : "PITCH RESET: LED lit = original pitch (fader off, or at 0). SHIFT + RESET or double-tap: PLATTER PLAY."} />

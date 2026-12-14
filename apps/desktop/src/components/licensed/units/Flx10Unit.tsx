@@ -16,7 +16,7 @@ const DX = 469.0;                 // right deck = left deck + DX (measured on th
 const JX = 123.2, JY = 176.8;     // left jog centre
 const CX = [304, 340, 376, 412];  // mixer strips, printed 3 1 2 4
 const STRIP_CH = [2, 0, 1, 3];    // engine channel / deck of each strip
-const LEG = "#d8d8d8", SUBF = "#5a5a5a", SUBT = "#141414";
+const LEG = "#e6e6e6", SUBF = "#4e4e4e", SUBT = "#c4c4c4";
 const ORANGE = "#ffb02e", RED = "#ef4a3c", LIME = "#b9e43a", BLUE = "#2f7cf6", WHITE = "#eeeeee";
 const PART_WHY = "track separation (stems: Active Part, Part ISO, FX Part Select) needs a source-separation model that is not in SUBMOTIF builds";
 const SAMPLER_WHY = "the laptop DJ software's sampler (SUBMOTIF has no sampler)";
@@ -27,7 +27,15 @@ const INPUT_WHY = "input selector (each channel plays its deck; PHONO/LINE input
 // Static artwork (mm). Text helpers build SVG markup for the panel string.
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 const T = (x: number, y: number, s: string, size = 2.6, fill = LEG, w = 600, anchor = "middle") =>
-  `<text x="${x}" y="${y}" font-size="${size}" fill="${fill}" font-weight="${w}" text-anchor="${anchor}">${esc(s)}</text>`;
+  `<text x="${x}" y="${y}" font-size="${(size >= 2.2 ? size * 1.12 : size).toFixed(2)}" fill="${fill}" font-weight="${size >= 2.2 && w === 600 ? 700 : w}" text-anchor="${anchor}">${esc(s)}</text>`;
+/** Centre-detent pot: position p ∈ [−1, 1] with 0 dB at 12 o'clock (TRIM −∞…+9, EQ −26…+6 as printed). */
+const c2db = (p: number, lo: number, hi: number) => (p < 0 ? p * -lo : p * hi);
+const db2c = (db: number, lo: number, hi: number) => Math.max(-1, Math.min(1, db < 0 ? db / -lo : db / hi));
+/** MASTER LEVEL: −∞ … 0 dB (printed dot, ~2 o'clock) … +5 dB; BOOTH LEVEL −∞ … 0 dB (audio taper). */
+const m2db = (p: number) => (p >= 0.72 ? (5 * (p - 0.72)) / 0.28 : p <= 0.002 ? -60 : Math.max(-60, 40 * Math.log10(p / 0.72)));
+const db2m = (db: number) => (db >= 0 ? 0.72 + (db / 5) * 0.28 : db <= -59.9 ? 0 : 0.72 * Math.pow(10, db / 40));
+const b2db = (p: number) => (p <= 0.002 ? -60 : Math.max(-60, Math.min(0, 40 * Math.log10(p))));
+const db2b = (db: number) => (db <= -59.9 ? 0 : Math.min(1, Math.pow(10, db / 40)));
 const SUB = (x: number, y: number, w: number, s: string, size = 1.9) =>
   `<rect x="${x - w / 2}" y="${y - 2.15}" width="${w}" height="2.9" rx=".3" fill="${SUBF}"/>${T(x, y, s, size, SUBT, 700)}`;
 const LINE = (x1: number, y1: number, x2: number, y2: number, c = "#9a9a9a", w = 0.45) => `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="${c}" stroke-width="${w}"/>`;
@@ -65,9 +73,9 @@ function deckArt(ox: number, right: boolean): string {
   const x = (v: number) => v + ox;
   const s: string[] = [];
   // jog bezel with the GRID ADJUST / SLIDE legend
-  s.push(`<circle cx="${x(JX)}" cy="${JY}" r="114" fill="#262627" stroke="#3a3a3b" stroke-width=".5"/>`);
-  s.push(`<path id="flx-arc${right ? 1 : 0}" d="${ARC(x(JX), JY, 110.6, -58, -22)}" fill="none"/>`);
-  s.push(`<text font-size="2.4" fill="#bdbdbd" font-weight="700"><textPath href="#flx-arc${right ? 1 : 0}">• GRID ADJUST / •• SLIDE</textPath></text>`);
+  s.push(`<circle cx="${x(JX)}" cy="${JY}" r="118" fill="#2c2c2d" stroke="#3e3e3f" stroke-width=".5"/>`);
+  s.push(`<path id="flx-arc${right ? 1 : 0}" d="${ARC(x(JX), JY, 112.6, -46, -14)}" fill="none"/>`);
+  s.push(`<text font-size="2.8" fill="#c8c8c8" font-weight="700"><textPath href="#flx-arc${right ? 1 : 0}">• GRID ADJUST / •• SLIDE</textPath></text>`);
   // ACTIVE PART row
   s.push(LINE(x(27.4), 22.7, x(33.4), 22.7, "#bdbdbd", 0.5), LINE(x(52.7), 22.7, x(58.7), 22.7, "#bdbdbd", 0.5), LINE(x(77.9), 22.7, x(88.5), 22.7, "#bdbdbd", 0.5));
   s.push(T(x(90.1), 23.7, "ACTIVE PART", 2.6, LEG, 600, "start"));
@@ -133,9 +141,8 @@ function mixerArt(): string {
   const s: string[] = [];
   // panels: upper grey (mic + channel EQ + master), lower gloss black
   s.push(`<rect x="245.3" y="0" width="225.6" height="${H}" rx="2" fill="url(#flx-mixlow)"/>`);
-  s.push(`<path d="M245.3 2Q245.3 0 247.3 0H468.9Q470.9 0 470.9 2V64L432 152H245.3Z" fill="url(#flx-mixtop)"/>`);
-  s.push(`<path d="M432 152L470.9 64V2" fill="none" stroke="#000" stroke-opacity=".25" stroke-width=".6"/>`);
-  s.push(`<path d="M245.3 152H432L330 392H245.3Z" fill="#fff" fill-opacity=".018"/>`);
+  s.push(`<path d="M245.3 2Q245.3 0 247.3 0H468.9Q470.9 0 470.9 2V42L358 156H245.3Z" fill="url(#flx-mixtop)"/>`);
+  s.push(`<path d="M358 156L470.9 42" fill="none" stroke="#000" stroke-opacity=".3" stroke-width=".6"/>`);
   s.push(`<rect x="245.3" y="0" width="225.6" height="${H}" fill="url(#flx-gloss)"/>`);
   s.push(LINE(245.1, 0, 245.1, H, "#000", 0.8), LINE(471.1, 0, 471.1, H, "#000", 0.8));
   // MIC column
@@ -552,7 +559,7 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
     const S = shift[side];
     const dead = (why: string) => ({ disabled: true, title: NA(why) });
     const key = (x: number, y: number, w: number, h: number, label: ReactNode, col: string, extra: Record<string, any> = {}) =>
-      <SPush x={X(x)} y={y} w={w} h={h} rx={1} label={label} size={2.5} fill="#121212" ring={col} ringWidth={0.6} textColor={col} color={col} litText="#0a0a0a" {...extra} />;
+      <SPush x={X(x)} y={y} w={w} h={h} rx={1} label={label} size={2.9} fill="#121212" ring={col} ringWidth={0.6} textColor={col} color={col} litText="#0a0a0a" {...extra} />;
     const round = (cx: number, cy: number, r: number, label: ReactNode, extra: Record<string, any> = {}) =>
       <SPush cx={X(cx)} cy={cy} r={r} label={label} size={r * 0.7} fill="url(#flx-silver)" ring="#1a1a1a" ringWidth={0.9} textColor="#1a1a1a" color="#ffffff" {...extra} />;
 
@@ -861,24 +868,24 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
       <g key={`deck${side}`}>
         {/* ACTIVE PART (stems) */}
         {[["DRUMS", "#1a86d9", 8.1], ["VOCAL", "#14ba9b", 33.4], ["INST", "#e0463d", 58.7]].map(([l, c, x]) =>
-          <SPush key={l as string} x={X(x as number)} y={19.2} w={19.3} h={7.1} rx={1} label={l as string} size={2.6} fill={`${c}`} ring="#0a0a0a" ringWidth={0.5} textColor="#f2f2f2"
+          <SPush key={l as string} x={X(x as number)} y={19.2} w={19.3} h={7.1} rx={1} label={l as string} size={3.1} fill={`${c}`} ring="#0a0a0a" ringWidth={0.5} textColor="#08121c"
             aria={`Deck ${deckNo} active part ${(l as string).toLowerCase()}`} {...dead(PART_WHY)} />)}
         {/* loop keys */}
         <g>
-          <SPush cx={X(16.7)} cy={50.1} r={7} label="" fill={loopOn ? "url(#flx-orange)" : "url(#flx-orangedim)"} ring="#151515" ringWidth={0.8} color={ORANGE}
-            aria={`Deck ${deckNo} loop in / ½X (SHIFT: in adjust)`} disabled={!has} onClick={(e) => loopInPress(e)} blink={adjust[dk] === "in"} />
-          <SPush cx={X(42.5)} cy={50.1} r={7} label="" fill={loopOn ? "url(#flx-orange)" : "url(#flx-orangedim)"} ring="#151515" ringWidth={0.8} color={ORANGE}
-            aria={`Deck ${deckNo} loop out / 2X (SHIFT: reloop / out adjust)`} disabled={!has} onClick={(e) => loopOutPress(e)} blink={adjust[dk] === "out"} />
+          <SPush cx={X(16.7)} cy={50.1} r={7} label="" fill={has ? "url(#flx-orange)" : "url(#flx-orangedim)"} ring="#151515" ringWidth={0.8} color={ORANGE}
+            aria={`Deck ${deckNo} loop in / ½X (SHIFT: in adjust)`} disabled={!has} onClick={(e) => loopInPress(e)} blink={adjust[dk] === "in" || loopOn} />
+          <SPush cx={X(42.5)} cy={50.1} r={7} label="" fill={has ? "url(#flx-orange)" : "url(#flx-orangedim)"} ring="#151515" ringWidth={0.8} color={ORANGE}
+            aria={`Deck ${deckNo} loop out / 2X (SHIFT: reloop / out adjust)`} disabled={!has} onClick={(e) => loopOutPress(e)} blink={adjust[dk] === "out" || loopOn} />
           <SPush cx={X(68.3)} cy={50.1} r={7} label="4" size={4.6} fill="#121212" ring={loopOn ? ORANGE : "#8a5a14"} ringWidth={1.2} textColor={loopOn ? ORANGE : "#c88a2a"} color={ORANGE}
             aria={`Deck ${deckNo} 4 beat loop / exit`} disabled={!has} onClick={(e) => beat4(e)} />
         </g>
         {key(8.1, 73.8, 25.3, 5.6, "SLIP REVERSE", RED, { aria: `Deck ${deckNo} slip reverse (SHIFT: reverse)`, lit: slipRev[dk] || !!d?.reverse, disabled: !has, onDown: srDown, onUp: () => { if (!S) srUp(); } })}
-        <SPush cx={X(17.3)} cy={108.2} r={6.4} label={side ? "2/4" : "3/1"} size={3.2} fill="#151515" ring={blue34 ? BLUE : WHITE} ringWidth={1} textColor={blue34 ? "#7fb0ff" : "#f2f2f2"} color={blue34 ? BLUE : WHITE}
+        <SPush cx={X(17.3)} cy={108.2} r={6.4} label={side ? "2/4" : "3/1"} size={3.2} fill="#151515" ring={blue34 ? BLUE : "#3a3a3a"} ringWidth={1} textColor={blue34 ? "#7fb0ff" : "#f2f2f2"} color={blue34 ? BLUE : WHITE}
           aria={`Deck select: deck ${deckNo} (SHIFT: dual deck ${dual[side] ? "on" : "off"})`} blink={dual[side]}
           {...(four ? { onClick: (e: React.MouseEvent) => { if (sh(side, e)) { setDual((x) => upd(x, side, !x[side])); used(side); return; } setLayer((l) => (side ? [l[0], l[1] === 1 ? 3 : 1] : [l[0] === 0 ? 2 : 0, l[1]])); } } : dead("decks 3 and 4 (the Booth runs this controller with two decks)"))} />
         {/* CUE/LOOP CALL, MIX POINT */}
-        {round(147.7, 23.3, 4.4, "◀", { aria: `Deck ${deckNo} cue/loop call back (SHIFT: memory)`, disabled: !has, onClick: (e: React.MouseEvent) => call(-1, e) })}
-        {round(168.5, 23.3, 4.4, "▶", { aria: `Deck ${deckNo} cue/loop call forward (SHIFT: delete)`, disabled: !has, onClick: (e: React.MouseEvent) => call(1, e) })}
+        {round(147.7, 23.3, 4.4, "◀", { fill: "url(#flx-cone)", textColor: "#d8d8d8",  aria: `Deck ${deckNo} cue/loop call back (SHIFT: memory)`, disabled: !has, onClick: (e: React.MouseEvent) => call(-1, e) })}
+        {round(168.5, 23.3, 4.4, "▶", { fill: "url(#flx-cone)", textColor: "#d8d8d8",  aria: `Deck ${deckNo} cue/loop call forward (SHIFT: delete)`, disabled: !has, onClick: (e: React.MouseEvent) => call(1, e) })}
         {round(147.7, 50.6, 4.4, "◀", { aria: `Deck ${deckNo} mix point select back (SHIFT: exit)`, onClick: (e: React.MouseEvent) => mpSelect(-1, e) })}
         {round(168.5, 50.6, 4.4, "▶", { aria: `Deck ${deckNo} mix point select forward (SHIFT: deck)`, onClick: (e: React.MouseEvent) => mpSelect(1, e) })}
         <SPush cx={X(190.2)} cy={50.6} r={4.6} label="LINK" size={2.1} fill="#151515" ring={LIME} ringWidth={1.1} textColor={LIME} color={LIME} litText="#0a0a0a"
@@ -1189,14 +1196,15 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
           const fxLit = live && ((fxTarget & (1 << c)) !== 0 || fxTarget === 64);
           return (
             <g key={`ch${c}`}>
-              <Slide3 x={cx} y={33.6} w={17} h={7} pos={c >= 2 ? 2 : 0} aria={`Channel ${c + 1} input`} names={["DECK A", k === 0 || k === 3 ? "PHONO/LINE" : "LINE", "DECK B"]} why={INPUT_WHY} />
-              <SKnob x={cx} y={55} r={6.8} aria={`Channel ${c + 1} trim`} value={v("trim", c, 0)} min={-24} max={9} def={0} format={dbFmt} {...knob} {...(live ? { onChange: (x: number) => set("trim", c, x) } : why)} />
+              <Slide3 x={cx} y={33.6} w={17} h={7} pos={0} aria={`Channel ${c + 1} input`} names={["A (computer A)", k === 0 || k === 3 ? "PHONO/LINE" : "LINE", "B (computer B)"]} why={INPUT_WHY} />
+              <SKnob x={cx} y={55} r={7.3} aria={`Channel ${c + 1} trim`} value={db2c(v("trim", c, 0), -24, 9)} min={-1} max={1} def={0} format={(p) => dbFmt(c2db(p, -24, 9))} {...knob} {...(live ? { onChange: (p: number) => set("trim", c, c2db(p, -24, 9)) } : why)} />
               <SMeter x={cx - 14} y={66.6} w={2} h={67} n={15} peak={live ? peak(c) : 0} label={`Channel ${c + 1} level`} off="#202020" colors={meterCols} />
               {profile.bands.slice(0, 3).map((b, i) => {
-                const y = [85, 115.5, 145.5][i], floor = b.kill ? -26 : b.min;
-                return <SKnob key={b.control} x={cx} y={y} r={6.8} aria={`Channel ${c + 1} ${["hi", "mid", "low"][i]} (${b.label})`} value={Math.max(v(b.control, c, 0), b.min)} min={b.min} max={b.max} def={0}
-                  floor={b.kill ? floor : undefined} format={(x) => (b.kill && x <= floor ? "kill" : dbFmt(x))} {...knob}
-                  {...(live ? { onChange: (x: number) => set(b.control, c, b.kill && x <= floor ? -80 : x) } : why)} />;
+                const y = [85, 115.5, 145.5][i], lo = b.kill ? -26 : b.min, hi = b.max;
+                const val = v(b.control, c, 0), pv = b.kill && val <= -26 ? -1 : db2c(val, lo, hi);
+                return <SKnob key={b.control} x={cx} y={y} r={7.3} aria={`Channel ${c + 1} ${["hi", "mid", "low"][i]} (${b.label})`} value={pv} min={-1} max={1} def={0}
+                  format={(p) => (b.kill && p <= -0.995 ? "kill" : dbFmt(c2db(p, lo, hi)))} {...knob}
+                  {...(live ? { onChange: (p: number) => set(b.control, c, b.kill && p <= -0.995 ? -80 : c2db(p, lo, hi)) } : why)} />;
               })}
               <SKnob x={cx} y={181} r={6.4} aria={`Channel ${c + 1} color`} value={colorKnob[c]} min={-1} max={1} def={0} {...knob}
                 format={(x) => (Math.abs(x) < 0.02 ? "centre" : `${x < 0 ? "LOW" : "HI"} ${Math.round(Math.abs(x) * 100)}%${scfx == null ? " (no SOUND COLOR FX selected)" : ""}`)}
@@ -1205,7 +1213,7 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
                 aria={`Channel ${c + 1} cue (SHIFT: part ISO)`} lit={v("cue", c, 0) > 0.5}
                 {...(live ? { onClick: (e: React.MouseEvent) => { if (anyShift || e.shiftKey) { setShift([false, false]); notify?.(NA(PART_WHY), "warn"); return; } set("cue", c, v("cue", c, 0) > 0.5 ? 0 : 1); } } : why)} />
               <rect x={cx - 9.5} y={237.8} width={3.2} height={1.6} rx={0.4} fill={fxLit ? "#2a6aff" : "#0a1a3a"} style={{ pointerEvents: "none" }}>{fxLit && fxOn && <animate attributeName="opacity" values="1;0.15;1" dur="0.8s" repeatCount="indefinite" />}</rect>
-              <SFader x={cx - 1} y={258} w={2} h={44.5} aria={`Channel ${c + 1} fader`} value={v("fader", c, 1)} min={0} max={1} def={1} capw={21} caph={6} capFill="url(#flx-fcap)" capLine="#ffffff" slotFill="#000" tickSide="none"
+              <SFader x={cx - 1} y={258} w={2} h={44.5} aria={`Channel ${c + 1} fader`} value={v("fader", c, 1)} min={0} max={1} def={1} capw={21} caph={8.5} capFill="url(#flx-fcap)" capLine="#ffffff" slotFill="#000" tickSide="none"
                 {...(live ? { onChange: (x: number) => faderChange(c, x) } : {})} />
               <Slide3 x={cx} y={329.3} w={16} h={8} pos={[1, 0, 2].indexOf(Math.round(v("xf_assign", c, 0)))} aria={`Channel ${c + 1} crossfader assign`} names={["A", "THRU", "B"]}
                 {...(live ? { onPick: (p: number) => set("xf_assign", c, [1, 0, 2][p]) } : { why: "channel not in use" })} />
@@ -1215,8 +1223,8 @@ export function Flx10Unit({ n, v, set, t, profile, decks, tr, colors }: Controll
         <SFader x={336} y={369} w={44} h={2} horizontal aria="Crossfader" value={v("xf_pos", 0, 0)} min={-1} max={1} def={0} onChange={xfChange} capw={8} caph={19} capFill="url(#flx-fcap)" capLine="#ffffff" slotFill="#000" tickSide="none" />
 
         {/* master section */}
-        <SKnob x={452} y={23.6} r={6.8} aria="Master level" value={v("master_db", 0, 0)} min={-60} max={5} def={0} onChange={(x) => set("master_db", 0, x)} format={dbFmt} {...knob} />
-        <SKnob x={452} y={49.2} r={6.8} aria="Booth level" value={v("booth_db", 0, -60)} min={-60} max={0} def={-60} onChange={(x) => set("booth_db", 0, x)} format={dbFmt} {...knob}
+        <SKnob x={452} y={23.6} r={7.3} aria="Master level" value={db2m(v("master_db", 0, 0))} min={0} max={1} def={0.72} onChange={(p) => set("master_db", 0, m2db(p))} format={(p) => dbFmt(m2db(p))} {...knob} />
+        <SKnob x={452} y={49.2} r={7.3} aria="Booth level" value={db2b(v("booth_db", 0, -60))} min={0} max={1} def={0} onChange={(p) => set("booth_db", 0, b2db(p))} format={(p) => dbFmt(b2db(p))} {...knob}
           title={`Booth level: ${dbFmt(v("booth_db", 0, -60))}. Booth output: interface outputs 5/6`} />
         {clip && <text x={452} y={65.3} fontSize={2.1} fontWeight={700} fill="#ff6a5a" textAnchor="middle" style={{ pointerEvents: "none" }}>CLIP<animate attributeName="opacity" values="1;0.15;1" dur="0.8s" repeatCount="indefinite" /></text>}
         <SMeter x={442.6} y={67.6} w={2} h={67} n={15} peak={mp[0]} label="Master level L" off="#202020" colors={meterCols} />
