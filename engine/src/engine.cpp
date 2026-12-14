@@ -160,7 +160,10 @@ Engine::Engine(const EngineConfig& cfg)
   for (auto& ct : colorTail_) ct.init(fs_);
   sendFx_.init(fs_);
   sendReturn_.setTimeConstant(0.01, fs_); sendReturn_.reset(0.0);
-  for (auto& ch : ch_) { ch.send.setTimeConstant(0.01, fs_); ch.send.reset(0.0); }
+  for (auto& ch : ch_) {
+    ch.send.setTimeConstant(0.01, fs_); ch.send.reset(0.0);
+    ch.mute.setTimeConstant(0.003, fs_); ch.mute.reset(1.0);
+  }
   for (auto* g : {&misoLo_, &misoMid_, &misoHi_}) { g->setTimeConstant(0.005, fs_); g->reset(1.0); }
   for (int st = 0; st < 2; ++st) {
     misoLoLP_[st].setLowpass(fs_, kIso3LoHz, kButterQ); misoLoHP_[st].setHighpass(fs_, kIso3LoHz, kButterQ);
@@ -351,7 +354,7 @@ void Engine::apply(const Command& c, bool lateIn) {
     const Param pp = Param(p);
     const bool perChannel = p <= int(Param::ChXfAssign) || pp == Param::ChColor || pp == Param::ChDrive || pp == Param::ChSend ||
                             pp == Param::ChComp || (p >= int(Param::ChContourHpHz) && p <= int(Param::ChSculptDb)) ||
-                            pp == Param::DeckKeyShift || pp == Param::DeckStartS || pp == Param::DeckBrakeS;
+                            pp == Param::DeckKeyShift || pp == Param::DeckStartS || pp == Param::DeckBrakeS || pp == Param::ChMute;
     const bool perFilter = (p >= int(Param::FilterMask) && p <= int(Param::FilterResonance)) || pp == Param::FilterCrunch ||
                            pp == Param::FilterLpHz || pp == Param::FilterLfoDepth || pp == Param::FilterLfoHz;
     if ((perChannel && t >= kMaxDecks) || (perFilter && t >= kNumFilters)) { ack(c.id, AckStatus::Rejected, 4); return; }
@@ -366,7 +369,7 @@ void Engine::apply(const Command& c, bool lateIn) {
         ch_[t].midGain.target = killGain(v);
         break;
       case Param::ChEqHiMidDb: ch_[t].midDb[1].target = std::clamp(v, band4(eqProfile_).midMin, band4(eqProfile_).midMax); break;
-      case Param::ChContourHpHz: ch_[t].contourHp.target = std::log(std::clamp(v, 20.0, 2000.0)); break;
+      case Param::ChContourHpHz: ch_[t].contourHp.target = std::log(std::clamp(v, 20.0, 8000.0)); break;
       case Param::ChContourLpHz: ch_[t].contourLp.target = std::log(std::clamp(v, 200.0, 20000.0)); break;
       case Param::ChSculptHz: ch_[t].sculptHz.target = std::log(std::clamp(v, 50.0, 8000.0)); break;
       case Param::ChSculptDb: ch_[t].sculptDb.target = std::clamp(v, -20.0, 8.0); break;
@@ -423,6 +426,10 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::BoothMono: boothMono_ = v > 0.5; break;
       case Param::MasterCue: masterCue_ = v > 0.5; break;
       case Param::MasterBalance: masterBal_.target = std::clamp(v, -1.0, 1.0); break;
+      case Param::MasterMono: masterMono_ = v > 0.5; break;
+      case Param::MasterIsoLoHz: misoXo_[0] = std::clamp(v, 40.0, 1000.0); break;
+      case Param::MasterIsoHiHz: misoXo_[1] = std::clamp(v, 1000.0, 12000.0); break;
+      case Param::ChMute: ch_[t].mute.target = v > 0.5 ? 0.0 : 1.0; break;
       case Param::BoothEqHiDb: boothEqDb_[1] = std::clamp(v, -12.0, 10.0); break;
       case Param::BoothEqLoDb: boothEqDb_[0] = std::clamp(v, -12.0, 10.0); break;
       case Param::DeckKeyShift: decks_[t].keyShift = std::clamp(std::round(v), -12.0, 12.0); break;
@@ -925,6 +932,13 @@ void Engine::controlTick() {
       masterColorMode_ = mode;
       masterColorApplied_ = mc;
     }
+    for (int x = 0; x < 2; ++x) if (misoXo_[x] != misoXoApplied_[x]) {  // master isolator crossovers
+      for (int st = 0; st < 2; ++st) {
+        if (x == 0) { misoLoLP_[st].setLowpass(fs_, misoXo_[0], kButterQ); misoLoHP_[st].setHighpass(fs_, misoXo_[0], kButterQ); }
+        else { misoHiLP_[st].setLowpass(fs_, misoXo_[1], kButterQ); misoHiHP_[st].setHighpass(fs_, misoXo_[1], kButterQ); }
+      }
+      misoXoApplied_[x] = misoXo_[x];
+    }
     if (meqDb_[0] != meqApplied_[0]) { meqLf_.setLowShelf(fs_, 100.0, 1.0, meqDb_[0]); meqApplied_[0] = meqDb_[0]; }
     if (meqDb_[1] != meqApplied_[1]) { meqMf_.setPeaking(fs_, 1000.0, 0.7, meqDb_[1]); meqApplied_[1] = meqDb_[1]; }
     if (meqDb_[2] != meqApplied_[2]) { meqHf_.setHighShelf(fs_, 8000.0, 1.0, meqDb_[2]); meqApplied_[2] = meqDb_[2]; }
@@ -1151,7 +1165,7 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       const double trim = ch.trim.tick(), fader = ch.fader.tick();
       const double lo = ch.loGain.tick(), hi = ch.hiGain.tick(), md = ch.midGain.tick();
       const double drv = ch.drive.value;
-      const double snd = ch.send.tick();
+      const double snd = ch.send.tick(), mu = ch.mute.tick();
       if (!d.pcm) continue;
       double s[2] = {d.buf[f * 2], d.buf[f * 2 + 1]}, pre[2] = {0, 0};
       // one-knob compressor (stereo-linked feed-forward): threshold falls and ratio rises with the knob
@@ -1234,6 +1248,7 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       if (ch.cue) { cL += cuePreEq_ ? pre[0] : s[0]; cR += cuePreEq_ ? pre[1] : s[1]; }  // pre-fader cue (post or pre EQ)
       // channel-fader curve: linear, slow start (steep near the top) or fast cut (full level after ~1/6 travel)
       double g = faderCurve_ == 1 ? fader * fader : faderCurve_ == 2 ? std::min(1.0, fader * 6.0) : fader;
+      g *= mu;  // channel mute (ramped, post cue tap)
       const double pL = s[0] * g, pR = s[1] * g;  // post-fader
       if (snd > 1e-4) { sndL += pL * snd; sndR += pR * snd; }
       const double xg = ch.xfAssign == 1 ? gA : ch.xfAssign == 2 ? gB : 1.0;
@@ -1293,7 +1308,8 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
     }
     if (masterCue_) { cL += mL; cR += mR; }  // master channel CUE (pre master level)
     const double mg = masterGain_.tick(), bal = masterBal_.tick();
-    const double oL = mL * mg * std::min(1.0, 1.0 - bal), oR = mR * mg * std::min(1.0, 1.0 + bal);
+    double oL = mL * mg * std::min(1.0, 1.0 - bal), oR = mR * mg * std::min(1.0, 1.0 + bal);
+    if (masterMono_) { const double mo = 0.5 * (oL + oR); oL = oR = mo; }
     const double bg = boothGain_.tick();  // booth: own level and EQ, fed before the master level
     double bL = mL * bg, bR = mR * bg;
     if (boothMono_) { const double mo = 0.5 * (bL + bR); bL = bR = mo; }

@@ -88,6 +88,9 @@ enum class Param : uint16_t {
   BoothMono,  // booth output summed to mono 0/1
   MasterCue,  // master channel CUE: add the master mix to the headphone cue bus 0/1
   MasterBalance,  // master L/R balance -1..1
+  MasterMono,  // master output summed to mono 0/1
+  MasterIsoLoHz, MasterIsoHiHz,  // master isolator crossovers (Hz)
+  ChMute,  // per channel mute 0/1 (silent cue, loop mute)
   Count
 };
 
@@ -234,6 +237,7 @@ class Engine {
     uint32_t noiseState = 0x9E3779B9u;
     dsp::Smoother send;                 // send level (post-fader) into the send/return bus
     double comp = 0.0, compEnv = 0.0;   // one-knob compressor amount and detector envelope
+    dsp::Smoother mute;                 // 1 = audible, 0 = muted (ramped)
   };
   dsp::Smoother colorRes_;
   int colorFx_ = 0, faderCurve_ = 0;
@@ -312,7 +316,8 @@ class Engine {
   int masterColorMode_ = 0;
   double masterColorApplied_ = 1e9;
   dsp::Smoother boothGain_;
-  bool boothMono_ = false, masterCue_ = false;
+  bool boothMono_ = false, masterCue_ = false, masterMono_ = false;
+  double misoXo_[2] = {300.0, 4000.0}, misoXoApplied_[2] = {300.0, 4000.0};
   dsp::Smoother masterBal_;
   double boothEqDb_[2] = {0, 0}, boothApplied_[2] = {1e9, 1e9};
   dsp::Biquad boothLo_, boothHi_;

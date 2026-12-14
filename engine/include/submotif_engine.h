@@ -78,6 +78,9 @@ enum sm_param {
   SM_P_BOOTH_MONO, /* booth output summed to mono 0/1 */
   SM_P_MASTER_CUE, /* master channel CUE into the headphone cue bus 0/1 */
   SM_P_MASTER_BALANCE, /* master L/R balance -1..1 */
+  SM_P_MASTER_MONO, /* master output summed to mono 0/1 */
+  SM_P_MASTER_ISO_LO_HZ, SM_P_MASTER_ISO_HI_HZ, /* master isolator crossovers (Hz) */
+  SM_P_CH_MUTE, /* per channel mute 0/1 */
   SM_P_COUNT
 };
 #define SM_FLAG_QUANTIZE 1u

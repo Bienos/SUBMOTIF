@@ -402,6 +402,12 @@ TEST(routing_cue_independent_of_master_and_record) {
   e->process(out.data(), 48000);
   CHECK(power(out.data() + 2, 4, 1000) > 0.1, "master cue: master missing from the cue bus");
   CHECK(power(out.data(), 4, 1000) < 1e-3 && power(out.data() + 1, 4, 1000) > 0.1, "balance hard right");
+  // master MONO sums L/R; channel MUTE silences the master but keeps the cue (pre-fader tap)
+  e->send(param(Param::MasterCue, 0, 0)); e->send(param(Param::MasterBalance, 0, 0.0)); e->send(param(Param::MasterMono, 0, 1));
+  e->send(param(Param::ChMute, 1, 1));
+  e->process(out.data(), 48000);
+  CHECK(power(out.data(), 4, 1000) < 1e-3, "muted channel 2 still on master");
+  CHECK(power(out.data() + 2, 4, 440) > 0.1, "cue lost on mute of another channel");
 }
 
 TEST(stereo_split_mono_is_explicit) {

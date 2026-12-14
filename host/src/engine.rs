@@ -104,6 +104,10 @@ pub mod param {
     pub const BOOTH_MONO: u16 = 64;
     pub const MASTER_CUE: u16 = 65;
     pub const MASTER_BALANCE: u16 = 66;
+    pub const MASTER_MONO: u16 = 67;
+    pub const MASTER_ISO_LO_HZ: u16 = 68;
+    pub const MASTER_ISO_HI_HZ: u16 = 69;
+    pub const CH_MUTE: u16 = 70;
 }
 
 fn err_string(buf: &[c_char]) -> String {
