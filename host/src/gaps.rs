@@ -9,7 +9,7 @@
 //! A gap is a search description, not a recommendation of any particular recording. The app uses it to filter
 //! the user's own library (`retrieval::Filter`) and to open store searches the user runs; a licensed catalogue
 //! adapter could consume the same description once a provider permits metadata search (providers.rs).
-use crate::features::{effective_key, key_relation, KeyRelation, TrackModel};
+use crate::features::{effective_key, key_relation, KeyRelation, MainRole, TrackModel};
 use crate::planner::{Brief, Candidate, PlanResult};
 use serde::Serialize;
 
@@ -45,7 +45,7 @@ pub struct Gap {
 /// Library tracks not in `used` whose original tempo and recorded key fit a gap (at most five).
 fn library_fits(models: &[TrackModel], used: &[&str], lo: f64, hi: f64, keys: &[String]) -> Vec<(String, String)> {
     models.iter().filter(|t| {
-        t.grid_qualified() && t.stem_of.is_none() && !used.contains(&t.id.as_str()) && t.bpm.is_some_and(|b| b >= lo - 1e-9 && b <= hi + 1e-9)
+        t.grid_qualified() && t.stem_of.is_none() && t.main_role() != MainRole::LayerTool && !used.contains(&t.id.as_str()) && t.bpm.is_some_and(|b| b >= lo - 1e-9 && b <= hi + 1e-9)
             && (keys.is_empty() || (t.key_confidence.unwrap_or(0.0) >= 0.15 && t.camelot.as_ref().is_some_and(|k| keys.iter().any(|x| x.eq_ignore_ascii_case(k.trim())))))
     }).take(5).map(|t| (t.id.clone(), t.title.clone())).collect()
 }
@@ -71,7 +71,7 @@ pub fn pool_gaps(models: &[TrackModel], brief: &Brief, result: &PlanResult) -> V
     });
     let (lo, hi) = (master / (1.0 + brief.max_rate_change), master / (1.0 - brief.max_rate_change));
     let reachable = models.iter().filter(|t| {
-        t.grid_qualified() && t.stem_of.is_none() && !brief.exclude.contains(&t.id)
+        t.grid_qualified() && t.stem_of.is_none() && !brief.exclude.contains(&t.id) && (brief.tools_in_main || t.main_role() != MainRole::LayerTool)
             && brief.pool.as_ref().is_none_or(|p| p.contains(&t.id)) && t.bpm.is_some_and(|b| b >= lo - 1e-9 && b <= hi + 1e-9)
     }).count();
     let per = seconds_per_track(brief, master);

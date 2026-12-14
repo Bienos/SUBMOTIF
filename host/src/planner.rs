@@ -3,7 +3,7 @@
 //! chosen when the next track is attached, so several passages of the same
 //! recording remain alternatives (see SET_MAKER.md pruning counterexample).
 use crate::error::{HostError, Result};
-use crate::features::TrackModel;
+use crate::features::{MainRole, TrackModel};
 use crate::schedule::{self, set, Control, DeckSegment, Issue, Schedule};
 use crate::transitions::{self, Estimate, Junction, Outgoing, Recipe};
 use serde::{Deserialize, Serialize};
@@ -64,6 +64,10 @@ pub struct Brief {
     /// fade on a phrase boundary of that track (short sets, exact lengths). false = always play out.
     #[serde(default = "d_true")]
     pub fade_end: bool,
+    /// Percussion/texture tools (no low-end foundation, `TrackModel::main_role`) are layer material for decks 3–4
+    /// and stay out of the main sequence. true = let them into it (anchors and a locked prefix always may).
+    #[serde(default)]
+    pub tools_in_main: bool,
 }
 
 /// Preference bonus per favourite track / preferred technique. Small on purpose: it reorders
@@ -360,13 +364,25 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
     let mut diag = Vec::new();
     if !(brief.duration_s >= 60.0 && brief.duration_s <= 6.0 * 3600.0) { return Err(HostError::invalid("duration must be 1 min to 6 h")); }
     if !(0.0..=0.16).contains(&brief.max_rate_change) { return Err(HostError::invalid("max rate change must be 0..16%")); }
+    // tracks the user named explicitly (anchors, a locked prefix) are never second-guessed by the role filter
+    let named = |t: &TrackModel| brief.start.as_deref() == Some(&t.id) || brief.end.as_deref() == Some(&t.id) || prefix.iter().any(|p| p.0 == t.id);
+    let mut tools: Vec<(&str, String)> = Vec::new();
     let pool: Vec<usize> = (0..models.len()).filter(|&i| {
         let t = &models[i];
-        let in_pool = brief.pool.as_ref().is_none_or(|p| p.contains(&t.id)) || brief.start.as_deref() == Some(&t.id) || brief.end.as_deref() == Some(&t.id)
-            || prefix.iter().any(|p| p.0 == t.id);
+        let in_pool = brief.pool.as_ref().is_none_or(|p| p.contains(&t.id)) || named(t);
         // stems are layer material, never main-sequence tracks
-        in_pool && !brief.exclude.contains(&t.id) && t.grid_qualified() && t.stem_of.is_none()
+        let ok = in_pool && !brief.exclude.contains(&t.id) && t.grid_qualified() && t.stem_of.is_none();
+        // percussion/texture tools without a low-end foundation are for decks 3–4 (unclear evidence keeps the track in)
+        if ok && !brief.tools_in_main && !named(t) {
+            let ev = t.role_evidence();
+            if ev.role == MainRole::LayerTool { tools.push((t.title.as_str(), ev.describe())); return false; }
+        }
+        ok
     }).collect();
+    if !tools.is_empty() {
+        diag.push(format!("{} track(s) kept for layers on decks 3–4, not the main sequence (no low-end foundation): {}", tools.len(),
+            tools.iter().map(|(t, d)| format!("{t} ({d})")).collect::<Vec<_>>().join("; ")));
+    }
     let unq: Vec<&str> = models.iter().filter(|t| !t.grid_qualified() && brief.pool.as_ref().is_none_or(|p| p.contains(&t.id))).map(|t| t.title.as_str()).collect();
     if !unq.is_empty() { diag.push(format!("{} track(s) skipped without a qualified grid: {}", unq.len(), unq.join(", "))); }
     let idx = |id: &str| models.iter().position(|t| t.id == id);
@@ -386,7 +402,11 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
     });
     // tempo-reachable pool
     let pool: Vec<usize> = pool.into_iter().filter(|&i| ((master / models[i].bpm.unwrap()) - 1.0).abs() <= brief.max_rate_change + 1e-9).collect();
-    if pool.is_empty() { return Ok(PlanResult { status: "infeasible_proven", candidates: vec![], expanded_states: 0, elapsed_ms: 0, planner: PLANNER_VERSION, diagnostics: vec![format!("no tracks within ±{:.0}% of {master:.1} BPM", brief.max_rate_change * 100.0)] }); }
+    if pool.is_empty() {
+        diag.push(format!("no tracks within ±{:.0}% of {master:.1} BPM", brief.max_rate_change * 100.0));
+        if !tools.is_empty() { diag.push("every other candidate is a layer tool; add tracks with a low-end foundation, or set tools_in_main to use them as main tracks".into()); }
+        return Ok(PlanResult { status: "infeasible_proven", candidates: vec![], expanded_states: 0, elapsed_ms: 0, planner: PLANNER_VERSION, diagnostics: diag });
+    }
     let es: Vec<f64> = pool.iter().filter_map(|&i| models[i].mean_energy()).collect();
     let emin = es.iter().cloned().fold(f64::INFINITY, f64::min);
     let emax = es.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
@@ -711,7 +731,7 @@ pub(crate) mod tests {
             max_rate_change: 0.06, recipes: Some(vec![Recipe::BassSwap, Recipe::Blend]), energy_corridor: vec![], seed: 7, beam_width: 1,
             alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8,
             // the SET_MAKER.md counterexample assumes tracks play out (a fade ending would rescue the dead end)
-            target_play_bars: None, fade_end: false,
+            target_play_bars: None, fade_end: false, tools_in_main: false,
         };
         (vec![a, b, z], brief)
     }
@@ -920,6 +940,42 @@ pub(crate) mod tests {
         assert!(kinds.len() >= 3, "{kinds:?}");
         assert!(kinds.windows(3).all(|w| !(w[0] == w[1] && w[1] == w[2])), "no three identical transitions in a row: {kinds:?}");
         assert!(kinds.windows(2).any(|w| w[0] != w[1]), "{kinds:?}");
+    }
+
+    #[test]
+    fn layer_tools_stay_off_the_main_sequence() {
+        let mut m = pool(6, 128, &[40, 64, 96]);
+        // a percussion tool as the analyser reports one: no low end, yet its kick flag (relative to its own loudest
+        // low band) is on in every bar
+        let mut tool = pool(1, 128, &[40, 64, 96]).remove(0);
+        tool.id = "TOOL".into(); tool.title = "Tool - Shaker".into();
+        tool.bars.low_db = vec![-20.0; 128]; tool.bars.rms_db = vec![36.0; 128]; tool.low_share = Some(0.0);
+        tool.passages = vec![crate::features::Passage { start_bar: 0, end_bar: 64, energy_db: 36.0, start_energy_db: 36.0, end_energy_db: 36.0, kick_ratio: 1.0, foundation: 0.0, percussion: 1.0, texture: 0.9 }];
+        // mixed evidence (bass in a fifth of its bars): abstain, so it stays in the pool
+        let mut mixed = pool(1, 128, &[40, 64, 96]).remove(0);
+        mixed.id = "MIXED".into();
+        for b in 26..128 { mixed.bars.low_db[b] = -20.0; }
+        assert_eq!(m[0].main_role(), MainRole::Main);
+        assert_eq!(tool.main_role(), MainRole::LayerTool);
+        assert_eq!(mixed.main_role(), MainRole::Unclear);
+        m.push(tool); m.push(mixed);
+        let mut brief = counterexample().1;
+        brief.start = None; brief.end = None; brief.beam_width = 12; brief.alternatives = 1; brief.fade_end = true;
+        brief.duration_s = 900.0; brief.tolerance_s = 60.0;
+        let r = plan(&m, &brief).unwrap();
+        assert!(!r.candidates.is_empty());
+        assert!(r.candidates.iter().all(|c| c.steps.iter().all(|s| s.asset_id != "TOOL")), "the tool is never a main-sequence track");
+        assert!(r.diagnostics.iter().any(|d| d.contains("Tool - Shaker") && d.contains("decks 3–4")), "{:?}", r.diagnostics);
+        assert!(!r.diagnostics.iter().any(|d| d.contains("MIXED")), "unclear evidence excludes nothing");
+        // the user naming it (an anchor) or opting in overrides the filter
+        brief.start = Some("TOOL".into());
+        assert!(plan(&m, &brief).unwrap().candidates.iter().all(|c| c.steps[0].asset_id == "TOOL"));
+        brief.start = None; brief.tools_in_main = true;
+        assert!(plan(&m, &brief).unwrap().diagnostics.iter().all(|d| !d.contains("decks 3–4")));
+        // a crate of tools only: the reason is stated rather than a bare "no tracks"
+        brief.tools_in_main = false; brief.pool = Some(vec!["TOOL".into()]);
+        let r = plan(&m, &brief).unwrap();
+        assert!(r.candidates.is_empty() && r.diagnostics.iter().any(|d| d.contains("layer tool")), "{:?}", r.diagnostics);
     }
 
     #[test]

@@ -36,7 +36,7 @@ all feasible advanced functionality sequentially; external verification gaps are
 
 ## Set Maker after R44 (14 Dec 2026)
 Done: ADR-068 (pace, fade endings, distinct alternatives), ADR-069 (evidence-based scoring, diversity passes, crate
-gaps, corrected provider registry). Next, in dependency order (R44 §5.2):
+gaps, corrected provider registry), ADR-070 (main-pool role filter: tools stay on decks 3–4). Next, in dependency order (R44 §5.2):
 1. Opt-in master-tempo curve (per-beat ramps inside overlaps / slow rides in solo spans).
 2. Consonance on the overlapping audio instead of whole-track Camelot labels.
 3. Vocal/lead activity in analysis → 2-s overlap veto for transitions and layers.

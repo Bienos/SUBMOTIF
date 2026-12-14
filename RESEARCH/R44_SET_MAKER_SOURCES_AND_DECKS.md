@@ -213,6 +213,10 @@ Applied this session (ADR-068, ADR-069), each with a focused test:
    Gebhardt 2016.
 9. Crate gaps and corrected provider registry.
 
+Applied afterwards (ADR-070): **main-pool role filter** — percussion/texture tools are layer material, judged from bass-bearing bars and a
+low-end-gated kick ratio (the analyser's kick flag is relative to the track's own low band and reads 99 % on a kick-less tool, so it cannot decide alone;
+passage `foundation` averages across breakdowns and reads 0.0 on a whole-track passage of a full track). Unclear evidence abstains.
+
 Next, in dependency order (not done here):
 1. **Opt-in master-tempo curve**: per-beat ramps inside overlaps or slow rides in solo spans, ≈1 BPM per junction
    (Bittner 2017, Cliff 2000, djay Tempo Blend). Needs a time-varying rate in `DeckSegment` and the validator's

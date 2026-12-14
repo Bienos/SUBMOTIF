@@ -61,6 +61,8 @@ export interface Brief {
   target_play_bars?: number | null;
   /** allow closing with a phrase-aligned fade when the last track's natural end overshoots */
   fade_end?: boolean;
+  /** let percussion/texture tools (no low-end foundation) into the main sequence; default off: they are layer material */
+  tools_in_main?: boolean;
 }
 export interface Gap { kind: "pool" | "bridge"; before_step: number | null; tracks_needed: number | null; bpm_min: number; bpm_max: number; keys: string[]; wants: string[]; reason: string; library_fits: [string, string][] }
 export type Ending = { kind: "play_out" } | { kind: "fade_out"; bar: number; bars: number };

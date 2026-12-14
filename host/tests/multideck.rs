@@ -49,6 +49,23 @@ fn three_deck_plan_layers_complementary_percussion() {
     eprintln!("complement: {:?}\nfamiliar: {:?}", comp.iter().map(|d| (&d.title, d.score)).collect::<Vec<_>>(), fam.iter().map(|d| (&d.title, d.score)).collect::<Vec<_>>());
     assert!(tools.contains(&comp[0].id), "complement mode surfaces an interlocking tool first");
     assert!(!tools.contains(&fam[0].id), "familiar mode surfaces similar full material first");
+    // roles from the real analyser output: full tracks are main material, the kick-less tools are layer-only
+    for n in ["Alpha", "Beta", "Gamma", "Delta"] {
+        let m = models.iter().find(|m| m.title.contains(n)).unwrap();
+        eprintln!("role {n}: {:?} ({})", m.main_role(), m.role_evidence().describe());
+        assert_eq!(m.main_role(), submotif_host::features::MainRole::Main, "{n}");
+    }
+    for n in ["Shaker", "Rims"] {
+        let m = models.iter().find(|m| m.title.contains(n)).unwrap();
+        eprintln!("role {n}: {:?} ({})", m.main_role(), m.role_evidence().describe());
+        assert_eq!(m.main_role(), submotif_host::features::MainRole::LayerTool, "{n}");
+    }
+    // with no pool given the planner still keeps the tools out of the main sequence
+    let open: planner::Brief = serde_json::from_value(serde_json::json!({ "duration_s": 480.0, "tolerance_s": 90.0, "alternatives": 1, "seed": 3 })).unwrap();
+    let all = planner::plan(&models, &open).unwrap();
+    assert_eq!(all.status, "estimated");
+    assert!(all.candidates[0].steps.iter().all(|s| !tools.contains(&s.asset_id)), "no tool in the main sequence");
+    assert!(all.diagnostics.iter().any(|d| d.contains("decks 3–4")), "{:?}", all.diagnostics);
     // main sequence from the full tracks only; tools are available to the layering stage
     let pool: Vec<String> = ["Alpha", "Beta", "Gamma", "Delta"].iter().map(|t| by(t)).collect();
     let mut brief: planner::Brief = serde_json::from_value(serde_json::json!({

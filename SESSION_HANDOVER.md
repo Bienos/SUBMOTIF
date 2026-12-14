@@ -2,6 +2,15 @@
 Branch `claude/serene-wright-27agbu` (earlier sessions); this session `claude/adoring-ritchie-g91c1g`. Environment:
 Linux x86_64 container, no audio/MIDI hardware, no Mac, no Windows host (Wine broken here).
 
+## 14 Dec 2026 (later) — R44 follow-ups, in dependency order (ADR-070 …)
+Branch `claude/adoring-ritchie-g91c1g`. Each item: implemented on synthetic fixtures, **not listened to, not verified on real
+music**. Numbers and exact commands: `VALIDATION/RESULTS/r44_followups.txt`. Environment setup for a fresh container is listed there.
+- **0 Main-pool role filter (ADR-070)** — percussion/texture tools stay on decks 3–4 (`TrackModel::main_role`, `Brief.tools_in_main`).
+  Finding: the analyser's `kick_on` is relative to the track's own low band (99 % on a kick-less tool), so it is gated by low-band
+  presence; passage `foundation` is unreliable across breakdowns. Real analyser output: full tracks Main, Shaker/Rims LayerTool; unclear
+  abstains (stays in the pool). Unit 31/31, multideck 2/2, set_maker/library_analysis/security/live pass, probe unchanged. App smoke:
+  first run 23/1 failed (Booth "Load deck 1" step, planner-independent, not reproduced), re-run 46/46.
+
 ## 14 Dec 2026 — Set Maker research (R44) and planner work (ADR-068, ADR-069)
 Owner asked: can the Set Maker use SoundCloud/Spotify/Beatport catalogues for ~1 h and shorter sets, how does the
 algorithm connect tracks on 2/3/4 decks, research and apply.

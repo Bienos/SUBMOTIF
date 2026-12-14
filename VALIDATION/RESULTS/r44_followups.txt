@@ -1,0 +1,35 @@
+R44 follow-ups (ADR-070 …) — verification log, started 14 Dec 2026
+Environment: Linux x86_64 container, no audio hardware (null device), synthetic sm_fixture tracks only (no listening value).
+Everything below is "implemented, not fully verified": nothing has been listened to, no real music was analysed.
+
+## Setup (fresh container)
+apt-get install libasound2-dev pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev webkit2gtk-driver
+cargo install tauri-driver --version 2.2.0 --locked
+cmake -S engine -B engine/build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build engine/build
+cd apps/desktop && npm ci && npx tsc --noEmit -p . && npm run build
+cd apps/desktop/src-tauri && CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --release --features tauri/custom-protocol
+Smoke fixtures (sm_fixture, default 105-bar layout unless noted): Alpha 126 BPM root 9 minor seed 1; Beta 127/4m s2; Gamma 128/2m s3;
+Delta 128/7m s4 --layout intro:16,groove:48,outro:16; Epsilon 129/0 major s5; Zeta 127/9m s7; "Tool - Shaker" 127/9m s11 --style perc.
+Smoke run: xvfb-run -a -s "-screen 0 1600x1000x24" with tauri-driver --port 4444 and
+SUBMOTIF_ANALYZER=engine/build/submotif-analyze python3 -I apps/desktop/e2e/smoke.py <release binary> <fixtures> <out>, XDG_DATA_HOME = empty dir.
+
+## Item 0 — main-pool role filter (ADR-070)
+Finding (real analyser output, shaker vs Alpha): the analyser's kick flag is relative to the track's own loudest low band, so
+the kick-less shaker is "kick on" in 99 % of bars (Alpha 84 %); per-bar low−rms is −56 dB (shaker) vs −0.5 dB (Alpha); track
+low_share 0.00 vs 0.88; passage foundation role 0.0 for the shaker AND 0.0 for Alpha's whole-track passage (it spans a breakdown).
+Evidence per fixture (bass-bearing bars / gated kick bars / low-band share), printed by tests/multideck.rs:
+  Alpha 85% / 84% / 88% Main      Beta 85% / 58% / 91% Main      Gamma 100% / 95% / 91% Main      Delta 85% / 84% / 91% Main
+  Shaker 0% / 0% / 0% LayerTool   Rims 1% / 0% / 0% LayerTool
+cargo test -q --lib: 31 passed (30 + layer_tools_stay_off_the_main_sequence)
+cargo test -q --test multideck: 2 passed (role assertions on real analyser output; no-pool plan never contains a tool)
+cargo test -q --test set_maker --test library_analysis --test security --test live: 1 + 1 + 4 + 1 passed (library_analysis 112.5 s)
+Probe (SUBMOTIF_SOAK_JOURNEY=wave SUBMOTIF_SOAK_PACE=112 SUBMOTIF_SOAK_PROBE=1 …, 40 full-style fixtures): unchanged vs R44 §2
+  [probe] 30 min: tracks 12, mean play 87.0 bars, expanded 108454, shared 0.1667
+  [probe] 60 min: tracks 23, mean play 87.0 bars, expanded 162676, shared 0.5769
+App smoke (release build, Xvfb, tauri-driver 2.2.0):
+  run 1: 23 passed, 1 failed — "scenario completed": Library → Load deck 1 (Gamma) → Booth never showed Gamma on deck 1 (screenshot: deck
+         empty, no error visible). Step is independent of the planner. Not reproduced.
+  run 2 (same binary, same fixtures, fresh XDG_DATA_HOME): 46 passed, 0 failed.
+  The accepted-set step changed as expected: 4 tracks / 489 s (R44 baseline, shaker in the main sequence) → 5 tracks / 702 s with
+  the shaker excluded; the three-deck brief still layers it ("1 layer(s): Shaker deck 3"); discovery "complement" still ranks Shaker first.
+  Open item: the Booth load flake (1 of 2 runs) is not explained; treat the smoke as 46/46 on re-run, flaky once.
