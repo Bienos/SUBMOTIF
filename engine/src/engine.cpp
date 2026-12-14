@@ -170,7 +170,7 @@ Engine::Engine(const EngineConfig& cfg)
     misoHiLP_[st].setLowpass(fs_, kIso3HiHz, kButterQ); misoHiHP_[st].setHighpass(fs_, kIso3HiHz, kButterQ);
   }
   masterColor_.setTimeConstant(0.015, tickRate); masterColor_.reset(0.0);
-  for (auto* g : {&subGain_, &subLo_, &subMid_, &subHi_}) { g->setTimeConstant(0.005, fs_); g->reset(1.0); }
+  for (auto* g : {&subGain_, &subLo_, &subMid_, &subHi_, &masterAtt_, &boothAtt_}) { g->setTimeConstant(0.005, fs_); g->reset(1.0); }
   subColor_.setTimeConstant(0.015, tickRate); subColor_.reset(0.0);
   for (int st = 0; st < 2; ++st) {
     subLoLP_[st].setLowpass(fs_, kIso3LoHz, kButterQ); subLoHP_[st].setHighpass(fs_, kIso3LoHz, kButterQ);
@@ -394,7 +394,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::FilterResonance: filters_[t].res.target = std::clamp(v, 0.0, 1.0); break;
       case Param::ChColor: ch_[t].color.target = std::clamp(v, -1.0, 1.0); break;
       case Param::ColorRes: colorRes_.target = std::clamp(v, 0.0, 1.0); break;
-      case Param::ColorFx: colorFx_ = std::clamp(int(v), 0, 6); break;  // 4 SPACE, 5 DUB ECHO, 6 WASH OUT
+      case Param::ColorFx: colorFx_ = std::clamp(int(v), 0, 8); break;  // 4 SPACE, 5 DUB ECHO, 6 WASH OUT, 7 PITCH, 8 WIDE FILTER
       case Param::ChFaderCurve: faderCurve_ = std::clamp(int(v), 0, 2); break;
       case Param::FilterCrunch: filters_[t].crunch = std::clamp(v, 0.0, 1.0); break;
       // level controls: the bottom of the range (<= -59.9 dB, shown as -inf on the faces) is silence
@@ -446,6 +446,21 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::SubmixColor: subColor_.target = std::clamp(v, -1.0, 1.0); break;
       case Param::SubmixRes: subRes_ = std::clamp(v, 0.0, 1.0); break;
       case Param::SubmixCue: subCue_ = v > 0.5; break;
+      case Param::BeatFxHpf: beatFx_.hpf = std::clamp(v, 0.0, 1.0); break;
+      case Param::BeatFxSwing: beatFx_.swing = std::clamp(v, 0.0, 1.0); break;
+      case Param::BeatFxRate: beatFx_.rate = v < 0.0 ? -1.0 : std::min(v, 1.0); break;
+      case Param::BeatFxModDepth: beatFx_.modDepth = v < 0.0 ? -1.0 : std::min(v, 1.0); break;
+      case Param::BeatFxMute: beatFx_.mute = v < 0.0 ? -1.0 : std::min(v, 1.0); break;
+      case Param::BeatFxShape: beatFx_.shape = v < 0.0 ? -1.0 : std::min(v, 1.0); break;
+      case Param::BeatFxFreeze: beatFx_.freeze = v > 0.5; break;
+      case Param::BeatFxPolarity: beatFx_.invert = v > 0.5; break;
+      case Param::ChColorFx: ch_[t].colorFxSel = v < 0.0 ? -1 : std::clamp(int(v), 0, 8); break;
+      case Param::BoothEqMidDb: boothMidDb_ = std::clamp(v, -12.0, 10.0); break;
+      case Param::MasterLimiter: limiterOn_ = v > 0.5; break;
+      case Param::MasterAttDb: masterAtt_.target = dsp::dbToGain(std::clamp(v, -24.0, 0.0)); break;
+      case Param::BoothAttDb: boothAtt_.target = dsp::dbToGain(std::clamp(v, -24.0, 0.0)); break;
+      case Param::DeckSyncRatio: decks_[t].syncRatio = v < 0.75 ? 0.5 : v > 1.5 ? 2.0 : 1.0; break;
+      case Param::SendCue: sendCue_ = v > 0.5; break;
       case Param::BoothEqHiDb: boothEqDb_[1] = std::clamp(v, -12.0, 10.0); break;
       case Param::BoothEqLoDb: boothEqDb_[0] = std::clamp(v, -12.0, 10.0); break;
       case Param::DeckKeyShift: decks_[t].keyShift = std::clamp(std::round(v), -12.0, 12.0); break;
@@ -515,7 +530,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       d.state = DeckState::Empty;
       d.loopActive = d.loopValid = false;
       d.scratch = false; d.scratchTarget = d.scratchVel = 0;
-      d.slipActive = d.slipHold = d.reverse = d.cuePreview = false;
+      d.slipActive = d.slipHold = d.reverse = d.cuePreview = d.armed = false;
       d.endReached = false; d.pos = 0; d.cuePoint = 0;
       ack(c.id, okStatus, 0);
       return;
@@ -619,6 +634,13 @@ void Engine::apply(const Command& c, bool lateIn) {
       } else if (d.slipHold) {
         d.slipHold = false;
         endSlip(d);
+      }
+      break;
+    case Cmd::LoopArm:
+      if (std::isfinite(c.value) && std::isfinite(c.value2) && c.value2 > c.value + 16.0 && c.value >= 0.0) {
+        d.armed = true; d.armStart = c.value; d.armEnd = std::min(c.value2, double(d.pcm->frames));
+      } else {
+        d.armed = false;
       }
       break;
     case Cmd::SetRate:
@@ -799,6 +821,16 @@ void Engine::configureProfile(int p) {
 }
 
 void Engine::controlTick() {
+  // ACTIVE LOOP: an armed loop engages as soon as forward playback reaches its start
+  for (int i = 0; i < cfg_.activeDecks; ++i) {
+    DeckRt& d = decks_[i];
+    if (!d.armed || !d.pcm || d.state != DeckState::Playing || d.reverse || d.scratch || d.loopActive) continue;
+    if (d.pos >= d.armStart && d.pos < d.armEnd) {
+      d.loopStart = d.armStart; d.loopEnd = d.armEnd;
+      d.loopActive = d.loopValid = true;
+      d.armed = false;
+    }
+  }
   // Sync: tempo match then bounded phase correction toward master.
   const int m = resolveMaster();
   for (int i = 0; i < cfg_.activeDecks; ++i) {
@@ -809,14 +841,14 @@ void Engine::controlTick() {
     const double stepM = deckStep(M);
     const double beatsPerFrame = stepM / M.grid->beatLengthAt(M.pos);
     const double baseStep = beatsPerFrame * d.grid->beatLengthAt(d.pos);
-    d.rate = baseStep * fs_ / double(d.pcm->sampleRate) / (1.0 + d.nudge);
+    d.rate = d.syncRatio * baseStep * fs_ / double(d.pcm->sampleRate) / (1.0 + d.nudge);
     if (d.state == DeckState::Playing && d.nudge == 0.0) {
-      const double pm = M.grid->beatAt(M.pos), pd = d.grid->beatAt(d.pos);
+      const double pm = M.grid->beatAt(M.pos) * d.syncRatio, pd = d.grid->beatAt(d.pos);
       double diff = (pm - std::floor(pm)) - (pd - std::floor(pd));
       if (diff > 0.5) diff -= 1.0;
       if (diff <= -0.5) diff += 1.0;
       const double T = 0.15 * fs_;
-      d.syncCorr = std::clamp(diff / (beatsPerFrame * T), -0.03, 0.03);
+      d.syncCorr = std::clamp(diff / (beatsPerFrame * d.syncRatio * T), -0.03, 0.03);
       if (std::fabs(diff) < 1e-5) d.syncCorr = 0;
     } else {
       d.syncCorr = 0;
@@ -861,14 +893,15 @@ void Engine::controlTick() {
     for (int c = 0; c < kMaxDecks; ++c) {
       auto& ch = ch_[c];
       const double v = ch.color.tick();
-      if (v == ch.colorApplied && cres == ch.colorResApplied && colorFx_ == ch.colorFxApplied) continue;
+      const int cfx = colorFxOf(c);
+      if (v == ch.colorApplied && cres == ch.colorResApplied && cfx == ch.colorFxApplied) continue;
       const double a = std::fabs(v);
       const int prevMode = ch.colorMode;
       ch.colorOn = a >= 0.03;
       ch.colorMode = 0;
       if (ch.colorOn) {
         const double lpCut = 20000.0 * std::pow(80.0 / 20000.0, a), hpCut = 20.0 * std::pow(10000.0 / 20.0, a);
-        switch (colorFx_) {
+        switch (cfx) {
           case 1: {  // CRUSH
             const double amt = a * (0.35 + 0.65 * cres);
             const double bits = 16.0 - 13.0 * amt;
@@ -896,10 +929,10 @@ void Engine::controlTick() {
           }
         }
       }
-      if (ch.colorMode != prevMode || colorFx_ != ch.colorFxApplied) ch.colorSvf.reset();
+      if (ch.colorMode != prevMode || cfx != ch.colorFxApplied) ch.colorSvf.reset();
       ch.colorApplied = v;
       ch.colorResApplied = cres;
-      ch.colorFxApplied = colorFx_;
+      ch.colorFxApplied = cfx;
     }
   }
   for (int f = 0; f < kNumFilters; ++f) {
@@ -985,6 +1018,7 @@ void Engine::controlTick() {
     if (meqDb_[1] != meqApplied_[1]) { meqMf_.setPeaking(fs_, 1000.0, 0.7, meqDb_[1]); meqApplied_[1] = meqDb_[1]; }
     if (meqDb_[2] != meqApplied_[2]) { meqHf_.setHighShelf(fs_, 8000.0, 1.0, meqDb_[2]); meqApplied_[2] = meqDb_[2]; }
     if (boothEqDb_[0] != boothApplied_[0]) { boothLo_.setLowShelf(fs_, 100.0, 1.0, boothEqDb_[0]); boothApplied_[0] = boothEqDb_[0]; }
+    if (boothMidDb_ != boothMidApplied_) { boothMid_.setPeaking(fs_, 1000.0, 0.7, boothMidDb_); boothMidApplied_ = boothMidDb_; }
     if (boothEqDb_[1] != boothApplied_[1]) { boothHi_.setHighShelf(fs_, 8000.0, 1.0, boothEqDb_[1]); boothApplied_[1] = boothEqDb_[1]; }
   }
   for (int i = 0; i < cfg_.activeDecks; ++i) {
@@ -1185,7 +1219,7 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
   for (int i = 0; i < nd; ++i) renderDeck(decks_[i], n);
   const uint32_t oc = cfg_.outputChannels;
   float cmax[kMaxDecks][2] = {};
-  float mmax[2] = {0, 0}, qmax[2] = {0, 0};
+  float mmax[2] = {0, 0}, qmax[2] = {0, 0}, smax[2] = {0, 0};
   // beat FX insert point: 4 master, 2 CF.A bus, 3 CF.B bus, 1 assigned channels (post-fader), 0 none
   const int fxBus = (beatTarget_ & 0x40) ? 4 : (beatTarget_ & 0x10) ? 2 : (beatTarget_ & 0x20) ? 3 : (beatTarget_ & 0x0F) ? 1 : 0;
   const double compAtk = 1.0 - std::exp(-1.0 / (0.005 * fs_)), compRel = 1.0 - std::exp(-1.0 / (0.12 * fs_));
@@ -1209,6 +1243,7 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       const double drv = ch.drive.value;
       const double snd = ch.send.tick(), mu = ch.mute.tick();
       if (!d.pcm) continue;
+      const int cfx = colorFxOf(c);
       double s[2] = {d.buf[f * 2], d.buf[f * 2 + 1]}, pre[2] = {0, 0};
       // one-knob compressor (stereo-linked feed-forward): threshold falls and ratio rises with the knob
       double cg = 1.0;
@@ -1259,7 +1294,7 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
           }
         }
         if (ch.colorOn) {
-          switch (colorFx_) {
+          switch (cfx) {
             case 1:  // CRUSH: sample-and-hold + quantisation, optional HPF
               if (ch.crushPhase == 0) ch.crushHeld[k] = std::round(x / ch.crushStep) * ch.crushStep;
               x = ch.crushHeld[k];
@@ -1272,18 +1307,27 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
               break;
             }
             case 3: { const double y = ch.colorSvf.process(k, x, ch.colorMode); x += ch.colorWet * (y - x); break; }
-            case 4: case 5: break;  // SPACE / DUB ECHO: stereo send effect, after this loop
+            case 4: case 5: case 6: case 7: break;  // SPACE / DUB ECHO / WASH OUT / PITCH: after this loop
             default: x = ch.colorSvf.process(k, x, ch.colorMode); break;
           }
         }
         s[k] = x;
       }
-      if (ch.colorOn && colorFx_ == 1 && ++ch.crushPhase >= ch.crushHold) ch.crushPhase = 0;
-      if (colorFx_ >= 4 && (ch.colorOn || colorTail_[c].ringing())) {  // SPACE / DUB ECHO / WASH OUT ring after release
+      if (ch.colorOn && cfx == 1 && ++ch.crushPhase >= ch.crushHold) ch.crushPhase = 0;
+      if (cfx == 8 && ch.colorOn) {  // WIDE FILTER: the filter plus a stereo widening that grows with the knob
+        const double mid = 0.5 * (s[0] + s[1]), side = 0.5 * (s[0] - s[1]) * (1.0 + 1.5 * std::fabs(ch.color.value));
+        s[0] = mid + side; s[1] = mid - side;
+      }
+      if (cfx == 7) {  // PITCH: the channel transposed while the knob is off centre
+        const double cv = ch.color.value;
+        double wl = 0, wr = 0;
+        colorTail_[c].process(7, s[0], s[1], ch.colorOn ? std::fabs(cv) : 0.0, cv < 0 ? -1 : 1, colorRes_.value, beatFrames, wl, wr);
+        if (ch.colorOn) { s[0] = wl; s[1] = wr; }
+      } else if (cfx >= 4 && cfx <= 6 && (ch.colorOn || colorTail_[c].ringing())) {  // SPACE / DUB ECHO / WASH OUT ring out
         const double cv = ch.color.value, amt = ch.colorOn ? std::fabs(cv) : 0.0;
         double wl = 0, wr = 0;
-        colorTail_[c].process(colorFx_, s[0], s[1], amt, cv < 0 ? -1 : 1, colorRes_.value, beatFrames, wl, wr);
-        if (colorFx_ == 6) {  // WASH OUT: the dry track fades out as the echo wash takes over
+        colorTail_[c].process(cfx, s[0], s[1], amt, cv < 0 ? -1 : 1, colorRes_.value, beatFrames, wl, wr);
+        if (cfx == 6) {  // WASH OUT: the dry track fades out as the echo wash takes over
           const double duck = 1.0 - std::clamp((amt - 0.15) / 0.75, 0.0, 1.0);
           s[0] *= duck; s[1] *= duck;
         }
@@ -1318,6 +1362,8 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
           sb[k] = x;
         }
         if (subCue_) { cL += sb[0]; cR += sb[1]; }
+        smax[0] = std::max(smax[0], float(std::fabs(sb[0] * sg)));
+        smax[1] = std::max(smax[1], float(std::fabs(sb[1] * sg)));
         mL += sb[0] * sg; mR += sb[1] * sg;
       }
     }
@@ -1356,6 +1402,7 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
         double rl = 0, rr = 0;
         sendFx_.process(sendType_, sndL, sndR, sendSize_, sendTime_, sendTone_, rl, rr);
         mL += rl * ret; mR += rr * ret;
+        if (sendCue_) { cL += rl * ret; cR += rr * ret; }
         if (sndL != 0.0 || sndR != 0.0) sendTail_ = int(fs_ * 8.0); else --sendTail_;
       }
     }
@@ -1382,15 +1429,21 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       recordTap_[(offset + f) * 2 + 1] = float(mR);
     }
     if (masterCue_) { cL += mL; cR += mR; }  // master channel CUE (pre master level)
-    const double mg = masterGain_.tick(), bal = masterBal_.tick();
+    const double mg = masterGain_.tick() * masterAtt_.tick(), bal = masterBal_.tick();
     double oL = mL * mg * std::min(1.0, 1.0 - bal), oR = mR * mg * std::min(1.0, 1.0 + bal);
+    if (limiterOn_) {  // peak limiter at -0.5 dBFS: instant attack, ~150 ms release
+      const double pk = std::max(std::fabs(oL), std::fabs(oR)), ceil = 0.944;
+      const double need = pk > ceil ? ceil / pk : 1.0;
+      limEnv_ = need < limEnv_ ? need : limEnv_ + (1.0 - limEnv_) * (1.0 / (0.15 * fs_));
+      oL *= limEnv_; oR *= limEnv_;
+    }
     if (masterMono_) { const double mo = 0.5 * (oL + oR); oL = oR = mo; }
-    const double bg = boothGain_.tick();  // booth: own level and EQ, fed before the master level
+    const double bg = boothGain_.tick() * boothAtt_.tick();  // booth: own level and EQ, fed before the master level
     double bL = mL * bg, bR = mR * bg;
     if (boothMono_) { const double mo = 0.5 * (bL + bR); bL = bR = mo; }
-    if (oc >= 6 && (boothEqDb_[0] != 0.0 || boothEqDb_[1] != 0.0)) {
-      bL = boothHi_.process(0, boothLo_.process(0, bL));
-      bR = boothHi_.process(1, boothLo_.process(1, bR));
+    if (oc >= 6 && (boothEqDb_[0] != 0.0 || boothEqDb_[1] != 0.0 || boothMidDb_ != 0.0)) {
+      bL = boothHi_.process(0, boothMid_.process(0, boothLo_.process(0, bL)));
+      bR = boothHi_.process(1, boothMid_.process(1, boothLo_.process(1, bR)));
     }
     const double mix = cueMix_.tick(), cg = cueGain_.tick();
     const double hL = (cL * (1.0 - mix) + oL * mix) * cg;
@@ -1436,6 +1489,8 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
   mMasterL_.update(mmax[0], meterDecay_, n);
   mMasterR_.update(mmax[1], meterDecay_, n);
   mCueL_.update(qmax[0], meterDecay_, n);
+  mSubL_.update(smax[0], meterDecay_, n);
+  mSubR_.update(smax[1], meterDecay_, n);
   mCueR_.update(qmax[1], meterDecay_, n);
 }
 
@@ -1482,6 +1537,7 @@ void Engine::publishTelemetry() {
   t.previewFrames = preview_ ? double(preview_->frames) : 0.0;
   t.masterPeakL = mMasterL_.peak; t.masterPeakR = mMasterR_.peak;
   t.cuePeakL = mCueL_.peak; t.cuePeakR = mCueR_.peak;
+  t.submixPeakL = mSubL_.peak; t.submixPeakR = mSubR_.peak;
   for (int i = 0; i < kMaxDecks; ++i) {
     const DeckRt& d = decks_[i];
     DeckTelemetry& o = t.decks[i];
@@ -1508,7 +1564,7 @@ void Engine::publishTelemetry() {
     o.peakR = d.mR.peak;
     o.keylock = d.keylock ? 1 : 0;
     o.keylockLatency = d.kl ? d.kl->inLat + d.kl->outLat : 0;
-    o.reverse = d.reverse; o.slip = d.slip; o.slipActive = d.slipActive; o.pad = 0;
+    o.reverse = d.reverse; o.slip = d.slip; o.slipActive = d.slipActive; o.loopArmed = d.armed;
     o.slipPosition = d.slipActive ? d.slipPos : d.pos;
   }
   std::atomic_thread_fence(std::memory_order_release);

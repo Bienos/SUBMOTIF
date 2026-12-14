@@ -35,6 +35,7 @@ pub mod cmd {
     pub const SET_REVERSE: u16 = 27;
     pub const SET_SLIP: u16 = 28;
     pub const SLIP_JUMP: u16 = 29;
+    pub const LOOP_ARM: u16 = 30;
 }
 
 pub mod param {
@@ -119,6 +120,21 @@ pub mod param {
     pub const SUBMIX_COLOR: u16 = 78;
     pub const SUBMIX_RES: u16 = 79;
     pub const SUBMIX_CUE: u16 = 80;
+    pub const BEAT_FX_HPF: u16 = 81;
+    pub const BEAT_FX_SWING: u16 = 82;
+    pub const BEAT_FX_RATE: u16 = 83;
+    pub const BEAT_FX_MOD_DEPTH: u16 = 84;
+    pub const BEAT_FX_MUTE: u16 = 85;
+    pub const BEAT_FX_SHAPE: u16 = 86;
+    pub const BEAT_FX_FREEZE: u16 = 87;
+    pub const BEAT_FX_POLARITY: u16 = 88;
+    pub const CH_COLOR_FX: u16 = 89;
+    pub const BOOTH_EQ_MID_DB: u16 = 90;
+    pub const MASTER_LIMITER: u16 = 91;
+    pub const MASTER_ATT_DB: u16 = 92;
+    pub const BOOTH_ATT_DB: u16 = 93;
+    pub const DECK_SYNC_RATIO: u16 = 94;
+    pub const SEND_CUE: u16 = 95;
 }
 
 fn err_string(buf: &[c_char]) -> String {

@@ -11,7 +11,7 @@
 extern "C" {
 #endif
 
-#define SM_ABI_VERSION 2
+#define SM_ABI_VERSION 3
 #define SM_MAX_DECKS 4
 
 typedef struct sm_engine sm_engine;
@@ -28,7 +28,8 @@ enum sm_cmd_type {
   SM_CMD_SCRATCH, /* value2 > 0.5: hand on platter, value = speed vs normal playback (negative = reverse); else release */
   SM_CMD_SET_REVERSE, /* value > 0.5: play backwards at the current tempo */
   SM_CMD_SET_SLIP, /* value > 0.5: slip mode (scratch/reverse/loop resume where playback would have been) */
-  SM_CMD_SLIP_JUMP /* hot cue: value = frame; value2 > 0.5 pressed, <= 0.5 released (SLIP returns to the shadow playhead) */
+  SM_CMD_SLIP_JUMP, /* hot cue: value = frame; value2 > 0.5 pressed, <= 0.5 released (SLIP returns to the shadow playhead) */
+  SM_CMD_LOOP_ARM /* active loop: value = start, value2 = end; engages when playback reaches it; value2 <= value disarms */
 };
 enum sm_param {
   SM_P_CH_TRIM_DB = 0, SM_P_CH_EQ_LO_DB, SM_P_CH_EQ_LOMID_DB, SM_P_CH_EQ_HIMID_DB, SM_P_CH_EQ_HI_DB, SM_P_CH_FADER,
@@ -90,6 +91,12 @@ enum sm_param {
   SM_P_SUBMIX_COLOR, /* submix one-knob filter -1 LPF .. +1 HPF */
   SM_P_SUBMIX_RES, /* submix filter resonance 0..1 */
   SM_P_SUBMIX_CUE, /* submix into the headphone cue 0/1 */
+  SM_P_BEAT_FX_HPF, SM_P_BEAT_FX_SWING, SM_P_BEAT_FX_RATE, SM_P_BEAT_FX_MOD_DEPTH, SM_P_BEAT_FX_MUTE, SM_P_BEAT_FX_SHAPE,
+  SM_P_BEAT_FX_FREEZE, SM_P_BEAT_FX_POLARITY, /* beat FX sub-parameters (see engine.h) */
+  SM_P_CH_COLOR_FX, /* per channel sound-colour type (-1 = global) */
+  SM_P_BOOTH_EQ_MID_DB, SM_P_MASTER_LIMITER, SM_P_MASTER_ATT_DB, SM_P_BOOTH_ATT_DB,
+  SM_P_DECK_SYNC_RATIO, /* per deck sync tempo ratio 0.5 / 1 / 2 */
+  SM_P_SEND_CUE, /* send/return into the headphone cue 0/1 */
   SM_P_COUNT
 };
 #define SM_FLAG_QUANTIZE 1u
@@ -114,7 +121,7 @@ typedef struct sm_deck_telemetry {
   double position, track_frames, track_rate, rate, bpm, beat, bar_phase, loop_start, loop_end, cue_point;
   float peak_l, peak_r;
   int32_t keylock, keylock_latency; /* keylock latency (output frames) is compensated by look-ahead */
-  int32_t reverse, slip, slip_active, pad;
+  int32_t reverse, slip, slip_active, loop_armed;
   double slip_position;              /* where normal playback would be during a slip action */
 } sm_deck_telemetry;
 
@@ -126,6 +133,7 @@ typedef struct sm_telemetry {
   int32_t master_deck, output_mode, preview_playing, pad;
   double preview_position, preview_frames;
   float master_peak_l, master_peak_r, cue_peak_l, cue_peak_r;
+  float submix_peak_l, submix_peak_r;
   sm_deck_telemetry decks[SM_MAX_DECKS];
 } sm_telemetry;
 

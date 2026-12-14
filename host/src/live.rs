@@ -49,7 +49,7 @@ pub fn registry() -> Vec<ControlDef> {
         c("eq_profile", "Channel EQ profile", Global, 0.0, 5.0, 0.0, "4-band iso / 3-band iso / classic 3-band / 4-band variants / sculpt", param::EQ_PROFILE),
         c("color", "Colour filter", Channel, -1.0, 1.0, 0.0, "LPF ← off → HPF", param::CH_COLOR),
         c("color_res", "Colour parameter", Global, 0.0, 1.0, 0.3, "FILTER res / CRUSH amount / NOISE level / SWEEP centre", param::COLOR_RES),
-        c("color_fx", "Sound colour type", Global, 0.0, 6.0, 0.0, "filter/crush/noise/sweep/space/dub echo/wash out", param::COLOR_FX),
+        c("color_fx", "Sound colour type", Global, 0.0, 8.0, 0.0, "filter/crush/noise/sweep/space/dub echo/wash out/pitch/wide filter", param::COLOR_FX),
         c("fader_curve", "Channel fader curve", Global, 0.0, 2.0, 0.0, "linear/slow start/fast cut", param::CH_FADER_CURVE),
         c("filter_crunch", "Filter crunch", Filter, 0.0, 1.0, 0.0, "", param::FILTER_CRUNCH),
         c("contour_hp", "Contour high-pass", Channel, 20.0, 8000.0, 20.0, "Hz", param::CH_CONTOUR_HP_HZ),
@@ -107,6 +107,21 @@ pub fn registry() -> Vec<ControlDef> {
         c("submix_color", "Submix filter", Global, -1.0, 1.0, 0.0, "LPF..HPF", param::SUBMIX_COLOR),
         c("submix_res", "Submix filter resonance", Global, 0.0, 1.0, 0.2, "", param::SUBMIX_RES),
         c("submix_cue", "Submix cue", Global, 0.0, 1.0, 0.0, "on/off", param::SUBMIX_CUE),
+        c("beat_fx_hpf", "Beat FX wet high-pass", Global, 0.0, 1.0, 0.0, "0 off .. 1 (8 kHz)", param::BEAT_FX_HPF),
+        c("beat_fx_swing", "Beat FX delay swing", Global, 0.0, 1.0, 0.0, "", param::BEAT_FX_SWING),
+        c("beat_fx_rate", "Beat FX speed", Global, -1.0, 1.0, -1.0, "0..1 = x0.25..x4 (-1 = default)", param::BEAT_FX_RATE),
+        c("beat_fx_mod_depth", "Beat FX modulation depth", Global, -1.0, 1.0, -1.0, "0..1 (-1 = default)", param::BEAT_FX_MOD_DEPTH),
+        c("beat_fx_mute", "Beat FX roll mute", Global, -1.0, 1.0, -1.0, "0..1 (-1 = default)", param::BEAT_FX_MUTE),
+        c("beat_fx_shape", "Beat FX waveform", Global, -1.0, 1.0, -1.0, "saw up / triangle / saw down (-1 = default)", param::BEAT_FX_SHAPE),
+        c("beat_fx_freeze", "Beat FX reverb freeze", Global, 0.0, 1.0, 0.0, "on/off", param::BEAT_FX_FREEZE),
+        c("beat_fx_polarity", "Beat FX flanger polarity", Global, 0.0, 1.0, 0.0, "0 + / 1 -", param::BEAT_FX_POLARITY),
+        c("color_fx_ch", "Channel sound colour type", Channel, -1.0, 8.0, -1.0, "-1 = global type", param::CH_COLOR_FX),
+        c("booth_eq_mid", "Booth EQ mid", Global, -12.0, 10.0, 0.0, "dB", param::BOOTH_EQ_MID_DB),
+        c("master_limiter", "Master peak limiter", Global, 0.0, 1.0, 0.0, "on/off", param::MASTER_LIMITER),
+        c("master_att", "Master output attenuator", Global, -24.0, 0.0, 0.0, "dB", param::MASTER_ATT_DB),
+        c("booth_att", "Booth output attenuator", Global, -24.0, 0.0, 0.0, "dB", param::BOOTH_ATT_DB),
+        c("sync_ratio", "Sync tempo ratio", Channel, 0.5, 2.0, 1.0, "x0.5 / x1 / x2", param::DECK_SYNC_RATIO),
+        c("send_cue", "Send FX cue", Global, 0.0, 1.0, 0.0, "on/off", param::SEND_CUE),
         // deck features (target = deck)
         c("key_shift", "Key shift", Channel, -12.0, 12.0, 0.0, "semitones", param::DECK_KEY_SHIFT),
         c("vinyl_start", "Vinyl start time", Channel, 0.0, 6.0, 0.0, "s", param::DECK_START_S),
@@ -169,6 +184,8 @@ pub enum Transport {
     /// Hot cue press/release: `hold` = pressed. With SLIP on while playing the track keeps running silently
     /// and release returns to where it would have been; without SLIP the press is a plain jump.
     SlipJump { frame: f64, hold: bool },
+    /// ACTIVE LOOP: arm a saved loop; it engages when playback reaches `start` (end <= start disarms).
+    LoopArm { start: f64, end: f64 },
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -192,6 +209,7 @@ pub struct DeckView {
     pub slip: bool,
     pub slip_active: bool,
     pub slip_position_s: f64,
+    pub loop_armed: bool,
     pub bpm: f64,
     pub beat: f64,
     pub cue_s: f64,
@@ -208,6 +226,7 @@ pub struct TelemetryView {
     pub output_mode: i32,
     pub master_peak: [f32; 2],
     pub cue_peak: [f32; 2],
+    pub submix_peak: [f32; 2],
     pub preview_playing: bool,
     pub preview_position_s: f64,
     pub preview_duration_s: f64,
@@ -309,7 +328,7 @@ impl Live {
             Transport::CueUp => Command::new(cmd::CUE_UP, deck, 0.0),
             Transport::SetCue { frame } => Command::new(cmd::SET_CUE_POINT, deck, fin(frame)?),
             Transport::Seek { frame } => Command::new(cmd::SEEK, deck, fin(frame)?),
-            Transport::Rate { rate } => Command::new(cmd::SET_RATE, deck, fin(rate)?.clamp(0.25, 3.0)),  // 78 rpm, ±100 % ranges
+            Transport::Rate { rate } => Command::new(cmd::SET_RATE, deck, fin(rate)?.clamp(0.25, 4.0)),  // 78 rpm at +50 %, ±100 % ranges
             Transport::Nudge { amount } => Command::new(cmd::NUDGE, deck, fin(amount)?.clamp(-0.1, 0.1)),
             Transport::Sync { on } => Command::new(cmd::SET_SYNC, deck, on as i32 as f64),
             Transport::Master => Command::new(cmd::SET_MASTER, deck, 1.0),
@@ -330,6 +349,11 @@ impl Live {
             Transport::Scratch { touch, speed } => {
                 let mut c = Command::new(cmd::SCRATCH, deck, fin(speed)?.clamp(-8.0, 8.0));
                 c.value2 = touch as i32 as f64;
+                c
+            }
+            Transport::LoopArm { start, end } => {
+                let mut c = Command::new(cmd::LOOP_ARM, deck, fin(start)?.max(0.0));
+                c.value2 = fin(end)?;
                 c
             }
             Transport::SlipJump { frame, hold } => {
@@ -383,14 +407,14 @@ impl Live {
                 playing: d.state == 2, has_track: d.has_track != 0, sync: d.sync != 0, is_master: d.is_master != 0,
                 loop_active: d.loop_active != 0, end_reached: d.end_reached != 0, grid_valid: d.grid_valid != 0,
                 position_s: d.position / sr, duration_s: d.track_frames / sr, position_frames: d.position, rate: d.rate, keylock: d.keylock != 0, keylock_latency_ms: d.keylock_latency as f64 * 1000.0 / t.sample_rate.max(1) as f64,
-                reverse: d.reverse != 0, slip: d.slip != 0, slip_active: d.slip_active != 0, slip_position_s: d.slip_position / sr, bpm: d.bpm, beat: d.beat,
+                reverse: d.reverse != 0, slip: d.slip != 0, slip_active: d.slip_active != 0, slip_position_s: d.slip_position / sr, loop_armed: d.loop_armed != 0, bpm: d.bpm, beat: d.beat,
                 cue_s: d.cue_point / sr, loop_start_s: d.loop_start / sr, loop_end_s: d.loop_end / sr, peak: d.peak_l.max(d.peak_r),
             }
         }).collect();
         let pr = self.preview.map(|p| p.1).unwrap_or(1.0);
         Some(TelemetryView {
             frame: t.engine_frame, sample_rate: t.sample_rate, output_channels: t.output_channels, output_mode: t.output_mode,
-            master_peak: [t.master_peak_l, t.master_peak_r], cue_peak: [t.cue_peak_l, t.cue_peak_r],
+            master_peak: [t.master_peak_l, t.master_peak_r], cue_peak: [t.cue_peak_l, t.cue_peak_r], submix_peak: [t.submix_peak_l, t.submix_peak_r],
             preview_playing: t.preview_playing != 0, preview_position_s: t.preview_position / pr, preview_duration_s: t.preview_frames / pr,
             command_overflows: t.command_overflows, late_commands: t.late_commands, nonfinite_samples: t.nonfinite_samples,
             decks, device: self.device.as_ref().map(|d| d.info.clone()), device_is_null: self.null_device,

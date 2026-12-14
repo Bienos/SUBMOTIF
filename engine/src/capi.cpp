@@ -20,6 +20,7 @@ static_assert(int(SM_CMD_SET_KEYLOCK) == int(Cmd::SetKeylock), "command enum mis
 static_assert(int(SM_CMD_SCRATCH) == int(Cmd::Scratch), "command enum mismatch");
 static_assert(int(SM_CMD_SET_SLIP) == int(Cmd::SetSlip), "command enum mismatch");
 static_assert(int(SM_CMD_SLIP_JUMP) == int(Cmd::SlipJump), "command enum mismatch");
+static_assert(int(SM_CMD_LOOP_ARM) == int(Cmd::LoopArm), "command enum mismatch");
 
 namespace {
 void setErr(char* err, size_t len, const std::string& m) {

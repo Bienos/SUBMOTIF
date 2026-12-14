@@ -42,12 +42,12 @@ pub struct sm_deck_telemetry {
     pub beat: f64, pub bar_phase: f64, pub loop_start: f64, pub loop_end: f64, pub cue_point: f64,
     pub peak_l: f32, pub peak_r: f32,
     pub keylock: i32, pub keylock_latency: i32,
-    pub reverse: i32, pub slip: i32, pub slip_active: i32, pub pad: i32,
+    pub reverse: i32, pub slip: i32, pub slip_active: i32, pub loop_armed: i32,
     pub slip_position: f64,
 }
 
 /// Must equal the C header's SM_ABI_VERSION; checked when an engine is created.
-pub const SM_ABI_VERSION: u32 = 2;
+pub const SM_ABI_VERSION: u32 = 3;
 const _: () = assert!(std::mem::size_of::<sm_deck_telemetry>() == 152);
 
 #[repr(C)]
@@ -60,6 +60,7 @@ pub struct sm_telemetry {
     pub master_deck: i32, pub output_mode: i32, pub preview_playing: i32, pub pad: i32,
     pub preview_position: f64, pub preview_frames: f64,
     pub master_peak_l: f32, pub master_peak_r: f32, pub cue_peak_l: f32, pub cue_peak_r: f32,
+    pub submix_peak_l: f32, pub submix_peak_r: f32,
     pub decks: [sm_deck_telemetry; 4],
 }
 

@@ -895,6 +895,81 @@ TEST(fx_cue_submix_wash_out_slip_hot_cue_unload_trim_floor) {
   }
 }
 
+TEST(active_loop_sync_ratio_colour_types_limiter_new_fx) {
+  // ACTIVE LOOP: armed ahead of the playhead, engages when playback reaches it and then loops
+  {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, sine(200, 20)));
+    e->send(cmd(Cmd::LoopArm, 0, 24000, 33600));
+    e->send(cmd(Cmd::Play, 0));
+    run(*e, 12000);
+    Telemetry t; e->readTelemetry(t);
+    CHECK(t.decks[0].loopArmed && !t.decks[0].loopActive, "armed, not yet looping");
+    run(*e, 48000);
+    e->readTelemetry(t);
+    CHECK(t.decks[0].loopActive && !t.decks[0].loopArmed && t.decks[0].position >= 24000 && t.decks[0].position < 33600,
+          "active loop engaged at %.1f", t.decks[0].position);
+  }
+  // SYNC ×2: the synced deck runs at twice the master's beat rate
+  {
+    std::unique_ptr<Engine> e(stereoEngine());
+    auto* gm = BeatGrid::constant(0, 24000, 64); auto* gd = BeatGrid::constant(0, 24000, 64);
+    e->send(load(0, sine(200, 30), gm));
+    e->send(load(1, sine(300, 30), gd));
+    e->send(param(Param::DeckSyncRatio, 1, 2.0));
+    e->send(cmd(Cmd::SetSync, 1, 1.0));
+    e->send(cmd(Cmd::Play, 0)); e->send(cmd(Cmd::Play, 1));
+    run(*e, 24000);
+    Telemetry t; e->readTelemetry(t);
+    std::printf("    SYNC x2: master rate %.3f, synced deck rate %.3f\n", t.decks[0].rate, t.decks[1].rate);
+    CHECK(std::fabs(t.decks[1].rate - 2.0) < 0.05, "sync ratio rate %.3f", t.decks[1].rate);
+  }
+  // per-channel colour type: channel 1 PITCH (+1 octave at full right), channel 2 keeps the global FILTER (centre = dry)
+  {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, sine(440, 3)));
+    e->send(param(Param::ChColorFx, 0, 7));
+    e->send(param(Param::ChColor, 0, 1.0));
+    e->send(cmd(Cmd::Play, 0));
+    auto out = run(*e, 48000);
+    const double p880 = tonePower(out.data(), 2, 24000, 48000, 880), p440 = tonePower(out.data(), 2, 24000, 48000, 440);
+    std::printf("    colour PITCH +1 oct: 880 Hz %.3f, 440 Hz %.3f\n", p880, p440);
+    CHECK(p880 > 0.2 && p440 < 0.1, "pitch colour 880 %.3f 440 %.3f", p880, p440);
+  }
+  // master limiter keeps a +12 dB hot signal under full scale
+  {
+    auto peakOf = [](bool lim) {
+      auto out = renderTone(1000, {param(Param::ChTrimDb, 0, 12.0), param(Param::MasterDb, 0, 6.0), param(Param::MasterLimiter, 0, lim ? 1 : 0)});
+      double pk = 0; for (size_t i = 24000 * 2; i < out.size(); ++i) pk = std::max(pk, double(std::fabs(out[i]))); return pk; };
+    const double raw = peakOf(false), lim = peakOf(true);
+    std::printf("    limiter: +18 dB hot tone peak %.3f -> %.3f\n", raw, lim);
+    CHECK(raw > 3.0 && lim <= 0.945, "limiter peak %.3f (raw %.3f)", lim, raw);
+  }
+  // reverb FREEZE keeps ringing with no new input; BACK SPIN ends in silence
+  {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, clickTrack(120, 6, 48000)));
+    for (auto p : {param(Param::BeatFxType, 0, 4), param(Param::BeatFxTime, 0, 0.6), param(Param::BeatFxDepth, 0, 1.0),
+                   param(Param::BeatFxTarget, 0, 64), param(Param::BeatFxOn, 0, 1)}) e->send(p);
+    e->send(cmd(Cmd::Play, 0));
+    run(*e, 48000);
+    e->send(param(Param::BeatFxFreeze, 0, 1));
+    e->send(cmd(Cmd::Pause, 0));
+    const double held = rms(run(*e, 96000), 0, 2, 72000);
+    std::printf("    REVERB FREEZE: 1.5-2 s after the input stopped %.4f rms\n", held);
+    CHECK(held > 1e-3, "freeze %.4f", held);
+    std::unique_ptr<Engine> b(stereoEngine());
+    b->send(load(0, sine(300, 6)));
+    for (auto p : {param(Param::BeatFxType, 0, 25), param(Param::BeatFxTime, 0, 1.0), param(Param::BeatFxDepth, 0, 1.0),
+                   param(Param::BeatFxTarget, 0, 64)}) b->send(p);
+    b->send(cmd(Cmd::Play, 0));
+    run(*b, 24000);
+    b->send(param(Param::BeatFxOn, 0, 1));
+    const double after = rms(run(*b, 48000), 0, 2, 36000);
+    CHECK(after < 1e-3, "back spin ends silent %.4f", after);
+  }
+}
+
 TEST(key_shift_and_vinyl_brake) {
   // KEY SHIFT +12 doubles the pitch at unchanged tempo; vinyl BRAKE slows the platter to a stop over its time.
   std::unique_ptr<Engine> e(stereoEngine());

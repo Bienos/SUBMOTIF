@@ -42,6 +42,9 @@ enum class Cmd : uint16_t {
   // hot cue with slip: value = target frame; value2 > 0.5 = pressed (jump; with SLIP on while playing the
   // shadow playhead keeps running), value2 <= 0.5 = released (with SLIP: return to the shadow playhead)
   SlipJump,
+  // ACTIVE LOOP: arm a saved loop (value = start, value2 = end source frames); it engages when playback reaches its
+  // start. value2 <= value disarms.
+  LoopArm,
 };
 
 enum class Param : uint16_t {
@@ -102,6 +105,21 @@ enum class Param : uint16_t {
   SubmixColor,  // submix one-knob filter -1 LPF .. +1 HPF
   SubmixRes,  // submix filter resonance 0..1
   SubmixCue,  // submix CUE into the headphone cue bus 0/1
+  BeatFxHpf,  // beat FX wet high-pass 0..1 (0 = off, 20 Hz .. 8 kHz)
+  BeatFxSwing,  // DELAY swing 0..1
+  BeatFxRate,  // modulation / brake / spin speed 0..1 (0.25x .. 4x); < 0 = default
+  BeatFxModDepth,  // FLANGER / PHASER modulation depth 0..1; < 0 = default
+  BeatFxMute,  // ROLL: how much of the original is muted under the roll 0..1
+  BeatFxShape,  // MOBIUS waveform: < 0.34 saw up, < 0.67 triangle, else saw down
+  BeatFxFreeze,  // REVERB / SHIMMER freeze 0/1
+  BeatFxPolarity,  // FLANGER feedback polarity 0 positive / 1 negative
+  ChColorFx,  // per channel sound-colour type (-1 = the global type)
+  BoothEqMidDb,  // booth EQ MID dB (-12..10)
+  MasterLimiter,  // master peak limiter 0/1
+  MasterAttDb,  // master output attenuator dB (0, -3, -6 ...)
+  BoothAttDb,  // booth output attenuator dB
+  DeckSyncRatio,  // per deck SYNC tempo ratio (0.5, 1, 2)
+  SendCue,  // send/return effect into the headphone cue 0/1
   Count
 };
 
@@ -141,7 +159,7 @@ struct DeckTelemetry {
   double position, trackFrames, trackRate, rate, bpm, beat, barPhase, loopStart, loopEnd, cuePoint;
   float peakL, peakR;
   int32_t keylock, keylockLatency;  // latency in output frames, compensated by look-ahead
-  int32_t reverse, slip, slipActive, pad;
+  int32_t reverse, slip, slipActive, loopArmed;
   double slipPosition;
 };
 struct Telemetry {
@@ -152,6 +170,7 @@ struct Telemetry {
   int32_t masterDeck, outputMode, previewPlaying, pad;
   double previewPosition, previewFrames;
   float masterPeakL, masterPeakR, cuePeakL, cuePeakR;
+  float submixPeakL, submixPeakR;
   DeckTelemetry decks[kMaxDecks];
 };
 
@@ -224,6 +243,9 @@ class Engine {
     double spin = 1.0;                             // platter speed factor during start/brake ramps
     bool braking = false;
     bool slipHold = false;                         // hot cue held with SLIP
+    bool armed = false;                            // ACTIVE LOOP waiting for the playhead
+    double armStart = 0, armEnd = 0;
+    double syncRatio = 1.0;                        // SYNC ×½ / ×1 / ×2
   };
   struct ChannelRt {
     // LO/HI: Linkwitz-Riley 4th-order isolator splits (flat-magnitude when neutral,
@@ -251,6 +273,7 @@ class Engine {
     double comp = 0.0, compEnv = 0.0;   // one-knob compressor amount and detector envelope
     dsp::Smoother mute;                 // 1 = audible, 0 = muted (ramped)
     bool submix = false;                // post-fader into the submix bus instead of the main mix
+    int colorFxSel = -1;                // own sound-colour type (-1 = global)
   };
   dsp::Smoother colorRes_;
   int colorFx_ = 0, faderCurve_ = 0;
@@ -344,6 +367,13 @@ class Engine {
   int subColorMode_ = 0;
   double subColorApplied_ = 1e9, subRes_ = 0.2, subResApplied_ = -1;
   bool subCue_ = false;
+  dsp::PeakMeter mSubL_, mSubR_;
+  bool sendCue_ = false, limiterOn_ = false;
+  double limEnv_ = 1.0;
+  dsp::Smoother masterAtt_, boothAtt_;
+  double boothMidDb_ = 0, boothMidApplied_ = 1e9;
+  dsp::Biquad boothMid_;
+  int colorFxOf(int c) const { return ch_[c].colorFxSel >= 0 ? ch_[c].colorFxSel : colorFx_; }
 
   PcmBuffer* preview_ = nullptr;
   double previewPos_ = 0;
