@@ -9,7 +9,7 @@
 // the two FX units (FX 1–3 arm, hold + BEATS = effect select, BEATS, LEVEL/DEPTH, ON / HOLD, SHIFT: BANK A/B presets, SAVE,
 // MODE view, TAP, FX BPM) on SUBMOTIF's beat-FX engine; the LOOP section (size / set, IN/OUT, KEY / KEY SYNC); the pads in
 // every buildable mode (hot cue, pitch play, loop roll, saved loop, transport, slicer, slicer loop) through api.transport /
-// api.setHotcue / api.deleteCue on the matching deck; BROWSE / LOAD / BACK. Mic, aux, sampler, input selectors, Flip, user
+// api.setHotcue / api.addMemoryCue (saved loops = the track's memory loops) / api.deleteCue on the matching deck; BROWSE / LOAD / BACK. Mic, aux, sampler, input selectors, Flip, user
 // pad pages, RP-8000 Platter Play, second-computer focus and the setup utility are drawn but disabled with the reason.
 // No manufacturer logos or wordmarks are reproduced; the model name is plain text.
 import { ReactNode, useEffect, useRef, useState } from "react";
@@ -607,9 +607,18 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
   const upd = <T,>(fn: React.Dispatch<React.SetStateAction<T[]>>, c: number, val: NoInfer<T>) => fn((a) => a.map((x, i) => (i === c ? val : x)));
   const [pitchRange, setPitchRange] = useState([1, 1]);
   const [pitchCue, setPitchCue] = useState<(number | null)[]>([null, null]);
-  const [saved, setSaved] = useState<({ s: number; e: number } | null)[][]>([Array(8).fill(null), Array(8).fill(null)]);
-  useEffect(() => setSaved((a) => a.map((x, i) => (i === 0 ? Array(8).fill(null) : x))), [ids[0]]);
-  useEffect(() => setSaved((a) => a.map((x, i) => (i === 1 ? Array(8).fill(null) : x))), [ids[1]]);
+  // SAVED LOOP slots: stored with the track in the library as memory loops (loop_end_frame set), so they persist like the
+  // software's saved loops. A slot keeps the loop stored on it this session; loops already in the track fill the free
+  // slots in track order.
+  const [loopPads, setLoopPads] = useState<(string | null)[][]>([Array(8).fill(null), Array(8).fill(null)]);
+  useEffect(() => setLoopPads((a) => a.map((x, i) => (i === 0 ? Array(8).fill(null) : x))), [ids[0]]);
+  useEffect(() => setLoopPads((a) => a.map((x, i) => (i === 1 ? Array(8).fill(null) : x))), [ids[1]]);
+  const savedLoops = (c: number): (CueInfo | undefined)[] => {
+    const loops = (details[c]?.cues ?? []).filter((q) => q.role === "memory" && q.origin === "user" && q.loop_end_frame != null);
+    const out = loopPads[c].map((id) => (id ? loops.find((q) => q.id === id) : undefined));
+    const free = loops.filter((q) => !out.includes(q));
+    return out.map((q) => q ?? free.shift());
+  };
   const [domain, setDomain] = useState([2, 2]);
   const [secLoop, setSecLoop] = useState([false, false]);   // SLICER LOOP set the section loop
   const [padHeld, setPadHeld] = useState<{ c: number; k: number; kind: Mode; own?: boolean; at: number } | null>(null);
@@ -680,11 +689,18 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
         return;
       }
       case "saved": {   // manual: set an auto loop, press a pad to store; press again to delete; SHIFT + pad triggers
-        const lp = saved[c][k];
-        const setSlot = (val: { s: number; e: number } | null) => setSaved((a) => a.map((x, i) => (i === c ? x.map((y, j) => (j === k ? val : y)) : x)));
-        if (sh()) { used(); if (lp) { const on = d?.loop_active && Math.abs(d.loop_start_s * r - lp.s) < r * 0.01; if (on) tr(c, { action: "loop_exit" }); else loopSet(c, lp.s, lp.e); } return; }
-        if (lp) setSlot(null);
-        else if (d?.loop_active) setSlot({ s: d.loop_start_s * r, e: d.loop_end_s * r });
+        const all = savedLoops(c), lp = all[k];
+        const setSlot = (id: string | null) => setLoopPads((a) => a.map((x, i) => (i === c ? x.map((y, j) => (j === k ? id : y)) : x)));
+        if (sh()) { used(); if (lp) { const on = d?.loop_active && Math.abs(d.loop_start_s * r - lp.frame) < r * 0.01; if (on) tr(c, { action: "loop_exit" }); else loopSet(c, lp.frame, lp.loop_end_frame!); } return; }
+        if (!asset) return;
+        if (lp) { setSlot(null); api.deleteCue(lp.id).then(() => loadDetail(c)).catch((e) => notify(errText(e), "err")); }
+        else if (d?.loop_active) {
+          const a = Math.round(d.loop_start_s * r), b = Math.round(d.loop_end_s * r);
+          if (b <= a + 16) return;
+          const dup = all.findIndex((q) => q && Math.abs(q.frame - a) <= r / 1000 && Math.abs((q.loop_end_frame ?? 0) - b) <= r / 1000);
+          if (dup >= 0) { flash(c, "SAVED LOOP", `already in ${dup + 1}`); return; }
+          api.addMemoryCue(asset, a, b).then((q) => { setSlot(q.id); loadDetail(c); }).catch((e) => notify(errText(e), "err"));
+        }
         return;
       }
       case "transport": {
@@ -743,8 +759,8 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
       }
       case "roll": return { col: "#46c6ff", lit: isHeld };
       case "saved": {
-        const lp = saved[c][k];
-        const on = !!lp && !!d?.loop_active && Math.abs(d.loop_start_s * sr(c) - lp.s) < sr(c) * 0.01;
+        const lp = savedLoops(c)[k];
+        const on = !!lp && !!d?.loop_active && Math.abs(d.loop_start_s * sr(c) - lp.frame) < sr(c) * 0.01;
         return { col: "#3bff6a", lit: on || !!lp, off: !lp, blink: on, note: lp ? `SAVED LOOP ${k + 1}: press = delete, SHIFT + press = play` : `SAVED LOOP ${k + 1}: empty — set an auto loop, then press` };
       }
       case "transport": {

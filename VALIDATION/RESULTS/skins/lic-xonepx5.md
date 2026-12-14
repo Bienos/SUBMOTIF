@@ -12,7 +12,7 @@ CH A INT/DUAL/EXT, FX SEND, MIC/USB/LINE, GAIN, HF/MF/LF, CH ON/OFF, FILTER, CUE
 FX mode INT / DUAL / EXT (ch 1–4) | channel FX SEND routing: internal XONE:FX, both, or external FX SEND only | local per channel; INT and DUAL feed the internal FX (engine `send` / beat FX target), EXT removes the channel from the internal FX | works (the external FX SEND / EXT RTN part is hardware SUBMOTIF does not have; said in the title)
 FX SEND (ch 1–4) | amount sent to the XONE:FX bus (and/or external FX), ∞ … +6 | SEND mode: delays / echoes / reverbs → engine `send` per channel into the send/return bus; other FX → channels with send > 0 become the beat-FX target and the largest send scales the depth; other ASSIGN positions: no effect (as on the unit) | works (per-channel amounts collapse to one depth for the non-bus FX — approximation)
 PHONO / USB / LINE (ch 1–4) | input selector | drawn (LINE) | disabled (input selector; each channel plays its deck)
-GAIN (ch 1–4) | input sensitivity −∞ … +10 dB, 0 at 12 o'clock | trim, piecewise −24 … 0 … +10 dB | works (minimum is the engine's −24 dB, not −∞)
+GAIN (ch 1–4) | input sensitivity −∞ … +10 dB, 0 at 12 o'clock | trim, piecewise −24 … 0 … +10 dB; fully anticlockwise = off (−∞) | implemented
 HF / MF / LF (ch 1–4) | 3-band isolator, +6 dB CW, total kill fully CCW | profile-1 bands eq_hi / eq_lomid / eq_lo; centre = 0 dB, full CCW writes −80 (kill) | works
 X-FADE X / OFF / Y (ch 1–4) | assigns to crossfader X, Y or direct to the LR MIX | xf_assign 1 / 0 / 2 | works
 FILTER key (ch 1–4) | routes post-gain/EQ channel audio to the VCF; illuminates blue | filter_assign 0/1 toggle (one VCF: assign 2 remapped to 1 on mount) | works
@@ -41,22 +41,22 @@ BEAT ◀ ▶ (BEAT mode, white) | beat fraction of time-based FX (lists per FX n
 MODE | cycles BEAT (white) / BEND (cyan) / MIDI CLOCK (green) | lit in the mode colour | works
 TAP / (HOLD) AUTO | tap the BPM clock; hold for auto BPM | taps (≥ 2, gaps < 2 s) → beat_fx_bpm; hold 1 s → 0 (AUTO from the master deck, 120 if none); key flashes red to the clock | works (flashing on the beat is an assumption)
 INTERVAL (encoder, white light) | ms of time-based FX instead of beat fractions (7–2730 ms; flanger 30–19 200 ms; TAPE ECHO repeat rate); diffusion / HF slope display for reverbs; saved globally | log position → ms → beats (beat_fx_time) or send_time; light white while in use; one global value | works (reverb diffusion / pitch-verb HF slope only shown — no engine parameter)
-DECAY (red) | regen / intensity / decay time / attack / release / resonance / feedback / drive per FX | delays & tape: engine feedback tiers DELAY (none) / ECHO / SPIRAL on insert, send_size (continuous) in SEND; reverbs, ATTACK GATE, PITCH VERB: size (beat_fx_time / send_size); DISTORTION: drive amount | works (MOD DELAY regen, FLANGER resonance, RESO GATE release, TIMEWARP feedback are fixed in their engine equivalents — title says so)
+DECAY (red) | regen / intensity / decay time / attack / release / resonance / feedback / drive per FX | insert: delays & TAPE ECHO = ECHO with continuous feedback `beat_fx_param` (fully anticlockwise = DELAY, single repeat), MOD DELAY regen = SPIRAL feedback, FLANGER resonance = flanger feedback, RESO GATE release = TRANS gate open time (`beat_fx_param`); SEND: send_size; reverbs, ATTACK GATE, PITCH VERB: size (beat_fx_time / send_size); DISTORTION: drive amount | implemented (TIMEWARP feedback fixed in the engine's PITCH — title says so)
 FOCUS (centre detent; red LPF ← green OFF → red HPF; blue = level/width/frequency) | delay/reverb/gate filters, echo tone; MOD DELAY LFO speed; FLANGER depth; RESO GATE frequency; PITCH VERB / TIMEWARP semitones; DISTORTION LPF | filters: beat_fx_bands (LOW / LOW+MID / all / MID+HI / HI) on insert, send_tone (continuous) in SEND; TIMEWARP: pitch ±1 octave (beat_fx_time); pointer light red / green / blue | works (blue functions other than TIMEWARP pitch have no engine parameter — title says so)
 LEVEL (cyan insert, red SEND) | insert: blend between audio and FX; SEND: FX output level to the LR MIX | beat_fx_depth (insert) / send_return (SEND) / drive scale (DISTORTION) | works
 FX ON (green) | turns the FX channel on / off | beat_fx_on / send_return 0 / drive 0 | works
-FX CUE (red) | FX channel pre-fade in PHONES and on the MIX meters | master_cue (phones and meters take the mix that carries the FX) | works (approximation: the engine has no separate FX cue bus)
+FX CUE (red) | FX channel pre-fade in PHONES and on the MIX meters | insert FX: `beat_fx_cue` (FX output on the phones' cue bus; with FX ON off it is heard in the phones only), MIX meters show `cue_peak`; SEND-bus FX and DISTORTION: master_cue (phones take the mix carrying the FX — no cue path for those engine stages) | implemented (send-bus / DISTORTION cue is an approximation)
 CH FADER curve (3 positions) | channel up-fader response | fader_curve 0 linear / 1 slow start / 2 fast cut | works (icon → curve order is an assumption)
 XFADER curve (3 positions) | crossfader response | xf_curve 0 dipped / 2 constant / 1 sharp cut | works
 Crossfader (45 mm VCA) | fades X ↔ Y | xf_pos, centre detent | works
 Headphone jacks, screws, nuts | connectors / hardware | artwork | n/a
 
 ## The sixteen FX and their engine equivalents (insert → engine beat FX; SEND → send bus where it exists)
-MASIF-Q / PCM / FILTER DELAY, DLY & RVB → DELAY / ECHO / SPIRAL by DECAY; SEND: SHORT (≤ 0.2 s) / LONG DELAY.
-MOD DELAY → SPIRAL; SEND: DUB ECHO. TAPE ECHO → ECHO tiers with INTERVAL repeat rate; SEND: DUB ECHO.
+MASIF-Q / PCM / FILTER DELAY, DLY & RVB → ECHO, feedback = DECAY (DELAY at the minimum); SEND: SHORT (≤ 0.2 s) / LONG DELAY.
+MOD DELAY → SPIRAL, feedback = DECAY; SEND: DUB ECHO. TAPE ECHO → ECHO, feedback = DECAY, INTERVAL repeat rate; SEND: DUB ECHO.
 CLEAN PLATE / SWELL VERB / CONCRT HALL / TILED ROOM → REVERB (size = DECAY); SEND: REVERB.
-ATTACK GATE → REVERB (no gate envelope); SEND: REVERB. RESO GATE → TRANS (beat gate, no resonator).
-FLANGER → FLANGER (sweep time from BEAT / INTERVAL). PITCH VERB → SHIMMER (fixed octave up). TIMEWARP → PITCH (FOCUS ±1 octave, no delay).
+ATTACK GATE → REVERB (no gate envelope); SEND: REVERB. RESO GATE → TRANS (beat gate, open time = DECAY, no resonator).
+FLANGER → FLANGER (sweep time from BEAT / INTERVAL, feedback = DECAY). PITCH VERB → SHIMMER (fixed octave up). TIMEWARP → PITCH (FOCUS ±1 octave, no delay).
 DISTORTION → channel DRIVE on the assigned channel(s) (MASTER = every channel; no LPF).
 
 Counts: works 42 rows (several approximations listed above); disabled 6 groups (CH A channel, input selectors, EXT RTN level + filter, FX ASSIGN position A, MIDI transport keys in MIDI CLOCK mode, CONFIG menu content).

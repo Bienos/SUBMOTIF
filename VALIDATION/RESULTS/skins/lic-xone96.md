@@ -8,7 +8,7 @@ SEND 1 PRE | SEND 1 pre/post-fader switch | — | disabled (same)
 SEND 2 | post-fader level to SND 2 output (+USB 11/12 option) | — | disabled (same)
 Input select (USB1/PH/LN/USB2) | channel source select | — | disabled (input selector; channel plays its deck)
 PK! LED | lights at peak, turn GAIN down | lit when deck peak >= -1 dBFS (t.decks[c].peak, post-GAIN/EQ) | works
-GAIN | input sensitivity -inf/+10 dB | trim -24..+10 dB (engine floor -24 dB) | works
+GAIN | input sensitivity -inf/+10 dB | trim -24..+10 dB, bottom stop = off (−80, shown −∞; Booth maps −24 to off) | implemented
 HI / HI MID / LO MID / LO | asymmetric 4-band EQ, kill/+6 (HI/LO), -27/+10 (mids), centre detent | active profile bands eq_hi/eq_himid/eq_lomid/eq_lo; 0 dB at 12 o'clock, fully left = kill (-80); range limited to profile (max +6) | works
 FILTER assign lever 1/OFF/2 | route to FILTER 1 / LR MIX / FILTER 2 | filter_assign 1/0/2 | works
 XFADER assign lever X/OFF/Y | route to X / LR MIX / Y | xf_assign 1/0/2 | works
@@ -64,4 +64,4 @@ XFADER | VCA fade X..Y | xf_pos -1..1, centre detent | works
 Source select (9-way), CUE/MST, LEVEL | second independent headphone system | — | disabled (second headphone output)
 
 Totals: 76 controls/indicators work, 62 disabled (A/B 28, C/D 8, sends+PRE+input select on 1–4 16, USB/MIDI 4, MASTER 2 / USB 11/12 / booth MID 3, PHONES 2 3).
-Not reproducible: MIDI messages (no MIDI out), true -inf gain (engine trim floor -24 dB), +10 dB mid boost and HI/LO kill depend on the active EQ profile.
+Not reproducible: MIDI messages (no MIDI out), +10 dB mid boost and HI/LO kill depend on the active EQ profile.

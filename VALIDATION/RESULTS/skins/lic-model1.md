@@ -15,7 +15,7 @@ CUE B LEVEL / CUE B jacks | second headphone (left-hand) monitor | — | disable
 AUX 1 / AUX 2 (OFF…+12) | sends to the AUX output jacks for external FX | — | disabled (external AUX outputs, hardware)
 PRE FADE | AUX 1 pre/post fader | — | disabled (external AUX outputs, hardware)
 ch.6 lamp key | not described in the guide | — | disabled (hardware lamp key)
-TRIM (OFF…−6…+10) | input level | trim(c) −24…−6 (top)…+10 dB | works (ch 1–4)
+TRIM (OFF…−6…+10) | input level | trim(c) OFF (bottom stop, −80)…−24…−6 (top)…+10 dB | implemented (ch 1–4)
 LINE/DSUB, LINE/PHONO/DSUB (+ RED = RIAA) | input connector select; red cap = RIAA | — | disabled (input selector: each channel plays its deck)
 DRIVE (clear shaft, red LED) | reduces pre-amp headroom: clean > +20 dBu at min, clips above ≈ −4 dBu at max; shaft LED lights at the clip threshold, brightness follows post-fader level | drive(c) 0…1; LED lit when channel peak ≥ (20 − 24·drive) dBu (0 dBu = −18 dBFS), brightness × fader | works (ch 1–4)
 CONTOUR LPF (500 Hz…FLAT) | low-Q low-pass, cut only, flat fully CW | contour_lp(c) 500…20000 Hz log | works

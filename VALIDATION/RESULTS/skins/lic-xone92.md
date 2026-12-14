@@ -9,7 +9,7 @@ DUCK/OFF/ON switch, ON/PK! LED | add mic to mix, duck ch1-4 by 15 dB | — | dis
 MIC/RTN faders | 60 mm level | — | disabled (microphone / return inputs)
 Ch AUX 1/2 knobs (OFF…+6) + PRE | sends to stereo AUX outputs, pre/post fader | — | disabled (AUX outputs: external send hardware)
 Ch PH/LN switch, green/red LED | phono / line input select | — | disabled (input selector; each channel plays its deck); LED dark
-Ch LEVEL | −∞ … unity at centre detent … +10 | trim −24…+10 dB, centre-detented position map | works
+Ch LEVEL | −∞ … unity at centre detent … +10 | trim −24…+10 dB, centre-detented position map; fully anticlockwise = off (−∞) | implemented
 Ch HI / LO | −∞ (kill) / centre / +6 | eq_hi / eq_lo (profile 3), fully anticlockwise = kill (−80), 0 dB at 12 o'clock | works
 Ch HM / LM | −27(−30) / centre / +6 | eq_himid / eq_lomid, 0 dB at 12 o'clock | works
 FILTER assign 1 / OFF / 2 | route channel through filter 1 or 2 | filter_assign 1/0/2 | works

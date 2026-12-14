@@ -183,7 +183,7 @@ function taper(ps: number[], vs: number[], log = false) {
     },
   };
 }
-const TRIM = taper([0, 0.5, 1], [-24, -6, 10]);                                   // OFF(engine floor −24 dB) … −6 at top … +10
+const TRIM = taper([0, 0.5, 1], [-24, -6, 10]);                                   // OFF (bottom stop: the Booth maps −24 dB to off) … −6 at top … +10
 const SC_HZ = taper([0, 1 / 6, 0.5, 5 / 6, 1], [70, 150, 1000, 3500, 7000], true); // 70 Hz · 150 Hz (9 o'clock) · 1 kHz (top) · 3.5 kHz · 7 kHz
 const SC_DB = taper([0, 0.5, 1], [-20, 0, 8]);                                     // asymmetric, 0 at the top detent
 const C_LP = taper([0, 1], [500, 20000], true);                                    // 500 Hz … FLAT
@@ -286,7 +286,7 @@ export function Model1Unit({ n, v, set, t }: MixerProps) {
             <Key cx={X(26)} cy={34.5} r={3.4} aria={`Channel ${c + 1} aux 1 pre fade`} why={why ?? AUX} />
             {c === 5 && <Key cx={X(26.1)} cy={21.3} r={3.4} kind="clear" aria="Lamp key" why="lamp key (hardware; not described in the user guide)" />}
             <K kind="red" x={X(13.5)} y={82.4} fr={4.38} aria={`Channel ${c + 1} trim`} p={TRIM.p(v("trim", c, 0))} def={TRIM.p(0)} why={why}
-              fmt={(p) => dbFmt(TRIM.v(p))} on={on((p) => set("trim", c, TRIM.v(p)))} />
+              fmt={(p) => (p <= 0.002 ? "OFF" : dbFmt(TRIM.v(p)))} on={on((p) => set("trim", c, TRIM.v(p)))} />
             <Key cx={X(25.8)} cy={76.8} r={3.25} aria={`Channel ${c + 1} input select`} why={why ?? "input selector LINE/PHONO/DSUB (each channel plays its deck)"} />
             {/* DRIVE: a separate small rotary with a clear shaft (manual p. 5/9), bound 1:1 to the engine's `drive` (0 = clean …
                 1 = clip above ≈ −4 dBu). Its LED lights when the clip threshold is reached; post-fader level sets the brightness. */}

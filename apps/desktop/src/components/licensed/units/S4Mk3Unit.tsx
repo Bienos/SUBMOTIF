@@ -31,6 +31,9 @@ const MFX = [ // FX SELECT: FILTER + four preselected slots → engine sound-col
   { key: "3", fx: 2, col: "#3f8fe8", name: "NOISE" },
   { key: "4", fx: 1, col: "#f0d030", name: "CRUSH" },
 ];
+/** Engine beat FX sub-parameter per type (beat_fx_param): name and the type's default position (−1 in the engine). */
+const FX_PARAM: Record<number, [string, number]> = { 1: ["FEEDBACK", 0.43], 2: ["FEEDBACK", 0.67], 3: ["FEEDBACK", 0.58], 4: ["TONE", 0.7], 5: ["TONE", 0.7], 6: ["FEEDBACK", 0.67],
+  7: ["FEEDBACK", 0.56], 8: ["RESONANCE", 0.5], 9: ["RESONANCE", 0.5], 10: ["GATE", 0.5], 16: ["RESONANCE", 0.5] };
 const FX_TYPES = ["DELAY", "ECHO", "PING PONG", "SPIRAL", "REVERB", "SHIMMER", "FLANGER", "PHASER", "FILTER", "TRIPLET FILTER", "TRANS", "ROLL", "TRIPLET ROLL", "PITCH", "VINYL BRAKE", "HELIX", "MOBIUS"];
 const FX_BEATS = [1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16, 32, 64];
 const LOOPS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32];
@@ -330,8 +333,14 @@ function DeckSide({ side, n, decks, tr, v, set, ds, setDs, quant, snap, lib, cra
     const c = hot[i];
     try {
       if (c && shift) { await api.deleteCue(c.id); reload(); return; }
-      if (!c) { await api.setHotcue(d.asset_id, i, snapF(pos)); reload(); return; }
-      if (d.slip && d.playing) { held.current[i] = { p0: d.position_s, t0: Date.now(), r: d.rate }; tr(deck, { action: "seek", frame: c.frame }); return; }
+      if (!c) {
+        // during an active loop the pad stores a loop hot cue (loop in + loop length, green), otherwise a cue point
+        const a = Math.round(d.loop_start_s * sr), b = Math.round(d.loop_end_s * sr);
+        if (d.loop_active && b > a + 16) await api.setHotcue(d.asset_id, i, a, b); else await api.setHotcue(d.asset_id, i, snapF(pos));
+        reload(); return;
+      }
+      if (c.loop_end_frame != null) { tr(deck, { action: "seek", frame: c.frame }); tr(deck, { action: "loop_set", start: c.frame, end: c.loop_end_frame }); return; }  // loop hot cue: jump + loop
+      if (d.slip && d.playing) { held.current[i] = { p0: d.position_s, t0: Date.now(), r: d.rate }; tr(deck, { action: "slip_jump", frame: c.frame, hold: true }); return; }
       if (d.playing) { tr(deck, { action: "seek", frame: c.frame }); return; }
       held.current[i] = { p0: -1, t0: Date.now(), r: 0 }; // stopped deck: preview from the cue while held
       tr(deck, { action: "seek", frame: c.frame }); tr(deck, { action: "play", quantize: false });
@@ -341,7 +350,7 @@ function DeckSide({ side, n, decks, tr, v, set, ds, setDs, quant, snap, lib, cra
     const h = held.current[i]; held.current[i] = null;
     const c = hot[i];
     if (!h || !c) return;
-    if (h.p0 >= 0) tr(deck, { action: "seek", frame: (h.p0 + ((Date.now() - h.t0) / 1000) * h.r) * sr }); // FLUX: resume on the virtual playhead
+    if (h.p0 >= 0) tr(deck, { action: "slip_jump", frame: 0, hold: false }); // FLUX: the engine resumes on the virtual (flux) playhead
     else if (d?.playing) { tr(deck, { action: "pause" }); tr(deck, { action: "seek", frame: c.frame }); }
   };
   const revDown = () => { if (!has) return; revSlip.current = !d?.slip; if (!d?.slip) tr(deck, { action: "slip", on: true }); tr(deck, { action: "reverse", on: true }); };
@@ -368,11 +377,19 @@ function DeckSide({ side, n, decks, tr, v, set, ds, setDs, quant, snap, lib, cra
           onChange={(x) => { setAcc((a) => ({ ...a, time: x })); set("beat_fx_time", 0, sizeT ? x : pitchT ? x * 2 - 1 : FX_BEATS[Math.round(x * (FX_BEATS.length - 1))]); flash(`FX1 ${txt(x)}`); }} />;
       }
       if (k === 2) return <SKnob key={k} {...common} aria="FX 1 knob 3 effect select" value={Math.round(acc.type) === type ? acc.type : type} min={0} max={16} def={1} format={(x) => FX_TYPES[Math.round(x)]}
-        onChange={(x) => { setAcc((a) => ({ ...a, type: x })); const t = Math.round(x); if (t !== type) { set("beat_fx_type", 0, t); flash(`FX1 ${FX_TYPES[t]}`); } }} />;
+        onChange={(x) => { setAcc((a) => ({ ...a, type: x })); const t = Math.round(x); if (t !== type) { set("beat_fx_type", 0, t); set("beat_fx_param", 0, -1); flash(`FX1 ${FX_TYPES[t]}`); } }} />;
+      const fp = FX_PARAM[type];
+      if (!shift) {  // knob 4 = the effect's second parameter (loaded at its default when the effect changes); SHIFT + knob 4 = FX tempo
+        if (!fp) return <SKnob key={k} {...common} aria="FX 1 knob 4 parameter" value={0} min={0} max={1} def={0} disabled title={`${FX_TYPES[type]} has no second parameter (SHIFT + knob 4 = FX tempo)`} />;
+        const pv = v("beat_fx_param", 0, -1), val = pv < 0 ? fp[1] : pv;
+        const ft = (x: number) => `${fp[0]} ${Math.round(x * 100)} %`;
+        return <SKnob key={k} {...common} aria={`FX 1 knob 4 ${fp[0].toLowerCase()}`} value={val} min={0} max={1} def={fp[1]} format={ft}
+          title={`${FX_TYPES[type]} ${ft(val)} (SHIFT + knob 4 = FX tempo)`} onChange={(x) => { set("beat_fx_param", 0, x); flash(`FX1 ${ft(x)}`); }} />;
+      }
       const bpm = v("beat_fx_bpm", 0, 0);
       const bv = bpm <= 0 ? 0 : clamp((bpm - 60) / 140, 0.02, 1);
       const bt = (x: number) => (x < 0.02 ? "TEMPO AUTO" : `${Math.round(60 + x * 140)} BPM`);
-      return <SKnob key={k} {...common} aria="FX 1 knob 4 tempo" value={bv} min={0} max={1} def={0} format={bt} onChange={(x) => { set("beat_fx_bpm", 0, x < 0.02 ? 0 : Math.round(60 + x * 140)); flash(`FX1 ${bt(x)}`); }} />;
+      return <SKnob key={k} {...common} aria="FX 1 SHIFT + knob 4 tempo" value={bv} min={0} max={1} def={0} format={bt} onChange={(x) => { set("beat_fx_bpm", 0, x < 0.02 ? 0 : Math.round(60 + x * 140)); flash(`FX1 ${bt(x)}`); }} />;
     }
     if (k === 0) {
       const on = v("send_return", 0, 0) > 0;
@@ -453,8 +470,8 @@ function DeckSide({ side, n, decks, tr, v, set, ds, setDs, quant, snap, lib, cra
     const px = [202, 301, 400, 499][i % 4], py = i < 4 ? 1285 : 1376;
     return (
       <g key={i}>
-        <SPush x={XX(px)} y={Y(py)} w={L(80)} h={L(73)} rx={1} label="" fill="#9aa3ae" ring="#2a2c2f" color={c ? (shift ? "#ff6a5a" : "#4aa6ff") : "#9aa3ae"} lit={!!c}
-          aria={`Deck ${LETTER[deck]} pad ${i + 1}: ${c ? (shift ? "delete hot cue" : "call hot cue") : "store hot cue"}`} disabled={!has}
+        <SPush x={XX(px)} y={Y(py)} w={L(80)} h={L(73)} rx={1} label="" fill="#9aa3ae" ring="#2a2c2f" color={c ? (shift ? "#ff6a5a" : c.loop_end_frame != null ? "#3fe07a" : "#4aa6ff") : "#9aa3ae"} lit={!!c}
+          aria={`Deck ${LETTER[deck]} pad ${i + 1}: ${c ? (shift ? "delete hot cue" : c.loop_end_frame != null ? "call loop hot cue" : "call hot cue") : d?.loop_active ? "store loop hot cue" : "store hot cue"}`} disabled={!has}
           title={!live ? NA("deck not in use (two-deck setup)") : undefined} onDown={() => padDown(i)} onUp={() => padUp(i)} />
         <Label x={XX(px) + 1.2} y={Y(py) + 2.8} size={2.2} anchor="start" fill="#1a1b1c" weight={700}>{i + 1}</Label>
       </g>

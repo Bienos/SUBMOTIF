@@ -204,7 +204,7 @@ export function Xone23Unit({ n, v, set, t, profile }: MixerProps) {
           const c = i < 2 ? 0 : 1, bound = i === 0 || i === 3, live = c < n;
           if (!bound) return <Dead key={i} x={x} y={30.8} r={6.4} aria={`Input ${i + 1} level (phono)`} why={`phono input ${i + 1} (each channel plays its deck through INPUT ${c ? 4 : 1})`} />;
           return <XKnob key={i} x={x} y={30.8} r={6.4} aria={`Channel ${c + 1} input ${i + 1} level`} value={toPos(v("trim", c, 0), -24, 10)} min={0} max={1} def={0.5}
-            format={(p) => dbFmt(toDb(p, -24, 10))} {...(live ? { onChange: (p: number) => set("trim", c, toDb(p, -24, 10)) } : na)} />;
+            format={(p) => (p <= 0.002 ? "−∞" : dbFmt(toDb(p, -24, 10)))} {...(live ? { onChange: (p: number) => set("trim", c, toDb(p, -24, 10)) } : na)} />;
         })}
 
         {/* microphone channel: no microphone input in SUBMOTIF */}

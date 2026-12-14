@@ -1,9 +1,9 @@
 # lic-xone23 — Xone:23 behaviour table (source: XONE:23 User Guide AP9250 Issue 3, https://www.adorama.com/col/productManuals/AHXONE23.pdf, pp. 6–11)
 control | manual | implementation (control ids) | status
-INPUT 1 level | per-input level ∞…+10; set so average lights 0 LED; turn fully down for an unused input | channel 1 `trim`; ▼ (12 o'clock) = 0 dB, max +10 dB, min = engine floor −24 dB (no ∞) | works (floor −24 dB instead of ∞)
+INPUT 1 level | per-input level ∞…+10; set so average lights 0 LED; turn fully down for an unused input | channel 1 `trim`; ▼ (12 o'clock) = 0 dB, max +10 dB, fully down = off (−∞) | implemented
 INPUT 2 level | second (phono) input of channel 1 | — | disabled (phono input)
 INPUT 3 level | second (phono) input of channel 2 | — | disabled (phono input)
-INPUT 4 level | line input level of channel 2 | channel 2 `trim`, same law as INPUT 1 | works (floor −24 dB)
+INPUT 4 level | line input level of channel 2 | channel 2 `trim`, same law as INPUT 1 (fully down = off) | implemented
 MIC XLR socket | balanced mic input | static artwork | n/a (socket)
 MIC LEVEL | mic level, turn to min when unused | — | disabled (microphone input)
 MIC HF / LF | 2-band mic EQ −10…+10 | — | disabled (microphone input)

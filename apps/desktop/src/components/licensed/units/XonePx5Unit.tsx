@@ -251,10 +251,13 @@ const SPEC: Record<Fam, Spec> = {
 };
 /** Engine equivalent (beat FX type id and name) used when the FX is inserted on a channel / master. */
 const BEAT_NAMES = ["DELAY", "ECHO", "PING PONG", "SPIRAL", "REVERB", "SHIMMER", "FLANGER", "PHASER", "FILTER", "TRIPLET FILTER", "TRANS", "ROLL", "TRIPLET ROLL", "PITCH", "VINYL BRAKE", "HELIX", "MOBIUS"];
-const beatType = (fam: Fam, decay: number) => fam === "delay" || fam === "tape" ? (decay < 0.2 ? 0 : decay < 0.7 ? 1 : 3)
+const beatType = (fam: Fam, decay: number) => fam === "delay" || fam === "tape" ? (decay < 0.02 ? 0 : 1)
   : fam === "mod" ? 3 : fam === "reverb" || fam === "agate" ? 4 : fam === "rgate" ? 10 : fam === "flanger" ? 6 : fam === "pverb" ? 5 : fam === "twarp" ? 13 : -1;
 const SEND_BUS: Fam[] = ["delay", "mod", "tape", "reverb", "agate"];  // families the engine's send/return bus can run in SEND mode
 const fracTxt = (b: number) => (b >= 1 ? `${b}/1` : b === 0.75 ? "3/4" : `1/${Math.round(1 / b)}`);
+/** DECAY → engine beat_fx_param (−1 = the type's default): REGEN / INTENSITY = ECHO feedback, MOD DELAY regen = SPIRAL
+ *  feedback, FLANGER resonance = flanger feedback, RESO GATE release = TRANS gate open time. */
+const decayParam = (fam: Fam, decay: number) => (fam === "delay" || fam === "tape" || fam === "mod" || fam === "flanger" || fam === "rgate" ? decay : -1);
 /** FOCUS (LPF ← OFF → HPF) on the beat FX: which bands carry the effect (the rest stay dry). */
 const focusBands = (x: number) => (x < -0.66 ? 1 : x < -0.08 ? 3 : x <= 0.08 ? 7 : x <= 0.66 ? 6 : 4);
 const ASSIGN = ["A", "1", "2", "3", "4", "MASTER", "SEND"], ASSIGN_ANG = [-90, -60, -30, 0, 30, 60, 90];
@@ -290,7 +293,7 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
   const [focus, setFocus] = useState(0);
   const [level, setLevel] = useState(() => v("beat_fx_depth", 0, 0.5));
   const [fxOn, setFxOn] = useState(() => v("beat_fx_on", 0, 0) > 0.5);
-  const [fxCue, setFxCue] = useState(() => v("master_cue", 0, 0) > 0.5);
+  const [fxCue, setFxCue] = useState(() => v("beat_fx_cue", 0, 0) > 0.5 || v("master_cue", 0, 0) > 0.5);
   const [mode, setMode] = useState(0);                    // 0 BEAT (white) · 1 BEND (cyan) · 2 MIDI CLOCK (green)
   const [name, fam] = FXL[fxI];
   const spec = SPEC[fam];
@@ -351,6 +354,7 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
     const targetBits = sendMode ? effSend.reduce((m, s, c) => (s > 0.001 ? m | (1 << c) : m), 0) : assign === 5 ? 64 : assign >= 1 && assign <= 4 ? 1 << (assign - 1) : 0;
     const beatOn = fxOn && fam !== "dist" && !bus && targetBits !== 0;
     if (bt >= 0) w("beat_fx_type", 0, bt);
+    w("beat_fx_param", 0, decayParam(fam, decay));
     const sizeLike = fam === "reverb" || fam === "agate" || fam === "pverb";
     w("beat_fx_time", 0, fam === "twarp" ? focus : sizeLike ? Math.max(0.02, decay) : Math.min(64, Math.max(1 / 64, timeBeats)));
     w("beat_fx_bands", 0, spec.blue ? 7 : focusBands(focus));
@@ -374,7 +378,11 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
       const dOn = fxOn && fam === "dist" && c < n && (sendMode ? effSend[c] > 0.001 : assign === 5 || assign === c + 1);
       w("drive", c, dOn ? decay * (sendMode ? effSend[c] : level) * xfK : 0);
     }
-    w("master_cue", 0, fxCue ? 1 : 0);
+    // FX CUE: the insert FX goes to the phones' cue bus (with FX ON off it is heard in the phones only, like a channel CUE
+    // with the channel off). The send/return bus and DISTORTION (channel drive) have no cue path: phones take the mix.
+    const cueFallback = bus || fam === "dist";
+    w("beat_fx_cue", 0, fxCue && !cueFallback ? 1 : 0);
+    w("master_cue", 0, fxCue && cueFallback ? 1 : 0);
   }
   const wrote = useRef<Record<string, number>>({});
   useEffect(() => {
@@ -401,7 +409,9 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
   // MIX meters: pre-master level; with a CUE pressed they show the cue (split: L = cue, R = mix)
   const mdb = Math.max(-80, Math.min(6, v("master_db", 0, 0)));
   const pre0 = (i: number) => (t?.master_peak?.[i] ?? 0) / 10 ** (mdb / 20);
-  const cuePk = Math.max(0, fxCue ? Math.max(pre0(0), pre0(1)) : 0, ...[0, 1, 2, 3].map((c) => (c < n && v("cue", c, 0) > 0.5 ? t?.decks?.[c]?.peak ?? 0 : 0)));
+  const cueG = 10 ** (Math.max(-80, Math.min(6, v("cue_db", 0, 0))) / 20);
+  const fxCuePk = !fxCue ? 0 : bus || fam === "dist" ? Math.max(pre0(0), pre0(1)) : Math.max(t?.cue_peak?.[0] ?? 0, t?.cue_peak?.[1] ?? 0) / Math.max(1e-3, cueG);
+  const cuePk = Math.max(0, fxCuePk, ...[0, 1, 2, 3].map((c) => (c < n && v("cue", c, 0) > 0.5 ? t?.decks?.[c]?.peak ?? 0 : 0)));
   const meterL = anyCue ? cuePk : pre0(0), meterR = anyCue && !split ? cuePk : pre0(1);
 
   // ---- screen
@@ -462,7 +472,7 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
                 {...(live ? { onChange: (y: number) => setSends((a) => a.map((b, i) => (i === c ? y : b))) } : na)} />
               <Sw x={x} y={60} names={["PHONO", "USB", "LINE"]} values={[0, 1, 2]} value={2} aria={`Channel ${c + 1} input select`} title={NA("input selector (each channel plays its deck)")} />
               <PKnob x={x} y={75.7} r={5.4} aria={`Channel ${c + 1} gain`} value={toPos(v("trim", c, 0), -24, 10)} min={0} max={1} def={0.5}
-                format={(p) => (p <= 0.002 ? "−24.0 dB (engine minimum)" : dbFmt(toDb(p, -24, 10)))} {...(live ? { onChange: (p: number) => set("trim", c, toDb(p, -24, 10)) } : na)} />
+                format={(p) => (p <= 0.002 ? "−∞ (off)" : dbFmt(toDb(p, -24, 10)))} {...(live ? { onChange: (p: number) => set("trim", c, toDb(p, -24, 10)) } : na)} />
               {profile.bands.slice(0, 3).map((b, i) => {
                 const lo = b.kill ? -26 : b.min;  // fully anticlockwise on a kill band = total kill
                 return <PKnob key={b.control} x={x} y={EQY[i]} r={7.4} aria={`Channel ${c + 1} ${["HF", "MF", "LF"][i]}`} value={toPos(v(b.control, c, 0), lo, b.max)} min={0} max={1} def={0.5}
@@ -571,7 +581,7 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
             onChange={(u) => { setIvU(u); if (spec.ms) setIvOn(true); }}
             title={timeTitle(spec.iv ? `INTERVAL (${spec.iv}${spec.ms ? "" : ", shown on the screen; the engine reverb has no diffusion control"}): ${ivTxt}` : `INTERVAL: not used for ${name}`)} />
           <PKnob x={FXX} y={192.4} r={5.4} aria="FX decay" value={decay} min={0} max={1} def={0.5} glow="#ff3030" format={(y) => `${spec.decay} ${Math.round(y * 100)}%`} onChange={setDecay}
-            title={timeTitle(`DECAY (${spec.decay}) ${Math.round(decay * 100)}%${fam === "delay" || fam === "tape" ? " — engine feedback steps: none / echo / long" : fam === "flanger" || fam === "rgate" || fam === "twarp" || fam === "mod" ? " — fixed in the engine equivalent" : ""}`)} />
+            title={timeTitle(`DECAY (${spec.decay}) ${Math.round(decay * 100)}%${bus ? "" : fam === "delay" || fam === "tape" || fam === "mod" ? " — echo feedback (fully anticlockwise = single repeat)" : fam === "flanger" ? " — flanger feedback" : fam === "rgate" ? " — gate open time" : fam === "twarp" ? " — fixed in the engine equivalent" : ""}`)} />
           <PKnob x={FXX} y={221.6} r={5.4} aria="FX focus" value={focus} min={-1} max={1} def={0} glow={focusCol}
             format={(y) => `${spec.focus} ${Math.abs(y) < 0.06 ? (spec.blue ? "centre" : "OFF") : spec.blue ? `${y > 0 ? "+" : ""}${Math.round(y * (fam === "pverb" || fam === "twarp" ? 12 : 100))}${fam === "pverb" || fam === "twarp" ? " st" : "%"}` : y < 0 ? `LPF ${Math.round(-y * 100)}%` : `HPF ${Math.round(y * 100)}%`}`}
             onChange={(y) => setFocus(Math.abs(y) < 0.04 ? 0 : y)}
@@ -580,7 +590,7 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
             title={sendMode ? "LEVEL (red): XONE:FX output level to the LR MIX" : "LEVEL (cyan): blend between the channel / master audio and the XONE:FX"} />
           <PKey cx={FXX} cy={280.8} label="ON" tone="on" lit={fxOn} aria="FX on" onClick={() => setFxOn(!fxOn)} title={`FX ON: ${name} (engine: ${eq})`} />
           <PKey cx={FXX} cy={302} label="CUE" tone="cue" lit={fxCue} aria="FX cue" onClick={() => setFxCue(!fxCue)}
-            title="FX CUE: the engine has no separate FX cue bus, so the phones (and MIX meters) take the main mix carrying the FX" />
+            title={`FX CUE ${fxCue ? "on" : "off"}: ${bus || fam === "dist" ? `the FX in this setting (${eq}) has no cue path in the engine, so the phones (and MIX meters) take the main mix carrying it` : "the XONE:FX goes to the phones and MIX meters; with FX ON off it is heard in the phones only"}`} />
         </g>
 
         {/* curve switches, crossfader */}

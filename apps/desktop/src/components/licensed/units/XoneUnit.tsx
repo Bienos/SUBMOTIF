@@ -441,7 +441,7 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
     const pk = live && (t?.decks?.[ch]?.peak ?? 0) >= PK_LIN;
     add(<circle key={`pk${ch}`} cx={c - 11.6} cy={87.4} r={1.75} fill={pk ? "#ff2a1a" : "#111"} filter={pk ? "url(#glow)" : undefined}><title>{`Channel ${ch + 1} PK! (lights at −1 dBFS post-GAIN/EQ: turn GAIN down)`}</title></circle>);
     add(live
-      ? <K key={`g${ch}`} x={c} y={96.3} aria={`Channel ${ch + 1} gain`} value={v("trim", ch, 0)} min={-24} max={10} def={0} format={dbFmt} onChange={(x) => set("trim", ch, x)} title={`GAIN ${dbFmt(v("trim", ch, 0))} (−24 … +10 dB; the engine trim floor is −24 dB, not −∞)`} />
+      ? <K key={`g${ch}`} x={c} y={96.3} aria={`Channel ${ch + 1} gain`} value={v("trim", ch, 0)} min={-24} max={10} def={0} format={(x) => (x <= -23.95 ? "−∞" : dbFmt(x))} onChange={(x) => set("trim", ch, x)} title={`GAIN ${dbFmt(v("trim", ch, 0))} (−∞ … +10 dB; fully anticlockwise = off)`} />
       : <K key={`g${ch}`} x={c} y={96.3} aria={`Channel ${ch + 1} gain`} value={0} min={-24} max={10} def={0} disabled title={off} />);
     EQY.forEach((y, k) => {
       const b = band(EQ_CTL[k]), aria = k === 3 ? "Low" : `Channel ${ch + 1} ${EQ_LBL[k]}`;

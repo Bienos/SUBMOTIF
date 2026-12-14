@@ -306,7 +306,7 @@ export function Xone92Unit({ n, v, set, t, profile }: MixerProps) {
               <Led x={x - 5.8} y={73.5} on={false} />
               <Label x={x + 5.5} y={72.5} size={2.3} fill={DIM} anchor="start" weight={700}>PH</Label><Label x={x + 5.5} y={75.6} size={2.3} fill={DIM} anchor="start" weight={700}>LN</Label>
               <Label x={x - 7.4} y={79.6} size={2.3} fill={DIM} weight={700}>LEVEL</Label>
-              <XKnob x={x + 3} y={86.5} r={6.3} aria={`Channel ${c + 1} gain`} value={toPos(v("trim", c, 0), -24, 10)} min={0} max={1} def={0.5} format={(p) => dbFmt(toDb(p, -24, 10))}
+              <XKnob x={x + 3} y={86.5} r={6.3} aria={`Channel ${c + 1} gain`} value={toPos(v("trim", c, 0), -24, 10)} min={0} max={1} def={0.5} format={(p) => (p <= 0.002 ? "−∞" : dbFmt(toDb(p, -24, 10)))}
                 {...(live ? { onChange: (p: number) => set("trim", c, toDb(p, -24, 10)) } : na)} />
               {profile.bands.slice(0, 4).map((b, i) => {
                 const y = [105.5, 128.5, 151.3, 174][i], lo = b.kill ? -26 : b.min;  // fully anticlockwise on a kill band = kill
