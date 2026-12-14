@@ -250,14 +250,16 @@ const SPEC: Record<Fam, Spec> = {
   dist: { beats: null, ms: null, iv: "", decay: "DRIVE", focus: "LPF", blue: true },
 };
 /** Engine equivalent (beat FX type id and name) used when the FX is inserted on a channel / master. */
-const BEAT_NAMES = ["DELAY", "ECHO", "PING PONG", "SPIRAL", "REVERB", "SHIMMER", "FLANGER", "PHASER", "FILTER", "TRIPLET FILTER", "TRANS", "ROLL", "TRIPLET ROLL", "PITCH", "VINYL BRAKE", "HELIX", "MOBIUS"];
+const BEAT_NAMES = ["DELAY", "ECHO", "PING PONG", "SPIRAL", "REVERB", "SHIMMER", "FLANGER", "PHASER", "FILTER", "TRIPLET FILTER", "TRANS", "ROLL", "TRIPLET ROLL", "PITCH", "VINYL BRAKE", "HELIX", "MOBIUS",
+  "TIME SWEEP ECHO", "DUCKING ECHO", "ECHO OUT", "FILL OUT", "HELIX OUT", "HP FILTER", "LP FILTER", "FADER SYNTH", "BACK SPIN", "TIMEWARP"];
 const beatType = (fam: Fam, decay: number) => fam === "delay" || fam === "tape" ? (decay < 0.02 ? 0 : 1)
-  : fam === "mod" ? 3 : fam === "reverb" || fam === "agate" ? 4 : fam === "rgate" ? 10 : fam === "flanger" ? 6 : fam === "pverb" ? 5 : fam === "twarp" ? 13 : -1;
+  : fam === "mod" ? 3 : fam === "reverb" || fam === "agate" ? 4 : fam === "rgate" ? 10 : fam === "flanger" ? 6 : fam === "pverb" ? 5 : fam === "twarp" ? 26 : -1;
 const SEND_BUS: Fam[] = ["delay", "mod", "tape", "reverb", "agate"];  // families the engine's send/return bus can run in SEND mode
 const fracTxt = (b: number) => (b >= 1 ? `${b}/1` : b === 0.75 ? "3/4" : `1/${Math.round(1 / b)}`);
 /** DECAY → engine beat_fx_param (−1 = the type's default): REGEN / INTENSITY = ECHO feedback, MOD DELAY regen = SPIRAL
- *  feedback, FLANGER resonance = flanger feedback, RESO GATE release = TRANS gate open time. */
-const decayParam = (fam: Fam, decay: number) => (fam === "delay" || fam === "tape" || fam === "mod" || fam === "flanger" || fam === "rgate" ? decay : -1);
+ *  feedback, FLANGER resonance = flanger feedback, RESO GATE release = TRANS gate open time, TIMEWARP feedback amount =
+ *  TIMEWARP feedback (the pitch-shifted repeats). */
+const decayParam = (fam: Fam, decay: number) => (fam === "delay" || fam === "tape" || fam === "mod" || fam === "flanger" || fam === "rgate" || fam === "twarp" ? decay : -1);
 /** FOCUS (LPF ← OFF → HPF) on the beat FX: which bands carry the effect (the rest stay dry). */
 const focusBands = (x: number) => (x < -0.66 ? 1 : x < -0.08 ? 3 : x <= 0.08 ? 7 : x <= 0.66 ? 6 : 4);
 const ASSIGN = ["A", "1", "2", "3", "4", "MASTER", "SEND"], ASSIGN_ANG = [-90, -60, -30, 0, 30, 60, 90];
@@ -356,7 +358,9 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
     if (bt >= 0) w("beat_fx_type", 0, bt);
     w("beat_fx_param", 0, decayParam(fam, decay));
     const sizeLike = fam === "reverb" || fam === "agate" || fam === "pverb";
-    w("beat_fx_time", 0, fam === "twarp" ? focus : sizeLike ? Math.max(0.02, decay) : Math.min(64, Math.max(1 / 64, timeBeats)));
+    w("beat_fx_time", 0, sizeLike ? Math.max(0.02, decay) : Math.min(64, Math.max(1 / 64, timeBeats)));
+    // TIMEWARP FOCUS = vocal shifter semitones: the pitch shifter in the delay loop, −12 … +12 semitones (centre = 0)
+    w("beat_fx_pitch", 0, fam === "twarp" && Math.abs(focus) >= 0.06 ? Math.round(focus * 12) : 0);
     w("beat_fx_bands", 0, spec.blue ? 7 : focusBands(focus));
     // blue FOCUS: MOD DELAY LFO speed = SPIRAL speed (×0.25 … ×1 at the centre … ×4), FLANGER depth = modulation depth
     w("beat_fx_rate", 0, fam === "mod" ? (focus + 1) / 2 : -1);
@@ -586,11 +590,11 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
             onChange={(u) => { setIvU(u); if (spec.ms) setIvOn(true); }}
             title={timeTitle(spec.iv ? `INTERVAL (${spec.iv}${spec.ms ? "" : ", shown on the screen; the engine reverb has no diffusion control"}): ${ivTxt}` : `INTERVAL: not used for ${name}`)} />
           <PKnob x={FXX} y={192.4} r={5.4} aria="FX decay" value={decay} min={0} max={1} def={0.5} glow="#ff3030" format={(y) => `${spec.decay} ${Math.round(y * 100)}%`} onChange={setDecay}
-            title={timeTitle(`DECAY (${spec.decay}) ${Math.round(decay * 100)}%${bus ? "" : fam === "delay" || fam === "tape" || fam === "mod" ? " — echo feedback (fully anticlockwise = single repeat)" : fam === "flanger" ? " — flanger feedback" : fam === "rgate" ? " — gate open time" : fam === "twarp" ? " — fixed in the engine equivalent" : ""}`)} />
+            title={timeTitle(`DECAY (${spec.decay}) ${Math.round(decay * 100)}%${bus ? "" : fam === "delay" || fam === "tape" || fam === "mod" ? " — echo feedback (fully anticlockwise = single repeat)" : fam === "flanger" ? " — flanger feedback" : fam === "rgate" ? " — gate open time" : fam === "twarp" ? " — feedback of the pitch-shifted delay" : ""}`)} />
           <PKnob x={FXX} y={221.6} r={5.4} aria="FX focus" value={focus} min={-1} max={1} def={0} glow={focusCol}
             format={(y) => `${spec.focus} ${Math.abs(y) < 0.06 ? (spec.blue ? "centre" : "OFF") : spec.blue ? `${y > 0 ? "+" : ""}${Math.round(y * (fam === "pverb" || fam === "twarp" ? 12 : 100))}${fam === "pverb" || fam === "twarp" ? " st" : "%"}` : y < 0 ? `LPF ${Math.round(-y * 100)}%` : `HPF ${Math.round(y * 100)}%`}`}
             onChange={(y) => setFocus(Math.abs(y) < 0.04 ? 0 : y)}
-            title={timeTitle(`FOCUS (${spec.focus}; centre detent)${spec.blue ? (fam === "twarp" ? " — pitch −1 … +1 octave" : fam === "mod" ? " — SPIRAL modulation speed ×0.25 … ×1 (centre) … ×4" : fam === "flanger" ? " — flanger modulation depth (centre = half)" : " — fixed in the engine equivalent") : " — LPF ← OFF → HPF"}`)} />
+            title={timeTitle(`FOCUS (${spec.focus}; centre detent)${spec.blue ? (fam === "twarp" ? " — pitch shifter in the delay loop, −12 … +12 semitones" : fam === "mod" ? " — SPIRAL modulation speed ×0.25 … ×1 (centre) … ×4" : fam === "flanger" ? " — flanger modulation depth (centre = half)" : " — fixed in the engine equivalent") : " — LPF ← OFF → HPF"}`)} />
           <PKnob x={FXX} y={251.6} r={7} aria="FX level" value={level} min={0} max={1} def={0.5} glow={sendMode ? "#ff3030" : "#39e6ff"} format={(y) => `${Math.round(y * 100)}%`} onChange={setLevel}
             title={sendMode ? "LEVEL (red): XONE:FX output level to the LR MIX" : "LEVEL (cyan): blend between the channel / master audio and the XONE:FX"} />
           <PKey cx={FXX} cy={280.8} label="ON" tone="on" lit={fxOn} aria="FX on" onClick={() => setFxOn(!fxOn)} title={`FX ON: ${name} (engine: ${eq})`} />
