@@ -311,13 +311,28 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
   const [autoWin, setAutoWin] = useState([2, 2]);        // first of the 8 visible auto-loop lengths (1/8 … 16)
   const [rollWin, setRollWin] = useState([0, 0]);        // first of the 8 visible roll lengths (1/32 … 4)
   const [autoLen, setAutoLen] = useState<(number | null)[]>([null, null]);
-  const [saved, setSaved] = useState<({ s: number; e: number } | null)[][]>([Array(8).fill(null), Array(8).fill(null)]);
+  // saved loops live in the library as the track's memory loops; pads keep the slot they were saved on this session,
+  // the others fill the free slots in track order
+  const [slotMap, setSlotMap] = useState<Record<string, (string | null)[]>>({});
+  const saved: ({ id: string; s: number; e: number } | null)[][] = [0, 1].map((c) => {
+    const mem = (details[c]?.cues ?? []).filter((q) => q.role === "memory" && q.loop_end_frame != null && q.loop_end_frame > q.frame + 16).sort((a, b) => a.frame - b.frame);
+    const map = (ids[c] && slotMap[ids[c]!]) || [];
+    const placed: (CueInfo | null)[] = Array.from({ length: 8 }, (_, i) => mem.find((q) => q.id === map[i]) ?? null);
+    const rest = mem.filter((q) => !placed.includes(q));
+    for (let i = 0; i < 8 && rest.length; i++) if (!placed[i]) placed[i] = rest.shift()!;
+    return placed.map((q) => (q ? { id: q.id, s: q.frame, e: q.loop_end_frame! } : null));
+  });
+  const saveSlot = (c: number, k: number, s0: number, e0: number) => {
+    const id = ids[c]; if (!id) return;
+    api.addMemoryCue(id, s0, e0).then((q) => { setSlotMap((a) => ({ ...a, [id]: (a[id] ?? Array(8).fill(null)).map((x, j) => (j === k ? q.id : x)) })); loadDetail(c); })
+      .catch((e) => notify(errText(e), "err"));
+  };
   const [manIn, setManIn] = useState<(number | null)[]>([null, null]);
   const [padFxSel, setPadFxSel] = useState([0, 0]);
   const [domain, setDomain] = useState([2, 2]);           // slicer domain index (8 beats)
   const [held, setHeld] = useState<{ c: number; k: number; kind: Mode; own?: boolean; at: number } | null>(null);
-  useEffect(() => { setSaved((a) => a.map((x, i) => (i === 0 ? Array(8).fill(null) : x))); setManIn((a) => [null, a[1]]); }, [ids[0]]);
-  useEffect(() => { setSaved((a) => a.map((x, i) => (i === 1 ? Array(8).fill(null) : x))); setManIn((a) => [a[0], null]); }, [ids[1]]);
+  useEffect(() => { setManIn((a) => [null, a[1]]); }, [ids[0]]);
+  useEffect(() => { setManIn((a) => [a[0], null]); }, [ids[1]]);
 
   const pickMode = (c: number, i: number) => {
     const m = MODE_KEYS[i], cur = mode[c];
@@ -366,7 +381,9 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
         if (!asset) return;
         const hc = hot(c)[k];
         if (hc && sh()) { used(); api.deleteCue(hc.id).then(() => loadDetail(c)).catch((e) => notify(errText(e), "err")); }
-        else if (hc) tr(c, { action: "seek", frame: hc.frame });
+        else if (hc && hc.loop_end_frame != null && hc.loop_end_frame > hc.frame + 16) { loopSet(c, hc.frame, hc.loop_end_frame); tr(c, { action: "seek", frame: Math.round(hc.frame) }); }
+        // SLIP on (Serato): playback jumps to the cue while the pad is held and returns to where the track would be on release
+        else if (hc) { tr(c, { action: "slip_jump", frame: hc.frame, hold: true }); setHeld({ c, k, kind: m, at: Date.now() }); }
         else api.setHotcue(asset, k, Math.round(pos(c))).then(() => loadDetail(c)).catch((e) => notify(errText(e), "err"));
         return;
       }
@@ -390,10 +407,9 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
         const r = sr(c);
         if (k < 4) {
           const slot = k + (m === "man2" ? 4 : 0), lp = saved[c][slot];
-          const setSlot = (val: { s: number; e: number } | null) => setSaved((a) => a.map((x, i) => (i === c ? x.map((y, j) => (j === slot ? val : y)) : x)));
-          if (lp && sh()) { used(); setSlot(null); }
+          if (lp && sh()) { used(); api.deleteCue(lp.id).then(() => loadDetail(c)).catch((e) => notify(errText(e), "err")); }
           else if (lp) { const on = d?.loop_active && Math.abs(d.loop_start_s * r - lp.s) < r * 0.01; if (on) tr(c, { action: "loop_exit" }); else loopSet(c, lp.s, lp.e); }
-          else if (d?.loop_active) setSlot({ s: d.loop_start_s * r, e: d.loop_end_s * r });
+          else if (d?.loop_active) saveSlot(c, slot, d.loop_start_s * r, d.loop_end_s * r);
         } else if (k === 4) upd(setManIn, c, pos(c));
         else if (k === 5) { const a = manIn[c]; if (a != null && pos(c) > a) loopSet(c, a, pos(c)); }
         else if (k === 6) tr(c, d?.loop_active ? { action: "loop_exit" } : { action: "reloop" });
@@ -440,6 +456,7 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
     if (!held || held.c !== c || held.k !== k) return;
     if (held.kind === "roll" || held.kind === "slicer") { tr(c, { action: "loop_exit" }); if (held.own) tr(c, { action: "slip", on: false }); }
     if (held.kind === "transport") tr(c, { action: "nudge", amount: 0 });
+    if (held.kind === "cue") tr(c, { action: "slip_jump", frame: 0, hold: false });
     setHeld(null);
   }
 

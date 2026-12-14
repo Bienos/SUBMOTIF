@@ -10,16 +10,14 @@
 //  · MIX = channel `fader`; GAIN = `trim`; EQ = active profile bands (profile 1: full-kill 3-band isolator).
 //  · Channel FILTER = the channel's one-knob `color` filter (type FILTER), shaped by the HP / L-H / LP switch: HP sweeps up
 //    from flat (full CCW), LP sweeps down from flat (full CW), L-H is flat at the centre. The key switches it in / out.
-//    RESONANCE is shared by all five sweep filters (`color_res` + filter 0 `filter_res`).
-//  · SUB routes a deck to the submix: the submix's own EQ, FILTER, MIX and CUE act on every assigned deck. In the engine an
-//    assigned deck runs through shared filter 0 (`filter_assign` = 1, the submix FILTER), its EQ bands carry channel + submix
-//    gain (cascaded isolators multiply band gains), its fader carries channel MIX × submix MIX (linear law) and its cue is
-//    channel CUE or submix CUE. `filter_assign` = 1 is the persistent SUB flag.
-//  · ISOLATOR = master_iso_* (+ ISO ACTIVE = master_iso_on); MAIN = master_db; BOOTH = booth_db (outputs 5/6);
+//    RESONANCE is shared by all five sweep filters (`color_res` + `submix_res`).
+//  · SUB routes a deck post-MIX into the engine's submix bus (`submix` per channel): the submix strip is the bus itself —
+//    HIGH / MID / LOW = submix_hi / _mid / _lo (full-kill isolator), FILTER = submix_color (same HP / L-H / LP shaping),
+//    MIX = submix_db, CUE = submix_cue. The bus returns into the main mix. Channel controls keep the channel's own values.
+//  · ISOLATOR = master_iso_* (+ ISO ACTIVE = master_iso_on, CROSSOVER = master_iso_lo_hz / _hi_hz); MAIN = master_db; BOOTH = booth_db (outputs 5/6);
 //    PHONES: SPLIT = output_mode 3, PAN = cue_mix, LEVEL = cue_db. Multiple CUE keys may be on together.
-// Hardware-only parts (source selectors, FX loop, session in/out, mic) and the isolator crossover knobs (the engine's
-// master isolator crossovers are fixed) are drawn but disabled with the reason.
-import { useReducer, useRef } from "react";
+// Hardware-only parts (source selectors, FX loop, session in/out, mic) are drawn but disabled with the reason.
+import { useEffect, useReducer, useRef } from "react";
 import type { EqProfile } from "../../../api";
 import { SKnob, SPush, Unit } from "../../rig/Svg";
 import { MixerProps, NA, dbFmt, hzFmt } from "./common";
@@ -175,38 +173,37 @@ function taper(ps: number[], vs: number[], log = false) {
 }
 const EQ = taper([0, 0.04, 0.2, 0.5, 1], [-80, -40, -15, 0, 6]);        // OFF (full cut) … unity at 12 o'clock … +6
 const ISO = taper([0, 0.04, 0.2, 0.5, 1], [-80, -40, -15, 0, 9]);       // ∞ … 0 dB at 12 o'clock … +10 printed (engine +9)
-const GAIN = taper([0, 0.5, 1], [-24, 0, 12]);                          // printed off … unity at 12 … +15 (engine −24 … +12)
+const GAIN = taper([0, 0.5, 1], [-24, 0, 12]);                          // printed off (bottom stop = trim −80, off) … unity at 12 … +15 (engine +12)
 const OUT = taper([0, 0.02, 0.3, 0.7, 1], [-60, -50, -25, -8, 0]);      // MAIN / BOOTH: off … 0 dB at 10
 const PH = taper([0, 0.02, 0.3, 0.8, 1], [-60, -50, -22, 0, 6]);        // PHONES level
-const FHZ = (t: number) => 20 * 1000 ** Math.min(1, Math.max(0, t));   // sweep filter 20 Hz … 20 kHz
-const FT = (hz: number) => Math.log(Math.min(20000, Math.max(20, hz)) / 20) / Math.log(1000);
 const KILL = -79.5;
 const BOOTH = "Booth output: interface outputs 5/6";
 const pct = (p: number) => `${Math.round(p * 100)}%`;
 
-// ---------- panel memory (submix + per-strip filter switches: no engine control of their own) ----------
-type Strip = { eq: number[]; mix: number; cue: boolean; fMode: number; fPos: number; fOn: boolean; seen: boolean };
-const strip = (): Strip => ({ eq: [0, 0, 0], mix: 1, cue: false, fMode: 1, fPos: 0.5, fOn: false, seen: false });
+// ---------- panel memory (filter type switches: no engine control of their own) ----------
+type Strip = { fMode: number; fPos: number; fOn: boolean; seen: boolean };
+const strip = (): Strip => ({ fMode: 1, fPos: 0.5, fOn: false, seen: false });
 /** Module-level so the panel keeps its state when the Booth remounts the unit. fMode: 0 HP, 1 L-H, 2 LP. */
 const MEM = { ch: [strip(), strip(), strip(), strip()], sub: strip() };
 const MODES = ["HP", "L-H", "LP"];
-/** Channel sweep filter → the channel's one-knob colour filter (−1 LPF … +1 HPF). */
+/** Sweep filter (switch + knob + key) → a one-knob filter value (−1 LPF … +1 HPF): the channels' `color`, the submix's `submix_color`. */
 const colorOf = (m: Strip) => (!m.fOn ? 0 : m.fMode === 0 ? m.fPos : m.fMode === 2 ? -(1 - m.fPos) : (m.fPos - 0.5) * 2);
-/** Submix sweep filter → shared filter 0 (mask 1 LP / 4 HP, cutoff Hz). */
-function subFilter(m: Strip): [number, number] {
-  if (!m.fOn) return [0, 0];
-  if (m.fMode === 0) return m.fPos < 0.01 ? [0, 0] : [4, FHZ(m.fPos)];
-  if (m.fMode === 2) return m.fPos > 0.99 ? [0, 0] : [1, FHZ(m.fPos)];
-  if (Math.abs(m.fPos - 0.5) < 0.015) return [0, 0];
-  return m.fPos < 0.5 ? [1, FHZ(m.fPos / 0.5)] : [4, FHZ((m.fPos - 0.5) / 0.5)];
-}
-const fltFmt = (m: Strip) => (p: number) => {
-  const q = { ...m, fPos: p, fOn: true };
-  if (m.fMode === 0) return p < 0.01 ? "flat" : `HP ${hzFmt(FHZ(p))}`;
-  if (m.fMode === 2) return p > 0.99 ? "flat" : `LP ${hzFmt(FHZ(p))}`;
-  const [mask, hz] = subFilter(q);
-  return mask === 0 ? "flat" : `${mask === 1 ? "LP" : "HP"} ${hzFmt(hz)}`;
+/** Follow a one-knob value changed elsewhere (MIDI, another skin): off at 0, else L-H at that position. */
+const follow = (m: Strip, col: number) => {
+  if (!m.seen || Math.abs(col - colorOf(m)) > 0.02) { if (col === 0) m.fOn = false; else { m.fOn = true; m.fMode = 1; m.fPos = (col + 1) / 2; } }
+  m.seen = true;
 };
+/** Engine one-knob sweep: LP 20 kHz → 80 Hz, HP 20 Hz → 10 kHz, flat within ±0.03. */
+const fltFmt = (m: Strip) => (p: number) => {
+  const c = colorOf({ ...m, fPos: p, fOn: true }), a = Math.abs(c);
+  return a < 0.03 ? "flat" : c < 0 ? `LP ${hzFmt(20000 * (80 / 20000) ** a)}` : `HP ${hzFmt(20 * (10000 / 20) ** a)}`;
+};
+/** Submix MIX: linear level (as the deck MIX), full = 0 dB → submix_db. */
+const subDb = (p: number) => (p < 0.005 ? -60 : Math.max(-60, 20 * Math.log10(p)));
+const subP = (db: number) => (db <= -59.9 ? 0 : Math.min(1, 10 ** (db / 20)));
+/** Isolator CROSSOVER knobs: printed 80–640 Hz and 1–8 kHz (log). */
+const XLO = (p: number) => 80 * 8 ** p, XHI = (p: number) => 1000 * 8 ** p;
+const XP = (hz: number, lo: number) => Math.min(1, Math.max(0, Math.log(hz / lo) / Math.log(8)));
 
 // ---------- controls ----------
 /** Machined aluminium knob on a black knurled body; `fr` = aluminium cap radius (mm), position p∈[0,1]. */
@@ -300,48 +297,25 @@ export function Mp2015Unit({ n, v, set, t, profile }: MixerProps) {
   const find = (ids: string[], d: EqBand) => profile.bands.find((b) => ids.includes(b.control)) ?? d;
   const bands = [find(["eq_hi"], DEF_BANDS[0]), find(["eq_lomid", "eq_mid", "eq_himid"], DEF_BANDS[1]), find(["eq_lo"], DEF_BANDS[2])];
   const floor = (b: EqBand) => (b.kill ? -80 : b.min);
-  const comb = (own: number, sub: number, b: EqBand) => (own <= KILL || sub <= KILL ? floor(b) : Math.min(b.max, Math.max(b.min, own + sub)));
+  const SUBB = ["submix_hi", "submix_mid", "submix_lo"];
   const S = MEM.sub;
-  const isSub = (c: number) => c < n && v("filter_assign", c, 0) === 1;
-
-  // own (panel) values of a deck strip: the engine is the truth for an unassigned deck; an assigned deck's engine values
-  // also carry the submix, so its own knob positions live in the panel memory.
-  const own = (c: number): Strip => {
-    const m = MEM.ch[c];
-    if (!isSub(c)) { m.eq = bands.map((b) => v(b.control, c, 0)); m.mix = v("fader", c, 1); m.cue = v("cue", c, 0) > 0.5; }
-    // channel filter: follow the engine's colour value if it was changed elsewhere (MIDI, another skin)
-    const col = v("color", c, 0);
-    if (!m.seen || Math.abs(col - colorOf(m)) > 0.02) { if (col === 0) m.fOn = false; else { m.fOn = true; m.fMode = 1; m.fPos = (col + 1) / 2; } }
-    m.seen = true;
-    return m;
-  };
-  // submix filter: follow filter 0 if it was changed elsewhere
-  {
-    const mask = v("filter_mode", 0, 0), cut = v("filter_cutoff", 0, 1000);
-    const [em, ec] = subFilter(S);
-    if (!S.seen || em !== mask || (mask && Math.abs(Math.log(ec / cut)) > 0.02)) {
-      if (!mask) { if (em) S.fOn = false; } else {
-        const q = FT(cut);
-        S.fOn = true;
-        if (mask === 1) { if (S.fMode === 0) S.fMode = 1; S.fPos = S.fMode === 2 ? q : q * 0.5; }
-        else if (mask === 4) { if (S.fMode === 2) S.fMode = 1; S.fPos = S.fMode === 0 ? q : 0.5 + q * 0.5; }
-        else { S.fMode = 1; S.fPos = 0.5; }
-      }
-      S.seen = true;
-    }
-  }
-  /** Write an assigned deck's composite values (channel ∘ submix) to the engine. */
-  const writeSub = (c: number) => {
-    const m = MEM.ch[c];
-    bands.forEach((b, i) => set(b.control, c, comb(m.eq[i], S.eq[i], b)));
-    set("fader", c, m.mix * S.mix);
-    set("cue", c, m.cue || S.cue ? 1 : 0);
-  };
+  const isSub = (c: number) => c < n && v("submix", c, 0) > 0.5;
+  // Legacy panel state: earlier builds emulated SUB with shared filter 0 (`filter_assign` = 1) and wrote composite
+  // channel ∘ submix values into the channel. Move such decks onto the real submix bus once; their current values become
+  // the channel's own (the new bus starts neutral, so nothing changes audibly) and filter 0 is released.
+  useEffect(() => {
+    let moved = false;
+    for (let c = 0; c < Math.min(n, 4); c++) if (v("filter_assign", c, 0) === 1) { set("filter_assign", c, 0); set("submix", c, 1); moved = true; }
+    if (moved) set("filter_mode", 0, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const own = (c: number): Strip => { const m = MEM.ch[c]; follow(m, v("color", c, 0)); return m; };
+  follow(S, v("submix_color", 0, 0));
   const subs = Array.from({ length: Math.min(n, 4) }, (_, c) => c).filter(isSub);
-  const forSubs = () => subs.forEach(writeSub);
   const colorType = () => { if (v("color_fx", 0, 0) !== 0) set("color_fx", 0, 0); };   // the sweep filters are the FILTER type
   const res = v("color_res", 0, 0.3);
-  const setRes = (p: number) => { set("color_res", 0, p); set("filter_res", 0, p); colorType(); };
+  const subFilt = () => { set("submix_color", 0, colorOf(S)); set("submix_res", 0, res); bump(); };
+  const setRes = (p: number) => { set("color_res", 0, p); set("submix_res", 0, p); colorType(); };
   const iso = v("master_iso_on", 0, 0) > 0.5;
   const split = v("output_mode", 0, 0) === 3;
   const mdb = v("master_db", 0, 0);
@@ -357,8 +331,10 @@ export function Mp2015Unit({ n, v, set, t, profile }: MixerProps) {
           <K key={id} x={x} y={27.9} fr={10.6} aria={`Isolator ${b}`} p={ISO.p(v(`master_iso_${id}`, 0, 0))} def={0.5}
             note={iso ? "isolator active (main mix only, not in the headphones)" : "isolator bypassed: press ISO ACTIVE"}
             fmt={(p) => (ISO.v(p) <= KILL ? "∞ (full cut)" : dbFmt(ISO.v(p)))} on={(p) => set(`master_iso_${id}`, 0, Math.abs(p - 0.5) < 0.012 ? 0 : ISO.v(p) <= KILL ? -80 : ISO.v(p))} />)}
-        <K x={80.3} y={39.3} fr={5.6} aria="Isolator low/mid crossover" p={0.4} why="isolator crossover (the engine's master isolator crossovers are fixed at 300 Hz and 4 kHz)" />
-        <K x={151.4} y={39.3} fr={5.6} aria="Isolator mid/high crossover" p={0.55} why="isolator crossover (the engine's master isolator crossovers are fixed at 300 Hz and 4 kHz)" />
+        <K x={80.3} y={39.3} fr={5.6} aria="Isolator low/mid crossover" p={XP(v("master_iso_lo_hz", 0, 300), 80)} def={XP(300, 80)} fmt={(p) => hzFmt(XLO(p))}
+          on={(p) => set("master_iso_lo_hz", 0, XLO(p))} />
+        <K x={151.4} y={39.3} fr={5.6} aria="Isolator mid/high crossover" p={XP(v("master_iso_hi_hz", 0, 4000), 1000)} def={XP(4000, 1000)} fmt={(p) => hzFmt(XHI(p))}
+          on={(p) => set("master_iso_hi_hz", 0, XHI(p))} />
         <Key cx={212.4} cy={39.2} aria="Isolator active" color="#7ef05e" lit={iso} onClick={() => set("master_iso_on", 0, iso ? 0 : 1)} />
       </g>
       {/* ---- main meter, MAIN, BOOTH ---- */}
@@ -393,36 +369,22 @@ export function Mp2015Unit({ n, v, set, t, profile }: MixerProps) {
         const x = CX(c), live = c < n, why = live ? undefined : "channel not in use";
         const m = own(c), sub = isSub(c);
         const on = (fn: (p: number) => void) => (live ? fn : undefined);
-        const upd = (fn: (m: Strip) => void) => { fn(m); if (sub) writeSub(c); bump(); };
         const filt = () => { set("color", c, colorOf(m)); if (m.fOn) colorType(); bump(); };
         const peak = live ? t?.decks?.[c]?.peak ?? 0 : 0;
         return (
           <g key={c} role="group" aria-label={`Channel ${c + 1}`}>
             {/* SOURCE: USB A / PH-CD / AUX / USB B — each channel plays its deck */}
             <K x={x} y={76.1} fr={6.6} aria={`Channel ${c + 1} source`} p={(-52 + 135) / 270} why="input selector USB A / PH-CD / AUX / USB B (each channel plays its deck)" />
-            {/* SUB: deck → submix (lit blue); off = deck → main mix (manual p. 9–10) */}
+            {/* SUB: deck → submix bus (lit blue); off = deck → main mix (manual p. 9–10) */}
             <Key cx={x + 20.3} cy={84.8} aria={`Channel ${c + 1} to submix`} color="#6fd3ff" lit={sub} why={why}
-              onClick={live ? () => {
-                if (!sub) {   // capture the channel's own values, then route through the submix
-                  m.eq = bands.map((b) => v(b.control, c, 0)); m.mix = v("fader", c, 1); m.cue = v("cue", c, 0) > 0.5;
-                  set("filter_assign", c, 1); writeSub(c);
-                } else {      // back to the main mix with the channel's own settings
-                  set("filter_assign", c, 0);
-                  bands.forEach((b, i) => set(b.control, c, m.eq[i]));
-                  set("fader", c, m.mix); set("cue", c, m.cue ? 1 : 0);
-                }
-                bump();
-              } : undefined} />
+              onClick={live ? () => set("submix", c, sub ? 0 : 1) : undefined} />
             <K x={x} y={114.1} fr={7.85} aria={`Channel ${c + 1} gain`} p={GAIN.p(v("trim", c, 0))} def={0.5} why={why}
-              fmt={(p) => dbFmt(GAIN.v(p))} on={on((p) => set("trim", c, Math.abs(p - 0.5) < 0.012 ? 0 : GAIN.v(p)))} />
+              fmt={(p) => (p < 0.005 ? "off" : dbFmt(GAIN.v(p)))} on={on((p) => set("trim", c, p < 0.005 ? -80 : Math.abs(p - 0.5) < 0.012 ? 0 : GAIN.v(p)))} />
             {bands.map((b, i) => (
-              <K key={b.control} x={x} y={EQY[i]} fr={7.85} aria={`Channel ${c + 1} ${["high", "mid", "low"][i]}`} p={EQ.p(Math.max(m.eq[i], floor(b)))} def={0.5} why={why}
+              <K key={b.control} x={x} y={EQY[i]} fr={7.85} aria={`Channel ${c + 1} ${["high", "mid", "low"][i]}`} p={EQ.p(Math.max(v(b.control, c, 0), floor(b)))} def={0.5} why={why}
                 note={sub ? "routed through the submix" : undefined}
                 fmt={(p) => (EQ.v(p) <= KILL ? "OFF (full cut)" : dbFmt(Math.max(b.min, Math.min(b.max, EQ.v(p)))))}
-                on={on((p) => {
-                  const d = Math.abs(p - 0.5) < 0.012 ? 0 : EQ.v(p) <= KILL ? floor(b) : Math.max(b.min, Math.min(b.max, EQ.v(p)));
-                  if (sub) upd((mm) => { mm.eq[i] = d; }); else set(b.control, c, d);
-                })} />
+                on={on((p) => set(b.control, c, Math.abs(p - 0.5) < 0.012 ? 0 : EQ.v(p) <= KILL ? floor(b) : Math.max(b.min, Math.min(b.max, EQ.v(p)))))} />
             ))}
             <Meter x={x + 17.8} y={150.7} step={5.08} peak={peak} hold={hold(`c${c}`, peak)} label={`Channel ${c + 1} level`} />
             <Toggle3 x={x - 16.7} y={249.6} lx={x - 23.4} pos={m.fMode} aria={`Channel ${c + 1} filter type`} why={why}
@@ -432,37 +394,36 @@ export function Mp2015Unit({ n, v, set, t, profile }: MixerProps) {
               on={on((p) => { m.fPos = m.fMode === 1 && Math.abs(p - 0.5) < 0.015 ? 0.5 : p; filt(); })} />
             <Key cx={x + 20.3} cy={283.8} aria={`Channel ${c + 1} filter on`} color="#7ef05e" lit={m.fOn} why={why}
               onClick={live ? () => { m.fOn = !m.fOn; filt(); } : undefined} />
-            <K x={x} y={311.8} fr={10.6} aria={`Fader ${c + 1}`} p={m.mix} def={1} why={why} fmt={pct} note={sub ? "routed through the submix" : undefined}
-              on={on((p) => { if (sub) upd((mm) => { mm.mix = p; }); else set("fader", c, p); })} />
+            <K x={x} y={311.8} fr={10.6} aria={`Fader ${c + 1}`} p={v("fader", c, 1)} def={1} why={why} fmt={pct} note={sub ? "routed through the submix" : undefined}
+              on={on((p) => set("fader", c, p))} />
             {/* CUE: several channels may be cued at once (manual p. 13) */}
-            <Key cx={x + 20.3} cy={329.4} aria={`Channel ${c + 1} cue`} color="#ffc42a" lit={m.cue} why={why}
-              onClick={live ? () => { if (sub) upd((mm) => { mm.cue = !mm.cue; }); else set("cue", c, m.cue ? 0 : 1); } : undefined} />
+            <Key cx={x + 20.3} cy={329.4} aria={`Channel ${c + 1} cue`} color="#ffc42a" lit={v("cue", c, 0) > 0.5} why={why}
+              onClick={live ? () => set("cue", c, v("cue", c, 0) > 0.5 ? 0 : 1) : undefined} />
           </g>
         );
       })}
 
-      {/* ---- submix strip ---- */}
+      {/* ---- submix strip: the engine's submix bus ---- */}
       <g role="group" aria-label="Submix">
         {bands.map((b, i) => (
-          <K key={b.control} x={SX} y={EQY[i]} fr={7.85} aria={`Submix ${["high", "mid", "low"][i]}`} p={EQ.p(Math.max(S.eq[i], floor(b)))} def={0.5}
-            note={subs.length ? `acts on channel ${subs.map((c) => c + 1).join(", ")}` : "no channel assigned: press a channel's SUB"}
-            fmt={(p) => (EQ.v(p) <= KILL ? "OFF (full cut)" : dbFmt(Math.max(b.min, Math.min(b.max, EQ.v(p)))))}
-            on={(p) => { S.eq[i] = Math.abs(p - 0.5) < 0.012 ? 0 : EQ.v(p) <= KILL ? floor(b) : Math.max(b.min, Math.min(b.max, EQ.v(p))); forSubs(); bump(); }} />
+          <K key={b.control} x={SX} y={EQY[i]} fr={7.85} aria={`Submix ${["high", "mid", "low"][i]}`} p={EQ.p(Math.max(v(SUBB[i], 0, 0), -80))} def={0.5}
+            note={subs.length ? `submix: channel ${subs.map((c) => c + 1).join(", ")}` : "no channel assigned: press a channel's SUB"}
+            fmt={(p) => (EQ.v(p) <= KILL ? "OFF (full cut)" : dbFmt(Math.max(-80, Math.min(6, EQ.v(p)))))}
+            on={(p) => set(SUBB[i], 0, Math.abs(p - 0.5) < 0.012 ? 0 : EQ.v(p) <= KILL ? -80 : Math.max(-80, Math.min(6, EQ.v(p))))} />
         ))}
-        {(() => { const pk = subs.reduce((a, c) => Math.max(a, (t?.decks?.[c]?.peak ?? 0) * MEM.ch[c].mix), 0);
+        {(() => { const pk = subs.reduce((a, c) => Math.max(a, (t?.decks?.[c]?.peak ?? 0) * v("fader", c, 1)), 0);
           return <Meter x={SX + 17.8} y={150.7} step={5.08} peak={pk} hold={hold("sub", pk)} label="Submix meter" />; })()}
         <K x={257.4} y={243.3} fr={5.6} aria="Filter resonance" p={res} def={0.3} fmt={pct} note="all five sweep filters" on={setRes} />
         <Toggle3 x={222.8} y={249.6} lx={216.1} pos={S.fMode} aria="Submix filter type"
-          onPick={(k) => { if (k !== S.fMode) { S.fMode = k; S.fPos = k === 0 ? 0 : k === 2 ? 1 : 0.5; const [mk, hz] = subFilter(S); set("filter_mode", 0, mk); if (mk) set("filter_cutoff", 0, hz); bump(); } }} />
+          onPick={(k) => { if (k !== S.fMode) { S.fMode = k; S.fPos = k === 0 ? 0 : k === 2 ? 1 : 0.5; subFilt(); } }} />
         <K x={SX} y={266.2} fr={7.85} aria="Submix filter" p={S.fPos} def={S.fMode === 0 ? 0 : S.fMode === 2 ? 1 : 0.5} fmt={fltFmt(S)}
           note={S.fOn ? undefined : "filter off: press FILTER"}
-          on={(p) => { S.fPos = S.fMode === 1 && Math.abs(p - 0.5) < 0.015 ? 0.5 : p; const [mk, hz] = subFilter(S); set("filter_mode", 0, mk); if (mk) set("filter_cutoff", 0, hz); bump(); }} />
-        <Key cx={259.8} cy={283.8} aria="Submix filter on" color="#7ef05e" lit={S.fOn}
-          onClick={() => { S.fOn = !S.fOn; const [mk, hz] = subFilter(S); set("filter_mode", 0, mk); if (mk) set("filter_cutoff", 0, hz); set("filter_res", 0, res); bump(); }} />
-        <K x={SX} y={311.8} fr={10.6} aria="Submix level" p={S.mix} def={1} fmt={pct}
-          note={subs.length ? `acts on channel ${subs.map((c) => c + 1).join(", ")}` : "no channel assigned: press a channel's SUB"}
-          on={(p) => { S.mix = p; forSubs(); bump(); }} />
-        <Key cx={259.8} cy={329.4} aria="Submix cue" color="#ffc42a" lit={S.cue} onClick={() => { S.cue = !S.cue; forSubs(); bump(); }} />
+          on={(p) => { S.fPos = S.fMode === 1 && Math.abs(p - 0.5) < 0.015 ? 0.5 : p; subFilt(); }} />
+        <Key cx={259.8} cy={283.8} aria="Submix filter on" color="#7ef05e" lit={S.fOn} onClick={() => { S.fOn = !S.fOn; subFilt(); }} />
+        <K x={SX} y={311.8} fr={10.6} aria="Submix level" p={subP(v("submix_db", 0, 0))} def={1} fmt={(p) => dbFmt(subDb(p))}
+          note={subs.length ? `submix: channel ${subs.map((c) => c + 1).join(", ")}` : "no channel assigned: press a channel's SUB"}
+          on={(p) => set("submix_db", 0, subDb(p))} />
+        <Key cx={259.8} cy={329.4} aria="Submix cue" color="#ffc42a" lit={v("submix_cue", 0, 0) > 0.5} onClick={() => set("submix_cue", 0, v("submix_cue", 0, 0) > 0.5 ? 0 : 1)} />
       </g>
 
       {/* ---- phones ---- */}

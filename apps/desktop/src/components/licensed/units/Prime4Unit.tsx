@@ -40,8 +40,10 @@ const FX1: [string, number, "beats" | "size" | "pitch"][] = [["ECHO", 1, "beats"
 const FX2: [string, number][] = [["DELAY", 0], ["ECHO", 1], ["DUB ECHO", 2], ["REVERB", 3]];
 const FXBEATS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 3, 1 / 2, 3 / 4, 1, 3 / 2, 2, 3, 4, 8, 16, 32, 64];
 const SEND_T: Record<number, [number, number]> = { 0: [0.03, 0.17], 1: [0.2, 0.8], 2: [0.25, 0.75] }; // send delay seconds = base + span · time
-// Sweep FX keys → engine sound-colour type (Wash Out has no engine equivalent).
-const SWEEP: [string, number | null][] = [["FILTER", 0], ["ECHO", 5], ["WASH", null], ["NOISE", 2]];
+// Sweep FX keys → engine sound-colour type (WASH = the engine's WASH OUT: beat echo takes over while the dry channel fades).
+const SWEEP: [string, number][] = [["FILTER", 0], ["ECHO", 5], ["WASH", 6], ["NOISE", 2]];
+// FX 1 PARAMETER for the timed types the guide gives a second parameter the engine has (beat_fx_param; appendix "FX Parameters").
+const FX1PAR: Record<number, string> = { 1: "FEEDBACK", 6: "FEEDBACK", 7: "FEEDBACK", 8: "RESONANCE" };
 
 const beatsTxt = (b: number) => {
   if (b >= 1) return Number.isInteger(b) ? `${b}` : `${Math.round(b * 2)}/2`;
@@ -260,7 +262,8 @@ function JogFace({ cx, cy, d, msg, touch, warn, deckNo, color }: { cx: number; c
 }
 
 type Mode = "hotcue" | "mloop" | "aloop" | "roll" | "slicer" | "sliceloop" | "sampler";
-type Saved = { start: number; end: number; active: boolean };
+/** A saved loop pad: a memory loop stored with the track (cue id, source frames) + the session's active-loop flag. */
+type Saved = { id: string; start: number; end: number; active: boolean };
 const MODE_NAME: Record<Mode, string> = { hotcue: "HOT CUE", mloop: "MANUAL LOOP", aloop: "AUTO LOOP", roll: "ROLL", slicer: "SLICER", sliceloop: "SLICER LOOP", sampler: "SAMPLER" };
 const rollTxt = (b: number, i: number) => (i % 2 === 1 && i < 6 ? `${["1/4", "1/2", "1"][(i - 1) / 2]}T` : beatsTxt(b));
 
@@ -292,7 +295,8 @@ function Side({ side, n, dn, setDn, decks, tr, colors, shift, setShift, quantize
   const [slice, setSlice] = useState<number | null>(null);
   const [censor, setCensor] = useState(false);
   const [touch, setTouch] = useState(false);
-  const [saved, setSaved] = useState<Record<string, (Saved | null)[]>>({});
+  const [slots, setSlots] = useState<Record<string, (string | null)[]>>({});   // asset → memory-loop cue id per pad (this session)
+  const [activeL, setActiveL] = useState<Record<string, boolean>>({});         // memory-loop cue id → active loop
   const [pendIn, setPendIn] = useState<{ pad: number; start: number } | null>(null);
   const [arm, setArm] = useState(false);
   const [page, setPage] = useState<"grid" | "adjust" | null>(null);
@@ -341,8 +345,20 @@ function Side({ side, n, dn, setDn, decks, tr, colors, shift, setShift, quantize
   // ---- loops ----
   const loopLen = d && d.loop_end_s > d.loop_start_s ? (d.loop_end_s - d.loop_start_s) * sr : 0;
   const loopBeats = loopLen ? loopLen / fpb : 0;
-  const mySaved: (Saved | null)[] = (d?.asset_id && saved[d.asset_id]) || Array(8).fill(null);
-  const putSaved = (i: number, s: Saved | null) => { if (!d?.asset_id) return; const id = d.asset_id; setSaved((all) => { const l = [...(all[id] ?? Array(8).fill(null))]; l[i] = s; return { ...all, [id]: l }; }); };
+  // saved loops live in the library as the track's memory loops; pads keep the slot they were saved on this session,
+  // the others fill the free pads in track order
+  const memLoops = cues.filter((c) => c.role === "memory" && c.loop_end_frame != null && c.loop_end_frame > c.frame + 16).sort((a, b) => a.frame - b.frame);
+  const mySaved: (Saved | null)[] = (() => {
+    const map = (d?.asset_id && slots[d.asset_id]) || [];
+    const placed: (CueInfo | null)[] = Array.from({ length: 8 }, (_, i) => memLoops.find((c) => c.id === map[i]) ?? null);
+    const rest = memLoops.filter((c) => !placed.includes(c));
+    for (let i = 0; i < 8 && rest.length; i++) if (!placed[i]) placed[i] = rest.shift()!;
+    return placed.map((c) => (c ? { id: c.id, start: c.frame, end: c.loop_end_frame!, active: !!activeL[c.id] } : null));
+  })();
+  const saveLoop = (i: number, start: number, end: number) => {
+    const id = d?.asset_id; if (!id) return;
+    api.addMemoryCue(id, start, end).then((c) => { setSlots((all) => { const l = [...(all[id] ?? Array(8).fill(null))]; l[i] = c.id; return { ...all, [id]: l }; }); reload(); }).catch(fail);
+  };
   const activeIs = (s: Saved | null) => !!s && !!d?.loop_active && Math.abs(d.loop_start_s * sr - s.start) < 2 && Math.abs(d.loop_end_s * sr - s.end) < 2;
   const lastPos = useRef(pos);
   useEffect(() => {
@@ -393,25 +409,28 @@ function Side({ side, n, dn, setDn, decks, tr, colors, shift, setShift, quantize
   const curIdx = beats.length ? beatIdx(pos) : 0;
   const ps = mode === "sliceloop" && phrase != null ? phrase : Math.floor(curIdx / 8) * 8;
   const playingSlice = d?.grid_valid && beats.length && curIdx >= ps && curIdx < ps + 8 ? curIdx - ps : null;
-  const hotPad = async (i: number, del: boolean) => {
+  // hot cue: SLIP on → playback jumps to the cue while the pad is held and resumes where it would have been on release
+  // (without SLIP a plain jump); a hot cue stored as a loop starts that loop
+  const hotHeld = useRef(false);
+  const hotDown = (i: number) => {
     if (!d?.asset_id) return;
     const c = hot[i];
-    try {
-      if (del) { if (c) { await api.deleteCue(c.id); reload(); } used(); }
-      else if (c) T({ action: "seek", frame: c.frame });
-      else { await api.setHotcue(d.asset_id, i, snap(pos)); reload(); }
-    } catch (e) { fail(e); }
+    if (sh()) { if (c) api.deleteCue(c.id).then(reload).catch(fail); used(); return; }
+    if (!c) { api.setHotcue(d.asset_id, i, snap(pos)).then(reload).catch(fail); return; }
+    if (c.loop_end_frame != null && c.loop_end_frame > c.frame + 16) { T({ action: "seek", frame: c.frame }); T({ action: "loop_set", start: c.frame, end: c.loop_end_frame }); return; }
+    hotHeld.current = true; T({ action: "slip_jump", frame: c.frame, hold: true });
   };
+  const hotUp = () => { if (hotHeld.current) { hotHeld.current = false; T({ action: "slip_jump", frame: 0, hold: false }); } };
   const loopPad = (i: number, del: boolean) => {
     if (!d) return;
     const s = mySaved[i];
-    if (del) { putSaved(i, null); if (pendIn?.pad === i) setPendIn(null); used(); return; }
-    if (arm) { if (s) putSaved(i, { ...s, active: !s.active }); setArm(false); return; }
+    if (del) { if (s) api.deleteCue(s.id).then(reload).catch(fail); if (pendIn?.pad === i) setPendIn(null); used(); return; }
+    if (arm) { if (s) setActiveL((a) => ({ ...a, [s.id]: !s.active })); setArm(false); return; }
     if (s) { if (activeIs(s)) T({ action: "loop_exit" }); else { T({ action: "loop_set", start: s.start, end: s.end }); T({ action: "seek", frame: s.start }); } return; }
-    if (d.loop_active && loopLen) { putSaved(i, { start: d.loop_start_s * sr, end: d.loop_end_s * sr, active: false }); return; }
+    if (d.loop_active && loopLen) { saveLoop(i, d.loop_start_s * sr, d.loop_end_s * sr); return; }
     if (pendIn?.pad === i) {
       const end = snap(pos);
-      if (end > pendIn.start + 16) { putSaved(i, { start: pendIn.start, end, active: false }); T({ action: "loop_set", start: pendIn.start, end }); }
+      if (end > pendIn.start + 16) { saveLoop(i, pendIn.start, end); T({ action: "loop_set", start: pendIn.start, end }); }
       setPendIn(null); return;
     }
     setPendIn({ pad: i, start: snap(pos) });
@@ -474,12 +493,12 @@ function Side({ side, n, dn, setDn, decks, tr, colors, shift, setShift, quantize
   // pad behaviour for the current mode
   const pad = (i: number): { p: KeyX; led: string; on: boolean; blink?: boolean; dim: number } => {
     switch (mode) {
-      case "hotcue": { const c = hot[i]; return { led: PAD[i], on: !!c, dim: 0.35, p: { aria: c ? `Deck ${dn + 1} hot cue ${i + 1} (SHIFT: clear)` : `Deck ${dn + 1} set hot cue ${i + 1}`, disabled: !has, onClick: (e: React.MouseEvent) => hotPad(i, sh(e)) } }; }
+      case "hotcue": { const c = hot[i]; return { led: PAD[i], on: !!c, dim: 0.35, p: { aria: c ? `Deck ${dn + 1} hot cue ${i + 1} (SHIFT: clear)` : `Deck ${dn + 1} set hot cue ${i + 1}`, disabled: !has, onDown: () => hotDown(i), onUp: hotUp } }; }
       case "mloop": {
         const s = mySaved[i];
         return { led: s?.active ? "#f2d22a" : "#3a7bf0", on: !!s, blink: pendIn?.pad === i || (arm && !!s), dim: 0.3,
           p: { aria: s ? `Deck ${dn + 1} saved loop ${i + 1}${s.active ? " (active)" : ""} (SHIFT: delete)` : `Deck ${dn + 1} save loop ${i + 1}`, disabled: !has,
-            title: "Manual loop pad: press for loop in, again for loop out (or press during a loop to save it). Saved loops are kept for this session.", onClick: (e: React.MouseEvent) => loopPad(i, sh(e)) } };
+            title: "Manual loop pad: press for loop in, again for loop out (or press during a loop to save it). Saved loops are stored with the track (memory loops).", onClick: (e: React.MouseEvent) => loopPad(i, sh(e)) } };
       }
       case "aloop": { const k = padSize(i); return { led: "#3a7bf0", on: !!d?.loop_active && Math.abs(loopBeats - k) < 0.01, dim: 0.4, p: { aria: `Deck ${dn + 1} auto loop ${beatsTxt(k)} beats`, disabled: !d?.grid_valid, onClick: () => autoLoop(k) } }; }
       case "roll": { const k = rollSize(i), trip = i % 2 === 1 && i < 6; return { led: trip ? "#a050f0" : "#3a7bf0", on: roll === i, dim: 0.4, p: { aria: `Deck ${dn + 1} roll ${rollTxt(k, i)} beats (hold)`, disabled: !d?.grid_valid, onDown: () => rollDown(i), onUp: rollUp } }; }
@@ -739,7 +758,7 @@ export function Prime4Unit({ n, v, set, t, profile, decks, tr, colors }: Control
   const loadTimer = useRef<number | null>(null);
   const loadKey = (side: 0 | 1) => {
     const dk = focus[side], other = focus[1 - side];
-    if (anyShift) { clearShift(); notify?.(NA("unloading a deck (no unload command in the engine)"), "warn"); return; }
+    if (anyShift) { clearShift(); api.unloadDeck(dk).then(() => notify?.(`Deck ${dk + 1} unloaded`, "ok")).catch(fail); return; }
     if (loadTimer.current) { // double press: instant double from the focused deck on the other side
       window.clearTimeout(loadTimer.current); loadTimer.current = null;
       const src = decksRef.current[other];
@@ -775,7 +794,9 @@ export function Prime4Unit({ n, v, set, t, profile, decks, tr, colors }: Control
   const target = v("beat_fx_target", 0, 64);
   const fx1On = v("beat_fx_on", 0, 0) > 0.5;
   const fx1Def = (k: "beats" | "size" | "pitch") => (k === "size" ? 0.5 : k === "pitch" ? 0 : 1);
-  const pickFx1 = (i: number) => { const [, code, k] = FX1[i]; set("beat_fx_type", 0, code); if (k !== fx1Kind) set("beat_fx_time", 0, fx1Def(k)); };
+  const pickFx1 = (i: number) => { const [, code, k] = FX1[i]; set("beat_fx_type", 0, code); set("beat_fx_param", 0, -1); if (k !== fx1Kind) set("beat_fx_time", 0, fx1Def(k)); };
+  const fx1Par = FX1PAR[FX1[t1][1]];
+  const fx1PVal = v("beat_fx_param", 0, -1);
   const beatIdx1 = FXBEATS.reduce((b, x, i) => (Math.abs(x - fx1Time) < Math.abs(FXBEATS[b] - fx1Time) ? i : b), 0);
   const stepFx1 = (s: number) => set("beat_fx_time", 0, FXBEATS[Math.max(0, Math.min(FXBEATS.length - 1, beatIdx1 + s))]);
   const setFreq1 = (x: number) => { setFx1Freq(x); set("beat_fx_bands", 0, freqBands(x)); };
@@ -796,7 +817,7 @@ export function Prime4Unit({ n, v, set, t, profile, decks, tr, colors }: Control
   const pickSweep = (i: number) => {
     const next = sweep === i ? null : i;
     setSweep(next);
-    if (next != null) set("color_fx", 0, SWEEP[next][1]!);
+    if (next != null) set("color_fx", 0, SWEEP[next][1]);
     [0, 1, 2, 3].forEach((c) => live(c) && set("color", c, next == null ? 0 : sk[c]));
   };
   // the unit's own state on first use: Sweep FX = FILTER, FX 2 not sending
@@ -958,19 +979,21 @@ export function Prime4Unit({ n, v, set, t, profile, decks, tr, colors }: Control
     const k0 = (i: number, aria: string, p: KnobX & { value: number; min: number; max: number; def: number }) => knob(xs[i], 428, 15, { aria, pointer: "none", ...p }); // rubber encoders: read-out on the OLED
     const bx = (x: number, l: string, extra: KeyX) => key(x - 15, 460, x + 15, 474, l, { size: 2.4, ...extra });
     if (!u) {
-      const pv = fx1Kind === "size" ? fx1Time : fx1Kind === "pitch" ? (fx1Time + 1) / 2 : beatIdx1 / (FXBEATS.length - 1);
+      const pv = fx1Par ? (fx1PVal < 0 ? 0.5 : fx1PVal) : fx1Kind === "size" ? fx1Time : fx1Kind === "pitch" ? (fx1Time + 1) / 2 : beatIdx1 / (FXBEATS.length - 1);
       return <g>
-        <Oled xs={xs} type={fx1Name} pname={fx1Kind === "size" ? "ROOM SIZE" : fx1Kind === "pitch" ? "PITCH" : "TIME"} pval={pv} freq={fx1Freq}
+        <Oled xs={xs} type={fx1Name} pname={fx1Par ?? (fx1Kind === "size" ? "ROOM SIZE" : fx1Kind === "pitch" ? "PITCH" : "TIME")} pval={pv} freq={fx1Freq}
           beats={fx1Kind === "beats" ? `${beatsTxt(FXBEATS[beatIdx1])} BEAT` : fx1Kind === "size" ? `${Math.round(fx1Time * 100)}%` : `${fx1Time >= 0 ? "+" : ""}${Math.round(fx1Time * 100)}%`} />
         {k0(0, "FX 1 select", { value: t1, min: 0, max: FX1.length - 1, def: 0, format: (y) => FX1[Math.round(y)][0], onChange: (y) => pickFx1(Math.round(y)) })}
-        {k0(1, `FX 1 parameter (${fx1Kind === "size" ? "room size" : fx1Kind === "pitch" ? "pitch" : "time in beats"})`, fx1Kind === "size" ? { value: fx1Time, min: 0, max: 1, def: 0.5, format: (y) => `${Math.round(y * 100)}%`, onChange: (y) => set("beat_fx_time", 0, y) }
+        {k0(1, `FX 1 parameter (${fx1Par ? fx1Par.toLowerCase() : fx1Kind === "size" ? "room size" : fx1Kind === "pitch" ? "pitch" : "time in beats"})`, fx1Par
+          ? { value: fx1PVal < 0 ? 0.5 : fx1PVal, min: 0, max: 1, def: 0.5, format: (y) => `${Math.round(y * 100)}%`, onChange: (y) => set("beat_fx_param", 0, y) }
+          : fx1Kind === "size" ? { value: fx1Time, min: 0, max: 1, def: 0.5, format: (y) => `${Math.round(y * 100)}%`, onChange: (y) => set("beat_fx_time", 0, y) }
           : fx1Kind === "pitch" ? { value: fx1Time, min: -1, max: 1, def: 0, format: (y) => `${Math.round(y * 100)}%`, onChange: (y) => set("beat_fx_time", 0, y) }
           : { value: beatIdx1, min: 0, max: FXBEATS.length - 1, def: FXBEATS.indexOf(1), format: (y) => `${beatsTxt(FXBEATS[Math.round(y)])} beat`, onChange: (y) => set("beat_fx_time", 0, FXBEATS[Math.round(y)]) })}
         {k0(2, "FX 1 frequency", { value: fx1Freq, min: -1, max: 1, def: 0, format: (y) => ["low", "low + mid", "all bands", "mid + high", "high"][[1, 3, 7, 6, 4].indexOf(freqBands(y))], onChange: setFreq1 })}
         {k0(3, "FX 1 wet/dry", { value: v("beat_fx_depth", 0, 0.5), min: 0, max: 1, def: 0.5, format: (y) => `${Math.round(y * 100)}%`, onChange: (y) => set("beat_fx_depth", 0, y) })}
         {bx(xs[0], "FX ON", { aria: "FX 1 on", lit: fx1On, color: "#2a6cff", litText: "#fff", onClick: () => set("beat_fx_on", 0, fx1On ? 0 : 1) })}
-        {bx(xs[1], "PARAM", { aria: "FX 1 parameter reset", onClick: () => set("beat_fx_time", 0, fx1Def(fx1Kind)) })}
-        {bx(xs[2], "RESET", { aria: "FX 1 reset frequency (SHIFT: effect default, wet/dry 0)", onClick: () => { setFreq1(0); if (anyShift) { set("beat_fx_time", 0, fx1Def(fx1Kind)); set("beat_fx_depth", 0, 0); clearShift(); } } })}
+        {bx(xs[1], "PARAM", { aria: "FX 1 parameter reset", onClick: () => (fx1Par ? set("beat_fx_param", 0, -1) : set("beat_fx_time", 0, fx1Def(fx1Kind))) })}
+        {bx(xs[2], "RESET", { aria: "FX 1 reset frequency (SHIFT: effect default, wet/dry 0)", onClick: () => { setFreq1(0); if (anyShift) { set("beat_fx_time", 0, fx1Def(fx1Kind)); set("beat_fx_param", 0, -1); set("beat_fx_depth", 0, 0); clearShift(); } } })}
         {key(441, 460, 469, 474, "◀", { size: 2.8, aria: "FX 1 beats down", disabled: fx1Kind !== "beats", onClick: () => stepFx1(-1) })}
         {key(474, 460, 502, 474, "▶", { size: 2.8, aria: "FX 1 beats up", disabled: fx1Kind !== "beats", onClick: () => stepFx1(1) })}
       </g>;
@@ -1093,7 +1116,7 @@ export function Prime4Unit({ n, v, set, t, profile, decks, tr, colors }: Control
         {SWEEP.map(([l, code], i) => {
           const [cx, cy] = [[775, 934], [808, 934], [775, 965], [808, 965]][i];
           return key(cx - 13, cy - 7, cx + 13, cy + 7, l, { size: 2.2, textColor: "#1f62d8", aria: `Sweep FX ${l === "WASH" ? "wash out" : l.toLowerCase()}`, lit: sweep === i, color: "#1f62d8", litText: "#fff",
-            ...(code == null ? { disabled: true, title: NA("Wash Out (1-beat echo that mutes the channel) — the engine has no such sound-colour type") } : { onClick: () => pickSweep(i) }) });
+            title: code === 6 ? "Wash Out: turn a Sweep FX knob towards either end — a beat echo takes over while the channel's dry signal fades out" : undefined, onClick: () => pickSweep(i) });
         })}
         <SFader x={X(748)} y={Y(1006)} w={L(85)} h={L(4)} horizontal aria="Crossfader position" value={v("xf_pos", 0, 0)} min={-1} max={1} def={0} onChange={(y) => set("xf_pos", 0, y)}
           capw={L(14)} caph={L(36)} tickSide="none" capFill="url(#p4-xcap)" capLine="#f2f2f2" slotFill="#030303" />

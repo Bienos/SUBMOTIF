@@ -19,7 +19,7 @@ FWD (4) | Library: next window; Performance: Library view | toggles the views | 
 SHIFT + FWD | Quantize on/off | toggles quantize (hot cues, loops, cue set, quantized play) | works
 LOAD ◀ (5) | load to deck 1; double press = instant double of deck 2 | 300 ms double-press window; double loads deck 2's track, seeks to its position and plays if it plays | works
 LOAD ▶ (6) | load to deck 2; double press = instant double of deck 1 | mirrored | works
-SHIFT + LOAD | remove the track from the deck | the engine has no unload command; notifies the reason | disabled (no unload command)
+SHIFT + LOAD | remove the track from the deck | `api.unloadDeck`; the host refuses while the deck plays and the refusal is shown as a notice | implemented
 VIEW (7) press | cycle Library / Performance | toggles | works
 VIEW hold (━ MENU) | Control Center | Control Center page: QUANTIZE, SOURCE (opens the SUBMOTIF Library), LIBRARY VIEW, PERFORMANCE, beat-jump size ◀ ▶ (the guide's Profile "Default Beat Jump Size"), BEAT GRID hint | works
 VIEW double-press | Engine Lighting view | device menu: notifies the reason | disabled (device menu)
@@ -28,9 +28,9 @@ SHIFT (8) | hold for secondary functions | one SHIFT for the unit, latching (pre
 Main meters (9) | master level, 5 LEDs (PEAK blue, 0 white, −6/−10/−20 green) | `t.master_peak` L/R; legend 0 = −6 dBFS, PEAK = −0.5 dBFS (thresholds −26/−16/−12/−6/−0.5 dBFS) | works
 
 ## Mixer (centre)
-SWEEP FX knob (10) | controls the channel's active Sweep FX; centre = off | `color` −1 (low-pass) … +1 (high-pass); stored per channel and sent only while A is on | works
+SWEEP FX knob (10) | controls the channel's active Sweep FX; centre = off | `color` −1 … +1 (FILTER: low-pass / high-pass; WASH OUT: amount = |knob| towards either end); stored per channel and sent only while A or B is on | works
 Sweep FX A (11) | Filter on/off | toggles the channel's Filter: `color_fx` 0 and `color` = knob / 0; lit green when on | works
-Sweep FX B (12) | Wash Out (1-beat echo that mutes the channel at min, 1/2-beat at max) | the engine has no wash-out colour type (its DUB ECHO is a 3/4-beat echo that keeps the dry signal) | disabled (no engine equivalent)
+Sweep FX B (12) | Wash Out (1-beat echo that mutes the channel at min, 1/2-beat at max) | toggles the channel's Wash Out: `color_fx` 6 (engine WASH OUT: beat echo takes over while the dry channel fades, rings out) and `color` = knob / 0; lit green when on. The engine has one sound-colour type for all channels: picking B on one channel turns the other channel's A off (and vice versa), its key unlights | implemented (one echo length both directions; one type across both channels)
 Channel CUE (13) | pre-fader cue | `cue` toggle, lit amber | works
 Channel fader (14) | volume | `fader` 0…1 | works
 Crossfader (15) | mix deck 1 ↔ deck 2 | `xf_pos` −1…+1; on first use the unit wires channel 1 to the left (`xf_assign` 1) and channel 2 to the right (2), as the hardware is fixed | works
@@ -38,7 +38,7 @@ Crossfader (15) | mix deck 1 ↔ deck 2 | `xf_pos` −1…+1; on first use the u
 ## FX (top left) — engine beat-FX unit
 FX SELECT (31) | choose the effect | endless encoder over the guide's BPM FX that the engine has: ECHO, DELAY, PING PONG, REVERB, FLANGER, PHASER, ROLL, LFO FILTER, GATE (engine TRANS), BRAKE, PITCH (`beat_fx_type`) | works
 FX TIME (32) turn | rate of time-based effects | timed types: `beat_fx_time` through 1/32 … 64 beats; REVERB: room size; PITCH: pitch | works
-FX TIME push (32) | toggle FX Time / FX Parameter control | toggles the mode (FX bar highlight). Parameter mode: REVERB size, PITCH amount; the engine's timed effects expose no separate feedback, so the knob keeps adjusting time (FX bar says so) | works (timed types: no separate parameter)
+FX TIME push (32) | toggle FX Time / FX Parameter control | toggles the mode (FX bar highlight). Parameter mode: ECHO / FLANGER / PHASER FEEDBACK and LFO FILTER RESONANCE (`beat_fx_param` 0…1 in 5 % steps, reset to the type default −1 on effect change), REVERB size, PITCH amount; DELAY / PING PONG / ROLL / GATE / BRAKE keep adjusting time (FX bar says so) | works (feedback / resonance implemented)
 FX WET/DRY (33) | wet/dry mix | `beat_fx_depth` 0…1 | works
 FX ON (30) | effect on/off | `beat_fx_on`, lit blue | works
 SHIFT + FX ON | show / hide the FX bar | toggles the screen FX bar | works
@@ -63,8 +63,8 @@ HOT CUE (16) | Hot Cue mode | lit blue | works
 LOOP (17) | first press Manual Loop, again Auto Loop | toggles mloop / aloop (blinks in auto) | works
 ROLL (18) | Roll mode; SHIFT (or second press) = Sampler | as described; sampler pads disabled | works
 BANK (19) | pads 5–8; blinks while on 5–8 | toggles the bank (all modes), blinks amber on 5–8 | works
-Pads, Hot Cue (20) | unlit = set, lit = jump, SHIFT = clear | `api.setHotcue` (quantized) / seek / `api.deleteCue`; LED in the cue colour; BANK = cues 5–8 | works
-Pads, Manual Loop | press = in, again = out (or press during a loop to save it); press = recall/exit; SHIFT = delete | saved loops per track for the session | works
+Pads, Hot Cue (20) | unlit = set, lit = jump, SHIFT = clear; with SLIP the timeline continues while you jump | `api.setHotcue` (quantized) / `slip_jump` hold on press, release on pad up (SLIP: back to where the track would be; without: plain jump) / `api.deleteCue`; a hot cue stored as a loop starts that loop; LED in the cue colour; BANK = cues 5–8 | works (slip hot cue implemented)
+Pads, Manual Loop | press = in, again = out (or press during a loop to save it); press = recall/exit; SHIFT = delete | saved loops are stored with the track as memory loops (`api.addMemoryCue(start, end)`, delete = `api.deleteCue`); a pad keeps the loop saved on it this session, otherwise pads fill in track order | implemented (persist with the track)
 Pads, Auto Loop | 1/8 … 16 beats over the two banks; press again = off | `loop` / `loop_exit` (no PARAMETER keys on the GO) | works
 Pads, Roll | hold: 1/8, 1/4T, 1/4, 1/2T (bank 1), 1/2, 1T, 1, 2 (bank 2); triplets in another colour | `loop` + `slip` while held | works
 Pads, Sampler | trigger samples | SUBMOTIF has no sample player | disabled (sampler)
@@ -94,5 +94,5 @@ AUX LEVEL (4) | aux input level | no line input | disabled (AUX input)
 SD slot (5), rear USB, power, Wi-Fi, Bluetooth | media / power / wireless | not drawn as controls (rear/side hardware) | not applicable
 
 ## Counts
-Physical controls: 72 work (incl. the touchscreen), 10 disabled — battery LED; MIC 1/2 level, peak lights and ON/OFF (6); Sweep FX B ×2 (Wash Out, no engine type); AUX level. Shifted / screen functions disabled: SHIFT + LOAD (unload), VIEW double (Engine Lighting), SHIFT + VIEW (layouts), EJECT press (media), sampler pads, battery / Wi-Fi streaming status.
+Physical controls: 74 work (incl. the touchscreen; Sweep FX B ×2 implemented), 8 disabled — battery LED; MIC 1/2 level, peak lights and ON/OFF (6); AUX level. Shifted / screen functions disabled: VIEW double (Engine Lighting), SHIFT + VIEW (layouts), EJECT press (media), sampler pads, battery / Wi-Fi streaming status.
 Check: pgotools/behave.cjs — 44 checks, ALL PASSED, no page errors.

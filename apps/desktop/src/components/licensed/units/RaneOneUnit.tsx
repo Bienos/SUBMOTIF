@@ -380,7 +380,8 @@ const Panel = memo(function Panel() {
 // ───────────────────────────────────────────── deck ─────────────────────────────────────────────
 type Browse = { text: string; turn: (steps: number) => void; press: (deck: number) => void; back: (shift: boolean) => void };
 type DeckProps = { n: number; ox: number; d?: DeckView; tr: Tr; color: string; v: V; set: S; hud: Hud; kbd: boolean; torque: "high" | "low"; sel?: TrackSummary; browse: Browse };
-type Saved = { s: number; e: number } | null;
+/** A saved loop pad: a memory loop stored with the track (cue id, source frames). */
+type Saved = { id: string; s: number; e: number } | null;
 
 function Deck({ n, ox, d, tr, color, v, set, hud, kbd, torque, sel, browse }: DeckProps) {
   const { notify } = useApp();
@@ -411,7 +412,7 @@ function Deck({ n, ox, d, tr, color, v, set, hud, kbd, torque, sel, browse }: De
   const [rollWin, setRollWin] = useState(0), [autoWin, setAutoWin] = useState(3), [autoLen, setAutoLen] = useState<number | null>(null);
   const [domain, setDomain] = useState(2), [quant, setQuant] = useState(3);
   const [phrase, setPhrase] = useState<{ s: number; e: number } | null>(null);
-  const [saved, setSaved] = useState<Record<string, Saved[]>>({});
+  const [slotMap, setSlotMap] = useState<Record<string, (string | null)[]>>({});   // asset → memory-loop cue id per pad (this session)
   const [bank, setBank] = useState<(TrackSummary | null)[]>(Array(8).fill(null));
   const [pressed, setPressed] = useState<number | null>(null);
   const [touch, setTouch] = useState(false);
@@ -419,7 +420,16 @@ function Deck({ n, ox, d, tr, color, v, set, hud, kbd, torque, sel, browse }: De
   const censor = useRef<{ own: boolean } | null>(null);
   // loading another track leaves Slicer mode (guide, Slicer)
   useEffect(() => { reload(); setLoopIn(null); setPitchCue(null); setPhrase(null); if (mode === "slicer" || mode === "sloop") setMode("hot"); }, [d?.asset_id]);
-  const slots = (d?.asset_id && saved[d.asset_id]) || Array(8).fill(null) as Saved[];
+  // saved loops live in the library as the track's memory loops; pads keep the slot they were saved on this session,
+  // the others fill the free pads in track order
+  const slots: Saved[] = (() => {
+    const mem = cues.filter((c) => c.role === "memory" && c.loop_end_frame != null && c.loop_end_frame > c.frame + 16).sort((a, b) => a.frame - b.frame);
+    const map = (d?.asset_id && slotMap[d.asset_id]) || [];
+    const placed: (CueInfo | null)[] = Array.from({ length: 8 }, (_, i) => mem.find((c) => c.id === map[i]) ?? null);
+    const rest = mem.filter((c) => !placed.includes(c));
+    for (let i = 0; i < 8 && rest.length; i++) if (!placed[i]) placed[i] = rest.shift()!;
+    return placed.map((c) => (c ? { id: c.id, s: c.frame, e: c.loop_end_frame! } : null));
+  })();
 
   // ── motorised platter ──
   // 33⅓ rpm = 200°/s of track time. Motor on: the platter follows the playhead; motor off while playing: it stands still.
@@ -497,7 +507,12 @@ function Deck({ n, ox, d, tr, color, v, set, hud, kbd, torque, sel, browse }: De
     const start = phrase ? Math.max(0, beats.findIndex((b) => b >= phrase.s - 1)) : bi - (bi % dom), per = dom / 8;
     return { start, per, beats, cur: clamp(Math.floor((bi - start) / per), 0, 7) };
   };
-  const setSlot = (k: number, val: Saved) => { const id = d?.asset_id; if (!id) return; setSaved((a) => ({ ...a, [id]: (a[id] ?? Array(8).fill(null)).map((x, j) => (j === k ? val : x)) })); };
+  const saveSlot = async (k: number, s0: number, e0: number) => {
+    const id = d?.asset_id; if (!id) return;
+    const c = await api.addMemoryCue(id, s0, e0);
+    setSlotMap((a) => ({ ...a, [id]: (a[id] ?? Array(8).fill(null)).map((x, j) => (j === k ? c.id : x)) }));
+    reload();
+  };
   const padDown = async (k: number, kk: boolean) => {
     setPressed(k);
     const s = kk || shift, asset = d?.asset_id;
@@ -507,7 +522,9 @@ function Deck({ n, ox, d, tr, color, v, set, hud, kbd, torque, sel, browse }: De
           if (!asset) return;
           const c = hot[k];
           if (s) { used(); if (c) { await api.deleteCue(c.id); hud(`HOT CUE ${k + 1} DELETED`); reload(); } return; }
-          if (c) tr(n, { action: "seek", frame: c.frame });
+          if (c && c.loop_end_frame != null && c.loop_end_frame > c.frame + 16) { loopSet(c.frame, c.loop_end_frame); tr(n, { action: "seek", frame: Math.round(c.frame) }); }
+          // SLIP on: playback jumps to the cue while the pad is held and returns to where the track would be on release
+          else if (c) { tr(n, { action: "slip_jump", frame: c.frame, hold: true }); hold.current = { k, kind: "hot", own: false }; }
           else { await api.setHotcue(asset, k, Math.round(pos)); hud(`HOT CUE ${k + 1} SET`); reload(); }
           return;
         }
@@ -522,9 +539,9 @@ function Deck({ n, ox, d, tr, color, v, set, hud, kbd, torque, sel, browse }: De
         case "saved": {
           if (!asset) return;
           const lp = slots[k];
-          if (s) { used(); if (lp) { setSlot(k, null); hud(`SAVED LOOP ${k + 1} CLEARED`); } return; }
+          if (s) { used(); if (lp) { await api.deleteCue(lp.id); reload(); hud(`SAVED LOOP ${k + 1} CLEARED`); } return; }
           if (lp) { const on = d?.loop_active && Math.abs(d.loop_start_s * sr - lp.s) < sr * 0.01; if (on) tr(n, { action: "loop_exit" }); else { loopSet(lp.s, lp.e); tr(n, { action: "seek", frame: Math.round(lp.s) }); } }
-          else if (d?.loop_active) { setSlot(k, { s: d.loop_start_s * sr, e: d.loop_end_s * sr }); hud(`LOOP SAVED TO PAD ${k + 1}`); }
+          else if (d?.loop_active) { await saveSlot(k, d.loop_start_s * sr, d.loop_end_s * sr); hud(`LOOP SAVED TO PAD ${k + 1}`); }
           else hud("NO ACTIVE LOOP TO SAVE");
           return;
         }
@@ -569,6 +586,7 @@ function Deck({ n, ox, d, tr, color, v, set, hud, kbd, torque, sel, browse }: De
   function padUp(k: number) {
     setPressed(null);
     const h = hold.current; if (!h || h.k !== k) return; hold.current = null;
+    if (h.kind === "hot") tr(n, { action: "slip_jump", frame: 0, hold: false });
     if (h.kind === "roll" || h.kind === "slicer") { tr(n, { action: "loop_exit" }); if (h.own) tr(n, { action: "slip", on: false }); }
     if (h.kind === "sloop") { if (h.own) tr(n, { action: "slip", on: false }); if (phrase) loopSet(phrase.s, phrase.e); else tr(n, { action: "loop_exit" }); }
   }

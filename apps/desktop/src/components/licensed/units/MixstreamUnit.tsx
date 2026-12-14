@@ -43,6 +43,8 @@ const FXS: FxDef[] = [
   { name: "DELAY", key: "DELAY", code: 0, beats: [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 3, 4], def: 1 / 2 },
   { name: "PHASER", key: "PHSR", code: 7, beats: [1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32, 64], def: 8 },
 ];
+/** FX with a FEEDBACK parameter in the guide's appendix (ECHO, FLANGER, PHASER; DELAY has none) → beat_fx_param. */
+const FB_CODES = [1, 6, 7];
 const FE_BEATS = [1 / 4, 1 / 3, 1 / 2, 3 / 4, 1, 3 / 2, 2, 4]; // Settings › FX › Fader Echo Beats
 // Touch FX (guide appendix): X / Y axes and the slider.
 type TouchDef = { name: string; xs: string; ys: string; slider: string; xBeats?: number[] };
@@ -263,7 +265,8 @@ function JogFace({ cx, cy, d, touch, color, mode, msg }: { cx: number; cy: numbe
 }
 
 type Mode = "cue" | "saved" | "auto" | "roll" | "sampler" | "stems";
-type Saved = { start: number; end: number };
+/** A saved loop pad: a memory loop stored with the track (cue id, source frames). */
+type Saved = { id: string; start: number; end: number };
 const MODE_NAME: Record<Mode, string> = { cue: "CUE", saved: "SAVED LOOP", auto: "AUTO LOOP", roll: "ROLL", sampler: "SAMPLER", stems: "STEMS" };
 export type PadState = { mode: Mode; bank: number };
 type Scratch = "smart" | "normal" | "jog";
@@ -283,7 +286,7 @@ function Side({ side, d, tr, color, shift, setShift, quantize, detail, reload, r
   const T = (c: TransportCmd) => tr(dn, c);
   const [touch, setTouch] = useState(false);
   const [roll, setRoll] = useState<number | null>(null);
-  const [saved, setSaved] = useState<Record<string, (Saved | null)[]>>({});
+  const [slots, setSlots] = useState<Record<string, (string | null)[]>>({});   // asset → memory-loop cue id per pad (this session)
   const [pendIn, setPendIn] = useState<{ pad: number; start: number } | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const msgT = useRef<number | null>(null);
@@ -313,8 +316,20 @@ function Side({ side, d, tr, color, shift, setShift, quantize, detail, reload, r
   // ---- loops ----
   const loopLen = d && d.loop_end_s > d.loop_start_s ? (d.loop_end_s - d.loop_start_s) * sr : 0;
   const loopBeats = loopLen ? loopLen / fpb : 0;
-  const mySaved: (Saved | null)[] = (d?.asset_id && saved[d.asset_id]) || Array(8).fill(null);
-  const putSaved = (i: number, s: Saved | null) => { if (!d?.asset_id) return; const id = d.asset_id; setSaved((all) => { const l = [...(all[id] ?? Array(8).fill(null))]; l[i] = s; return { ...all, [id]: l }; }); };
+  // saved loops live in the library as the track's memory loops; pads keep the slot they were saved on this session,
+  // the others fill the free pads in track order
+  const memLoops = cues.filter((c) => c.role === "memory" && c.loop_end_frame != null && c.loop_end_frame > c.frame + 16).sort((a, b) => a.frame - b.frame);
+  const mySaved: (Saved | null)[] = (() => {
+    const map = (d?.asset_id && slots[d.asset_id]) || [];
+    const placed: (CueInfo | null)[] = Array.from({ length: 8 }, (_, i) => memLoops.find((c) => c.id === map[i]) ?? null);
+    const rest = memLoops.filter((c) => !placed.includes(c));
+    for (let i = 0; i < 8 && rest.length; i++) if (!placed[i]) placed[i] = rest.shift()!;
+    return placed.map((c) => (c ? { id: c.id, start: c.frame, end: c.loop_end_frame! } : null));
+  })();
+  const saveLoop = (i: number, start: number, end: number) => {
+    const id = d?.asset_id; if (!id) return;
+    api.addMemoryCue(id, start, end).then((c) => { setSlots((all) => { const l = [...(all[id] ?? Array(8).fill(null))]; l[i] = c.id; return { ...all, [id]: l }; }); reload(); }).catch(fail);
+  };
   const activeIs = (s: Saved | null) => !!s && !!d?.loop_active && Math.abs(d.loop_start_s * sr - s.start) < 2 && Math.abs(d.loop_end_s * sr - s.end) < 2;
 
   // ---- pads ----
@@ -330,18 +345,22 @@ function Side({ side, d, tr, color, shift, setShift, quantize, detail, reload, r
     const c = hot(slot);
     try {
       if (del) { if (c) { await api.deleteCue(c.id); reload(); } used(); }
-      else if (c) { T({ action: "seek", frame: c.frame }); if (!d.playing) T({ action: "play", quantize: false }); }  // Paused Hot Cue Behavior: Trigger
+      else if (c) {  // Paused Hot Cue Behavior: Trigger; a hot cue stored as a loop starts that loop
+        T({ action: "seek", frame: c.frame });
+        if (c.loop_end_frame != null && c.loop_end_frame > c.frame + 16) T({ action: "loop_set", start: c.frame, end: c.loop_end_frame });
+        if (!d.playing) T({ action: "play", quantize: false });
+      }
       else { await api.setHotcue(d.asset_id, slot, snap(pos)); reload(); }
     } catch (e) { fail(e); }
   };
   const loopPad = (slot: number, del: boolean) => {
     if (!d) return;
     const s = mySaved[slot];
-    if (del) { putSaved(slot, null); if (pendIn?.pad === slot) setPendIn(null); used(); return; }
+    if (del) { if (s) api.deleteCue(s.id).then(reload).catch(fail); if (pendIn?.pad === slot) setPendIn(null); used(); return; }
     if (s) { if (activeIs(s)) T({ action: "loop_exit" }); else T({ action: "loop_set", start: s.start, end: s.end }); return; }
     if (pendIn?.pad === slot) {
       const end = snap(pos);
-      if (end > pendIn.start + 16) { putSaved(slot, { start: pendIn.start, end }); T({ action: "loop_set", start: pendIn.start, end }); }
+      if (end > pendIn.start + 16) { saveLoop(slot, pendIn.start, end); T({ action: "loop_set", start: pendIn.start, end }); }
       setPendIn(null); return;
     }
     setPendIn({ pad: slot, start: snap(pos) });
@@ -357,7 +376,7 @@ function Side({ side, d, tr, color, shift, setShift, quantize, detail, reload, r
       case "saved": {
         const s = mySaved[slot];
         return { on: !!s && activeIs(s), blink: pendIn?.pad === slot, p: { aria: s ? `Deck ${dn + 1} saved loop ${slot + 1}${activeIs(s) ? " (active)" : ""} (SHIFT: delete)` : `Deck ${dn + 1} save loop ${slot + 1}`, disabled: !has,
-          title: "Saved loop pad: press for loop in, again for loop out (the loop activates); press a saved loop to deactivate / reactivate it. Saved loops are kept for this session.", onClick: (e: React.MouseEvent) => loopPad(slot, sh(e)) } };
+          title: "Saved loop pad: press for loop in, again for loop out (the loop activates); press a saved loop to deactivate / reactivate it. Saved loops are stored with the track (memory loops).", onClick: (e: React.MouseEvent) => loopPad(slot, sh(e)) } };
       }
       case "auto": { const k = AUTO[bank][i]; return { on: !!d?.loop_active && Math.abs(loopBeats - k) < 0.01, p: { aria: `Deck ${dn + 1} auto loop ${beatsTxt(k)} beats`, disabled: !d?.grid_valid, onClick: () => autoLoop(k) } }; }
       case "roll": { const k = ROLL[bank][i]; return { on: roll === i, p: { aria: `Deck ${dn + 1} roll ${beatsTxt(k)} beats (hold)`, disabled: !d?.grid_valid, onDown: () => rollDown(i), onUp: rollUp } }; }
@@ -537,7 +556,7 @@ export function MixstreamUnit({ v, set, t, profile, decks, tr, colors }: Control
   const loadTimer = useRef<number | null>(null);
   const loadKey = (dk: number) => {
     const other = 1 - dk;
-    if (anyShift) { clearShift(); notify?.(NA("unloading a deck (no unload command in the engine)"), "warn"); return; }
+    if (anyShift) { clearShift(); api.unloadDeck(dk).then(() => notify?.(`Deck ${dk + 1} unloaded`, "ok")).catch(fail); return; }
     if (loadTimer.current) { // double press: instant double of the other deck
       window.clearTimeout(loadTimer.current); loadTimer.current = null;
       const src = decksRef.current[other];
@@ -581,6 +600,7 @@ export function MixstreamUnit({ v, set, t, profile, decks, tr, colors }: Control
   const [fxSel, setFxSel] = useState<number | null>(null);
   const [fxBeats, setFxBeats] = useState(FXS.map((x) => x.beats.indexOf(x.def)));
   const [fxAmt, setFxAmt] = useState([0.5, 0.5, 0.5, 0.5]);
+  const [fxFb, setFxFb] = useState([-1, -1, -1, -1]);   // FDBK per effect (−1 = the effect's default) → beat_fx_param
   const [fxFreq, setFxFreq] = useState(0);
   const [paddle, setPaddleArr] = useState([0, 0]);
   const setPaddle = (c: number, s: number) => setPaddleArr((p) => p.map((x, i) => (i === c ? s : x)));
@@ -595,21 +615,21 @@ export function MixstreamUnit({ v, set, t, profile, decks, tr, colors }: Control
   const tdef = TOUCH[touch.fx];
   const tBeats = tdef.xBeats ? tdef.xBeats[Math.min(tdef.xBeats.length - 1, Math.floor(touch.x * tdef.xBeats.length))] : 1;
   // desired beat-FX state
-  const fx: { on: number; type: number; time: number; depth: number; target: number; bands: number } = touchActive
-    ? touch.fx === 0 ? { on: 1, type: 1, time: tBeats, depth: touch.slider, target: touchTarget, bands: 7 }
-      : touch.fx === 1 ? { on: 1, type: 4, time: touch.slider, depth: touch.x, target: touchTarget, bands: 7 }
-      : touch.fx === 2 ? { on: 1, type: 11, time: tBeats, depth: 1, target: touchTarget, bands: 7 }
-      : { on: 1, type: 1, time: 1 / 2, depth: touch.slider, target: touchTarget, bands: 7 }
-    : echoMask ? { on: 1, type: 1, time: FE_BEATS[feBeats], depth: 0.7, target: echoMask, bands: 7 }
+  const fx: { on: number; type: number; time: number; depth: number; target: number; bands: number; param: number } = touchActive
+    ? touch.fx === 0 ? { on: 1, type: 1, time: tBeats, depth: touch.slider, target: touchTarget, bands: 7, param: -1 }
+      : touch.fx === 1 ? { on: 1, type: 4, time: touch.slider, depth: touch.x, target: touchTarget, bands: 7, param: -1 }
+      : touch.fx === 2 ? { on: 1, type: 11, time: tBeats, depth: 1, target: touchTarget, bands: 7, param: -1 }
+      : { on: 1, type: 1, time: 1 / 2, depth: touch.slider, target: touchTarget, bands: 7, param: -1 }
+    : echoMask ? { on: 1, type: 1, time: FE_BEATS[feBeats], depth: 0.7, target: echoMask, bands: 7, param: -1 }
     : (() => {
       const tgt = (paddle[0] ? 1 : 0) | (paddle[1] ? 2 : 0);
-      const d = fxSel != null ? FXS[fxSel] : FXS[0];
-      return { on: fxSel != null && tgt ? 1 : 0, type: d.code, time: d.beats[fxBeats[fxSel ?? 0]], depth: fxAmt[fxSel ?? 0], target: tgt || 3, bands: freqBands(fxFreq) };
+      const k = fxSel ?? 0, d = FXS[k];
+      return { on: fxSel != null && tgt ? 1 : 0, type: d.code, time: d.beats[fxBeats[k]], depth: fxAmt[k], target: tgt || 3, bands: freqBands(fxFreq), param: FB_CODES.includes(d.code) ? fxFb[k] : -1 };
     })();
   useEffect(() => {
-    set("beat_fx_type", 0, fx.type); set("beat_fx_time", 0, fx.time); set("beat_fx_depth", 0, fx.depth);
+    set("beat_fx_type", 0, fx.type); set("beat_fx_time", 0, fx.time); set("beat_fx_depth", 0, fx.depth); set("beat_fx_param", 0, fx.param);
     set("beat_fx_target", 0, fx.target); set("beat_fx_bands", 0, fx.bands); set("beat_fx_on", 0, fx.on);
-  }, [fx.on, fx.type, fx.time, fx.depth, fx.target, fx.bands]);
+  }, [fx.on, fx.type, fx.time, fx.depth, fx.target, fx.bands, fx.param]);
   // Touch FX filter part (filter unit 1 assigned to the touched deck(s))
   const tf = (() => {
     if (!touchActive) return { assign: 0, mode: 0, cut: 20000, res: 0, lfo: 0, hz: 1 };
@@ -767,7 +787,11 @@ export function MixstreamUnit({ v, set, t, profile, decks, tr, colors }: Control
       {scrBtn("◀", () => setFxBeats((b) => b.map((x, i) => (i === fxSel ? Math.max(0, x - 1) : x))), "FX beats down")}
       <span style={{ minWidth: 9, textAlign: "center" }}>{beatsTxt(fxDef.beats[fxBeats[fxSel!]])}</span>
       {scrBtn("▶", () => setFxBeats((b) => b.map((x, i) => (i === fxSel ? Math.min(fxDef.beats.length - 1, x + 1) : x))), "FX beats up")}
-      <span style={{ color: "#6a6f74" }} title={NA("FX feedback — the engine's beat FX has no separate feedback parameter")}>FDBK —</span>
+      {FB_CODES.includes(fxDef.code) ? <>
+        <span style={{ color: "#c8c8c8" }}>FDBK</span>
+        <MiniSlider value={fxFb[fxSel!] < 0 ? 0.5 : fxFb[fxSel!]} min={0} max={1} step={0.01} aria="FX feedback" text={`${Math.round((fxFb[fxSel!] < 0 ? 0.5 : fxFb[fxSel!]) * 100)}%`}
+          onChange={(y) => setFxFb((a) => a.map((x, i) => (i === fxSel ? y : x)))} />
+      </> : <span style={{ color: "#6a6f74" }} title={`${fxDef.name} has no feedback parameter (guide appendix: beats, frequency, amount)`}>FDBK —</span>}
       {scrBtn("FREQ ◀", () => setFxFreq((x) => Math.max(-1, +(x - 0.4).toFixed(1))), "FX frequency lower")}
       <span style={{ minWidth: 12, textAlign: "center", fontSize: big ? 2.6 : 2.1 }}>{FREQ_TXT[freqBands(fxFreq)]}</span>
       {scrBtn("▶", () => setFxFreq((x) => Math.min(1, +(x + 0.4).toFixed(1))), "FX frequency higher")}

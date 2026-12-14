@@ -288,6 +288,12 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
   const [echoHpf, setEchoHpf] = useState(0);
   const [revRoom, setRevRoom] = useState(1);         // 0 SMALL, 1 LARGE
   const [revHpf, setRevHpf] = useState(0);
+  // Flex FX secondary FEEDBACK (ECHO 1, FLANGER 6, PHASER 7 by engine type) → beat_fx_param; −1 = the effect's default
+  const [flexFb, setFlexFb] = useState<Record<number, number>>({ 1: -1, 6: -1, 7: -1 });
+  const fbRow = (type: number): MItem => ({
+    l: "FEEDBACK", val: () => (flexFb[type] < 0 ? "DEFAULT" : `${Math.round(flexFb[type] * 100)}%`),
+    step: (d) => setFlexFb((m) => ({ ...m, [type]: Math.max(0, Math.min(1, Math.round(((m[type] < 0 ? 0.5 : m[type]) + d * 0.05) * 20) / 20)) })),
+  });
 
   // ---- library browsing (SCROLL / LOAD, BACK, LOAD PREP) ----
   const [page, setPage] = useState<Page>("fx");
@@ -371,10 +377,23 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
   const [pitchRange, setPitchRange] = useState([1, 1]);
   const [pitchCue, setPitchCue] = useState<(number | null)[]>([null, null]);
   const [rollWin, setRollWin] = useState([0, 0]);
-  const [saved, setSaved] = useState<({ s: number; e: number } | null)[][]>([Array(8).fill(null), Array(8).fill(null)]);
+  // saved loops live in the library as the track's memory loops; pads keep the slot they were saved on this session,
+  // the others fill the free pads in track order
+  const [slotMap, setSlotMap] = useState<Record<string, (string | null)[]>>({});
+  const saved: ({ id: string; s: number; e: number } | null)[][] = [0, 1].map((c) => {
+    const mem = (details[c]?.cues ?? []).filter((q) => q.role === "memory" && q.loop_end_frame != null && q.loop_end_frame > q.frame + 16).sort((a, b) => a.frame - b.frame);
+    const map = (ids[c] && slotMap[ids[c]!]) || [];
+    const placed: (CueInfo | null)[] = Array.from({ length: 8 }, (_, i) => mem.find((q) => q.id === map[i]) ?? null);
+    const rest = mem.filter((q) => !placed.includes(q));
+    for (let i = 0; i < 8 && rest.length; i++) if (!placed[i]) placed[i] = rest.shift()!;
+    return placed.map((q) => (q ? { id: q.id, s: q.frame, e: q.loop_end_frame! } : null));
+  });
+  const saveSlot = (c: number, k: number, s0: number, e0: number) => {
+    const id = ids[c]; if (!id) return;
+    api.addMemoryCue(id, s0, e0).then((q) => { setSlotMap((a) => ({ ...a, [id]: (a[id] ?? Array(8).fill(null)).map((x, j) => (j === k ? q.id : x)) })); loadDetail(c); })
+      .catch((e) => notify(errText(e), "err"));
+  };
   const [held, setHeld] = useState<{ c: number; k: number; own?: boolean } | null>(null);
-  useEffect(() => { setSaved((a) => a.map((x, i) => (i === 0 ? Array(8).fill(null) : x))); }, [ids[0]]);
-  useEffect(() => { setSaved((a) => a.map((x, i) => (i === 1 ? Array(8).fill(null) : x))); }, [ids[1]]);
 
   const pickMode = (c: number, i: number) => {
     const m = MODE_KEYS[i], cur = mode[c];
@@ -399,7 +418,9 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
         if (!asset) return;
         const hc = hot(c)[k];
         if (hc && sh()) { used(); api.deleteCue(hc.id).then(() => loadDetail(c)).catch((e) => notify(errText(e), "err")); }
-        else if (hc) { tr(c, { action: "seek", frame: hc.frame }); if (muted[c]) silence(c, false); }  // silent cue unmutes as the cue plays
+        else if (hc && hc.loop_end_frame != null && hc.loop_end_frame > hc.frame + 16) { loopSet(c, hc.frame, hc.loop_end_frame); tr(c, { action: "seek", frame: Math.round(hc.frame) }); if (muted[c]) silence(c, false); }
+        // SLIP on (Serato): playback jumps to the cue while the pad is held and returns to where the track would be on release
+        else if (hc) { tr(c, { action: "slip_jump", frame: hc.frame, hold: true }); setHeld({ c, k }); if (muted[c]) silence(c, false); }  // silent cue unmutes as the cue plays
         else api.setHotcue(asset, k, Math.round(pos(c))).then(() => loadDetail(c)).catch((e) => notify(errText(e), "err"));
         return;
       }
@@ -417,7 +438,7 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
         const r = sr(c), lp = saved[c][k];
         if (lp && sh()) { used(); loopSet(c, lp.s, lp.e); tr(c, { action: "seek", frame: Math.round(lp.s) }); }   // restart the loop
         else if (lp) { const on = d?.loop_active && Math.abs(d.loop_start_s * r - lp.s) < r * 0.01; if (on) tr(c, { action: "loop_exit" }); else loopSet(c, lp.s, lp.e); }
-        else if (d?.loop_active) setSaved((a) => a.map((x, i) => (i === c ? x.map((y, j) => (j === k ? { s: d.loop_start_s * r, e: d.loop_end_s * r } : y)) : x)));
+        else if (d?.loop_active) saveSlot(c, k, d.loop_start_s * r, d.loop_end_s * r);
         return;
       }
       case "roll": {
@@ -441,6 +462,7 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
   function padUp(c: number, k: number) {
     if (!held || held.c !== c || held.k !== k) return;
     if (mode[c] === "roll") { tr(c, { action: "loop_exit" }); if (held.own) tr(c, { action: "slip", on: false }); }
+    if (mode[c] === "cue") tr(c, { action: "slip_jump", frame: 0, hold: false });
     if (mode[c] === "transport") tr(c, { action: "nudge", amount: 0 });
     setHeld(null);
   }
@@ -488,12 +510,13 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
   const topE = [...eng].sort((a, b) => b.at - a.at)[0];
   const target = eng.reduce((m, e) => m | (1 << e.c), 0);
   const bands = topE && !soft ? (topE.type === 1 ? HPF_BANDS[echoHpf] : topE.type === 4 ? HPF_BANDS[revHpf] : 7) : 7;
-  const engVals = topE ? { type: topE.type, time: fxTime(topE.type, topE.c), depth: topE.type === 14 ? 1 : fxd[topE.c].depth, bpm: Math.round(fxBpm(topE.c) * 10) / 10, bands } : null;
+  const engVals = topE ? { type: topE.type, time: fxTime(topE.type, topE.c), depth: topE.type === 14 ? 1 : fxd[topE.c].depth, bpm: Math.round(fxBpm(topE.c) * 10) / 10, bands,
+    param: soft ? -1 : flexFb[topE.type] ?? -1 } : null;
   const engKey = engVals ? `${JSON.stringify(engVals)}|${target}` : "off";
   const lastKey = useRef("off");
   useEffect(() => {
     if (!engVals) { if (lastKey.current !== "off") set("beat_fx_on", 0, 0); lastKey.current = "off"; return; }
-    set("beat_fx_type", 0, engVals.type); set("beat_fx_time", 0, engVals.time); set("beat_fx_depth", 0, engVals.depth); set("beat_fx_bpm", 0, engVals.bpm);
+    set("beat_fx_type", 0, engVals.type); set("beat_fx_time", 0, engVals.time); set("beat_fx_depth", 0, engVals.depth); set("beat_fx_bpm", 0, engVals.bpm); set("beat_fx_param", 0, engVals.param);
     set("beat_fx_bands", 0, engVals.bands); set("beat_fx_target", 0, target); set("beat_fx_on", 0, 1);
     lastKey.current = engKey;
   }, [engKey]);
@@ -575,10 +598,10 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
   };
   const flexRows = (): MItem[] => {
     const i = flexParam.fx;
-    if (i === 0) return [{ l: "TYPE", na: "echo type (no echo feedback control)" }, { l: "HPF", val: () => HPF[echoHpf], step: (d) => setEchoHpf((k) => cyc(k, d, 3)) }, { l: "FEEDBACK", na: "echo feedback" }];
+    if (i === 0) return [{ l: "TYPE", na: "echo type (the engine has one echo model)" }, { l: "HPF", val: () => HPF[echoHpf], step: (d) => setEchoHpf((k) => cyc(k, d, 3)) }, fbRow(1)];
     if (i === 1) return [{ l: "ROOM", val: () => (revRoom ? "LARGE" : "SMALL"), step: () => setRevRoom((k) => 1 - k) }, { l: "HPF", val: () => HPF[revHpf], step: (d) => setRevHpf((k) => cyc(k, d, 3)) }];
-    if (i === 3) return [{ l: "FEEDBACK", na: "flanger feedback" }, { l: "POLARITY", na: "flanger polarity" }];
-    return [{ l: "FEEDBACK", na: "phaser feedback" }];
+    if (i === 3) return [fbRow(6), { l: "POLARITY", na: "flanger polarity" }];
+    return [fbRow(7)];
   };
   const paramTurn = (d: number) => {
     if (page === "menu") { const it = menuRows[menu.sel]; if (menu.pg >= 0 && it?.step) it.step(d); else if (menu.pg < 0) setMenu((m) => ({ ...m, sel: Math.max(0, Math.min(menuRows.length - 1, m.sel + d)) })); return; }

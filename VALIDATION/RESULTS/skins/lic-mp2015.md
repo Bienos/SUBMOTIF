@@ -9,8 +9,8 @@ Format: control | manual | implementation (control ids) | status
 
 ## Isolator (top, "Main Output Isolator")
 LOW / MID / HIGH (×3) | 4th-order LR 3-band isolator on the main mix, off (∞) … unity at 12 o'clock … +10 dB; not heard in the headphones (p. 13) | master_iso_lo / _mid / _hi; taper ∞ (−80 = full cut) … 0 dB (centre, snap) … +9 dB (engine limit; printed +10) | works
-CROSSOVER low/mid (80–640 Hz) | adjusts the low/mid crossover (p. 13) | none: the engine's master isolator crossovers are fixed (300 Hz / 4 kHz) | disabled (no engine control)
-CROSSOVER mid/high (1–8 kHz) | adjusts the mid/high crossover | as above | disabled (no engine control)
+CROSSOVER low/mid (80–640 Hz) | adjusts the low/mid crossover (p. 13) | master_iso_lo_hz, log taper 80…640 Hz (engine default 300 Hz) | implemented
+CROSSOVER mid/high (1–8 kHz) | adjusts the mid/high crossover | master_iso_hi_hz, log taper 1…8 kHz (engine default 4 kHz) | implemented
 ISO ACTIVE key | isolator on/off, LED lit when on (MIDI note 1) | master_iso_on toggle; key lit green when on; knob titles say "bypassed: press ISO ACTIVE" when off | works
 
 ## Main section
@@ -20,24 +20,24 @@ BOOTH level | booth output level, off … 0 dB | booth_db, same taper; title "Bo
 
 ## Deck channels I–IV (each)
 SOURCE (USB A / PH-CD / AUX / USB B) | selects the channel's input / USB port (p. 9) | — | disabled (input selector: each channel plays its deck)
-SUB key | lit blue: deck → submix; off: deck → main mix (p. 9–10) | filter_assign 1/0 (persistent SUB flag; routes the deck through shared filter 0 = submix FILTER); while assigned the deck's EQ = channel + submix dB (cascaded isolators: band gains multiply; full cut on either side = full cut; clamped −80…+6), fader = channel MIX × submix MIX (linear fader law), cue = channel CUE OR submix CUE; releasing SUB restores the channel's own values | works (submix is composed per deck, see notes)
-GAIN | trim, off … +15 dB, unity at 12 o'clock (p. 9) | trim, −24 (engine floor for "off") … 0 (centre, snap) … +12 dB (engine limit) | works
+SUB key | lit blue: deck → submix; off: deck → main mix (p. 9–10) | submix 1/0 per channel (engine submix bus: the channel post-MIX feeds the bus instead of the main mix; the bus returns into the main mix); channel EQ / MIX / CUE keep the channel's own values. Legacy state (earlier builds' filter_assign = 1 emulation) is moved onto the bus once on mount: filter_assign → 0, submix → 1, filter 0 released | implemented
+GAIN | trim, off … +15 dB, unity at 12 o'clock (p. 9) | trim, bottom stop = −80 (off) … −24 … 0 (centre, snap) … +12 dB (engine limit) | works
 HIGH / MID / LOW | 3-band full-cut tone, off … +6 dB, unity at 12, LR2 isolator, crossovers 300 Hz/3 kHz or 150 Hz/6 kHz (p. 9, 17) | profile bands eq_hi / eq_lomid / eq_lo (profile 1: 300 Hz / 4 kHz full-kill isolator); OFF = −80 (full cut), centre snap 0 dB, +6 | works (crossover choice of the control panel not available: profile 1 fixed)
 Meter (16 seg.) | Q-peak with peak hold; set GAIN so peaks reach yellow (p. 9) | t.decks[c].peak (pre-fader, post EQ — as the manual's gain-staging use); same calibration/colours/hold as main | works
 Filter type switch HP / L-H / LP | 3-position toggle: HP sweeps up from 20 Hz CW; LP sweeps down from 20 kHz CCW; L-H flat at centre, LP CCW, HP CW (p. 9) | channel one-knob filter `color` (colour FX type forced to FILTER): HP → color = p (0 flat), LP → color = −(1−p) (full CW flat), L-H → color = 2p−1; each legend row is a radio (click / Enter, ↑/↓); picking a type parks the knob at that type's flat position | works (engine sweep: LP 20 kHz→80 Hz, HP 20 Hz→10 kHz)
 FILTER knob | sweep position (p. 9) | as above | works
 FILTER key | filter on/off, LED lit green (MIDI notes 12/16/21/23 "Filter On/Off") | on: color from switch+knob; off: color 0, knob position kept | works
-MIX (rotary level) | channel level to main / submix / USB record (p. 9) | fader 0…1 (when SUB: channel MIX × submix MIX) | works
+MIX (rotary level) | channel level to main / submix / USB record (p. 9) | fader 0…1 (the channel's own value; with SUB the post-fader signal feeds the submix bus) | works
 CUE key | assigns the deck to the headphones; several channels may be cued at once (p. 13), LED amber | cue toggle, no auto-cancel | works
 
 ## Submix strip
-HIGH / MID / LOW | shared 3-band full-cut tone of all assigned inputs (p. 10) | added (dB) to each assigned deck's own EQ (see SUB) | works
-Meter | submix Q-peak meter with peak hold | max over assigned decks of (pre-fader peak × channel MIX) | works (approximation: loudest assigned deck, not the summed bus)
-RESONANCE | resonance of all five sweep filters (decks 1–4 + submix) (p. 9–10) | color_res + filter_res (filter 0) | works
-Filter type switch HP / L-H / LP | as decks | shared filter 0: HP → filter_mode 4, LP → 1, L-H → LP below centre / HP above / flat (mode 0) at centre; cutoff 20 Hz…20 kHz log | works
-FILTER knob / FILTER key | as decks | filter_cutoff (filter 0) / filter_mode 0 when off; acts on SUB-assigned decks only (filter_assign 1) | works
-MIX | submix level (p. 10) | multiplies the fader of every assigned deck | works
-CUE | submix headphone cue (p. 13) | sets cue on every assigned deck (OR with each deck's own CUE, whose LED keeps its own state) | works
+HIGH / MID / LOW | shared 3-band full-cut tone of all assigned inputs (p. 10) | submix_hi / submix_mid / submix_lo (engine submix isolator 300 Hz / 4 kHz, −80 = kill … +6), same taper as the decks | implemented (crossovers fixed: the manual's submix 150 Hz / 6 kHz option not separate)
+Meter | submix Q-peak meter with peak hold | max over assigned decks of (pre-fader peak × channel MIX) | works (approximation: no submix-bus peak telemetry; loudest assigned deck, not the summed bus)
+RESONANCE | resonance of all five sweep filters (decks 1–4 + submix) (p. 9–10) | color_res + submix_res | implemented
+Filter type switch HP / L-H / LP | as decks | submix one-knob filter submix_color with the decks' shaping: HP → p, LP → −(1−p), L-H → 2p−1 (engine sweep LP 20 kHz→80 Hz, HP 20 Hz→10 kHz) | implemented
+FILTER knob / FILTER key | as decks | submix_color from switch + knob; key off = 0 (knob position kept); follows submix_color changed elsewhere | implemented
+MIX | submix level (p. 10) | submix_db, linear amplitude law like the deck MIX (full = 0 dB, bottom = off) | implemented
+CUE | submix headphone cue (p. 13) | submix_cue (the bus, pre submix level, into the cue) | implemented
 
 ## FX loop (submix / main insert)
 MAIN / SUB toggle | effects loop on the main mix or the submix (p. 11) | — | disabled (external FX loop send/return: hardware)
@@ -61,8 +61,6 @@ PHONES jack | 1/4" headphone socket | drawn; the app's cue output | not a contro
 
 ## Not on the face / not reproduced
 Control-panel options (tone crossover per deck, main mono, headphone tone, phono sensitivity, mic clean feed, USB record source), rear-panel switches, USB ports / changeover: device menus / hardware — not drawn.
-Notes: submix composition reproduces the bus maths on each assigned deck (exact for MIX with the linear fader law; EQ via summed band dB,
-which equals cascading two isolators with the same crossovers; the submix's own crossovers 150 Hz / 6 kHz are not separate).
-The submix filter runs before the deck's own filter (engine order EQ → shared filter → colour filter); linear filters commute.
-Panel memory (submix knob values, filter switch positions, channel values while SUB) is module-level in the unit: it survives
-remounts within the session but is not stored in the engine; the engine follows MIDI / host changes to color and filter 0.
+Notes: the submix is the engine's submix bus (channel post-fader → submix isolator → one-knob filter → level → main mix; CUE taps
+the bus before its level). Panel memory (filter switch positions per strip) is module-level in the unit: it survives remounts within
+the session but is not stored in the engine; the engine follows MIDI / host changes to color and submix_color.

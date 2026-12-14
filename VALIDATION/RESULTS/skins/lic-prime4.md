@@ -16,7 +16,7 @@ FWD (4) | Library view: next window; Performance view: enter Library view | togg
 SHIFT + FWD | Quantize on/off | toggles quantize (hot cue, loop and cue snapping, quantized play) | works
 LOAD ◀ (5) | load to deck 1/3; double-press = instant double from the focused right deck | single press (300 ms window) loads the selection to the focused left deck; double press loads the right deck's track and seeks to its position, playing if it plays | works
 LOAD ▶ (6) | same for deck 2/4 | same, mirrored | works
-SHIFT + LOAD | remove the track from the deck | the engine has no unload command; shows that reason | disabled (no unload command)
+SHIFT + LOAD | remove the track from the deck | `api.unloadDeck` on the focused deck; the host refuses while the deck plays and the refusal is shown as a notice | implemented
 VIEW (7) press | cycle Library / Performance view | toggles the views | works
 VIEW hold | Control Center | Control Center page: QUANTIZE, SOURCE (opens the SUBMOTIF Library), LIBRARY VIEW, PERFORMANCE | works
 VIEW double-press | Engine Lighting view | device menu, reports the reason | disabled (device menu)
@@ -38,8 +38,8 @@ Main meters (17) | main mix level | `t.master_peak` L/R | works
 PHONES MIX (18) | cue ↔ main | `cue_mix` 0…1 | works
 PHONES LEVEL (19) | headphone volume | `cue_db` −60…+6 dB | works
 SPLIT (20) | split cue (cue left, main right, mono); fully lit = on, dim = off | `output_mode` 3 / 0 | works
-Sweep FX keys (21) | only one on at a time, press again for off | FILTER → `color_fx` 0, ECHO → 5 (engine's filtered 3/4-beat echo), NOISE → 2; selecting one restores each channel's knob into `color`, turning it off sets every `color` to 0. FILTER is on at start | works
-Sweep FX WASH OUT (21) | 1-beat (CCW) / 1/2-beat (CW) echo that mutes the dry channel | the engine has no wash-out colour type (an echo with dry mute) | disabled (no engine equivalent)
+Sweep FX keys (21) | only one on at a time, press again for off | FILTER → `color_fx` 0, ECHO → 5 (engine's filtered 3/4-beat echo), WASH → 6, NOISE → 2; selecting one restores each channel's knob into `color`, turning it off sets every `color` to 0. FILTER is on at start | works
+Sweep FX WASH OUT (21) | 1-beat (CCW) / 1/2-beat (CW) echo that mutes the dry channel | `color_fx` 6 (engine WASH OUT: beat echo takes over while the dry channel fades, rings out after the knob returns); amount = |knob| | implemented (one echo length for both directions)
 Crossfader (16) | mix between L and R | `xf_pos` −1…+1 | works
 X-FADER CONTOUR (front panel, item 4) | smooth (left) … club (centre) … sharp cut (right) | `xf_curve` 0 / 2 / 1 | works
 Fader start, input selectors (front panel 2, 3) | — | not drawn (front panel). Input selectors are not applicable: each channel plays its deck | not drawn
@@ -57,8 +57,8 @@ SHIFT + EJECT | Source menu | opens the SUBMOTIF Library (`go("library")`) | wor
 ## FX 1 (left, engine beat-FX unit) and FX 2 (right, send/return bus)
 FX OLED | 128×32 OLED: effect, parameter bar, frequency bar, beats | SVG read-out of the type, parameter name and value bar, the centred frequency bar and the beat value | works
 FX SELECT (48) | choose the effect (turn, push selects) | FX 1: `beat_fx_type` from the guide's BPM FX that the engine has: ECHO, DELAY, PING PONG, REVERB, FLANGER, PHASER, ROLL, LFO FILTER, GATE (engine TRANS), BRAKE, PITCH. Turning selects at once (no confirm push). FX 2: `send_type` DELAY (short), ECHO (long delay), DUB ECHO, REVERB | works
-FX PARAMETER knob (50) | effect parameter (Feedback / Room size / Depth …) | FX 1: REVERB = room size, PITCH = pitch (`beat_fx_time`). For the timed types the engine exposes no feedback/depth, so the knob sets the time in beats. FX 2: `send_size` (feedback / room size) | works (FX 1 timed types: time instead of feedback)
-FX PARAM button (49) | reset the parameter to default | FX 1: 1 beat / size 0.5 / pitch 0; FX 2: size 0.5 | works
+FX PARAMETER knob (50) | effect parameter (Feedback / Room size / Depth …) | FX 1: ECHO / FLANGER / PHASER = FEEDBACK, LFO FILTER = RESONANCE (`beat_fx_param` 0…1, reset to the type default −1 when the effect changes); REVERB = room size, PITCH = pitch (`beat_fx_time`); other timed types (DELAY, PING PONG, ROLL, GATE, BRAKE: no engine parameter of the guide's kind) set the time in beats. FX 2: `send_size` (feedback / room size) | works (FX 1 feedback/resonance implemented)
+FX PARAM button (49) | reset the parameter to default | FX 1: `beat_fx_param` −1 for FEEDBACK/RESONANCE types, else 1 beat / size 0.5 / pitch 0; FX 2: size 0.5 | works
 FX FREQUENCY (52) | band to which the effect applies; 12 o'clock = all | FX 1: `beat_fx_bands` LOW / LOW+MID / ALL / MID+HI / HI; FX 2: `send_tone` (LPF ← → HPF) | works
 FX RESET (51) | frequency to centre; SHIFT: effect default with Wet/Dry 0 | as described (FX 1 bands 7, FX 2 tone 0) | works
 WET/DRY (53) | wet/dry mix | FX 1 `beat_fx_depth`; FX 2 `send_return` | works
@@ -96,8 +96,8 @@ LOOP (41) | Manual Loop mode; again = Auto Loop mode | toggles mloop / aloop (bl
 ROLL (42) | Roll mode; again (or SHIFT) = Sampler mode | as described | works
 SLICER (43) | Slicer; again = Slicer Loop | as described (blinks in slicer loop) | works
 PARAMETER ◀ ▶ (44) | per pad mode | Manual Loop: ◀ arms "active loop" for the next saved-loop pad. Auto Loop / Roll: halve/double pad sizes; SHIFT in Auto Loop moves the active loop. Slicer: slice length ½…1 beat. Hot cue: no function (disabled) | works
-Pads, Hot Cue mode (39) | unlit pad = set; lit = jump; SHIFT = clear | `api.setHotcue` (quantized) / seek / `api.deleteCue`; pad LED in the cue colour | works
-Pads, Manual Loop | press = loop in, again = loop out (or press during a loop to save it); press = recall; SHIFT = delete; ◀ + pad = active loop | saved loops kept per track for the session; active loops engage when the playhead reaches them | works
+Pads, Hot Cue mode (39) | unlit pad = set; lit = jump; SHIFT = clear; with SLIP the timeline continues while you jump | `api.setHotcue` (quantized) / `slip_jump` hold on press, release on pad up (with SLIP: back to where the track would be; without: plain jump) / `api.deleteCue`; a hot cue stored as a loop starts that loop; pad LED in the cue colour | works (slip hot cue implemented)
+Pads, Manual Loop | press = loop in, again = loop out (or press during a loop to save it); press = recall; SHIFT = delete; ◀ + pad = active loop | saved loops are stored with the track as memory loops (`api.addMemoryCue(start, end)`, delete = `api.deleteCue`); a pad keeps the loop saved on it this session, otherwise pads fill in track order; recall = `loop_set` + seek; active-loop flag per session, engages when the playhead reaches it | implemented (persist with the track; slot order after reload = track position)
 Pads, Auto Loop | 1/8 … 16 beats, press again = off | `loop` / `loop_exit` | works
 Pads, Roll | hold: 1/8, 1/4T, 1/4, 1/2T, 1/2, 1T, 1, 2 beats with slip; triplets in another colour | `loop` + `slip` while held | works
 Pads, Slicer / Slicer Loop | 8 slices of the 8-beat phrase; held slice plays, release resumes (slip) | as described; the lit pad follows the playing slice | works
