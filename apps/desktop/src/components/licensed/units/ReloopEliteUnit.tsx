@@ -64,7 +64,7 @@ const dotted = (x0: number, y0: number, x1: number, y1: number) => `<rect x="${f
 const BG = (() => {
   const s: string[] = [];
   s.push(`<defs>
-<linearGradient id="rel-top" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#18181a"/><stop offset=".5" stop-color="#141416"/><stop offset="1" stop-color="#111113"/></linearGradient>
+<linearGradient id="rel-top" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#141416"/><stop offset=".5" stop-color="#111113"/><stop offset="1" stop-color="#0e0e10"/></linearGradient>
 <linearGradient id="rel-front" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#1a1a1d"/><stop offset="1" stop-color="#121214"/></linearGradient>
 <linearGradient id="rel-glass" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#5d5e63"/><stop offset=".16" stop-color="#2c2d31"/><stop offset=".6" stop-color="#1c1d20"/><stop offset="1" stop-color="#151618"/></linearGradient>
 <radialGradient id="rel-knurl" cx="42%" cy="35%" r="72%"><stop stop-color="#3a3b3f"/><stop offset=".55" stop-color="#1b1b1e"/><stop offset="1" stop-color="#08080a"/></radialGradient>
@@ -125,19 +125,21 @@ const BG = (() => {
     const xb = Math.min(X(o(406)), X(o(578)));
     s.push(`<rect x="${f(xb)}" y="${f(Y(651))}" width="${f(L(172))}" height="${f(L(14))}" rx=".9" fill="#070708" stroke="#2c2d31" stroke-width=".4"/>`);
     const xs = c ? [MP(562), MP(534), MP(506), MP(478), MP(450), MP(422)] : [422, 450, 478, 506, 534, 562];
-    ["1", "2", "4", "8", "16", "32"].forEach((l, i) => s.push(t(X(xs[c ? 5 - i : i]), Y(645), l, 2.2, INK, "middle", 700)));
-    ["1", "1/2", "1/4", "1/8", "1/16", "1/32"].forEach((l, i) => s.push(t(X(xs[c ? 5 - i : i]), Y(680), l, 2.2, INK, "middle", 700)));
+    const xn = c ? xs.map((x) => x).sort((a, b) => a - b) : xs;
+    ["1", "2", "4", "8", "16", "32"].forEach((l, i) => s.push(t(X(xn[i]), Y(645), l, 2.2, INK, "middle", 700)));
+    ["1", "1/2", "1/4", "1/8", "1/16", "1/32"].forEach((l, i) => s.push(t(X(xn[i]), Y(680), l, 2.2, INK, "middle", 700)));
     s.push(t(X(o(368)), Y(662), "LOOP", 3, INK, "middle", 800));
-    s.push(`<circle cx="${f(X(o(380)) - 3)}" cy="${f(Y(692))}" r=".85" fill="none" stroke="${INK}" stroke-width=".35"/>` + t(X(o(380)) - 1.6, Y(695), "SIZE", 2.3, INK, "start", 800));
-    s.push(`<circle cx="${f(X(o(470)) - 3)}" cy="${f(Y(692))}" r=".85" fill="none" stroke="${INK}" stroke-width=".35"/><circle cx="${f(X(o(470)) - 3)}" cy="${f(Y(692))}" r=".35" fill="${INK}"/>` + t(X(o(470)) - 1.6, Y(695), "SET", 2.3, INK, "start", 800));
-    s.push(t(X(o(392)), Y(771), "−", 2.8, INK) + t(X(o(466)), Y(771), "+", 2.8, INK));
+    const q = (p: number) => p + (c ? 943 : 0);
+    s.push(`<circle cx="${f(X(q(380)) - 3)}" cy="${f(Y(692))}" r=".85" fill="none" stroke="${INK}" stroke-width=".35"/>` + t(X(q(380)) - 1.6, Y(695), "SIZE", 2.3, INK, "start", 800));
+    s.push(`<circle cx="${f(X(q(470)) - 3)}" cy="${f(Y(692))}" r=".85" fill="none" stroke="${INK}" stroke-width=".35"/><circle cx="${f(X(q(470)) - 3)}" cy="${f(Y(692))}" r=".35" fill="${INK}"/>` + t(X(q(470)) - 1.6, Y(695), "SET", 2.3, INK, "start", 800));
+    s.push(t(X(q(392)), Y(771), "−", 2.8, INK) + t(X(q(466)), Y(771), "+", 2.8, INK));
     s.push(gbox(X(o(414)), Y(791), L(118), "○KEY ◎KEY SYNC", 2.1));
     s.push(gbox(X(o(557)), Y(773), L(64), "OUT"));
     // FX unit legends
     s.push(t(X(o(428)), Y(527), "LEVEL / DEPTH", 2.8, INK, "middle", 800) + t(X(o(558)), Y(384), "BEATS", 2.8, INK, "middle", 800));
-    s.push(t(X(o(516)), Y(476), "−", 2.8, INK) + t(X(o(598)), Y(476), "+", 2.8, INK) + gbox(X(o(558)), Y(499), L(64), "FX BPM"));
+    s.push(t(X(c ? MP(598) : 516), Y(476), "−", 2.8, INK) + t(X(c ? MP(516) : 598), Y(476), "+", 2.8, INK) + gbox(X(o(558)), Y(499), L(64), "FX BPM"));
     s.push(gbox(X(o(428)), Y(553), L(64), "MODE") + gbox(X(o(556)), Y(553), L(64), "TAP") + t(X(o(492)), Y(593), "FX", 3.2, INK, "middle", 800));
-    [["BANK A", 402], ["BANK B", 492], ["SAVE", 585]].forEach(([l, x]) => s.push(gbox(X(o(x as number)), Y(342), L(44), l as string, 2.1)));
+    [["BANK A", 402], ["BANK B", 492], ["SAVE", 585]].forEach(([l, x]) => s.push(gbox(X((x as number) + (c ? 813 : 0)), Y(342), L(44), l as string, 2.1)));
     // level/depth slider ticks
     for (let i = 0; i < 8; i++) {
       const y = Y(392 + i * 15.5);
@@ -153,7 +155,7 @@ const BG = (() => {
     const sx = X(o(685));
     [["GAIN", 150], ["HIGH", 284], ["MID", 419], ["LOW", 553]].forEach(([l, y]) => s.push(t(sx, Y(y as number), l as string, 3, INK, "middle", 800)));
     s.push(t(X(o(686)), Y(675), "TWEAK FX", 3, INK, "middle", 800) + `<circle cx="${f(X(o(636)))}" cy="${f(Y(671))}" r="1.1" fill="${CYAN}"/>`);
-    s.push(t(X(o(656)), Y(787), "<", 2.6, CYAN, "middle", 800) + t(X(o(716)), Y(787), ">", 2.6, CYAN, "middle", 800));
+    s.push(t(X(c ? MP(716) : 656), Y(787), "<", 2.6, CYAN, "middle", 800) + t(X(c ? MP(656) : 716), Y(787), ">", 2.6, CYAN, "middle", 800));
     s.push(gbox(X(o(795)), Y(772), L(66), "INTERNAL") + gbox(X(o(794)), Y(494), L(66), c ? "FOCUS PC 2" : "FOCUS PC 1"));
     s.push(t(X(o(798)), Y(279), c ? "UNIT 2 ▶" : "◀ UNIT 1", 2.3, INK, "middle", 700) + gbox(X(o(798)), Y(344), L(46), "AUX FX", 2.1));
     s.push(t(X(o(796)), Y(523), c ? "CUE MIX" : "CUE VOL", 2.5, INK, "middle", 800));
@@ -215,6 +217,7 @@ const BG = (() => {
   s.push(t(FX(263), FY(1142) + 1, "OFF", 2.1, INK, "middle", 700) + t(FX(297), FY(1142) + 1, "ON", 2.1, INK, "middle", 700) + t(FX(342), FY(1142) + 1, "TLKOVR", 2.1, INK, "middle", 700));
   s.push(t(FX(1508), FY(888) + 1, "OFF", 2.4, INK, "middle", 700) + t(FX(1613), FY(888) + 1, "ON", 2.4, INK, "middle", 700) + t(FX(1562), FY(922) + 1, "SPLIT", 2.4, INK, "middle", 700));
   for (const [x, y, r] of [[1562, 991, 21], [1562, 1090, 28]]) s.push(`<circle cx="${f(FX(x))}" cy="${f(FY(y))}" r="${f(FL(r))}" fill="url(#rel-jack)" stroke="#2a2b2e" stroke-width=".5"/><circle cx="${f(FX(x))}" cy="${f(FY(y))}" r="${f(FL(r) * 0.6)}" fill="#2a2c2f"/><circle cx="${f(FX(x))}" cy="${f(FY(y))}" r="${f(FL(r) * 0.36)}" fill="#030303"/>`);
+  s.push(`<text x="${f(FX(900))}" y="${f(FY(880))}" font-size="12.5" fill="#e9ebed" text-anchor="middle" font-weight="900" font-family="${FONT}" letter-spacing=".5">ELITE</text>`);
   // curve icons under the curve knobs
   for (const x of [567, 1128]) s.push(`<path d="M${f(FX(x - 47))} ${f(FY(1103))}l2.2 -1.6v1.6ZM${f(FX(x + 40))} ${f(FY(1103))}h2.2v-1.6q-1.6 0 -2.2 1.6Z" fill="none" stroke="#cfd2d5" stroke-width=".35"/>`);
   s.push(`<path d="M${f(FX(797))} ${f(FY(1105))}l1.1 -1.8l1.1 1.8M${f(FX(797) - 0.3)} ${f(FY(1103))}h2.8M${f(FX(890))} ${f(FY(1105))}v-1.6h2.4v1.6" fill="none" stroke="#cfd2d5" stroke-width=".35"/>`);
@@ -235,7 +238,7 @@ function Btn({ x, y, w, h, col, label, size = 2.8, lit, blink, aria, onClick, on
   onClick?: () => void; onDown?: () => void; onUp?: () => void; why?: string; note?: string;
 }) {
   const live = !why && !!(onClick || onDown);
-  const c = lit ? col : mix(col, 0.55);
+  const c = lit ? col : mix(col, 0.72);
   return (
     <g className={`s-push${live ? "" : " dead"}`} role="button" tabIndex={live ? 0 : -1} aria-label={aria} aria-pressed={!!lit} aria-disabled={!live}
       style={{ cursor: live ? "pointer" : "not-allowed" }}
@@ -260,7 +263,7 @@ function Btn({ x, y, w, h, col, label, size = 2.8, lit, blink, aria, onClick, on
 function Pad({ x, y, s, col, lit, off, blink, aria, onDown, onUp, why, note }: { x: number; y: number; s: number; col: string; lit?: boolean; off?: boolean; blink?: boolean; aria: string;
   onDown: () => void; onUp: () => void; why?: string; note?: string }) {
   const live = !why;
-  const face = lit ? col : mix(col, off ? 0.12 : 0.34);
+  const face = lit ? col : mix(col, off ? 0.2 : 0.4);
   return (
     <g className={`s-push${live ? "" : " dead"}`} role="button" tabIndex={live ? 0 : -1} aria-label={aria} aria-pressed={!!lit} aria-disabled={!live} style={{ cursor: live ? "pointer" : "not-allowed" }}
       onPointerDown={live ? (e) => { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* */ } onDown(); } : undefined}
@@ -468,6 +471,7 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
   const cfx = v("color_fx", 0, 0);
   const [flg, setFlg] = useState(false);                        // FLANGER mode selected
   const twMode = flg ? 3 : Math.max(0, TW.findIndex((m) => m.fx === cfx));
+  useEffect(() => { if (tel && !flg && (cfx < 0 || cfx > 2)) set("color_fx", 0, 0); }, [cfx, !!tel]);   // SPACE / DUB ECHO etc. are not TweakFX modes
   const [flgPos, setFlgPos] = useState([0, 0]);                 // knob positions while in FLANGER mode (colour FX off)
   const [flgAt, setFlgAt] = useState([0, 0]);
   const twVal = (c: number) => (twMode === 3 ? flgPos[c] : v("color", c, 0));
@@ -494,7 +498,11 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
   const [units, setUnits] = useState<Unit[]>([UNIT0, UNIT0]);
   const [presets, setPresets] = useState<number[][][]>([[UNIT0.types, PRESET_B], [UNIT0.types, PRESET_B]]);   // BANK A / BANK B per unit
   const uUpd = (c: number, fn: (u: Unit) => Unit) => setUnits((a) => a.map((u, i) => (i === c ? fn(u) : u)));
-  const held = useRef<{ c: number; k: number; turned: boolean } | null>(null);   // FX 1–3 key held (for effect select)
+  const held = useRef<{ c: number; k: number; turned: boolean; at: number } | null>(null);   // FX 1–3 key held (for effect select)
+  // A mouse cannot hold FX 1–3 and turn BEATS at once: a long press (≥ 0.5 s) latches the effect select until BEATS is pushed,
+  // another FX key is pressed or 5 s pass without turning.
+  const [selecting, setSelecting] = useState<{ c: number; k: number; at: number } | null>(null);
+  useEffect(() => { if (!selecting) return; const id = window.setTimeout(() => setSelecting(null), 5000 - (Date.now() - selecting.at)); return () => window.clearTimeout(id); }, [selecting]);
   const tapTimes = useRef<number[]>([]);
   const bpmSet = v("beat_fx_bpm", 0, 0);
   const masterDeck = tel?.decks?.find((d) => d?.is_master);
@@ -512,18 +520,22 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
       else { const cur = units[c].types; setPresets((a) => a.map((p, i) => (i === c ? [[...cur], p[1]] : p))); flash(c, "SAVED", "BANK A"); }
       return;
     }
-    held.current = { c, k, turned: false };
+    setSelecting(null);
+    held.current = { c, k, turned: false, at: Date.now() };
   };
   const fxKeyUp = (c: number, k: number) => {
     const h = held.current; held.current = null;
     if (!h || h.c !== c || h.k !== k || h.turned) return;
+    if (Date.now() - h.at >= 500) { setSelecting({ c, k, at: Date.now() }); flash(c, `SELECT FX ${k + 1}`, FXN[units[c].types[k]]); return; }
     uUpd(c, (u) => ({ ...u, armed: u.armed === k ? -1 : k, at: u.on || u.hold ? Date.now() : u.at }));
   };
   const beats = (c: number, d: number) => {
-    const h = held.current;
+    const h = held.current ?? (selecting?.c === c ? selecting : null);
     if (h && h.c === c) {   // hold FX 1–3 + turn = select the slot's effect
-      h.turned = true;
-      uUpd(c, (u) => ({ ...u, types: u.types.map((x, i) => (i === h.k ? (x + d + FXN.length) % FXN.length : x)) }));
+      if (held.current) held.current.turned = true; else setSelecting({ c, k: h.k, at: Date.now() });
+      const ty = (units[c].types[h.k] + d + FXN.length) % FXN.length;
+      uUpd(c, (u) => ({ ...u, types: u.types.map((x, i) => (i === h.k ? ty : x)) }));
+      flash(c, `FX ${h.k + 1}`, FXN[ty]);
       return;
     }
     if (sh()) { set("beat_fx_bpm", 0, clampN(Math.round(fxBpm) + d, 40, 300)); return; }   // SHIFT + turn = FX BPM ±1
@@ -811,15 +823,16 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
     return (
       <g key={`fx${c}`} role="group" aria-label={`FX unit ${c + 1}`}>
         {fxKeys.map((px, k) => (
-          <Btn key={k} x={X(o(px)) - L(22)} y={Y(286)} w={L(44)} h={L(44)} col={CYAN} lines={["FX", `${k + 1}`]} size={2.7} lit={u.armed === k} aria={`FX unit ${c + 1} FX ${k + 1}`}
-            note={`FX ${k + 1} (${FXN[u.types[k]]}): press to arm / disarm, hold + turn BEATS to choose the effect; SHIFT: ${["BANK A preset", "BANK B preset", "SAVE to BANK A"][k]}`}
+          <Btn key={k} x={X(px + (c ? 813 : 0)) - L(22)} y={Y(286)} w={L(44)} h={L(44)} col={CYAN} lines={["FX", `${k + 1}`]} size={2.7} aria={`FX unit ${c + 1} FX ${k + 1}`}
+            lit={u.armed === k || (selecting?.c === c && selecting.k === k)} blink={selecting?.c === c && selecting.k === k}
+            note={`FX ${k + 1} (${FXN[u.types[k]]}): press to arm / disarm, hold + turn BEATS (or long-press, then turn BEATS; push BEATS to finish) to choose the effect; SHIFT: ${["BANK A preset", "BANK B preset", "SAVE to BANK A"][k]}`}
             onDown={() => fxKeyDown(c, k)} onUp={() => fxKeyUp(c, k)} />
         ))}
         <SFader x={X(o(426)) - 0.8} y={Y(388)} w={1.6} h={L(108)} tickSide="none" capw={L(66)} caph={L(26)} capFill="url(#rel-fcap)" capLine="#e8eaec" slotFill="#050506"
           aria={`FX unit ${c + 1} level / depth`} value={u.depth} min={0} max={1} def={0.5} format={(y) => `${Math.round(y * 100)}%`}
           onChange={(y) => uUpd(c, (q) => ({ ...q, depth: y }))} />
         <Encoder x={X(o(558))} y={Y(440)} r={L(30)} aria={`FX unit ${c + 1} beats`} text={`${fxTimeText(u.types[Math.max(0, u.armed)], u.beat)} · ${fxBpm.toFixed(1)} BPM${bpmSet > 0 ? " (TAP)" : " (AUTO)"}`}
-          onStep={(d) => beats(c, d)} onPress={() => { if (sh()) { used(); set("beat_fx_bpm", 0, 0); flash(c, "FX BPM", "AUTO"); } }} />
+          onStep={(d) => beats(c, d)} onPress={() => { if (selecting?.c === c) { setSelecting(null); setOv((o) => o.map((x, i) => (i === c ? null : x))); return; } if (sh()) { used(); set("beat_fx_bpm", 0, 0); flash(c, "FX BPM", "AUTO"); } }} />
         <Btn x={X(o(428)) - L(32)} y={Y(564)} w={L(64)} h={L(48)} col={CYAN} label="ON" size={3} lit={u.on} blink={u.on && u.armed >= 0 && !tick}
           aria={`FX unit ${c + 1} on`} note="ON: FX unit on / off (an armed FX 1–3 sounds); SHIFT + ON: MODE — multi / advanced display view"
           onClick={() => { if (sh()) { used(); uUpd(c, (q) => ({ ...q, adv: !q.adv })); return; } uUpd(c, (q) => ({ ...q, on: !q.on, at: Date.now() })); }} />
@@ -830,7 +843,7 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
         {[0, 1, 2, 3, 4, 5].map((i) => {
           const xs = [422, 450, 478, 506, 534, 562], L0 = LOOPS[loopIdx[c]], top = L0 >= 1, idx = top ? Math.round(Math.log2(L0)) : Math.round(-Math.log2(L0));
           const on = live(c) && idx === i, act = on && !!dk(c)?.loop_active;
-          return <rect key={i} x={X(o(xs[c ? 5 - i : i])) - L(11)} y={Y(654)} width={L(22)} height={L(8)} rx={0.9} fill={on ? "#ffd27a" : "#4a3f28"}
+          return <rect key={i} x={X(xs[i] + (c ? 816 : 0)) - L(11)} y={Y(654)} width={L(22)} height={L(8)} rx={0.9} fill={on ? "#ffd27a" : "#4a3f28"}
             style={act ? { filter: "drop-shadow(0 0 1px #ffd27a)" } : on ? undefined : undefined} opacity={on && !act ? 0.85 : 1} />;
         })}
         {(() => { const L0 = LOOPS[loopIdx[c]], up = L0 >= 1, dn = L0 <= 1; const xx = X(o(593)); return <g style={{ pointerEvents: "none" }}>
@@ -860,7 +873,7 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
       <g key={`ch${c}`} role="group" aria-label={`Channel ${c + 1}`}>
         <Switch x={X(o(c ? 770 : 755))} y={Y(158)} w={L(15)} h={L(54)} n={4} pos={0} aria={`Channel ${c + 1} source`} values={["USB A", "PHONO", "LINE", "USB B"]}
           why="input selector (USB A / PHONO / LINE / USB B): each channel plays its SUBMOTIF deck" />
-        <EKnob x={x} y={Y(197)} r={L(31)} aria={`Channel ${c + 1} gain`} value={kp(v("trim", c, 0), -24, 12)} min={0} max={1} def={0.5}
+        <EKnob x={x} y={Y(197)} r={L(31)} ring="#55585d" aria={`Channel ${c + 1} gain`} value={kp(v("trim", c, 0), -24, 12)} min={0} max={1} def={0.5}
           format={(p) => dbFmt(kc(p, -24, 12))} {...(live(c) ? { onChange: (p: number) => set("trim", c, kc(p, -24, 12)) } : na)} />
         {["HIGH", "MID", "LOW"].map((l, i) => {
           const y = Y([330, 468, 602][i]), b = bands[i];
@@ -871,7 +884,7 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
             {...(live(c) ? { onChange: (p: number) => set(b.control, c, b.kill && p <= 0.002 ? -80 : kc(p, lo, b.max)) } : na)} />;
         })}
         {/* TWEAK FX: white knob with the mode-coloured LED ring */}
-        <path d={arc(-135, 135)} fill="none" stroke="#0d3550" strokeWidth={1.6} style={{ pointerEvents: "none" }} />
+        <path d={arc(-135, 135)} fill="none" stroke="#0c4a72" strokeWidth={1.6} style={{ pointerEvents: "none" }} />
         {Math.abs(tw) > 0.001 && <path d={arc(0, ang)} fill="none" stroke={tm.col} strokeWidth={1.6} style={{ pointerEvents: "none", filter: `drop-shadow(0 0 0.8px ${tm.col})` }} />}
         <circle cx={x} cy={Y(735) - ringR} r={0.6} fill={Math.abs(tw) < 0.001 ? tm.col : "#0d3550"} style={{ pointerEvents: "none" }} />
         <SKnob x={x} y={Y(735)} r={L(45)} skirt="#d9dcdf" ring="#9ea2a6" tick="none" face="url(#rel-white)" capFill="url(#rel-white)" capScale={0.95} pointer="#1a1b1d"
@@ -912,7 +925,7 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
     return (
       <SScreen x={X(x0)} y={Y(128)} w={L(201)} h={L(112)}>
         <div role="status" aria-label={`FX unit ${c + 1} display`} style={{ width: "100%", height: "100%", boxSizing: "border-box", padding: "1.4px 1.8px", color: "#e8ecef", fontFamily: "'Courier New',ui-monospace,monospace",
-          letterSpacing: 0.15, display: "flex", flexDirection: "column", justifyContent: "center", gap: 0.9, textAlign: o ? "center" : "left",
+          letterSpacing: 0.15, display: "flex", flexDirection: "column", justifyContent: "center", gap: 0.9, textAlign: o ? "center" : "left", position: "relative",
           background: "radial-gradient(circle at 0.4px 0.4px, rgba(255,255,255,0.035) 0.25px, transparent 0.3px) 0 0 / 0.8px 0.8px, #08090a" }}>
           {body}
           {shift && <div style={{ position: "absolute", right: 1.2, top: 0.6, fontSize: 2.2, color: "#9aa3a8" }}>SHIFT</div>}
