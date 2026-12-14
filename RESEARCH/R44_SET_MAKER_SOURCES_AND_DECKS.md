@@ -216,18 +216,18 @@ Applied this session (ADR-068, ADR-069), each with a focused test:
 Applied afterwards (ADR-070): **main-pool role filter** — percussion/texture tools are layer material, judged from bass-bearing bars and a
 low-end-gated kick ratio (the analyser's kick flag is relative to the track's own low band and reads 99 % on a kick-less tool, so it cannot decide alone;
 passage `foundation` averages across breakdowns and reads 0.0 on a whole-track passage of a full track). Unclear evidence abstains.
+Applied afterwards (ADR-071): **optional tempo ride** — `Brief.tempo_ride` BPM per transition (default 0 = constant master, ADR-045; ≤ 2): the master moves
+linearly across each overlap, beat by beat, with both decks stepped to it (`DeckSegment.rate_steps`, validator clock check extended, `ride_alignment` check:
+beats of the two decks within 2 frames). Not built: rides in solo spans; bridge layers are skipped while the tempo rides.
 
 Next, in dependency order (not done here):
-1. **Opt-in master-tempo curve**: per-beat ramps inside overlaps or slow rides in solo spans, ≈1 BPM per junction
-   (Bittner 2017, Cliff 2000, djay Tempo Blend). Needs a time-varying rate in `DeckSegment` and the validator's
-   clock check.
-2. **Consonance on the overlap** (roughness / tonal interval vectors on the overlapping bars, abstain when weakly
+1. **Consonance on the overlap** (roughness / tonal interval vectors on the overlapping bars, abstain when weakly
    tonal) replacing whole-track Camelot labels (Gebhardt 2016, Bernardes et al.).
-3. **Vocal/lead activity** in analysis, then a 2-s overlap veto for transitions and layers (AutoMashUpper,
+2. **Vocal/lead activity** in analysis, then a 2-s overlap veto for transitions and layers (AutoMashUpper,
    Mosaikbox, DJustify).
-4. **Deck roles for 4 decks**: deck 3 percussion loops, deck 4 texture/vocal; short looped layers (1–8 bars repeated)
+3. **Deck roles for 4 decks**: deck 3 percussion loops, deck 4 texture/vocal; short looped layers (1–8 bars repeated)
    besides through-played passages (Pioneer DJ guide).
-5. **Staggered per-band handover recipe** (mids in over ≈16 bars, highs ≈6, lows ≈3; We Are Crossfader) and a
+4. **Staggered per-band handover recipe** (mids in over ≈16 bars, highs ≈6, lows ≈3; We Are Crossfader) and a
    rendered flat-loudness check across the overlap (Kim DAFx 2022).
-6. Tier-1 open-licence import with licence lineage and attribution.
-7. Listening comparison against greedy, BPM/key-only and human orderings (R41) before any weight is called calibrated.
+5. Tier-1 open-licence import with licence lineage and attribution.
+6. Listening comparison against greedy, BPM/key-only and human orderings (R41) before any weight is called calibrated.

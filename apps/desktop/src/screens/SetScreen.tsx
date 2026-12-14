@@ -10,6 +10,8 @@ import { PreviewPanel } from "./Lab";
 /** Pace presets: desired bars per track (a soft target; minimum play length still applies). Club and Long bracket
  *  published mix statistics: ≈17 tracks/h (Kim et al. 2020, house/trance) and ≈12.6 tracks/h (Sonnleitner et al.
  *  2016, techno/house) — at 128 BPM 112 bars ≈ 3.5 min, 160 bars ≈ 5 min (RESEARCH/R44 §4). */
+/** Tempo ride (ADR-071): BPM the master tempo moves per transition, inside each overlap, both decks locked. 0 = constant (default). */
+const RIDES: [number, string][] = [[0, "Constant (default)"], [0.5, "Gentle rise (+0.5 BPM per transition)"], [1, "Rise (+1 BPM per transition)"], [-1, "Fall (−1 BPM per transition)"]];
 const PACES: [string, number | null, string][] = [["club", 112, "Club (~112 bars, ≈17 tracks/h at 128)"], ["long", 160, "Long blends (~160 bars, ≈12/h)"], ["quick", 48, "Quick mix (~48 bars)"], ["auto", null, "No preference"]];
 
 const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["open", "Open (no energy goal)"]];
@@ -147,7 +149,7 @@ function Project({ id }: { id: string }) {
       <div className="row">
         <h1 style={{ margin: 0 }}>{snap.name}</h1>
         <span className="badge" title={pv.revision_id}>rev {pv.revision_id.slice(0, 8)} · {pv.revisions.length} in history</span>
-        <span className={`badge ${snap.placements.length ? "info" : ""}`}>{snap.placements.length ? `${snap.placements.length} tracks · ${fmtTime(snap.duration_frames / snap.project_rate_hz)} · ${snap.master_bpm?.toFixed(1)} BPM · estimated` : "empty"}</span>
+        <span className={`badge ${snap.placements.length ? "info" : ""}`}>{snap.placements.length ? `${snap.placements.length} tracks · ${fmtTime(snap.duration_frames / snap.project_rate_hz)} · ${snap.master_bpm?.toFixed(1)}${snap.brief?.tempo_ride ? ` → ${(snap.master_bpm! + snap.brief.tempo_ride * (snap.placements.length - 1)).toFixed(1)}` : ""} BPM · estimated` : "empty"}</span>
         <span className="grow" />
         <button className="btn" disabled={!pv.revisions.find((r) => r.id === pv.revision_id)?.parent_id} onClick={() => api.undo(id, pv.revision_id).then(load).catch((e) => notify(errText(e), "err"))}>Undo</button>
         <button className="btn" disabled={!snap.placements.length} onClick={() => exportFile("cue_sheet")}>Cue sheet…</button>
@@ -173,11 +175,14 @@ function Project({ id }: { id: string }) {
             title="How long each track plays before the next one takes over (soft target)">{PACES.map(([k, , l]) => <option key={k} value={k}>{l}</option>)}</select></label>
           <label className="field" title="If the last track's natural end would overshoot the length, close earlier with a fade on a phrase boundary">
             <span><input type="checkbox" checked={brief.fade_end ?? true} onChange={(e) => setBrief({ ...brief, fade_end: e.target.checked })} /> Fade-out ending allowed</span></label>
+          <label className="field">Tempo<select value={brief.tempo_ride ?? 0} onChange={(e) => setBrief({ ...brief, tempo_ride: Number(e.target.value) })}
+            title="Constant keeps one master tempo for the whole set. A ride moves it a little at every transition — beat by beat inside the overlap, both tracks locked to it — so the set builds or relaxes gradually">
+            {RIDES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
           <label className="field">Tempo range<select value={brief.max_rate_change} onChange={(e) => setBrief({ ...brief, max_rate_change: Number(e.target.value) })}>{[0.03, 0.06, 0.08, 0.1].map((x) => <option key={x} value={x}>±{x * 100}%</option>)}</select></label>
           <label className="field">Seed<input type="number" value={brief.seed} onChange={(e) => setBrief({ ...brief, seed: Number(e.target.value) })} /></label>
           <button className="btn primary" disabled={!!busy || tracks.length < 2} onClick={() => generate(false)}>Generate</button>
         </div>
-        <p className="muted" style={{ marginTop: 6 }}>Energy journeys are engineering presets over each track's relative level, not emotion science. All tracks play at one master tempo; tracks outside the tempo range are excluded.</p>
+        <p className="muted" style={{ marginTop: 6 }}>Energy journeys are engineering presets over each track's relative level, not emotion science. Unless Tempo is set to ride, all tracks play at one master tempo; tracks outside the tempo range are excluded.</p>
       </details>
 
       {busy && <div className="notice" role="status">{busy}</div>}

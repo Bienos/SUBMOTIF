@@ -197,8 +197,13 @@ fn ts(seconds: f64) -> String {
 
 /// Cue sheet: order, timestamps, recipes. Carries references, not exact automation.
 pub fn cue_sheet(s: &Snapshot) -> String {
-    let mut o = format!("SUBMOTIF set: {}\nTempo: {} BPM (constant master tempo)\nDuration: {}\n\n", s.name,
-        s.master_bpm.map(|b| format!("{b:.2}")).unwrap_or("-".into()), ts(s.duration_frames as f64 / s.project_rate_hz.max(1) as f64));
+    let ride = s.brief.as_ref().map(|b| b.tempo_ride).unwrap_or(0.0);
+    let tempo = match s.master_bpm {
+        None => "-".to_string(),
+        Some(b) if ride != 0.0 => format!("{b:.2} → {:.2} BPM (tempo ride {ride:+.2} BPM per transition, moving inside each overlap)", b + ride * s.placements.len().saturating_sub(1) as f64),
+        Some(b) => format!("{b:.2} BPM (constant master tempo)"),
+    };
+    let mut o = format!("SUBMOTIF set: {}\nTempo: {tempo}\nDuration: {}\n\n", s.name, ts(s.duration_frames as f64 / s.project_rate_hz.max(1) as f64));
     for (i, p) in s.placements.iter().enumerate() {
         let how = p.junction.map(|j| format!("{:?} over {} bars (exit bar {}, entry bar {})", j.recipe, j.overlap_bars, j.exit_bar + 1, j.entry_bar + 1)).unwrap_or_else(|| "start".into());
         o.push_str(&format!("{:>2}. {}  {}  [{:+.1}%]  {}\n", i + 1, ts(p.start_s), p.title, (p.rate - 1.0) * 100.0, how));

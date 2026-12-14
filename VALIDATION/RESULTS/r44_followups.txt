@@ -33,3 +33,36 @@ App smoke (release build, Xvfb, tauri-driver 2.2.0):
   The accepted-set step changed as expected: 4 tracks / 489 s (R44 baseline, shaker in the main sequence) → 5 tracks / 702 s with
   the shaker excluded; the three-deck brief still layers it ("1 layer(s): Shaker deck 3"); discovery "complement" still ranks Shaker first.
   Open item: the Booth load flake (1 of 2 runs) is not explained; treat the smoke as 46/46 on re-run, flaky once.
+
+## Item 1 — optional tempo ride (ADR-071)
+Design: Brief.tempo_ride (BPM per transition, default 0, |x| <= 2 else refused). The master moves linearly across each overlap, per beat; both
+decks get one SET_RATE step per beat (cumulative integer-rounded output beat lengths, source beat boundaries from each track's grid) and the
+incoming deck returns to its steady rate at the end. Constant tempo (0) is bit-identical: rate_steps is not serialised when empty.
+Unit tests (cargo test -q --lib): 35 passed (31 + 4 new):
+  schedule::ride_tests::stepped_segments_keep_an_exact_clock, rate_steps_from_untrusted_projects_are_bounded (7 invalid-step cases refused),
+  planner::tests::tempo_ride_moves_the_master_with_both_decks_locked, tempo_ride_respects_the_rate_limit.
+  Beat error between the decks over every overlap (44.1 kHz synthetic tracks), closed form AND independent per-frame integration of each deck's
+  rate from its own segment start: 0.000 – 0.380 frames (+1 BPM) and 0.000 – 0.356 frames (−1 BPM); limit 2 frames. 0.38 frame = 0.009 ms.
+Integration (tests/set_maker.rs, real analyser, 6 fixtures; ride +1 BPM, Alpha→Epsilon anchors, 540 s ± 45):
+  plan: 4 tracks (Alpha, Beta, Delta, Epsilon), 529.7 s, master 126.0 → 129.0 BPM, issues []
+  render: 25425061 frames == snapshot duration_frames, peak −1.50 dBFS, clipped 0, status full_render_verified
+  rendered kick lag between the two decks of each overlap (each deck rendered alone through the same engine and rate commands; lag of the
+  kick-band envelope cross-correlation over the overlap, 0.5 ms resolution + parabolic refinement):
+    ride:    transition 1 (FilterOut 16 bars)        +0.28 ms (corr 0.97)
+             transition 2 (PercussionFirst 16 bars)  +0.37 ms (corr 0.98)
+             transition 3 (FilterOut 16 bars)        +0.33 ms (corr 0.84)
+    control (the constant-tempo plan of the same test, same method): +0.60 ms (corr 0.92), −0.36 ms (corr 0.97); two overlaps without usable kick correlation.
+  So the ride's decks sit within the same sub-millisecond range the method reads on the constant-tempo control (fixture grid accuracy).
+  test result: set_maker 1 passed in 144 s.
+cargo test -q --test multideck --test security --test live --test library_analysis: 2 + 4 + 1 + 1 passed (library_analysis 6.9 s, multideck 64.6 s).
+Probe, ride OFF (same command as item 0): unchanged — 30 min: 12 tracks, 87.0 bars, expanded 108454, shared 0.1667; 60 min: 23 tracks, 87.0 bars,
+  expanded 162676, shared 0.5769 (planning 4.7 s / 7.0 s).
+Probe, ride ON (SUBMOTIF_SOAK_RIDE=0.5, same fixtures; new env var in tests/soak.rs):
+  30 min: 10 tracks, mean play 99 bars, expanded 54448, 9.0 s, candidate issues [], master 127.0 → 131.5 BPM, 1161 rate steps
+  60 min: 21 tracks, mean play 99 bars, expanded 127596, 16.4 s, candidate issues [], master 127.0 → 137.0 BPM, 2516 rate steps
+  Planning is ≈ 2.3× slower with a ride (junction cache keyed by placement). Track counts differ from the constant-tempo plan because the
+  reachable pool and the rate limit differ along the ride; no claim that the ride set is better, only that it validates and renders.
+Not covered: no listening; real DJ-style tempo drift on real music; the in-overlap pitch drift is not part of the risk estimate; the Set screen
+  "Transition preview" renders one junction at constant rates (documented in ADR-071); bridge layers are not offered while a ride is active.
+App smoke (UI changed: "Tempo" select, tempo ride badge) — rebuilt release binary, same fixtures, fresh XDG_DATA_HOME: 46 passed, 0 failed
+  (the Booth "Load deck 1" step passed this time; the item-0 flake was not seen again, still unexplained).

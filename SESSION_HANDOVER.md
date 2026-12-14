@@ -11,6 +11,14 @@ music**. Numbers and exact commands: `VALIDATION/RESULTS/r44_followups.txt`. Env
   abstains (stays in the pool). Unit 31/31, multideck 2/2, set_maker/library_analysis/security/live pass, probe unchanged. App smoke:
   first run 23/1 failed (Booth "Load deck 1" step, planner-independent, not reproduced), re-run 46/46.
 
+- **1 Optional tempo ride (ADR-071)** — `Brief.tempo_ride` (BPM per transition, default 0 = constant master tempo; UI "Tempo" select on the Set
+  screen). The master moves across each overlap beat by beat with both decks stepped to it (`DeckSegment.rate_steps`, `RateStep`); the validator's
+  exact clock check handles the piecewise rate, the planner adds a `ride_alignment` check (beats within 2 frames). Placement-aware planner
+  (`master_at/rate_at/span`), solo layers follow the track's steady master, bridge layers are skipped while riding, cue sheet shows
+  "126.00 → 129.00 BPM". Verified on fixtures: lib 35/35, set_maker (ride plan renders `full_render_verified`, exact length, rendered kick lag
+  ≤ 0.4 ms vs 0.6 ms on the constant control), probe unchanged with the ride off. Not listened to; rides in solo spans, ride-aware transition
+  preview and in-overlap drift in the risk estimate are not built.
+
 ## 14 Dec 2026 — Set Maker research (R44) and planner work (ADR-068, ADR-069)
 Owner asked: can the Set Maker use SoundCloud/Spotify/Beatport catalogues for ~1 h and shorter sets, how does the
 algorithm connect tracks on 2/3/4 decks, research and apply.

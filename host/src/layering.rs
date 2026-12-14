@@ -48,7 +48,10 @@ const LAYER_GAIN_DB: f64 = -6.0;
 const FADE_BARS: i64 = 4;
 const MARGIN_BARS: i64 = 8;
 
-fn out_frame(g: &DeckSegment, src: f64, fs: f64) -> f64 { g.out_start as f64 + (src - g.source_start) * fs / g.source_rate / g.rate }
+fn out_frame(g: &DeckSegment, src: f64, fs: f64) -> f64 {
+    // a tempo-ride segment (ADR-071) has a piecewise clock; everything else keeps the constant-rate expression
+    if g.rate_steps.is_empty() { g.out_start as f64 + (src - g.source_start) * fs / g.source_rate / g.rate } else { g.out_of(src, fs) }
+}
 
 fn mean_rows<const N: usize>(rows: &[[f32; N]], a: i64, b: i64) -> Option<[f64; N]> {
     let (a, b) = (a.max(0) as usize, (b.max(0) as usize).min(rows.len()));
@@ -101,6 +104,8 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
     let fs = sched.rate_hz as f64;
     let main: Vec<DeckSegment> = sched.segments.iter().filter(|s| s.deck < 2).cloned().collect();
     let find = |id: &str| models.iter().find(|m| m.id == id);
+    // with a tempo ride the master differs per track: a solo layer follows the steady master of the track it sits on
+    let ride = main.iter().any(|s| !s.rate_steps.is_empty());
     let mut out: Vec<Layer> = Vec::new();
     let mut taken: Vec<String> = used.to_vec();
     let mut busy: [Vec<(i64, i64)>; 4] = Default::default();
@@ -108,6 +113,7 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
     // no layer may still be sounding once it starts
     let fade_at = sched.automation.iter().filter(|a| a.owner == "end").map(|a| a.frame).min().unwrap_or(i64::MAX);
     // bridges first: continuity matters most where the foundation changes hands
+    // (a bridge spans a handover, where the master ramps: not offered while the tempo rides)
     for b in bridges(models, &main, &taken, o, fs).into_iter().filter(|b| b.out_end <= fade_at) {
         if out.len() >= o.max_layers { break; }
         if taken.contains(&b.asset_id) { continue; }
@@ -129,6 +135,7 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
         let fits = |len: i64| bar_out(kb0 + len + MARGIN_BARS / 2).is_some_and(|f| f <= solo_end as f64);
         let len = if fits(32) { 32 } else if fits(16) { 16 } else { continue };
         let rate_base = g.rate;
+        let o = if ride { LayerOptions { master_bpm: g.rate * base.bpm.unwrap_or(o.master_bpm), ..o } } else { o };
         // candidate sources: unused, tempo-reachable, analysed; starts at passage boundaries with percussion/texture roles
         let mut best: Option<(f64, Layer)> = None;
         for lay in models {
@@ -179,7 +186,7 @@ fn place(models: &[TrackModel], sched: &mut Schedule, out: &mut Vec<Layer>, busy
     let (Some(src0), Some(src1)) = (lay.bar_frame(l.source_bar), lay.bar_frame(l.source_bar + l.bars)) else { return };
     sched.segments.push(DeckSegment {
         id: l.segment_id.clone(), deck, asset_id: lay.id.clone(), source_start: src0, source_end: src1, source_rate: lay.sample_rate,
-        out_start: l.out_start, out_end: l.out_end, rate: o.master_bpm / lay.bpm.unwrap(),
+        out_start: l.out_start, out_end: l.out_end, rate: o.master_bpm / lay.bpm.unwrap(), rate_steps: vec![],
     });
     apply_automation(&mut sched.automation, &l, lay, fs);
     busy[deck as usize].push((l.out_start, l.out_end));
@@ -205,7 +212,7 @@ fn bridges(models: &[TrackModel], main: &[DeckSegment], taken: &[String], o: Lay
     for w in main.windows(2) {
         let (g, h) = (&w[0], &w[1]);
         let (Some(a), Some(b)) = (find(&g.asset_id), find(&h.asset_id)) else { continue };
-        if a.groove.is_none() || b.groove.is_none() || g.out_end <= h.out_start { continue; }
+        if a.groove.is_none() || b.groove.is_none() || g.out_end <= h.out_start || !h.rate_steps.is_empty() { continue; }
         let a_out = |k: i64| a.bar_frame(k).map(|f| out_frame(g, f, fs));
         let b_out = |k: i64| b.bar_frame(k).map(|f| out_frame(h, f, fs));
         // overlap in each track's bars

@@ -120,7 +120,8 @@ pub fn bridge_gaps(models: &[TrackModel], c: &Candidate) -> Vec<Gap> {
         }
         if fam("stretch") >= FAMILY_FLAG { wants.push("a tempo between the two tracks' original tempos".into()); }
         if wants.is_empty() { wants.push("a track that mixes well with both (no single cause stands out)".into()); }
-        let master = c.master_bpm;
+        // a tempo ride moves the master along the set: a bridge track sits at the master of the junction it fills
+        let master = c.master_bpm + (c.end_master_bpm - c.master_bpm) * (i as f64 - 0.5) / (c.steps.len() - 1).max(1) as f64;
         let (lo, hi) = (master / (1.0 + KEY_SAFE_RATE), master / (1.0 - KEY_SAFE_RATE));
         let used: Vec<&str> = c.steps.iter().map(|s| s.asset_id.as_str()).chain(c.layers.iter().map(|l| l.asset_id.as_str())).collect();
         out.push(Gap {

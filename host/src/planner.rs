@@ -68,7 +68,17 @@ pub struct Brief {
     /// and stay out of the main sequence. true = let them into it (anchors and a locked prefix always may).
     #[serde(default)]
     pub tools_in_main: bool,
+    /// Tempo ride (ADR-071): BPM the master tempo moves per transition (0 = constant master tempo, ADR-045). The
+    /// change happens inside each overlap, beat by beat, with both decks locked to it. |x| ≤ MAX_TEMPO_RIDE.
+    #[serde(default)]
+    pub tempo_ride: f64,
 }
+
+/// Largest distance between the two decks' beats over a tempo-ride overlap (output frames; ≈ 0.04 ms at 48 kHz).
+pub const RIDE_ALIGN_FRAMES: f64 = 2.0;
+
+/// Largest tempo ride per transition (BPM): ≈ 1 BPM is a gentle drift; more is audible as a tempo change.
+pub const MAX_TEMPO_RIDE: f64 = 2.0;
 
 /// Preference bonus per favourite track / preferred technique. Small on purpose: it reorders
 /// near-equal candidates but cannot beat a materially better estimated transition.
@@ -146,6 +156,8 @@ pub struct Candidate {
     pub steps: Vec<Step>,
     pub duration_s: f64,
     pub master_bpm: f64,
+    /// Master tempo of the last track (differs from `master_bpm` only with a tempo ride)
+    pub end_master_bpm: f64,
     pub transition_mean: f64,
     pub worst_transition: f64,
     pub journey_penalty: f64,
@@ -210,7 +222,7 @@ struct Ctx<'a> {
     master: f64,
     emin: f64,
     erange: f64,
-    cache: HashMap<(usize, i64, i64, usize), Vec<(Junction, Estimate)>>,
+    cache: HashMap<(usize, usize, i64, i64, usize), Vec<(Junction, Estimate)>>,
     /// models::signature per model index (None without analysis v2)
     sigs: Vec<Option<Vec<f64>>>,
     /// admissible upper bound of output seconds each pool track can add (full length, minus an 8-bar overlap)
@@ -219,7 +231,11 @@ struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    fn rate(&self, i: usize) -> f64 { self.master / self.m[i].bpm.unwrap() }
+    /// Master tempo while the track at placement `p` plays steadily: constant unless the brief rides the tempo.
+    fn master_at(&self, p: usize) -> f64 { self.master + self.brief.tempo_ride * p as f64 }
+    fn rate_at(&self, i: usize, p: usize) -> f64 { self.master_at(p) / self.m[i].bpm.unwrap() }
+    /// Slowest master the set can reach (admissible rate for duration bounds).
+    fn master_floor(&self, placements: usize) -> f64 { self.master + (self.brief.tempo_ride * placements as f64).min(0.0) }
     /// Development penalty for adding track `c` after `steps`: novelty against the last three tracks
     /// versus the journey's target, plus monotony and abrupt-jump penalties (models.rs).
     fn development_penalty(&self, steps: &[(usize, i64, Option<(Junction, Estimate)>)], c: usize) -> f64 {
@@ -233,8 +249,19 @@ impl Ctx<'_> {
         if nov > 0.6 { p += 0.2; }
         p
     }
-    /// Output seconds between two source frames of track i.
-    fn dur(&self, i: usize, a: f64, b: f64) -> f64 { (b - a) / self.rate(i) / self.m[i].sample_rate }
+    /// Output seconds between two source frames of track i playing at placement p's steady master.
+    fn dur_at(&self, i: usize, p: usize, a: f64, b: f64) -> f64 { (b - a) / self.rate_at(i, p) / self.m[i].sample_rate }
+    /// Output seconds from the start of track i's incoming overlap (placement p, entered at bar `entry`, `in_n`
+    /// overlap bars) to source frame `to`. With a tempo ride the first `in_n` bars run on the ramp from the
+    /// previous track's master to this one's (transitions::Ride); the rest is steady.
+    fn span(&self, i: usize, p: usize, entry: i64, in_n: i64, to: f64) -> f64 {
+        let t = &self.m[i];
+        let f0 = t.bar_frame(entry).unwrap_or(0.0);
+        if self.brief.tempo_ride == 0.0 || p == 0 || in_n == 0 { return self.dur_at(i, p, f0, to); }
+        let f1 = t.bar_frame(entry + in_n).unwrap_or(f0);
+        if to <= f1 { return self.dur_at(i, p, f0, to); }
+        transitions::Ride { from_bpm: self.master_at(p - 1), to_bpm: self.master_at(p) }.seconds(in_n, 4 * in_n) + self.dur_at(i, p, f1, to)
+    }
     /// Sustained level of a passage on the pool's 0..1 scale: the median bar level, so a breakdown inside a track
     /// (a planned dip) does not read as a lower-energy part of the set. The mean of dB values let one 16-bar
     /// breakdown pull a 96-bar passage down by ≈2 dB, which made the journey term favour short plays (R44 §2).
@@ -260,17 +287,17 @@ impl Ctx<'_> {
     /// Fade-out endings of track `i` (entered at `entry`, sounding since `t0`) that land the set inside
     /// [lo, hi]: phrase-aligned starts after the minimum play, best two by cost. Cost: small fixed price
     /// against a natural ending, more outside an outro/breakdown, plus distance from the requested length.
-    fn fade_closes(&self, i: usize, entry: i64, in_n: i64, t0: f64, lo: f64, hi: f64) -> Vec<(i64, u32, f64)> {
+    fn fade_closes(&self, i: usize, p: usize, entry: i64, in_n: i64, t0: f64, lo: f64, hi: f64) -> Vec<(i64, u32, f64)> {
         let t = &self.m[i];
         let first = entry + self.brief.min_play_bars.max(in_n + 4);
-        let Some(f_entry) = t.bar_frame(entry) else { return vec![] };
+        if t.bar_frame(entry).is_none() { return vec![] };
         let mut v: Vec<(i64, u32, f64)> = Vec::new();
         for n in FADE_END_BARS {
             for x in first..=(t.bar_count() - n as i64) {
                 let seg = t.segment_at(x);
                 if (x - seg.map(|s| s.start_bar).unwrap_or(0)).rem_euclid(8) != 0 { continue; }
                 let Some(f_end) = t.bar_frame(x + n as i64) else { continue };
-                let total = t0 + self.dur(i, f_entry, f_end.min(t.frames));
+                let total = t0 + self.span(i, p, entry, in_n, f_end.min(t.frames));
                 if total < lo || total > hi { continue; }
                 // a fade is a compromise: inside an outro/breakdown it is cheap, inside a core section it costs
                 // about as much as a weak transition, so a natural ending that fits the window wins
@@ -283,11 +310,16 @@ impl Ctx<'_> {
         v.truncate(2);
         v
     }
-    fn junctions(&mut self, from: usize, from_entry: i64, exit_min: i64, to: usize) -> Vec<(Junction, Estimate)> {
-        let key = (from, from_entry, exit_min, to);
+    /// Junction candidates from track `from` (placement `p`, entered at `from_entry`) to `to` (placement p + 1).
+    fn junctions(&mut self, from: usize, p: usize, from_entry: i64, exit_min: i64, to: usize) -> Vec<(Junction, Estimate)> {
+        // the master depends on the placement only when the tempo rides
+        let key = (from, if self.brief.tempo_ride == 0.0 { 0 } else { p }, from_entry, exit_min, to);
         if let Some(v) = self.cache.get(&key) { return v.clone(); }
         let (a, b) = (&self.m[from], &self.m[to]);
-        let (ra, rb) = (self.rate(from), self.rate(to));
+        let (ra, rb) = (self.rate_at(from, p), self.rate_at(to, p + 1));
+        // with a ride both decks also run at the other end's master during the overlap (rates move linearly)
+        let (ra_far, rb_far) = (self.rate_at(from, p + 1), self.rate_at(to, p));
+        let ride_ok = self.brief.tempo_ride == 0.0 || ((ra_far - 1.0).abs() <= self.brief.max_rate_change + 1e-9 && (rb_far - 1.0).abs() <= self.brief.max_rate_change + 1e-9);
         let recipes = self.brief.recipes.clone().unwrap_or_else(|| transitions::ALL.to_vec());
         let mut v = Vec::new();
         for r in recipes {
@@ -306,7 +338,7 @@ impl Ctx<'_> {
                         let j = Junction { recipe: r, exit_bar: x, entry_bar: e, overlap_bars: n };
                         if schedule::has_errors(&transitions::feasibility(a, b, &j, rb, self.brief.max_rate_change)) { continue; }
                         // a rate change also applies to the outgoing track (constant master tempo)
-                        if (ra - 1.0).abs() > self.brief.max_rate_change + 1e-9 { continue; }
+                        if (ra - 1.0).abs() > self.brief.max_rate_change + 1e-9 || !ride_ok { continue; }
                         v.push((j, transitions::estimate(a, b, &j, ra, rb, self.brief.max_rate_change)));
                     }
                 }
@@ -326,10 +358,8 @@ impl Ctx<'_> {
         self.cache.insert(key, v.clone());
         v
     }
-    fn end_of(&self, i: usize, entry: i64) -> f64 {
-        let t = &self.m[i];
-        self.dur(i, t.bar_frame(entry).unwrap_or(0.0), t.frames)
-    }
+    /// Output seconds from the start of track i's incoming overlap (placement p) to its natural end.
+    fn end_of(&self, i: usize, p: usize, entry: i64, in_n: i64) -> f64 { self.span(i, p, entry, in_n, self.m[i].frames) }
 }
 
 fn q(s: &St) -> f64 {
@@ -364,6 +394,7 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
     let mut diag = Vec::new();
     if !(brief.duration_s >= 60.0 && brief.duration_s <= 6.0 * 3600.0) { return Err(HostError::invalid("duration must be 1 min to 6 h")); }
     if !(0.0..=0.16).contains(&brief.max_rate_change) { return Err(HostError::invalid("max rate change must be 0..16%")); }
+    if !(brief.tempo_ride.is_finite() && brief.tempo_ride.abs() <= MAX_TEMPO_RIDE) { return Err(HostError::invalid(format!("tempo ride must be within ±{MAX_TEMPO_RIDE} BPM per transition"))); }
     // tracks the user named explicitly (anchors, a locked prefix) are never second-guessed by the role filter
     let named = |t: &TrackModel| brief.start.as_deref() == Some(&t.id) || brief.end.as_deref() == Some(&t.id) || prefix.iter().any(|p| p.0 == t.id);
     let mut tools: Vec<(&str, String)> = Vec::new();
@@ -401,7 +432,14 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
         b.get(b.len() / 2).copied().unwrap_or(124.0)
     });
     // tempo-reachable pool
-    let pool: Vec<usize> = pool.into_iter().filter(|&i| ((master / models[i].bpm.unwrap()) - 1.0).abs() <= brief.max_rate_change + 1e-9).collect();
+    // (with a ride the master moves along the set, so a track is reachable if any master the set can have suits it)
+    let ride = brief.tempo_ride;
+    let (m_lo, m_hi) = (master + (ride * pool.len() as f64).min(0.0), master + (ride * pool.len() as f64).max(0.0));
+    let pool: Vec<usize> = pool.into_iter().filter(|&i| {
+        let b = models[i].bpm.unwrap();
+        if ride == 0.0 { ((master / b) - 1.0).abs() <= brief.max_rate_change + 1e-9 }
+        else { m_lo / b - 1.0 <= brief.max_rate_change + 1e-9 && m_hi / b - 1.0 >= -brief.max_rate_change - 1e-9 }
+    }).collect();
     if pool.is_empty() {
         diag.push(format!("no tracks within ±{:.0}% of {master:.1} BPM", brief.max_rate_change * 100.0));
         if !tools.is_empty() { diag.push("every other candidate is a layer tool; add tracks with a low-end foundation, or set tools_in_main to use them as main tracks".into()); }
@@ -412,9 +450,10 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
     let emax = es.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     let sigs = models.iter().map(crate::models::signature).collect();
     let mut cx = Ctx { m: models, brief, master, emin, erange: (emax - emin).max(1.0), cache: HashMap::new(), sigs, cap: vec![0.0; models.len()], pool_cap: 0.0 };
+    let floor = cx.master_floor(pool.len());
     for &i in &pool {
-        let full = cx.dur(i, 0.0, models[i].frames);
-        let ov = cx.dur(i, 0.0, models[i].bar_frames() * 8.0);
+        let r = floor / models[i].bpm.unwrap();
+        let (full, ov) = ((models[i].frames) / r / models[i].sample_rate, (models[i].bar_frames() * 8.0) / r / models[i].sample_rate);
         cx.cap[i] = (full - ov).max(0.0);
     }
     cx.pool_cap = pool.iter().map(|&i| cx.cap[i]).sum();
@@ -437,10 +476,12 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
         for p in prefix.iter().skip(1) {
             let Some(to) = idx(&p.0) else { ok = false; break };
             let Some(j) = p.2 else { ok = false; break };
-            let (from, from_entry, _) = *st.steps.last().unwrap();
+            let (from, from_entry, ref jin) = *st.steps.last().unwrap();
+            let pf = st.steps.len() - 1;
             let a = &models[from];
-            let est = transitions::estimate(a, &models[to], &j, cx.rate(from), cx.rate(to), brief.max_rate_change);
-            let t_exit = st.last_start + cx.dur(from, a.bar_frame(from_entry).unwrap_or(0.0), a.bar_frame(j.exit_bar).unwrap_or(0.0));
+            let est = transitions::estimate(a, &models[to], &j, cx.rate_at(from, pf), cx.rate_at(to, pf + 1), brief.max_rate_change);
+            let in_n = jin.as_ref().map(|x| x.0.overlap_bars as i64).unwrap_or(0);
+            let t_exit = st.last_start + cx.span(from, pf, from_entry, in_n, a.bar_frame(j.exit_bar).unwrap_or(0.0));
             st.tsum += est.score; st.worst = st.worst.max(est.worst);
             st.used[to] = true;
             st.steps.push((to, j.entry_bar, Some((j, est))));
@@ -520,9 +561,10 @@ fn search(cx: &mut Ctx, sp: &Space, mut beam: Vec<St>, reuse: &[bool]) -> (Vec<S
             if sp.t_start.elapsed().as_millis() as u64 > brief.time_budget_ms { timed_out = true; break; }
             let (l, le, ref jin) = *s.steps.last().unwrap();
             let lt = &models[l];
+            let p = s.steps.len() - 1;
             let in_n = jin.as_ref().map(|j| j.0.overlap_bars as i64).unwrap_or(0);
             // close here: last track plays to its end
-            let total = s.last_start + cx.end_of(l, le);
+            let total = s.last_start + cx.end_of(l, p, le, in_n);
             let may_close = (end.is_none() || end == Some(l)) && s.steps.len() > 1;
             if may_close && total >= lo && total <= hi {
                 let mut c = s.clone();
@@ -531,9 +573,9 @@ fn search(cx: &mut Ctx, sp: &Space, mut beam: Vec<St>, reuse: &[bool]) -> (Vec<S
                 complete.push(c);
             } else if may_close && total > hi && brief.fade_end {
                 // the natural end overshoots the window: close earlier with a fade on a phrase boundary
-                for (x, n, pen) in cx.fade_closes(l, le, in_n, s.last_start, lo, hi) {
+                for (x, n, pen) in cx.fade_closes(l, p, le, in_n, s.last_start, lo, hi) {
                     let mut c = s.clone();
-                    let t_end = s.last_start + cx.dur(l, lt.bar_frame(le).unwrap_or(0.0), lt.bar_frame(x + n as i64).unwrap_or(lt.frames).min(lt.frames));
+                    let t_end = s.last_start + cx.span(l, p, le, in_n, lt.bar_frame(x + n as i64).unwrap_or(lt.frames).min(lt.frames));
                     c.jpen += cx.journey(l, le, x + n as i64, s.last_start, t_end) + cx.pace_penalty(x + n as i64 / 2 - le);
                     c.jn += 1.0;
                     c.close = Some((x, n));
@@ -546,15 +588,16 @@ fn search(cx: &mut Ctx, sp: &Space, mut beam: Vec<St>, reuse: &[bool]) -> (Vec<S
             for &c in pool {
                 if s.used[c] { continue; }
                 let is_end = end == Some(c);
-                for (j, est) in cx.junctions(l, le, exit_min, c) {
+                for (j, est) in cx.junctions(l, p, le, exit_min, c) {
                     expanded += 1;
-                    let t_exit = s.last_start + cx.dur(l, lt.bar_frame(le).unwrap_or(0.0), lt.bar_frame(j.exit_bar).unwrap_or(0.0));
+                    let t_exit = s.last_start + cx.span(l, p, le, in_n, lt.bar_frame(j.exit_bar).unwrap_or(0.0));
+                    let c_end = cx.end_of(c, p + 1, j.entry_bar, j.overlap_bars as i64);
                     // the incoming must still be able to finish within the window
-                    let min_after = if is_end && !brief.fade_end { cx.end_of(c, j.entry_bar) } else { cx.dur(c, 0.0, models[c].bar_frames() * (brief.min_play_bars as f64 + 8.0)) };
+                    let min_after = if is_end && !brief.fade_end { c_end } else { cx.dur_at(c, p + 1, 0.0, models[c].bar_frames() * (brief.min_play_bars as f64 + 8.0)) };
                     if t_exit + min_after > hi { continue; }
-                    if is_end && t_exit + cx.end_of(c, j.entry_bar) < lo { continue; }
+                    if is_end && t_exit + c_end < lo { continue; }
                     // admissible remaining-duration bound: even playing every unused track in full could not reach `lo`
-                    if end.is_none() && t_exit + cx.end_of(c, j.entry_bar) + (cx.pool_cap - s.used_cap - cx.cap[c]).max(0.0) < lo { continue; }
+                    if end.is_none() && t_exit + c_end + (cx.pool_cap - s.used_cap - cx.cap[c]).max(0.0) < lo { continue; }
                     let mut n = s.clone();
                     n.used[c] = true;
                     n.used_cap += cx.cap[c];
@@ -608,11 +651,12 @@ fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidat
         let mut t = 0.0;
         for (i, (ti, e, j)) in s.steps.iter().enumerate() {
             if i > 0 {
-                let (pi, pe, _) = s.steps[i - 1];
+                let (pi, pe, ref pj) = s.steps[i - 1];
                 let jj = j.as_ref().unwrap().0;
-                t += cx.dur(pi, m[pi].bar_frame(pe).unwrap_or(0.0), m[pi].bar_frame(jj.exit_bar).unwrap_or(0.0));
+                let pin = pj.as_ref().map(|x| x.0.overlap_bars as i64).unwrap_or(0);
+                t += cx.span(pi, i - 1, pe, pin, m[pi].bar_frame(jj.exit_bar).unwrap_or(0.0));
             }
-            out.push(Step { asset_id: m[*ti].id.clone(), title: m[*ti].title.clone(), entry_bar: *e, junction: j.as_ref().map(|x| x.0), estimate: j.as_ref().map(|x| x.1.clone()), rate: cx.rate(*ti), start_s: t });
+            out.push(Step { asset_id: m[*ti].id.clone(), title: m[*ti].title.clone(), entry_bar: *e, junction: j.as_ref().map(|x| x.0), estimate: j.as_ref().map(|x| x.1.clone()), rate: cx.rate_at(*ti, i), start_s: t });
         }
         out
     };
@@ -625,7 +669,18 @@ fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidat
     let layers = crate::layering::add_layers(m, &mut sched, &blocked, crate::layering::LayerOptions {
         max_decks: decks, max_layers: brief.max_layers, max_rate_change: brief.max_rate_change, master_bpm: cx.master });
     let frames: HashMap<String, f64> = m.iter().map(|t| (t.id.clone(), t.frames)).collect();
-    let issues = schedule::validate(&sched, &frames, brief.max_rate_change, decks as usize);
+    let mut issues = schedule::validate(&sched, &frames, brief.max_rate_change, decks as usize);
+    // tempo ride: the validator checks each deck's clock; this checks that the two decks' beats coincide over every overlap
+    if brief.tempo_ride != 0.0 {
+        for (i, st) in steps.iter().enumerate().skip(1) {
+            let Some(j) = st.junction else { continue };
+            let (Some(a), Some(b)) = (m.iter().find(|t| t.id == steps[i - 1].asset_id), m.iter().find(|t| t.id == st.asset_id)) else { continue };
+            let err = transitions::overlap_beat_error(a, b, &j, &sched.segments[i - 1], &sched.segments[i], fs);
+            if !err.is_some_and(|e| e <= RIDE_ALIGN_FRAMES) {
+                issues.push(Issue { severity: "error", code: "ride_alignment", message: format!("transition {i}: the decks' beats drift apart by {} frames during the tempo ride (limit {RIDE_ALIGN_FRAMES})", err.map(|e| format!("{e:.1}")).unwrap_or("?".into())) });
+            }
+        }
+    }
     let n = (steps.len() - 1).max(1) as f64;
     let jp = if s.jn > 0.0 { s.jpen / s.jn } else { 0.0 };
     let tracks: Vec<&TrackModel> = s.steps.iter().map(|x| &m[x.0]).collect();
@@ -642,7 +697,7 @@ fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidat
     }).sum::<f64>() / s.steps.len() as f64;
     Ok(Candidate {
         id: format!("cand-{k}"), status: if schedule::has_errors(&issues) { "failed" } else { "estimated" },
-        duration_s: sched.total_frames as f64 / fs, master_bpm: cx.master,
+        duration_s: sched.total_frames as f64 / fs, master_bpm: cx.master, end_master_bpm: cx.master_at(steps.len() - 1),
         transition_mean: s.tsum / n, worst_transition: s.worst, journey_penalty: jp, score: q(s), schedule: sched, issues, steps, development, layers,
         ending, shared_with_first: 0.0, mean_play_bars,
     })
@@ -659,14 +714,17 @@ pub fn build_schedule(m: &[TrackModel], steps: &[Step], fs: u32, ending: Ending)
     set(&mut auto, "init", 1, Control::Fader, 0, 0.0);
     let first = find(&steps[0].asset_id)?;
     let src0 = first.bar_frame(steps[0].entry_bar).unwrap_or(0.0).max(0.0);
-    let mut cur = DeckSegment { id: "p0".into(), deck: 0, asset_id: first.id.clone(), source_start: src0, source_end: src0, source_rate: first.sample_rate, out_start: 0, out_end: 0, rate: steps[0].rate };
+    let mut cur = DeckSegment { id: "p0".into(), deck: 0, asset_id: first.id.clone(), source_start: src0, source_end: src0, source_rate: first.sample_rate, out_start: 0, out_end: 0, rate: steps[0].rate, rate_steps: vec![] };
     let mut segs = Vec::new();
     for (i, st) in steps.iter().enumerate().skip(1) {
         let a = find(&steps[i - 1].asset_id)?;
         let b = find(&st.asset_id)?;
         let j = st.junction.ok_or_else(|| HostError::invalid("missing junction"))?;
-        let o = Outgoing { deck: cur.deck, source_start: cur.source_start, out_start: cur.out_start, rate: cur.rate };
-        let (mut nb, _ov, a_end) = transitions::apply(&o, a, b, &j, st.rate, 1 - cur.deck, fsf, &format!("t{i}"), &mut auto)?;
+        let o = Outgoing::of(&cur);
+        // a tempo ride: the master tempo changes across this overlap (steady master of each track = rate × native BPM)
+        let ride = match (a.bpm, b.bpm) { (Some(ba), Some(bb)) => Some(transitions::Ride { from_bpm: steps[i - 1].rate * ba, to_bpm: st.rate * bb }), _ => None };
+        let (mut nb, _ov, a_end, a_steps) = transitions::apply(&o, a, b, &j, st.rate, 1 - cur.deck, fsf, &format!("t{i}"), &mut auto, ride)?;
+        cur.rate_steps.extend(a_steps);
         transitions::finish_segment(&mut cur, a_end, fsf);
         segs.push(cur);
         nb.id = format!("p{i}");
@@ -677,7 +735,7 @@ pub fn build_schedule(m: &[TrackModel], steps: &[Step], fs: u32, ending: Ending)
         Ending::PlayOut => transitions::finish_segment(&mut cur, last.frames, fsf),
         Ending::FadeOut { bar, bars } => {
             let (f0, f1) = (last.bar_frame(bar).ok_or_else(|| HostError::invalid("fade bar"))?, last.bar_frame(bar + bars as i64).ok_or_else(|| HostError::invalid("fade bar"))?.min(last.frames));
-            let o = Outgoing { deck: cur.deck, source_start: cur.source_start, out_start: cur.out_start, rate: cur.rate };
+            let o = Outgoing::of(&cur);
             let t0 = transitions::out_frame(&o, last, f0, fsf).round() as i64;
             transitions::finish_segment(&mut cur, f1, fsf);
             schedule::ramp(&mut auto, "end", cur.deck, Control::Fader, t0, cur.out_end, 1.0, 0.0, schedule::Curve::EqualPowerOut);
@@ -731,7 +789,7 @@ pub(crate) mod tests {
             max_rate_change: 0.06, recipes: Some(vec![Recipe::BassSwap, Recipe::Blend]), energy_corridor: vec![], seed: 7, beam_width: 1,
             alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8,
             // the SET_MAKER.md counterexample assumes tracks play out (a fade ending would rescue the dead end)
-            target_play_bars: None, fade_end: false, tools_in_main: false,
+            target_play_bars: None, fade_end: false, tools_in_main: false, tempo_ride: 0.0,
         };
         (vec![a, b, z], brief)
     }
@@ -976,6 +1034,84 @@ pub(crate) mod tests {
         brief.tools_in_main = false; brief.pool = Some(vec!["TOOL".into()]);
         let r = plan(&m, &brief).unwrap();
         assert!(r.candidates.is_empty() && r.diagnostics.iter().any(|d| d.contains("layer tool")), "{:?}", r.diagnostics);
+    }
+
+    /// Independent per-frame integration of a ride overlap: each deck is integrated from the start of its own segment,
+    /// frame by frame, using only its rate at that frame (no closed forms). Returns the largest distance (output frames)
+    /// between the two decks' crossings of the overlap's beats.
+    fn integrated_beat_error(a: &TrackModel, b: &TrackModel, j: &Junction, ga: &DeckSegment, gb: &DeckSegment, fs: f64) -> f64 {
+        let beats = 4 * j.overlap_bars as i64;
+        let crossings = |g: &DeckSegment, t: &TrackModel, b0: f64| -> Vec<f64> {
+            let k = t.sample_rate / fs;
+            let (mut pos, mut rate, mut si, mut n) = (g.source_start, g.rate, 0usize, 0i64);
+            let mut target = t.frame_at_beat(b0);
+            let mut out = Vec::new();
+            for f in g.out_start..g.out_end {
+                while si < g.rate_steps.len() && g.rate_steps[si].frame <= f { rate = g.rate_steps[si].rate; si += 1; }
+                let next = pos + rate * k;
+                while n <= beats && next >= target - 1e-6 { out.push(f as f64 + ((target - pos) / (rate * k)).max(0.0)); n += 1; target = t.frame_at_beat(b0 + n as f64); }
+                pos = next;
+            }
+            // the outgoing segment ends where its source was rounded to a whole output frame: the last beat's
+            // crossing may fall up to one frame past it (inaudible; extrapolated here)
+            while n <= beats { let late = (target - pos) / (rate * k); assert!(late <= 1.0, "segment ends {late} frames before the last overlap beat"); out.push(g.out_end as f64 + late); n += 1; target = t.frame_at_beat(b0 + n as f64); }
+            out
+        };
+        let (ba, bb) = (a.beat_at(a.bar_frame(j.exit_bar).unwrap()).round(), b.beat_at(b.bar_frame(j.entry_bar).unwrap()).round());
+        let (ca, cb) = (crossings(ga, a, ba), crossings(gb, b, bb));
+        assert_eq!((ca.len(), cb.len()), (beats as usize + 1, beats as usize + 1), "every overlap beat is crossed by both decks");
+        ca.iter().zip(&cb).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn tempo_ride_moves_the_master_with_both_decks_locked() {
+        let (m, mut brief) = counterexample();
+        brief.tolerance_s = 25.0; brief.beam_width = 8;
+        let base = plan(&m, &brief).unwrap();
+        assert!(base.candidates[0].schedule.segments.iter().all(|g| g.rate_steps.is_empty()), "no ride, no rate steps");
+        assert!(!serde_json::to_string(&base.candidates[0].schedule).unwrap().contains("rate_steps"), "earlier snapshots keep their bytes");
+        for ride in [1.0, -1.0] {
+            brief.tempo_ride = ride;
+            let r = plan(&m, &brief).unwrap();
+            assert_eq!(r.status, "estimated", "ride {ride}: {:?}", r.diagnostics);
+            let c = &r.candidates[0];
+            assert!(c.issues.is_empty(), "ride {ride}: {:?}", c.issues);
+            let n = c.steps.len();
+            assert!(n >= 3);
+            // the master moves by `ride` BPM per placement: rate × native BPM
+            for (i, st) in c.steps.iter().enumerate() { assert!((st.rate * 120.0 - (120.0 + ride * i as f64)).abs() < 1e-9, "step {i} rate {}", st.rate); }
+            assert!((c.end_master_bpm - (120.0 + ride * (n - 1) as f64)).abs() < 1e-9);
+            assert!((c.duration_s - 300.0).abs() <= 25.0, "{}", c.duration_s);
+            // every handover: the decks' beats coincide (closed form and independent per-frame integration)
+            for i in 1..n {
+                let (a, b) = (m.iter().find(|t| t.id == c.steps[i - 1].asset_id).unwrap(), m.iter().find(|t| t.id == c.steps[i].asset_id).unwrap());
+                let j = c.steps[i].junction.unwrap();
+                let (ga, gb) = (&c.schedule.segments[i - 1], &c.schedule.segments[i]);
+                assert!(!ga.rate_steps.is_empty() || i == 0, "the outgoing deck rides too");
+                assert!(!gb.rate_steps.is_empty());
+                let closed = transitions::overlap_beat_error(a, b, &j, ga, gb, 44100.0).unwrap();
+                let integ = integrated_beat_error(a, b, &j, ga, gb, 44100.0);
+                eprintln!("ride {ride:+} transition {i}: beat error {closed:.3} frames (closed form), {integ:.3} (integrated)");
+                assert!(closed <= RIDE_ALIGN_FRAMES && integ <= RIDE_ALIGN_FRAMES, "closed {closed} integrated {integ}");
+            }
+        }
+        // out-of-range requests are refused, not clamped
+        brief.tempo_ride = 3.5;
+        assert!(plan(&m, &brief).is_err());
+        brief.tempo_ride = f64::NAN;
+        assert!(plan(&m, &brief).is_err());
+    }
+
+    #[test]
+    fn tempo_ride_respects_the_rate_limit() {
+        // 2 BPM per transition over many placements would leave the ±1% window: tracks beyond it are not used
+        let (m, mut brief) = counterexample();
+        brief.tolerance_s = 40.0; brief.max_rate_change = 0.01; brief.tempo_ride = 1.0; brief.beam_width = 8;
+        let r = plan(&m, &brief).unwrap();
+        for c in &r.candidates {
+            for st in &c.steps { assert!((st.rate - 1.0).abs() <= 0.01 + 1e-9, "rate {} outside ±1%", st.rate); }
+            assert!(c.issues.is_empty(), "{:?}", c.issues);
+        }
     }
 
     #[test]

@@ -4,7 +4,7 @@ use crate::db::Db;
 use crate::engine::{Grid, Pcm};
 use crate::error::{HostError, Result};
 use crate::features::{effective_key, key_relation, KeyRelation, TrackModel};
-use crate::schedule::{self, ramp, set, Automation, Control, Curve, DeckSegment, Issue, Schedule};
+use crate::schedule::{self, ramp, set, Automation, Control, Curve, DeckSegment, Issue, RateStep, Schedule};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -31,11 +31,63 @@ pub fn info(r: Recipe) -> RecipeInfo {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct Junction { pub recipe: Recipe, pub exit_bar: i64, pub entry_bar: i64, pub overlap_bars: u32 }
 
-/// Where the outgoing track sits on the output timeline.
-#[derive(Debug, Clone, Copy)]
-pub struct Outgoing { pub deck: u16, pub source_start: f64, pub out_start: i64, pub rate: f64 }
+/// Where the outgoing track sits on the output timeline (`steps`: its rate changes so far, e.g. an earlier tempo ride).
+#[derive(Debug, Clone)]
+pub struct Outgoing { pub deck: u16, pub source_start: f64, pub out_start: i64, pub rate: f64, pub steps: Vec<RateStep> }
 
-pub fn out_frame(o: &Outgoing, a: &TrackModel, src: f64, fs: f64) -> f64 { o.out_start as f64 + (src - o.source_start) / o.rate * fs / a.sample_rate }
+impl Outgoing {
+    pub fn of(g: &DeckSegment) -> Outgoing { Outgoing { deck: g.deck, source_start: g.source_start, out_start: g.out_start, rate: g.rate, steps: g.rate_steps.clone() } }
+}
+
+pub fn out_frame(o: &Outgoing, a: &TrackModel, src: f64, fs: f64) -> f64 { schedule::out_frame_of(o.source_start, o.out_start, o.rate, &o.steps, a.sample_rate, fs, src) }
+
+/// Master tempo (BPM) at the start and end of an overlap when the set rides its tempo (ADR-071): both decks follow
+/// it beat by beat — beat k of the overlap lasts 60/M_k seconds with M_k linear in k — so their beats stay locked.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ride { pub from_bpm: f64, pub to_bpm: f64 }
+
+impl Ride {
+    /// Output frames of each beat boundary of an `n_bars` overlap (cumulative, rounded once, so the error never
+    /// exceeds half a frame however many beats there are). `beats + 1` values, starting at 0.
+    pub fn beat_bounds(&self, n_bars: i64, fs: f64) -> Vec<i64> {
+        let beats = (4 * n_bars).max(1);
+        let (mut cum, mut v) = (0.0, vec![0i64]);
+        for k in 0..beats { cum += fs * 60.0 / self.at_beat(k, beats); v.push(cum.round() as i64); }
+        v
+    }
+    /// Tempo of beat k of `beats` (linear in the beat index, evaluated at the beat's middle).
+    pub fn at_beat(&self, k: i64, beats: i64) -> f64 { self.from_bpm + (self.to_bpm - self.from_bpm) * (k as f64 + 0.5) / beats as f64 }
+    /// Output seconds of the first `upto` beats of an `n_bars` overlap.
+    pub fn seconds(&self, n_bars: i64, upto: i64) -> f64 {
+        let beats = (4 * n_bars).max(1);
+        (0..upto.clamp(0, beats)).map(|k| 60.0 / self.at_beat(k, beats)).sum()
+    }
+}
+
+/// Per-beat rate steps that lock deck `t` (a track playing `from_src` at output frame `t0`) to the ride's beat
+/// grid: rate = source frames of that beat / output frames of that beat. `src_end` (if given) replaces the last
+/// source boundary so the source span is exact.
+fn lock_steps(t: &TrackModel, from_src: f64, src_end: Option<f64>, t0: i64, bounds: &[i64], fs: f64) -> Vec<RateStep> {
+    let beats = bounds.len() - 1;
+    let b0 = t.beat_at(from_src).round();
+    (0..beats).map(|k| {
+        let f0 = if k == 0 { from_src } else { t.frame_at_beat(b0 + k as f64) };
+        let f1 = if k + 1 == beats { src_end.unwrap_or_else(|| t.frame_at_beat(b0 + beats as f64)) } else { t.frame_at_beat(b0 + k as f64 + 1.0) };
+        RateStep { frame: bounds[0] + t0 + (bounds[k] - bounds[0]), rate: (f1 - f0) * fs / (t.sample_rate * (bounds[k + 1] - bounds[k]) as f64) }
+    }).collect()
+}
+
+/// Largest distance (output frames) between the two decks' beats over a junction's overlap, from the segments'
+/// exact piecewise clocks: 0 = beats land on the same frame. The independent check behind "both decks locked".
+pub fn overlap_beat_error(a: &TrackModel, b: &TrackModel, j: &Junction, ga: &DeckSegment, gb: &DeckSegment, fs: f64) -> Option<f64> {
+    let (xa, eb) = (a.bar_frame(j.exit_bar)?, b.bar_frame(j.entry_bar)?);
+    let (ba, bb) = (a.beat_at(xa).round(), b.beat_at(eb).round());
+    let worst = (0..=(4 * j.overlap_bars as i64)).map(|k| {
+        let (fa, fb) = (a.frame_at_beat(ba + k as f64), b.frame_at_beat(bb + k as f64));
+        (ga.out_of(fa, fs) - gb.out_of(fb, fs)).abs()
+    }).fold(0.0, f64::max);
+    worst.is_finite().then_some(worst)
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Estimate {
@@ -218,7 +270,7 @@ pub fn explain(e: &Estimate) -> Vec<String> {
 pub fn predicted_alignment(a: &TrackModel, b: &TrackModel, j: &Junction, rate_a: f64, rate_in: f64) -> Option<f64> {
     if !a.grid_qualified() || !b.grid_qualified() { return None; }
     let fs = 48000.0;
-    let o = Outgoing { deck: 0, source_start: a.bar_frame(j.exit_bar)?, out_start: 0, rate: rate_a };
+    let o = Outgoing { deck: 0, source_start: a.bar_frame(j.exit_bar)?, out_start: 0, rate: rate_a, steps: vec![] };
     let b0 = b.bar_frame(j.entry_bar)?;
     let bb0 = b.beat_at(b0);
     let ab0 = a.beat_at(o.source_start);
@@ -299,12 +351,18 @@ pub fn overlap_headroom(a: &TrackModel, b: &TrackModel, j: &Junction) -> f64 {
     10f64.powf(-bump_db / 20.0).clamp(std::f64::consts::FRAC_1_SQRT_2, 1.0)
 }
 
-pub fn apply(o: &Outgoing, a: &TrackModel, b: &TrackModel, j: &Junction, rate_in: f64, deck_in: u16, fs: f64, owner: &str, auto: &mut Vec<Automation>) -> Result<(DeckSegment, (i64, i64), f64)> {
+/// Returns (incoming segment without end, overlap window, outgoing source end, the outgoing deck's rate steps over the
+/// overlap — empty unless `ride` moves the master tempo). With a ride the incoming segment carries the steps that
+/// lock it to the same beat grid and returns to its steady rate when the overlap ends.
+pub fn apply(o: &Outgoing, a: &TrackModel, b: &TrackModel, j: &Junction, rate_in: f64, deck_in: u16, fs: f64, owner: &str, auto: &mut Vec<Automation>, ride: Option<Ride>) -> Result<(DeckSegment, (i64, i64), f64, Vec<RateStep>)> {
     let n = j.overlap_bars as i64;
     let xa = a.bar_frame(j.exit_bar).ok_or_else(|| HostError::invalid("exit bar"))?;
     let xa_end = a.bar_frame(j.exit_bar + n).ok_or_else(|| HostError::invalid("exit bar"))?.min(a.frames);
     let t0 = out_frame(o, a, xa, fs).round() as i64;
-    let t1 = out_frame(o, a, xa_end, fs).round() as i64;
+    let src_b = b.bar_frame(j.entry_bar).ok_or_else(|| HostError::invalid("entry bar"))?;
+    let ride = ride.filter(|r| (r.to_bpm - r.from_bpm).abs() > 1e-9);
+    let bounds = ride.map(|r| r.beat_bounds(n, fs));
+    let t1 = match &bounds { Some(bd) => t0 + bd[bd.len() - 1], None => out_frame(o, a, xa_end, fs).round() as i64 };
     let bf = |k: f64| t0 + ((t1 - t0) as f64 * k / n as f64).round() as i64;
     let beat = ((t1 - t0) as f64 / (4 * n) as f64).round() as i64;
     let (da, db) = (o.deck, deck_in);
@@ -377,18 +435,29 @@ pub fn apply(o: &Outgoing, a: &TrackModel, b: &TrackModel, j: &Junction, rate_in
             ramp(auto, owner, da, Control::Fader, t0, t1, 1.0, 0.0, Curve::EqualPowerOut);
         }
     }
-    let src_b = b.bar_frame(j.entry_bar).ok_or_else(|| HostError::invalid("entry bar"))?;
-    let seg = DeckSegment { id: String::new(), deck: db, asset_id: b.id.clone(), source_start: src_b, source_end: src_b, source_rate: b.sample_rate, out_start: t0, out_end: t0, rate: rate_in };
-    Ok((seg, (t0, t1), xa_end))
+    let mut seg = DeckSegment { id: String::new(), deck: db, asset_id: b.id.clone(), source_start: src_b, source_end: src_b, source_rate: b.sample_rate, out_start: t0, out_end: t0, rate: rate_in, rate_steps: vec![] };
+    let mut a_steps = Vec::new();
+    if let Some(bd) = &bounds {
+        a_steps = lock_steps(a, xa, Some(xa_end), t0, bd, fs);
+        seg.rate_steps = lock_steps(b, src_b, None, t0, bd, fs);
+        seg.rate_steps.push(RateStep { frame: t1, rate: rate_in });
+    }
+    Ok((seg, (t0, t1), xa_end, a_steps))
 }
 
 /// Sets a segment's end from a source end frame (exact clock conversion).
 pub fn finish_segment(seg: &mut DeckSegment, source_end: f64, fs: f64) {
     seg.source_end = source_end;
-    let len = ((source_end - seg.source_start) / seg.rate * fs / seg.source_rate).round() as i64;
-    seg.out_end = seg.out_start + len;
-    // keep the validator's exact relation: adjust source end to the rounded output length
-    seg.source_end = seg.source_start + len as f64 * seg.rate * seg.source_rate / fs;
+    if seg.rate_steps.is_empty() {
+        let len = ((source_end - seg.source_start) / seg.rate * fs / seg.source_rate).round() as i64;
+        seg.out_end = seg.out_start + len;
+        // keep the validator's exact relation: adjust source end to the rounded output length
+        seg.source_end = seg.source_start + len as f64 * seg.rate * seg.source_rate / fs;
+    } else {
+        // piecewise clock (tempo ride): same relation, integrated over the rate steps
+        seg.out_end = seg.out_of(source_end, fs).round() as i64;
+        seg.source_end = schedule::source_frame_of(seg.source_start, seg.out_start, seg.rate, &seg.rate_steps, seg.source_rate, fs, seg.out_end as f64);
+    }
 }
 
 // ---------------------------------------------------------------- rendering & metrics
@@ -525,11 +594,11 @@ pub fn preview_schedule(a: &TrackModel, b: &TrackModel, p: &Proposal, fs: u32, c
     let j = p.junction;
     let ctx = context_bars.min(j.exit_bar);
     let src_a0 = a.bar_frame(j.exit_bar - ctx).ok_or_else(|| HostError::invalid("exit"))?.max(0.0);
-    let o = schedule::DeckSegment { id: "a".into(), deck: 0, asset_id: a.id.clone(), source_start: src_a0, source_end: src_a0, source_rate: a.sample_rate, out_start: 0, out_end: 0, rate: p.rate_out };
-    let og = Outgoing { deck: 0, source_start: src_a0, out_start: 0, rate: p.rate_out };
+    let o = schedule::DeckSegment { id: "a".into(), deck: 0, asset_id: a.id.clone(), source_start: src_a0, source_end: src_a0, source_rate: a.sample_rate, out_start: 0, out_end: 0, rate: p.rate_out, rate_steps: vec![] };
+    let og = Outgoing { deck: 0, source_start: src_a0, out_start: 0, rate: p.rate_out, steps: vec![] };
     let mut auto = Vec::new();
     for d in 0..2u16 { set(&mut auto, "init", d, Control::Fader, 0, if d == 0 { 1.0 } else { 0.0 }); }
-    let (mut segb, ov, a_end) = apply(&og, a, b, &j, p.rate_in, 1, fsf, "t", &mut auto)?;
+    let (mut segb, ov, a_end, _) = apply(&og, a, b, &j, p.rate_in, 1, fsf, "t", &mut auto, None)?;
     let mut sega = o;
     finish_segment(&mut sega, a_end, fsf);
     let b_end = b.bar_frame(j.entry_bar + j.overlap_bars as i64 + post_bars).unwrap_or(b.frames).min(b.frames);

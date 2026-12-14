@@ -63,11 +63,13 @@ export interface Brief {
   fade_end?: boolean;
   /** let percussion/texture tools (no low-end foundation) into the main sequence; default off: they are layer material */
   tools_in_main?: boolean;
+  /** tempo ride: BPM the master tempo moves per transition (0 / absent = constant master tempo; |x| ≤ 2) */
+  tempo_ride?: number;
 }
 export interface Gap { kind: "pool" | "bridge"; before_step: number | null; tracks_needed: number | null; bpm_min: number; bpm_max: number; keys: string[]; wants: string[]; reason: string; library_fits: [string, string][] }
 export type Ending = { kind: "play_out" } | { kind: "fade_out"; bar: number; bars: number };
 export interface Step { asset_id: string; title: string; entry_bar: number; junction: Junction | null; estimate: Estimate | null; rate: number; start_s: number }
-export interface Candidate { id: string; status: string; steps: Step[]; duration_s: number; master_bpm: number; transition_mean: number; worst_transition: number; journey_penalty: number; score: number; schedule: Schedule; issues: Issue[]; development: Development; layers: Layer[]; ending: Ending; shared_with_first: number; mean_play_bars: number }
+export interface Candidate { id: string; status: string; steps: Step[]; duration_s: number; master_bpm: number; end_master_bpm?: number; transition_mean: number; worst_transition: number; journey_penalty: number; score: number; schedule: Schedule; issues: Issue[]; development: Development; layers: Layer[]; ending: Ending; shared_with_first: number; mean_play_bars: number }
 export interface PlanResult { status: string; candidates: Candidate[]; expanded_states: number; elapsed_ms: number; planner: string; diagnostics: string[] }
 export type Leaning = "prefer" | "neutral" | "avoid";
 export interface Profile { version: number; updated_at: string; neutral: boolean; favourites: string[]; avoid: string[]; recipes: [Recipe, Leaning][]; play_length: "short" | "medium" | "long" }
