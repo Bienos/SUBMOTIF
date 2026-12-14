@@ -83,13 +83,13 @@ const band = (x0: number, y0: number, x1: number, y1: number, title: string, siz
 const killMark = (x: number, y: number) => box(x - 24, y - 12, x + 24, y + 12, "#cfcfcf", "none", 0.3) + tx(x, y, "−∞", 2.9, { c: "#0c0c0c", w: 700 });
 /** Fader-curve legend glyphs (filled ramps) and crossfader-curve glyphs (crossing lines). */
 const rampIcon = (x: number, y: number, k: number) => {
-  const x0 = X(x - 29), x1 = X(x + 29), yb = Y(y + 14), yt = Y(y - 14);
+  const x0 = X(x - 26), x1 = X(x + 26), yb = Y(y + 12), yt = Y(y - 12);
   const d = k === 0 ? `M${f(x0)} ${f(yb)}Q${f(x1 - 1.8)} ${f(yb)} ${f(x1)} ${f(yt)}V${f(yb)}Z` : k === 1 ? `M${f(x0)} ${f(yb)}L${f(x1)} ${f(yt)}V${f(yb)}Z`
     : `M${f(x0)} ${f(yb)}Q${f(x0 + 0.7)} ${f(yt)} ${f(x0 + 2.2)} ${f(yt)}H${f(x1)}V${f(yb)}Z`;
   return `<path d="${d}" fill="${INK}"/>`;
 };
 const xfIcon = (x: number, y: number, k: number) => {
-  const a = X(x - 29), b = X(x + 29), yb = Y(y + 16), yt = Y(y - 16), m = X(x);
+  const a = X(x - 22), b = X(x + 22), yb = Y(y + 12), yt = Y(y - 12), m = X(x);
   const d = k === 0 ? `M${f(a)} ${f(yb)}L${f(m - 0.9)} ${f(yt)}H${f(m + 0.9)}L${f(b)} ${f(yb)}M${f(a)} ${f(yt)}H${f(m + 0.9)}M${f(m - 0.9)} ${f(yt)}H${f(b)}`
     : k === 1 ? `M${f(a)} ${f(yt)}Q${f(m)} ${f(yb + 1.4)} ${f(b)} ${f(yt)}M${f(a)} ${f(yb)}Q${f(m)} ${f(yt - 1.4)} ${f(b)} ${f(yb)}`
     : `M${f(a)} ${f(yt)}L${f(b)} ${f(yb)}M${f(a)} ${f(yb)}L${f(b)} ${f(yt)}`;
@@ -212,7 +212,7 @@ function buildBg(): string {
   });
   // crossfader
   s.push(tx(1247, 3074, "CROSS FADER ASSIGN", 3.4), pl([[600, 3055], [600, 3074], [1040, 3074]], INK, 0.4), pl([[1455, 3074], [1895, 3074], [1895, 3055]], INK, 0.4));
-  s.push(tx(880, 3287, "‹A", 5.0, { w: 500 }), tx(1613, 3287, "B›", 5.0, { w: 500 }));
+  s.push(tx(880, 3287, "‹A", 5.8, { w: 500 }), tx(1613, 3287, "B›", 5.8, { w: 500 }));
   for (let k = -5; k <= 5; k++) {
     if (!k) continue;
     const x = 1247 + k * 40.6;
@@ -277,7 +277,7 @@ function buildBg(): string {
   s.push(tx(XR, 2527, "TIME", 3.6), shade(XR, 2635, 66));
   s.push(tx(XR, 2830, "LEVEL / DEPTH", 3.6), shade(XR, 2948, 66), dots(XR, 2948, 88, { top: "line" }), tx(2517, 3050, "MIN", 3.2), tx(2673, 3050, "MAX", 3.2));
   s.push(tx(XR, 3103, "ON/OFF", 3.6), circ(XR, 3238, 107, "url(#d750-bezel)", "#050505", 0.4), circ(XR, 3238, 92, "#0a0a0a"));
-  s.push(tx(2396, 3405, "4 CHANNEL DJ MIXER", 3.1, { a: "end", ls: -0.05 }), tx(2738, 3398, "DJM-750MK2", 6.3, { a: "end", w: 500, c: "#d4d4d4", ls: -0.1 }));
+  s.push(tx(2396, 3405, "4 CHANNEL DJ MIXER", 3.1, { a: "end", ls: -0.05 }), tx(2738, 3398, "DJM-750MK2", 5.9, { a: "end", w: 500, c: "#d4d4d4", ls: -0.18 }));
   // the top-left reflection of the product photograph lies over everything printed on the panel
   s.push(`<rect x="0" y="0" width="${W}" height="${f(Y(LIP))}" rx="1.5" fill="url(#d750-shx)" mask="url(#d750-shm)" style="pointer-events:none"/>`);
   return s.join("");
@@ -294,7 +294,7 @@ const FIN: Record<Fin, { skirt: string; face: string; ring: string; teeth: strin
   dark: { skirt: "#151515", face: "url(#d750-kd)", ring: "#303030", teeth: "#000" },
   grey: { skirt: "#b4b4b4", face: "url(#d750-kg)", ring: "#6a6a6a", teeth: "#9a9a9a" },
   eq: { skirt: "#151515", face: "url(#d750-kd)", ring: "#1a1a1a", teeth: "#000" },
-  color: { skirt: "#8a8a8a", face: "url(#d750-spun)", ring: "#4a4a4a", teeth: "#d8d8d8" },
+  color: { skirt: "url(#d750-spun)", face: "url(#d750-spun)", ring: "#2a2a2a", teeth: "#111" },
   enc: { skirt: "#121212", face: "url(#d750-kd)", ring: "#2e2e2e", teeth: "#000" },
 };
 type KnobP = { x: number; y: number; r: number; fin?: Fin; aria: string; value: number; min: number; max: number; def: number; onChange?: (v: number) => void;
@@ -303,7 +303,7 @@ type KnobP = { x: number; y: number; r: number; fin?: Fin; aria: string; value: 
   centre?: number };
 /** Knurled knob at reference pixel (x, y), body radius r px; the printed scale is part of the panel artwork. */
 function Kn({ x, y, r, fin = "dark", centre, ...p }: KnobP) {
-  const F = FIN[fin], R = L(r), tr = R * 0.86, teeth = fin === "color" ? 18 : Math.max(14, Math.round((2 * Math.PI * tr) / 1.3));
+  const F = FIN[fin], R = L(r), tr = R * 0.86, teeth = fin === "color" ? 14 : Math.max(14, Math.round((2 * Math.PI * tr) / 1.3));
   const dead = p.disabled || !p.onChange;
   let q: Omit<KnobP, "x" | "y" | "r" | "fin" | "centre"> = p;
   if (centre != null) {
@@ -317,7 +317,7 @@ function Kn({ x, y, r, fin = "dark", centre, ...p }: KnobP) {
     <>
       <SKnob x={X(x)} y={Y(y)} r={R} {...q} tick="none" skirt={F.skirt} face={F.face} ring={F.ring} capFill={F.face} capScale={0.02}
         pointer={fin === "enc" ? "none" : fin === "grey" ? "#f4f4f4" : "#f2f2f2"} />
-      <circle cx={X(x)} cy={Y(y)} r={tr} fill="none" stroke={F.teeth} strokeWidth={R * (fin === "color" ? 0.26 : 0.2)}
+      <circle cx={X(x)} cy={Y(y)} r={fin === "color" ? R * 0.95 : tr} fill="none" stroke={F.teeth} strokeWidth={R * (fin === "color" ? 0.1 : 0.2)}
         strokeDasharray={`${f((2 * Math.PI * tr) / teeth / 2)} ${f((2 * Math.PI * tr) / teeth / 2)}`} opacity={dead ? 0.35 : 0.6} style={{ pointerEvents: "none" }} />
     </>
   );
@@ -360,8 +360,6 @@ const two = (x0: number, x1: number, a: string, b: string, size: number) => {
   return [<tspan key="a" x={cx} dy={-size * 0.55}>{a}</tspan>, <tspan key="b" x={cx} dy={size * 1.1}>{b}</tspan>];
 };
 const ORANGE = { fill: "#3a1e0c", ring: "#ff8a3c", ringWidth: 1.0, textColor: "#ffb07a", color: "#fd9858", litText: "#1a0a00" };
-const BLUE = { fill: "#0c1a36", ring: "#3f8ff0", ringWidth: 1.0, textColor: "#6aa8ff", color: "#4d94f6", litText: "#06142e" };
-const SCFX = { fill: "#141414", ring: "#d6d6d6", ringWidth: 1.5, textColor: "#f4f4f4", color: "#f4f4f4", litText: "#111111" };
 
 /** Slide switch (2 or 3 positions, sliding sideways) at reference-pixel box; each position is a radio. */
 function Slide({ x0, y0, x1, y1, labels, values, value, onPick, aria, title, lever = 52 }: { x0: number; y0: number; x1: number; y1: number; labels: string[]; values: number[];
@@ -419,6 +417,18 @@ function Meter({ x, labels, reds, peak, label }: { x: number; labels: number[]; 
 }
 
 const DEAD = (why: string) => ({ disabled: true, title: NA(why) });
+/** Key whose LED lights the ring and legend (SOUND COLOR FX: white, FX FREQUENCY: blue) over a black face; blinks when asked. */
+function RingKey({ x0, y0, x1, y1, lit, blink, col, dim, label, size, aria, title, onClick }: { x0: number; y0: number; x1: number; y1: number; lit: boolean; blink?: boolean;
+  col: string; dim: string; label: ReactNode; size: number; aria: string; title: string; onClick: () => void }) {
+  const k = key(x0, y0, x1, y1, 1.3);
+  return (
+    <g>
+      <SPush {...k} fill="#0a0a0a" ring={dim} ringWidth={1.3} color="#0a0a0a" litText={col} textColor={dim} label={label} size={size} lit={lit} aria={aria} title={title} onClick={onClick} />
+      {lit && <rect x={k.x} y={k.y} width={k.w} height={k.h} rx={k.rx} fill="none" stroke={col} strokeWidth={1.4} filter="url(#glow)" style={{ pointerEvents: "none" }}>
+        {blink && <animate attributeName="opacity" values="1;1;0.12;0.12" keyTimes="0;0.5;0.5;1" dur="1s" repeatCount="indefinite" />}</rect>}
+    </g>
+  );
+}
 const BOOTH = "Booth output: interface outputs 5/6";
 /** SOUND COLOR FX keys as printed (column, row) and the engine colour-FX id. */
 const FX: [string, number, number, number][] = [["DUB ECHO", 5, 0, 0], ["SWEEP", 3, 1, 0], ["NOISE", 2, 0, 1], ["FILTER", 0, 1, 1]];
@@ -607,7 +617,7 @@ export function Djm750Unit({ n, v, set, t, profile }: MixerProps) {
         const cx = [171, 327][col], cy = [1752, 1903][row];
         const sel = scOn && fx === id;
         return (
-          <SPush key={nm} {...key(cx - 52, cy - 40, cx + 52, cy + 40, 1.3)} {...SCFX} size={2.8} lit={sel} blink={sel} aria={`Sound colour ${nm}`}
+          <RingKey key={nm} x0={cx - 52} y0={cy - 40} x1={cx + 52} y1={cy + 40} col="#ffffff" dim="#a8a8a8" size={2.8} lit={sel} blink={sel} aria={`Sound colour ${nm}`}
             label={nm === "DUB ECHO" ? two(cx - 52, cx + 52, "DUB", "ECHO", 2.7) : nm} onClick={() => pickColorFx(id)}
             title={sel ? `${nm} selected (blinking) — press again to cancel SOUND COLOR FX` : `Select ${nm}`} />
         );
@@ -738,7 +748,7 @@ export function Djm750Unit({ n, v, set, t, profile }: MixerProps) {
       {util && <circle cx={X(2750)} cy={Y(1595)} r={L(12)} fill="#ff3030" filter="url(#glow)" style={{ pointerEvents: "none" }} />}
       {[["LOW", 2375, 1], ["MID", 2533, 2], ["HI", 2692, 4]].map(([l, x, bit]) => {
         const onB = (bBands & (bit as number)) !== 0;
-        return <SPush key={l as string} {...key(x as number, 1797, (x as number) + 119, 1873, 1.3)} {...BLUE} label={l as string} size={3.7} lit={onB} aria={`FX frequency ${l}`}
+        return <RingKey key={l as string} x0={x as number} y0={1797} x1={(x as number) + 119} y1={1873} col="#4d94f6" dim="#1c3466" label={l as string} size={3.7} lit={onB} aria={`FX frequency ${l}`}
           onClick={() => { const nb = bBands ^ (bit as number); if (nb) set("beat_fx_bands", 0, nb); }} title={`FX FREQUENCY ${l}: ${onB ? "lit — effect applied to this band" : "off"} (at least one band stays on)`} />;
       })}
       <Sel x={XR} y={2107} r={70} angles={SEL_ANG} idx={sIdx} labels={SEL.map((e) => e[1])} aria="Beat effect selector" onPick={pickType} />
