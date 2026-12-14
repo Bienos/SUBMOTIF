@@ -9,9 +9,9 @@ Format: control | manual | implementation (control ids / api) | status
 SOURCE switch (USB A / PHONO / LINE / USB B) | input select | drawn at USB A | disabled (input selector: each channel plays its deck)
 GAIN | channel input level, peaks in green | trim −24…0 (12 o'clock)…+12 dB | works
 HIGH / MID / LOW | 3-band EQ (−∞ kill … +12 dB on the unit) | active EQ profile bands (Booth profile 2: −26…+6 dB, no kill; kill bands go to −80 at the stop), 0 dB at 12 o'clock | works (range follows the engine profile)
-TWEAK FX knob | per-channel hardware FX, off at 12 o'clock | FILTER/BITCRUSH/WHITE NOISE: `color` −1…+1 with `color_fx` 0/1/2; FLANGER: beat FX type 6 on that channel, depth = distance from centre, CCW slow (16-beat) / CW fast (2-beat) sweep | works
+TWEAK FX knob | per-channel hardware FX, off at 12 o'clock | FILTER/BITCRUSH/WHITE NOISE: `color` −1…+1 with the channel's `color_fx_ch` 0/1/2; FLANGER: beat FX type 6 on that channel, depth = distance from centre, CCW slow (16-beat) / CW fast (2-beat) sweep | works
 TWEAK FX LED ring | shows position | arc from 12 o'clock to the knob in the mode colour (FILTER blue, BITCRUSH red, NOISE white, FLANGER green), centre dot when off | works (colours chosen; the manual names none)
-MODE (TweakFX) | cycles Filter → BitCrush → Whitenoise → Flanger | cycles color_fx 0→1→2→FLANGER→0. Knob positions are kept across the flanger switch. The mode is shared by both channels because the engine has one colour-FX type | works (shared)
+MODE (TweakFX) | cycles Filter → BitCrush → Whitenoise → Flanger | cycles the channel's colour type (color_fx_ch) 0→1→2→FLANGER→0. Knob positions are kept across the flanger switch. Each channel's MODE sets that channel's own type (`color_fx_ch`) | implemented (per-channel mode type-check only)
 SHIFT + MODE = INTERNAL | internal vs software TweakFX | notice: SUBMOTIF TweakFX is always internal | disabled (no software-controlled TweakFX)
 Line fader 1/2 | channel level | `fader` (REVERSE keeps the cap in place, flips polarity) | works
 Crossfader | blend left/right | `xf_pos`; always acts on both channels (a THRU channel is put on its side) | works
@@ -27,7 +27,7 @@ SMP FX (UNIT 1 / UNIT 2), SHIFT = AUX FX | sampler / aux into an FX unit | drawn
 ## FX units (A), unit 1 → deck 1, unit 2 → deck 2 (fixed, as in the manual)
 Effect display | multi view: the 3 slot effects abbreviated, BPM, beat length; advanced view: the loaded effect | SScreen: multi (armed slot inverted, BPM, beat/size, pad mode, ON/WAIT/depth) or ADVANCED (full name, BPM, beat). Overlays for 2.5 s: browse, pad mode, LOOP size, KEY, BANK, SELECT FX | works
 FX 1 / FX 2 / FX 3 | arm a slot (lights); the effect starts with ON or HOLD | press toggles the armed slot. Only one slot per unit is armed at a time, because the engine has one beat-FX unit | works (one slot at a time)
-Hold FX n + turn BEATS | choose the slot's effect | hold + turn, or long-press (≥ 0.5 s), then turn; the key blinks; push BEATS to finish. Types: the 17 engine beat FX | works
+Hold FX n + turn BEATS | choose the slot's effect | hold + turn, or long-press (≥ 0.5 s), then turn; the key blinks; push BEATS to finish. Types: the 26 engine beat FX (the nine added ones type-check only) | works
 SHIFT + FX1 / FX2 | recall presets 1 / 2 (BANK A / B) | loads the stored slot types | works (presets are session memory)
 SHIFT + FX3 = SAVE | store the bank A selection | saves the current slots into BANK A | works
 BEATS encoder | effect beat length | 1/16 … 32 beats (REVERB/SHIMMER: size, PITCH: amount) → `beat_fx_time` | works

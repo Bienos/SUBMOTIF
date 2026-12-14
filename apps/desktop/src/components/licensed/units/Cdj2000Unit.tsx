@@ -12,7 +12,7 @@ import { NA, type PlayerProps } from "./common";
 
 // Hot-cue frame colours as printed around the reference pads (A/E … D/H); both banks share the pad frames.
 const PAD = ["#f21a1a", "#43e0e8", "#f2ea1a", "#2a8cf0"];
-const RANGES = [6, 10, 16, 50];
+const RANGES = [6, 10, 16, 100]; // ±6 / ±10 / ±16 / WIDE (±100 %)
 
 const W = 320, H = 414.4;
 const JX = 160, JY = 269.6; // jog centre
@@ -395,12 +395,14 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const pitch = resetOn ? held : engine;
   const setPitch = (x: number) => {
     if (resetOn) { setHeld(x); return; }
-    setLocal({ v: x, at: Date.now() }); tr(n, { action: "rate", rate: 1 + x / 100 });
+    setLocal({ v: x, at: Date.now() });
+    if (range === 100 && x <= -99.5) { tr(n, { action: "pause" }); return; }  // WIDE −100 %: the track stops
+    tr(n, { action: "rate", rate: Math.max(0.25, 1 + x / 100) });             // engine minimum 0.25× (−75 … −99.5 %)
   };
   const toggleReset = () => {
     if (!d) return;
     if (!resetOn) { setHeld(engine); setResetOn(true); tr(n, { action: "rate", rate: 1 }); }
-    else { setResetOn(false); setLocal({ v: held, at: Date.now() }); tr(n, { action: "rate", rate: 1 + held / 100 }); }
+    else { setResetOn(false); setLocal({ v: held, at: Date.now() }); tr(n, { action: "rate", rate: Math.max(0.25, 1 + held / 100) }); }
   };
   /** Press helper: short press vs press-and-hold (default 1 s), as the manual's "press for over 1 second". */
   const press = (key: string, short: () => void, long?: () => void, ms = 1000) => ({
@@ -577,7 +579,7 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const skey = (x: number, y: number, w: number, label: string, ring: string, extra: Record<string, any> = {}) =>
     <SPush key={label} x={x} y={y} w={w} h={7.1} rx={1} label={label} size={3.5} fill="#030303" ring={ring} ringWidth={0.9} color={ring} litText="#050505" textColor={ring === "#f4f4f4" ? "#f4f4f4" : ring} {...extra} />;
   const togglePage = (p: Page) => setPage((x) => (x === p ? "play" : p));
-  const rangeLabel = range === 50 ? "WIDE" : `±${range}`;
+  const rangeLabel = range === 100 ? "WIDE" : `±${range}`;
   const loopBeatsNow = d?.loop_active && d.bpm ? ((d.loop_end_s - d.loop_start_s) * d.bpm) / 60 : null;
   const loopTxt = loopBeatsNow == null ? "--" : loopBeatsNow < 0.97 ? `1/${Math.round(1 / loopBeatsNow)}` : `${Math.round(loopBeatsNow)}`;
   const nextMem = mems.find((c) => c.frame > pos + 10);
@@ -876,7 +878,7 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
         </g>
 
         {/* tempo */}
-        {chrome(296.7, 230.6, 3.7, "", { aria: `Tempo range ${rangeLabel}`, onClick: () => setRange((r) => RANGES[(RANGES.indexOf(r) + 1) % RANGES.length]), title: "TEMPO ±6/±10/±16/WIDE (WIDE limited to ±50% by the engine)" })}
+        {chrome(296.7, 230.6, 3.7, "", { aria: `Tempo range ${rangeLabel}`, onClick: () => setRange((r) => RANGES[(RANGES.indexOf(r) + 1) % RANGES.length]), title: "TEMPO ±6/±10/±16/WIDE (±100 %; −100 % stops the track)" })}
         {chrome(296.8, 254.6, 4, "", { aria: "Master tempo", disabled: !has, lit: d?.keylock, onClick: () => tr(n, { action: "keylock", on: !d?.keylock }) })}
         <circle cx={296.8} cy={254.6} r={1.5} fill={d?.keylock ? "#ff1a1a" : "#4a0c0c"} filter={d?.keylock ? "url(#glow)" : undefined} style={{ pointerEvents: "none" }} />
         <rect x={276.8} y={327.9} width={3.7} height={1.5} rx={0.4} fill={resetOn ? "#d8f000" : "#3a4010"} filter={resetOn ? "url(#glow)" : undefined} style={{ pointerEvents: "none" }} />

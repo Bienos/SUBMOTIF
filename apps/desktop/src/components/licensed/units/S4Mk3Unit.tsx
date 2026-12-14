@@ -31,10 +31,19 @@ const MFX = [ // FX SELECT: FILTER + four preselected slots → engine sound-col
   { key: "3", fx: 2, col: "#3f8fe8", name: "NOISE" },
   { key: "4", fx: 1, col: "#f0d030", name: "CRUSH" },
 ];
-/** Engine beat FX sub-parameter per type (beat_fx_param): name and the type's default position (−1 in the engine). */
-const FX_PARAM: Record<number, [string, number]> = { 1: ["FEEDBACK", 0.43], 2: ["FEEDBACK", 0.67], 3: ["FEEDBACK", 0.58], 4: ["TONE", 0.7], 5: ["TONE", 0.7], 6: ["FEEDBACK", 0.67],
-  7: ["FEEDBACK", 0.56], 8: ["RESONANCE", 0.5], 9: ["RESONANCE", 0.5], 10: ["GATE", 0.5], 16: ["RESONANCE", 0.5] };
-const FX_TYPES = ["DELAY", "ECHO", "PING PONG", "SPIRAL", "REVERB", "SHIMMER", "FLANGER", "PHASER", "FILTER", "TRIPLET FILTER", "TRANS", "ROLL", "TRIPLET ROLL", "PITCH", "VINYL BRAKE", "HELIX", "MOBIUS"];
+/** Engine beat FX second parameter per type: name, engine control, the type's default position (the engine's −1 /
+ *  0 default) and whether the control is a speed (0..1 = ×0.25 … ×4, centre ×1). */
+type FxP = { name: string; id: string; def: number; speed?: boolean };
+const P = (name: string, def: number, id = "beat_fx_param", speed = false): FxP => ({ name, id, def, speed });
+const FX_PARAM: Record<number, FxP> = { 0: P("SWING", 0, "beat_fx_swing"), 1: P("FEEDBACK", 0.43), 2: P("FEEDBACK", 0.67), 3: P("FEEDBACK", 0.58), 4: P("TONE", 0.7),
+  5: P("TONE", 0.7), 6: P("FEEDBACK", 0.67), 7: P("FEEDBACK", 0.56), 8: P("RESONANCE", 0.5), 9: P("RESONANCE", 0.5), 10: P("GATE", 0.5),
+  11: P("MUTE", 0, "beat_fx_mute"), 12: P("MUTE", 0, "beat_fx_mute"), 14: P("SPEED", 0.5, "beat_fx_rate", true), 15: P("SPEED", 0.5, "beat_fx_rate", true),
+  16: P("RESONANCE", 0.5), 17: P("FEEDBACK", 0.6), 18: P("FEEDBACK", 0.6), 19: P("FEEDBACK", 0.6), 22: P("RESONANCE", 0.3), 23: P("RESONANCE", 0.3),
+  24: P("PITCH", 0.5), 25: P("SPEED", 0.5, "beat_fx_rate", true) };
+/** Controls reset to the engine default when the effect changes (the new effect loads its default parameter). */
+const FX_P_RESET: [string, number][] = [["beat_fx_param", -1], ["beat_fx_swing", 0], ["beat_fx_mute", -1], ["beat_fx_rate", -1]];
+const FX_TYPES = ["DELAY", "ECHO", "PING PONG", "SPIRAL", "REVERB", "SHIMMER", "FLANGER", "PHASER", "FILTER", "TRIPLET FILTER", "TRANS", "ROLL", "TRIPLET ROLL", "PITCH", "VINYL BRAKE", "HELIX", "MOBIUS",
+  "TIME SWEEP ECHO", "DUCKING ECHO", "ECHO OUT", "FILL OUT", "HELIX OUT", "HP FILTER", "LP FILTER", "FADER SYNTH", "BACK SPIN"];
 const FX_BEATS = [1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16, 32, 64];
 const LOOPS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32];
 const SEND_TYPES = ["SHORT DELAY", "LONG DELAY", "DUB ECHO", "REVERB"];
@@ -376,15 +385,15 @@ function DeckSide({ side, n, decks, tr, v, set, ds, setDs, quant, snap, lib, cra
         return <SKnob key={k} {...common} aria="FX 1 knob 2 time" value={val} min={0} max={1} def={0.5} format={txt}
           onChange={(x) => { setAcc((a) => ({ ...a, time: x })); set("beat_fx_time", 0, sizeT ? x : pitchT ? x * 2 - 1 : FX_BEATS[Math.round(x * (FX_BEATS.length - 1))]); flash(`FX1 ${txt(x)}`); }} />;
       }
-      if (k === 2) return <SKnob key={k} {...common} aria="FX 1 knob 3 effect select" value={Math.round(acc.type) === type ? acc.type : type} min={0} max={16} def={1} format={(x) => FX_TYPES[Math.round(x)]}
-        onChange={(x) => { setAcc((a) => ({ ...a, type: x })); const t = Math.round(x); if (t !== type) { set("beat_fx_type", 0, t); set("beat_fx_param", 0, -1); flash(`FX1 ${FX_TYPES[t]}`); } }} />;
+      if (k === 2) return <SKnob key={k} {...common} aria="FX 1 knob 3 effect select" value={Math.round(acc.type) === type ? acc.type : type} min={0} max={FX_TYPES.length - 1} def={1} format={(x) => FX_TYPES[Math.round(x)]}
+        onChange={(x) => { setAcc((a) => ({ ...a, type: x })); const t = Math.round(x); if (t !== type) { set("beat_fx_type", 0, t); FX_P_RESET.forEach(([id, d]) => set(id, 0, d)); flash(`FX1 ${FX_TYPES[t]}`); } }} />;
       const fp = FX_PARAM[type];
       if (!shift) {  // knob 4 = the effect's second parameter (loaded at its default when the effect changes); SHIFT + knob 4 = FX tempo
         if (!fp) return <SKnob key={k} {...common} aria="FX 1 knob 4 parameter" value={0} min={0} max={1} def={0} disabled title={`${FX_TYPES[type]} has no second parameter (SHIFT + knob 4 = FX tempo)`} />;
-        const pv = v("beat_fx_param", 0, -1), val = pv < 0 ? fp[1] : pv;
-        const ft = (x: number) => `${fp[0]} ${Math.round(x * 100)} %`;
-        return <SKnob key={k} {...common} aria={`FX 1 knob 4 ${fp[0].toLowerCase()}`} value={val} min={0} max={1} def={fp[1]} format={ft}
-          title={`${FX_TYPES[type]} ${ft(val)} (SHIFT + knob 4 = FX tempo)`} onChange={(x) => { set("beat_fx_param", 0, x); flash(`FX1 ${ft(x)}`); }} />;
+        const pv = v(fp.id, 0, -1), val = pv < 0 ? fp.def : pv;
+        const ft = (x: number) => (fp.speed ? `${fp.name} ×${(0.25 * 16 ** x).toFixed(2)}` : `${fp.name} ${Math.round(x * 100)} %`);
+        return <SKnob key={k} {...common} aria={`FX 1 knob 4 ${fp.name.toLowerCase()}`} value={val} min={0} max={1} def={fp.def} format={ft}
+          title={`${FX_TYPES[type]} ${ft(val)} (SHIFT + knob 4 = FX tempo)`} onChange={(x) => { set(fp.id, 0, x); flash(`FX1 ${ft(x)}`); }} />;
       }
       const bpm = v("beat_fx_bpm", 0, 0);
       const bv = bpm <= 0 ? 0 : clamp((bpm - 60) / 140, 0.02, 1);
@@ -633,6 +642,7 @@ export function S4Mk3Unit({ n, v, set, t, profile, decks, tr, colors: _colors }:
   const [quant, setQuant] = useState(true);
   const [snap, setSnap] = useState(true);
   const [mfxSel, setMfxSel] = useState<number | null>(null); // FX SELECT held
+  const mfxAssigned = useRef(false); // a channel ON was pressed while FX SELECT was held (per-channel assignment)
   const [mfxOn, setMfxOn] = useState([true, true, true, true]);
   const mfxStore = useRef([0, 0, 0, 0]);
   const [shifts, setShifts] = useState([false, false]);
@@ -645,13 +655,15 @@ export function S4Mk3Unit({ n, v, set, t, profile, decks, tr, colors: _colors }:
 
   const colorFx = Math.round(v("color_fx", 0, 0));
   const selIdx = Math.max(0, MFX.findIndex((m) => m.fx === colorFx));
-  const fxCol = MFX[selIdx].col;
+  // per-channel Mixer FX (FX SELECT held + channel ON) — `color_fx_ch` −1 follows the global selection
+  const chIdx = (ch: number) => { const t = Math.round(v("color_fx_ch", ch, -1)); const i = t >= 0 ? MFX.findIndex((m) => m.fx === t) : -1; return i >= 0 ? i : selIdx; };
   const target = Math.round(v("beat_fx_target", 0, 64));
 
   const channel = (ch: number, cx: number) => {
     const live = ch < n;
     const why = NA("channels beyond the app's decks (two-deck setup)");
     const amt = mfxOn[ch] ? v("color", ch, 0) : mfxStore.current[ch];
+    const mi = chIdx(ch), fxCol = MFX[mi].col;
     const bit = 1 << ch;
     const fx1 = !!(target & bit), fx2 = v("send", ch, 0) > 0.5;
     const kn = { skirt: "#0a0a0b", face: "url(#s4-knob)", capFill: "#141516", pointer: "#f1f1f1", tick: "#8d8d8d", labelSize: 0.01 } as const;
@@ -675,11 +687,12 @@ export function S4Mk3Unit({ n, v, set, t, profile, decks, tr, colors: _colors }:
         })}
         <SMeter x={X(cx - 59)} y={Y(368)} w={L(7)} h={L(297)} n={11} peak={live ? t?.decks?.[ch]?.peak ?? 0 : 0} label={`Channel ${LETTER[ch]} level`} off="#16181d" colors={["#2f7dff", "#f2c230", "#ff3030"]} />
         <SKnob {...kn} x={X(cx)} y={Y(803)} r={9.4} aria={`Channel ${LETTER[ch]} MIXER FX amount`} value={amt} min={-1} max={1} def={0}
-          format={(x) => (Math.abs(x) < 0.02 ? "off (centre)" : `${MFX[selIdx].name} + ${x < 0 ? "LPF" : "HPF"} ${Math.round(Math.abs(x) * 100)} %${mfxOn[ch] ? "" : " (ON is off)"}`)}
+          format={(x) => (Math.abs(x) < 0.02 ? "off (centre)" : `${MFX[mi].name} + ${x < 0 ? "LPF" : "HPF"} ${Math.round(Math.abs(x) * 100)} %${mfxOn[ch] ? "" : " (ON is off)"}`)}
           {...(live ? { onChange: (x: number) => { if (mfxOn[ch]) set("color", ch, Math.abs(x) < 0.02 ? 0 : x); else mfxStore.current[ch] = x; } } : { disabled: true, title: why })} />
         <SPush x={X(cx - 50)} y={Y(882)} w={L(100)} h={L(34)} rx={0.8} label="" fill="#1b1c1d" ring="#3a3b3d" color={fxCol} lit={live && mfxOn[ch]} aria={`Channel ${LETTER[ch]} MIXER FX ON`}
           {...(live ? { onClick: () => {
-            if (mfxSel != null) set("color_fx", 0, MFX[mfxSel].fx); // FX SELECT held + ON: selects that FX (engine: one type for all channels)
+            // FX SELECT held + ON: assigns that Mixer FX to this channel only (the ON state is left as it is)
+            if (mfxSel != null) { mfxAssigned.current = true; set("color_fx_ch", ch, MFX[mfxSel].fx); return; }
             const on = !mfxOn[ch];
             if (!on) { mfxStore.current[ch] = v("color", ch, 0); set("color", ch, 0); } else set("color", ch, mfxStore.current[ch]);
             setMfxOn((s) => s.map((x, i) => (i === ch ? on : x)));
@@ -723,7 +736,14 @@ export function S4Mk3Unit({ n, v, set, t, profile, decks, tr, colors: _colors }:
         const pos = i === 0 ? { x: X(1363), y: Y(882), w: L(90), h: L(34) } : { x: X([1363, 1420][(i - 1) % 2]), y: Y(i <= 2 ? 758 : 816), w: L(34), h: L(34) };
         return <g key={m.key}>
           <SPush {...pos} rx={0.6} label={i === 0 ? "" : m.key} size={2.4} fill="#1b1c1d" ring="#3a3b3d" color={m.col} textColor={m.col} lit={colorFx === m.fx} aria={`FX SELECT ${m.key}: ${m.name}`}
-            onDown={() => { setMfxSel(i); set("color_fx", 0, m.fx); }} onUp={() => setMfxSel(null)} />
+            title={`FX SELECT ${m.name}: press = Mixer FX of all channels; hold + a channel's ON = that channel only`}
+            onDown={() => { setMfxSel(i); mfxAssigned.current = false; }}
+            onUp={() => {
+              setMfxSel(null);
+              if (mfxAssigned.current) return;  // used for per-channel assignment
+              set("color_fx", 0, m.fx);
+              for (let c = 0; c < 4; c++) if (v("color_fx_ch", c, -1) >= 0) set("color_fx_ch", c, -1);
+            }} />
           {i === 0 && <Label x={X(1367)} y={Y(882) + 3.1} size={2.1} anchor="start" fill={colorFx === 0 ? "#111" : m.col} weight={700}>FILTER</Label>}
         </g>;
       })}

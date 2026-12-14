@@ -346,8 +346,9 @@ const clampN = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 // TweakFX modes (MODE key cycles): FILTER, BITCRUSH, WHITE NOISE on the colour-FX engine; FLANGER on the beat-FX engine.
 const TW = [{ name: "FILTER", fx: 0, col: "#2fa8ff" }, { name: "BITCRUSH", fx: 1, col: "#ff4b3b" }, { name: "WHITE NOISE", fx: 2, col: "#f4f6f8" }, { name: "FLANGER", fx: -1, col: "#58f07a" }];
 // Beat FX types (engine ids) with the display's abbreviated spelling.
-const FXN = ["DELAY", "ECHO", "PING PONG", "SPIRAL", "REVERB", "SHIMMER", "FLANGER", "PHASER", "FILTER", "TRIPLET FILTER", "TRANS", "ROLL", "TRIPLET ROLL", "PITCH", "VINYL BRAKE", "HELIX", "MOBIUS"];
-const FXA = ["DLY", "ECHO", "PING", "SPRL", "RVRB", "SHMR", "FLNG", "PHSR", "FLTR", "TFLT", "TRNS", "ROLL", "TROL", "PTCH", "BRAK", "HLIX", "MOBS"];
+const FXN = ["DELAY", "ECHO", "PING PONG", "SPIRAL", "REVERB", "SHIMMER", "FLANGER", "PHASER", "FILTER", "TRIPLET FILTER", "TRANS", "ROLL", "TRIPLET ROLL", "PITCH", "VINYL BRAKE", "HELIX", "MOBIUS",
+  "TIME SWEEP ECHO", "DUCKING ECHO", "ECHO OUT", "FILL OUT", "HELIX OUT", "HP FILTER", "LP FILTER", "FADER SYNTH", "BACK SPIN"];
+const FXA = ["DLY", "ECHO", "PING", "SPRL", "RVRB", "SHMR", "FLNG", "PHSR", "FLTR", "TFLT", "TRNS", "ROLL", "TROL", "PTCH", "BRAK", "HLIX", "MOBS", "TSWP", "DUCK", "EOUT", "FILL", "HOUT", "HPF", "LPF", "SYNT", "SPIN"];
 const FX_BEATS = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16, 32];
 const frac = (b: number) => (b >= 1 ? `${b}` : b === 0.75 ? "3/4" : `1/${Math.round(1 / b)}`);
 const fxTime = (type: number, i: number) => (type === 4 || type === 5 ? i / (FX_BEATS.length - 1) : type === 13 ? -1 + (2 * i) / (FX_BEATS.length - 1) : FX_BEATS[i]);
@@ -467,30 +468,35 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
     if (live(1)) set("cue", 1, z >= 1 ? 1 : 0);
   };
 
-  // ---- TWEAK FX (mode shared by both channels: SUBMOTIF has one colour-FX type for all channels) ----
+  // ---- TWEAK FX (each channel has its own MODE: per-channel colour-FX type `color_fx_ch`) ----
   const cfx = v("color_fx", 0, 0);
-  const [flg, setFlg] = useState(false);                        // FLANGER mode selected
-  const twMode = flg ? 3 : Math.max(0, TW.findIndex((m) => m.fx === cfx));
-  useEffect(() => { if (tel && !flg && (cfx < 0 || cfx > 2)) set("color_fx", 0, 0); }, [cfx, !!tel]);   // SPACE / DUB ECHO etc. are not TweakFX modes
+  const [flg, setFlg] = useState([false, false]);               // FLANGER mode selected (per channel)
+  const chFx = (c: number) => { const t = Math.round(v("color_fx_ch", c, -1)); return t >= 0 ? t : cfx; };
+  const twMode = (c: number) => (flg[c] ? 3 : Math.max(0, TW.findIndex((m) => m.fx === chFx(c))));
+  const fxKey = `${chFx(0)}|${chFx(1)}`;
+  useEffect(() => {   // SPACE / DUB ECHO etc. are not TweakFX modes: the channel starts in FILTER
+    if (tel) for (const c of [0, 1]) if (live(c) && !flg[c] && (chFx(c) < 0 || chFx(c) > 2)) set("color_fx_ch", c, 0);
+  }, [fxKey, !!tel]);
   const [flgPos, setFlgPos] = useState([0, 0]);                 // knob positions while in FLANGER mode (colour FX off)
   const [flgAt, setFlgAt] = useState([0, 0]);
-  const twVal = (c: number) => (twMode === 3 ? flgPos[c] : v("color", c, 0));
+  const twVal = (c: number) => (twMode(c) === 3 ? flgPos[c] : v("color", c, 0));
   const setTw = (c: number, x: number) => {
     const y = Math.abs(x) < 0.02 ? 0 : x;
-    if (twMode === 3) { setFlgPos((a) => a.map((q, i) => (i === c ? y : q))); if (y !== 0 && flgPos[c] === 0) setFlgAt((a) => a.map((q, i) => (i === c ? Date.now() : q))); }
+    if (twMode(c) === 3) { setFlgPos((a) => a.map((q, i) => (i === c ? y : q))); if (y !== 0 && flgPos[c] === 0) setFlgAt((a) => a.map((q, i) => (i === c ? Date.now() : q))); }
     else set("color", c, y);
   };
   const tweakMode = (c: number) => {
     if (sh()) { used(); notify(NA("TweakFX always uses the mixer's internal effects in SUBMOTIF (no software-controlled TweakFX)"), "warn"); return; }
-    const next = (twMode + 1) % TW.length;
-    if (next === 3) {   // FILTER/CRUSH/NOISE → FLANGER: keep the knob positions, colour FX off
-      setFlgPos([v("color", 0, 0), v("color", 1, 0)]); setFlgAt([Date.now(), Date.now()]);
-      for (const k of [0, 1]) if (live(k)) set("color", k, 0);
-      set("color_fx", 0, 0); setFlg(true);
-    } else if (twMode === 3) {
-      setFlg(false); set("color_fx", 0, TW[next].fx);
-      for (const k of [0, 1]) if (live(k)) set("color", k, flgPos[k]);
-    } else set("color_fx", 0, TW[next].fx);
+    const cur = twMode(c), next = (cur + 1) % TW.length;
+    const setFlgC = (on: boolean) => setFlg((a) => a.map((q, i) => (i === c ? on : q)));
+    if (next === 3) {   // FILTER/CRUSH/NOISE → FLANGER: keep the knob position, colour FX off on this channel
+      setFlgPos((a) => a.map((q, i) => (i === c ? v("color", c, 0) : q))); setFlgAt((a) => a.map((q, i) => (i === c ? Date.now() : q)));
+      if (live(c)) { set("color", c, 0); set("color_fx_ch", c, 0); }
+      setFlgC(true);
+    } else if (cur === 3) {
+      setFlgC(false);
+      if (live(c)) { set("color_fx_ch", c, TW[next].fx); set("color", c, flgPos[c]); }
+    } else if (live(c)) set("color_fx_ch", c, TW[next].fx);
     flash(c, "TWEAK FX", TW[next].name);
   };
 
@@ -548,7 +554,7 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
   for (const c of [0, 1]) {
     const u = units[c];
     if (live(c) && (u.on || u.hold) && u.armed >= 0) claims.push({ c, type: u.types[u.armed], time: fxTime(u.types[u.armed], u.beat), depth: u.depth, at: u.at });
-    if (live(c) && twMode === 3 && flgPos[c] !== 0) claims.push({ c, type: 6, time: flgPos[c] < 0 ? 16 : 2, depth: Math.abs(flgPos[c]), at: flgAt[c] });
+    if (live(c) && twMode(c) === 3 && flgPos[c] !== 0) claims.push({ c, type: 6, time: flgPos[c] < 0 ? 16 : 2, depth: Math.abs(flgPos[c]), at: flgAt[c] });
   }
   const top = [...claims].sort((a, b) => b.at - a.at)[0];
   const target = top ? claims.filter((q) => q.type === top.type).reduce((m, q) => m | (1 << q.c), 0) : 0;
@@ -879,7 +885,7 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
     const o = (p: number) => (c ? MP(p) : p), x = X(o(685));
     const by = (id: string) => profile.bands.find((b) => b.control === id);
     const bands = [by("eq_hi"), midBand(profile.bands), by("eq_lo")];
-    const tw = twVal(c), tm = TW[twMode];
+    const tw = twVal(c), tm = TW[twMode(c)];
     const ringR = L(53), ang = -135 + ((tw + 1) / 2) * 270;
     const arc = (a0: number, a1: number) => {
       const p0 = rad(Math.min(a0, a1)), p1 = rad(Math.max(a0, a1));
@@ -905,11 +911,11 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
         <circle cx={x} cy={Y(735) - ringR} r={0.6} fill={Math.abs(tw) < 0.001 ? tm.col : "#0d3550"} style={{ pointerEvents: "none" }} />
         <SKnob x={x} y={Y(735)} r={L(45)} skirt="#d9dcdf" ring="#9ea2a6" tick="none" face="url(#rel-white)" capFill="url(#rel-white)" capScale={0.95} pointer="#1a1b1d"
           aria={`Channel ${c + 1} TweakFX (${tm.name})`} value={tw} min={-1} max={1} def={0}
-          format={(y) => (Math.abs(y) < 0.02 ? "off" : twMode === 0 ? (y < 0 ? `LP ${Math.round(-y * 100)}%` : `HP ${Math.round(y * 100)}%`) : `${tm.name} ${Math.round(Math.abs(y) * 100)}%${twMode === 3 ? (y < 0 ? " slow" : " fast") : ""}`)}
+          format={(y) => (Math.abs(y) < 0.02 ? "off" : twMode(c) === 0 ? (y < 0 ? `LP ${Math.round(-y * 100)}%` : `HP ${Math.round(y * 100)}%`) : `${tm.name} ${Math.round(Math.abs(y) * 100)}%${twMode(c) === 3 ? (y < 0 ? " slow" : " fast") : ""}`)}
           {...(live(c) ? { onChange: (y: number) => setTw(c, y) } : na)} />
         <circle cx={x} cy={Y(735)} r={L(45) * 0.86} fill="none" stroke="#b3b7bb" strokeWidth={L(45) * 0.14} strokeDasharray=".5 .45" style={{ pointerEvents: "none" }} />
         <Btn x={X(o(795)) - L(33)} y={Y(713)} w={L(66)} h={L(46)} col="#f2f4f6" label="MODE" size={2.8} lit aria={`Channel ${c + 1} TweakFX mode`}
-          note={`TweakFX MODE: ${tm.name} — press to cycle FILTER → BITCRUSH → WHITE NOISE → FLANGER (one TweakFX type for both channels in SUBMOTIF); SHIFT + MODE: INTERNAL`}
+          note={`TweakFX MODE: ${tm.name} — press to cycle FILTER → BITCRUSH → WHITE NOISE → FLANGER (this channel only); SHIFT + MODE: INTERNAL`}
           onClick={() => tweakMode(c)} />
         <Btn x={X(o(798)) - L(23)} y={Y(286)} w={L(46)} h={L(46)} col={CYAN} lines={["SMP", "FX"]} size={2.6} aria={c ? "Unit 2 sampler FX" : "Unit 1 sampler FX"}
           why="the software sampler (not built); SHIFT = AUX FX needs the AUX input" />

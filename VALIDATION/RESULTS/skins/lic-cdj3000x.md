@@ -44,13 +44,14 @@ VINYL SPEED ADJUST | Vinyl mode start/stop speed; clockwise = slower; applies to
 CUE/LOOP CALL ◀ ▶ | call previous/next saved cue/loop; during loop: halve/double | memory cues (role memory) sorted; set_cue + cue standby (cue_down/up) or seek when paused; memory loop (loop_end_frame from the library) → loop_set; loop: 1/2X/2X | implemented (type-check only; not run in the app or Playwright here)
 DELETE | deletes the called-up saved cue/loop | api.deleteCue of the memory cue at the cue point / loop-in | works
 MEMORY | saves the cue point, or the loop | api.addMemoryCue(cue point) / api.addMemoryCue(loop in, loop out) — memory loops persist with the track | implemented (type-check only; not run in the app or Playwright here)
+ACTIVE LOOP (rekordbox) | a memory/hot loop set as Active Loop in rekordbox is set automatically when playback reaches it; RELOOP/EXIT cancels; flag set in rekordbox, not on the player | the active flag is read per track from localStorage `activeloops.<asset>` (shared with the units that can set it, e.g. SC6000 ◀ + saved-loop pad; the library has no flag field); the first active loop ahead of the playhead is armed in the engine (`loop_arm`), on load and after each one engages/exits | implemented (type-check only; not run in the app or Playwright here; no library-side UI sets the flag yet)
 JOG MODE | Vinyl / CDJ | vinyl state → SJog vinyl | works
 VINYL/CDJ indicator | lit for the selected mode | text colours | works
 JOG FEEL | jog weight | SJog sensitivity 1.5 − knob (heavier = less movement per drag) | works (weight emulated as sensitivity)
 MASTER | sets the sync master; pressing on the master hands it over | tr master when not master; lit when master | works (releasing master from the same deck isn't offered by the engine command; another deck's MASTER takes it)
 KEY SYNC | key with least change among same/dominant/subdominant/relative… of the master; KEY SYNC or MASTER TEMPO resets | Camelot maths → key_shift; lit while active; press again resets | works
 BEAT SYNC / INST. DOUBLES | press: toggle Beat Sync (slider locked; off keeps tempo until slider matches); hold: Instant Doubles; Pitch Bend on a non-master releases sync | tr sync; slider takeover after release; hold → api.loadDeck(master track) + seek to master position + sync + play; jog nudge on non-master → sync off | works
-TEMPO ±6/±10/±16/WIDE | cycles range; units 0.02/0.05/0.05/0.5%; WIDE ±100%, −100% stops | RANGES 6/10/16/100; slider quantised to the unit; −100% → pause (engine minimum rate 0.06×) | works
+TEMPO ±6/±10/±16/WIDE | cycles range; units 0.02/0.05/0.05/0.5%; WIDE ±100%, −100% stops | RANGES 6/10/16/100; slider quantised to the unit; −100% → pause; −75…−99.5% plays at the engine minimum 0.25× | works
 MASTER TEMPO | toggles Master Tempo (lit); resets Key Sync/Shift | tr keylock; resets key shift first if shifted | works
 TEMPO slider | +/- speed; locked by Beat Sync | slider state; tr rate unless sync/Tempo Reset | works
 TEMPO RESET + indicator | original speed regardless of slider; indicator lit | toggle; rate 1 while on, slider again when off | works

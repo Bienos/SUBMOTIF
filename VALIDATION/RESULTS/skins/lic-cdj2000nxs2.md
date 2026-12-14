@@ -45,7 +45,7 @@ JOG MODE + VINYL/CDJ indicators | VINYL: top scratches; CDJ: no scratch | SJog v
 Jog dial / jog display | scratch, bend, frame search, position display | SJog; display ring rotates with position, cue marker, remaining-time ring | works
 BEAT SYNC / INST.DOUBLES | sync on/off; hold 1 s: play master's track from the same position | sync toggle; hold: loads the master deck's track (from `decks`), seeks to its extrapolated position, sync on, plays if master plays | works
 BEAT SYNC MASTER | set as sync master | master | works
-TEMPO ±6/±10/±16/WIDE | range; ±10 at power-on | cycles; WIDE limited to ±50 % (engine rate clamp 0.5–1.5) | works (WIDE ±50 %)
+TEMPO ±6/±10/±16/WIDE | range; ±10 at power-on; WIDE ±100 % | cycles 6/10/16/100; WIDE −100 % → pause (track stops); −75…−99.5 % plays at the engine minimum 0.25× | works (WIDE ±100 % implemented, type-check only)
 MASTER TEMPO | keylock; MT on display | keylock | works
 TEMPO slider | tempo; disabled during sync | rate; disabled while synced, % shown grey | works
 TEMPO RESET + indicator | original tempo regardless of slider; indicator lights | toggle; slider position held; yellow indicator | works

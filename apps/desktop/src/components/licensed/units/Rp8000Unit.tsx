@@ -402,7 +402,7 @@ export function Rp8000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const [pos, setPos] = useState(0);         // fader position −1 (top) … +1 (bottom)
   const [reset, setReset] = useState(false); // PITCH RESET: pitch fixed to the preset speed
   const sent = useRef(0);
-  const want = (r: number) => clamp(r, 0.25, 3);
+  const want = (r: number) => clamp(r, 0.25, 4);
   const sendRate = (r: number) => { sent.current = Date.now(); tr(n, { action: "rate", rate: want(r) }); };
   const eff = reset ? 0 : pos * range;
   const fadRate = (b: number, p: number) => b * (1 + p / 100);
@@ -432,7 +432,7 @@ export function Rp8000Unit({ n, d, tr, color, decks }: PlayerProps) {
     const i = notes.findIndex((x) => x.root); setWin(clamp(i, 0, Math.max(0, notes.length - 8)));
   }, [scale, rootOff, custom]);
   const ppRate = (s: number) => base * Math.pow(2, s / 12);
-  const ppOk = (s: number) => ppRate(s) <= 3.0001 && ppRate(s) >= 0.25;
+  const ppOk = (s: number) => ppRate(s) <= 4.0001 && ppRate(s) >= 0.25;
   useEffect(() => { if (pp && ppNote != null) sendRate(ppRate(ppNote + bend)); }, [bend]);
 
   // Rate changed elsewhere (another control, MIDI, sync): follow it so the fader shows the true pitch.
@@ -775,7 +775,7 @@ export function Rp8000Unit({ n, d, tr, color, decks }: PlayerProps) {
       const col = nt.root ? "#ffffff" : OCT_COL[Math.floor(nt.l / 12)];
       const piano = setup[6] && isBlackKey(nt.l) ? 0.45 : 1;
       const on = heldPad === i || ppNote === nt.s;
-      return { col, lit: on && ok, dim: ok ? 0.42 * piano : 0.08, title: ok ? `${noteName(nt.l)} — platter ${nt.s >= 0 ? "+" : ""}${nt.s} semitones (${((Math.pow(2, nt.s / 12) - 1) * 100).toFixed(1)} %)` : `${noteName(nt.l)}: ${NA("needs more than 3× playback rate (engine limit)")}`, disabled: !ok };
+      return { col, lit: on && ok, dim: ok ? 0.42 * piano : 0.08, title: ok ? `${noteName(nt.l)} — platter ${nt.s >= 0 ? "+" : ""}${nt.s} semitones (${((Math.pow(2, nt.s / 12) - 1) * 100).toFixed(1)} %)` : `${noteName(nt.l)}: ${NA("needs more than 4× playback rate (engine limit)")}`, disabled: !ok };
     }
     switch (mode) {
       case "cue": { const c = hot[i]; return c ? { col: CUE_COL[i], lit: held.has(i), dim: 0.55, title: `Hot cue ${i + 1}: press to jump, SHIFT + pad to delete` } : { col: CUE_COL[i], lit: false, dim: 0.1, title: `Hot cue ${i + 1}: press to set at the current position` }; }
@@ -957,7 +957,7 @@ export function Rp8000Unit({ n, d, tr, color, decks }: PlayerProps) {
         {/* pitch fader, zero LED, RESET */}
         <rect x={420.2} y={269.8} width={4} height={2} rx={0.5} fill={L(!pp && Math.abs(eff) < 0.05) ? GREEN : "#123018"} filter={L(!pp && Math.abs(eff) < 0.05) ? "url(#glow)" : undefined} style={{ pointerEvents: "none" }} />
         <SFader x={433.7} y={220.8} w={2.8} h={100} aria={`Deck ${n + 1} pitch`} value={pos * range} min={-range} max={range} def={0} invert centerDetent tickSide="none"
-          onChange={onFader} format={(x) => `${x >= 0 ? "+" : ""}${x.toFixed(2)} percent${reset ? " (reset active)" : ""}${pp ? " (Platter Play active)" : ""}${want(fadRate(base, x)) !== fadRate(base, x) ? " (clamped at the engine's 3× limit)" : ""}`}
+          onChange={onFader} format={(x) => `${x >= 0 ? "+" : ""}${x.toFixed(2)} percent${reset ? " (reset active)" : ""}${pp ? " (Platter Play active)" : ""}${want(fadRate(base, x)) !== fadRate(base, x) ? " (clamped at the engine's 4× limit)" : ""}`}
           capw={16.4} caph={20} capFill="url(#rp8-fcap)" capLine={BLUE} slotFill="#020202" />
         <SPush x={392.4} y={265.8} w={19.6} h={8.8} rx={0.6} label="" fill="url(#rp8-key)" ring="#0a0b0d" ringWidth={0.4} color="#3a3c3f" lit={false}
           aria={`Pitch reset${reset ? " (on)" : ""}${pp ? " — Platter Play on" : ""}`} onClick={resetPress}

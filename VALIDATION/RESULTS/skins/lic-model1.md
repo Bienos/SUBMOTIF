@@ -34,7 +34,7 @@ MASTER 1 (OFF…+6) | XLR mix output level | master_db −60…0 (at 80 %)…+6 
 MASTER 2 (OFF…+12) | TRS mix output level | — | disabled (second TRS mix output, hardware)
 EQ HF / MF / LF (−20…0…+6) | 3-band asymmetric master EQ on all mix outputs incl. booth and record | master_eq_hf/mf/lf, centre detent | works
 EQ ON | master EQ in/out (zero-crossing) | master_eq_on 0 ↔ 1; key lit | works
-BOOTH EQ HF / LF (−10…+10) | 2-band booth EQ | booth_eq_hi/lo; −10…0…+6 (engine boost limit +6 dB, legend +10) | works (interface outputs 5/6)
+BOOTH EQ HF / LF (−10…+10) | 2-band booth EQ | booth_eq_hi/lo; −10…0…+10 dB | works (interface outputs 5/6)
 BOOTH LEVEL (OFF…10) | booth output level | booth_db −60…0…+6 | works (interface outputs 5/6)
 SPLIT CUE | up: SOURCE = cue/mix balance; down: cue left ear, mix right ear | output_mode 0 ↔ 3; key lit | works (engine split applies to a 2-channel output: cue bus left, master right; with ≥4 outputs the headphone pair stays stereo cue)
 SOURCE (CUE…MIX) | cue/mix balance (split up) or L/R pan cue↔mix (split down) | cue_mix 0…1 | works; in split it blends the cue (left) ear toward mix rather than panning — engine has no headphone pan

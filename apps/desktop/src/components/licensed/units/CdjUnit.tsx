@@ -303,6 +303,32 @@ const keyCompatible = (a?: string | null, b?: string | null) => {
 type Page = "wave" | "source" | "browse" | "tag" | "playlist" | "crate" | "search" | "filter" | "shortcut" | "utility";
 type Popup = null | "beatloop" | "keyshift" | "beatjump";
 
+// ACTIVE LOOP (rekordbox): a memory / hot loop flagged "active" engages by itself when playback reaches it. The flag
+// is set on the library side (this player only reads it); the library has no flag field, so it is a per-track set of cue
+// ids in localStorage (the same key on every unit).
+const activeKey = (asset: string) => `activeloops.${asset}`;
+const readActive = (asset?: string | null): Set<string> => {
+  if (!asset) return new Set();
+  try { const j = JSON.parse(localStorage.getItem(activeKey(asset)) ?? "[]"); return new Set(Array.isArray(j) ? j.filter((x): x is string => typeof x === "string") : []); } catch { return new Set(); }
+};
+/** Arms (transport `loop_arm`) the first active loop ahead of the playhead — on load and after each one engages / exits;
+ *  the engine engages it sample-accurately when forward playback reaches its start. */
+function useActiveLoopArm(d: DeckView | null | undefined, loops: { start: number; end: number }[], send: (c: TransportCmd) => void) {
+  const armed = useRef({ key: "", start: 0, end: 0 });
+  const pos = d?.position_frames ?? 0;
+  const next = d?.has_track ? loops.filter((l) => l.end > l.start + 16 && l.start > pos + 1).sort((a, b) => a.start - b.start)[0] : undefined;
+  const key = next ? `${d?.asset_id}:${Math.round(next.start)}:${Math.round(next.end)}` : "";
+  useEffect(() => {
+    if (!d?.has_track || d.loop_active) return;
+    const a = armed.current;
+    if (d.loop_armed && a.key && pos >= a.start && pos < a.end) return;  // reached: the engine engages it on its next tick
+    if (key === a.key && (key === "" || d.loop_armed)) return;
+    armed.current = next ? { key, start: next.start, end: next.end } : { key: "", start: 0, end: 0 };
+    send(next ? { action: "loop_arm", start: next.start, end: next.end } : { action: "loop_arm", start: 0, end: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, d?.asset_id, d?.has_track, d?.loop_active, d?.loop_armed]);
+}
+
 export function CdjUnit({ n, d, tr, color, decks }: { n: number; d?: DeckView; tr: Tr; color: string; decks?: (DeckView | undefined)[] }) {
   const { notify } = useApp() as any;
   const [detail, setDetail] = useState<TrackDetail | null>(null);
@@ -409,6 +435,10 @@ export function CdjUnit({ n, d, tr, color, decks }: { n: number; d?: DeckView; t
   };
   const setKeyShift = (st: number) => { const v = Math.max(-12, Math.min(12, Math.round(st))); setKeyShiftS(v); api.setControl("key_shift", n, v).catch((e) => notify(errText(e), "err")); };
   const send = (c: TransportCmd) => tr(n, c);
+  // ACTIVE LOOP: the active memory / hot loops of this track; the first one ahead of the playhead is armed in the engine
+  const [activeIds, setActiveIds] = useState<Set<string>>(new Set());
+  useEffect(() => setActiveIds(readActive(d?.asset_id)), [d?.asset_id, detail]);
+  useActiveLoopArm(d, cues.filter((c) => activeIds.has(c.id) && c.loop_end_frame != null).map((c) => ({ start: c.frame, end: c.loop_end_frame! })), send);
   const loadTrack = async (id: string, thenPlay = false) => {
     if (cfg.loadLock && playing) { notify("Load Lock is on: can't load during playback", "err"); return; }
     try { await api.loadDeck(n, id); if (thenPlay) send({ action: "play", quantize }); } catch (e) { notify(errText(e), "err"); }
@@ -633,7 +663,7 @@ export function CdjUnit({ n, d, tr, color, decks }: { n: number; d?: DeckView; t
   };
 
   // Tempo
-  const rateFor = (x: number) => Math.max(0.06, 1 + x / 100);
+  const rateFor = (x: number) => Math.max(0.25, 1 + x / 100);  // engine minimum 0.25× (WIDE −75 … −99.5 %)
   const moveSlider = (x: number) => {
     const v = Math.round(x / step) * step;
     setSlider(v);

@@ -5,7 +5,7 @@
 // cue, manual/auto loop, roll, slicer/slicer loop), LAYER A/B, STOP TIME, KEY LOCK + key change/key sync, track skip,
 // SHIFT functions and the platter display. MEDIA EJECT unloads the deck; saved loops are stored with the track. Media slots and the sampler (no sample player) stay drawn but disabled.
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { api, CueInfo, errText, GridOp, TrackDetail, TransportCmd } from "../../../api";
+import { api, CueInfo, DeckView, errText, GridOp, TrackDetail, TransportCmd } from "../../../api";
 import { useApp } from "../../../ctx";
 import { Waveform } from "../../Waveform";
 import { Label, SFader, SJog, SKnob, SPush, SScreen, Unit } from "../../rig/Svg";
@@ -16,7 +16,7 @@ const JX = 160, JY = 298; // jog centre
 const LEG = "#d6d6d8", GREEN = "#22d873", BLUE = "#7d93ff";
 // Pad LED colours (as shown lit on the reference image, left to right).
 const PAD = ["#3a9be8", "#5f78f5", "#1fd3cf", "#f0465a", "#f7862a", "#f2d22a", "#a5e04a", "#22d47a"];
-const RANGES = [4, 8, 10, 20, 50]; // ±100 % is not offered: the host limits tempo to ±50 %
+const RANGES = [4, 8, 10, 20, 50, 100]; // SHIFT + PITCH BEND ranges (user guide)
 const JUMPS = [1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32, 64]; // beat jump sizes (up to 64 beats)
 const SIZES = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32, 64]; // auto-loop sizes (beats)
 const PADSIZES = [1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16];
@@ -245,6 +245,32 @@ const keySyncSemis = (from: string | null | undefined, to: string | null | undef
   return s;
 };
 type Mode = "hotcue" | "mloop" | "aloop" | "roll" | "slicer" | "sliceloop" | "sampler";
+// ACTIVE LOOP (rekordbox / Engine DJ): a saved loop flagged "active" engages by itself when playback reaches it. The
+// library has no flag field, so the flag is a per-track set of cue ids in localStorage (the same key on every unit).
+const activeKey = (asset: string) => `activeloops.${asset}`;
+const readActive = (asset?: string | null): Set<string> => {
+  if (!asset) return new Set();
+  try { const j = JSON.parse(localStorage.getItem(activeKey(asset)) ?? "[]"); return new Set(Array.isArray(j) ? j.filter((x): x is string => typeof x === "string") : []); } catch { return new Set(); }
+};
+const writeActive = (asset: string, s: Set<string>) => { try { localStorage.setItem(activeKey(asset), JSON.stringify([...s])); } catch { /* storage unavailable */ } };
+/** Arms (transport `loop_arm`) the first active loop ahead of the playhead — on load and after each one engages / exits;
+ *  the engine engages it sample-accurately when forward playback reaches its start. */
+function useActiveLoopArm(d: DeckView | null | undefined, loops: { start: number; end: number }[], send: (c: TransportCmd) => void) {
+  const armed = useRef({ key: "", start: 0, end: 0 });
+  const pos = d?.position_frames ?? 0;
+  const next = d?.has_track ? loops.filter((l) => l.end > l.start + 16 && l.start > pos + 1).sort((a, b) => a.start - b.start)[0] : undefined;
+  const key = next ? `${d?.asset_id}:${Math.round(next.start)}:${Math.round(next.end)}` : "";
+  useEffect(() => {
+    if (!d?.has_track || d.loop_active) return;
+    const a = armed.current;
+    if (d.loop_armed && a.key && pos >= a.start && pos < a.end) return;  // reached: the engine engages it on its next tick
+    if (key === a.key && (key === "" || d.loop_armed)) return;
+    armed.current = next ? { key, start: next.start, end: next.end } : { key: "", start: 0, end: 0 };
+    send(next ? { action: "loop_arm", start: next.start, end: next.end } : { action: "loop_arm", start: 0, end: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, d?.asset_id, d?.has_track, d?.loop_active, d?.loop_armed]);
+}
+
 type Saved = { id: string; start: number; end: number; active: boolean };
 const MODE_NAME: Record<Mode, string> = { hotcue: "HOT CUE", mloop: "MANUAL LOOP", aloop: "AUTO LOOP", roll: "ROLL", slicer: "SLICER", sliceloop: "SLICER LOOP", sampler: "SAMPLER" };
 const ROLLS = [1 / 8, 1 / 6, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 1, 2]; // 1/8, 1/4T, 1/4, 1/2T, 1/2, 1T, 1, 2 (user guide)
@@ -277,7 +303,7 @@ export function Sc6000Unit({ n, d: dProp, tr, color, decks }: PlayerProps) {
   const [touch, setTouch] = useState(false);
   const [keyShift, setKeyShift] = useState<Record<number, number>>({});
   const [brake, setBrake] = useState<Record<number, number>>({});
-  const [activeLoops, setActiveLoops] = useState<Set<string>>(new Set()); // saved loops flagged "active loop" (this session)
+  const [activeLoops, setActiveLoopsRaw] = useState<Set<string>>(new Set()); // saved loops flagged "active loop" (stored per track)
   const slipHot = useRef(false);  // hot cue held with SLIP on during playback (released → slip return)
   const shiftKey = useRef(false);
   useEffect(() => {
@@ -313,7 +339,7 @@ export function Sc6000Unit({ n, d: dProp, tr, color, decks }: PlayerProps) {
     return best;
   };
   const pitch = local && Date.now() - local.at < 500 ? local.v : d ? (d.rate - 1) * 100 : 0;
-  const setPitch = (x: number) => { setLocal({ v: x, at: Date.now() }); T({ action: "rate", rate: 1 + x / 100 }); };
+  const setPitch = (x: number) => { setLocal({ v: x, at: Date.now() }); T({ action: "rate", rate: Math.max(0.25, 1 + x / 100) }); }; // engine minimum 0.25×
   const cues = detail?.cues ?? [];
   const hot: (CueInfo | undefined)[] = Array.from({ length: 8 }, (_, i) => cues.find((c) => c.hotcue_slot === i));
   const sh = (e?: { shiftKey?: boolean }) => shift || !!e?.shiftKey;
@@ -353,14 +379,15 @@ export function Sc6000Unit({ n, d: dProp, tr, color, decks }: PlayerProps) {
     try { await api.addMemoryCue(d.asset_id, start, end); flash("LOOP SAVED"); reload(); } catch (e) { fail(e); }
   };
   const activeIs = (s: Saved | null) => !!s && !!d?.loop_active && Math.abs(d.loop_start_s * sr - s.start) < 2 && Math.abs(d.loop_end_s * sr - s.end) < 2;
-  // "Active loops" begin looping as soon as the playhead reaches them.
-  const lastPos = useRef(pos);
-  useEffect(() => {
-    const prev = lastPos.current; lastPos.current = pos;
-    if (!d?.playing || d.loop_active || pos < prev || pos - prev > sr) return;
-    const hit = mySaved.find((s) => s?.active && prev < s.start && pos >= s.start);
-    if (hit) T({ action: "loop_set", start: hit.start, end: hit.end });
-  }, [pos]);
+  // "Active loops" begin looping as soon as the playhead reaches them (armed in the engine: loop_arm).
+  useEffect(() => setActiveLoopsRaw(readActive(d?.asset_id)), [d?.asset_id]);
+  const toggleActive = (id: string) => {
+    if (!d?.asset_id) return;
+    const nx = new Set(activeLoops); if (nx.has(id)) nx.delete(id); else nx.add(id);
+    writeActive(d.asset_id, nx); setActiveLoopsRaw(nx);
+    flash(nx.has(id) ? "ACTIVE LOOP ON" : "ACTIVE LOOP OFF");
+  };
+  useActiveLoopArm(d, cues.filter((c) => activeLoops.has(c.id) && c.loop_end_frame != null).map((c) => ({ start: c.frame, end: c.loop_end_frame! })), T);
   const autoLoop = (beatsN: number) => {
     if (!d) return;
     if (d.loop_active && Math.abs(loopBeats - beatsN) < 0.01) { T({ action: "loop_exit" }); return; }
@@ -427,7 +454,7 @@ export function Sc6000Unit({ n, d: dProp, tr, color, decks }: PlayerProps) {
     if (!d) return;
     const s = mySaved[i];
     if (del) { if (s) await api.deleteCue(s.id).then(reload).catch(fail); if (pendIn?.pad === i) setPendIn(null); used(); return; }
-    if (arm) { if (s) setActiveLoops((a) => { const nx = new Set(a); if (nx.has(s.id)) nx.delete(s.id); else nx.add(s.id); return nx; }); setArm(false); return; }
+    if (arm) { if (s) toggleActive(s.id); setArm(false); return; }
     if (s) {
       if (activeIs(s)) T({ action: "loop_exit" });
       else { T({ action: "loop_set", start: s.start, end: s.end }); T({ action: "seek", frame: s.start }); }

@@ -44,8 +44,7 @@ MASTER 1 | MST 1 level, meters unaffected | master_db | works
 MASTER 2 | MST 2 jack level | — | disabled (second master output hardware)
 USB 11/12 source (MST/SEND2) | soundcard input source | — | disabled (USB audio interface routing)
 STEREO/MONO | booth mono sum | booth_mono 0/1 (lit = MONO) | works (Booth output: interface outputs 5/6)
-BOOTH HI / LO | booth EQ, -8/centre/+8 | booth_eq_hi / booth_eq_lo, knob -8..0..+6 dB (engine max +6) | works
-BOOTH MID | booth EQ mid | — | disabled (engine booth EQ has HI and LO bands only)
+BOOTH HI / MID / LO | booth EQ, -8/centre/+8 | booth_eq_hi / booth_eq_mid / booth_eq_lo, knob -8..0..+8 dB | works (MID implemented, type-check only)
 BOOTH level | booth output level | booth_db -60..+6 | works
 MUTE | mutes booth, red when active, MST/MONITOR unaffected | booth_db = -60 (true silence), level kept and restored on unmute; knob keeps showing/setting the stored level | works
 CHANNEL FADER curve 1/2/3 | constant power / dipped / fast-cut | fader_curve 0/1/2 | works
@@ -63,5 +62,5 @@ XFADER | VCA fade X..Y | xf_pos -1..1, centre detent | works
 ## PHONES 2
 Source select (9-way), CUE/MST, LEVEL | second independent headphone system | — | disabled (second headphone output)
 
-Totals: 76 controls/indicators work, 62 disabled (A/B 28, C/D 8, sends+PRE+input select on 1–4 16, USB/MIDI 4, MASTER 2 / USB 11/12 / booth MID 3, PHONES 2 3).
+Totals: 77 controls/indicators work, 61 disabled (A/B 28, C/D 8, sends+PRE+input select on 1–4 16, USB/MIDI 4, MASTER 2 / USB 11/12 2, PHONES 2 3).
 Not reproducible: MIDI messages (no MIDI out), +10 dB mid boost and HI/LO kill depend on the active EQ profile.

@@ -193,7 +193,7 @@ const M_LP = taper([0, 1], [500, 20000], true);
 const MASTER = taper([0, 0.8, 1], [-60, 0, 6]);                                    // OFF … +6
 const LEVEL = taper([0, 0.85, 1], [-60, 0, 6]);                                    // OFF … 0 (+6 at the end stop)
 const MEQ = taper([0, 0.5, 1], [-20, 0, 6]);                                       // master EQ: asymmetric −20 … 0 (top) … +6
-const BEQ = taper([0, 0.5, 1], [-10, 0, 6]);                                       // booth EQ: printed ±10, engine boost limit +6 dB
+const BEQ = taper([0, 0.5, 1], [-10, 0, 10]);                                      // booth EQ: printed ±10 dB
 /** HPF RES: "high Q settings are automatically reduced as the HPF control is turned counter clockwise" (manual p. 4).
  *  Effective resonance = knob × this factor of the HPF position (0 = 30 Hz … 1 = 1 kHz). */
 const resScale = (hp: number) => 0.15 + 0.85 * Math.min(1, Math.max(0, hp));

@@ -358,6 +358,9 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
     const sizeLike = fam === "reverb" || fam === "agate" || fam === "pverb";
     w("beat_fx_time", 0, fam === "twarp" ? focus : sizeLike ? Math.max(0.02, decay) : Math.min(64, Math.max(1 / 64, timeBeats)));
     w("beat_fx_bands", 0, spec.blue ? 7 : focusBands(focus));
+    // blue FOCUS: MOD DELAY LFO speed = SPIRAL speed (×0.25 … ×1 at the centre … ×4), FLANGER depth = modulation depth
+    w("beat_fx_rate", 0, fam === "mod" ? (focus + 1) / 2 : -1);
+    w("beat_fx_mod_depth", 0, fam === "flanger" ? (focus + 1) / 2 : -1);
     const sendAmt = sendMode ? Math.max(...effSend) : 1;
     w("beat_fx_depth", 0, Math.max(0, Math.min(1, level * xfK * sendAmt)));
     w("beat_fx_target", 0, targetBits || 64);
@@ -379,9 +382,11 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
       w("drive", c, dOn ? decay * (sendMode ? effSend[c] : level) * xfK : 0);
     }
     // FX CUE: the insert FX goes to the phones' cue bus (with FX ON off it is heard in the phones only, like a channel CUE
-    // with the channel off). The send/return bus and DISTORTION (channel drive) have no cue path: phones take the mix.
-    const cueFallback = bus || fam === "dist";
-    w("beat_fx_cue", 0, fxCue && !cueFallback ? 1 : 0);
+    // with the channel off); the send/return bus FX goes to the phones through `send_cue` (after the return LEVEL).
+    // DISTORTION (channel drive) has no cue path of its own: the phones take the mix.
+    const cueFallback = fam === "dist";
+    w("beat_fx_cue", 0, fxCue && !cueFallback && !bus ? 1 : 0);
+    w("send_cue", 0, fxCue && bus ? 1 : 0);
     w("master_cue", 0, fxCue && cueFallback ? 1 : 0);
   }
   const wrote = useRef<Record<string, number>>({});
@@ -410,7 +415,7 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
   const mdb = Math.max(-80, Math.min(6, v("master_db", 0, 0)));
   const pre0 = (i: number) => (t?.master_peak?.[i] ?? 0) / 10 ** (mdb / 20);
   const cueG = 10 ** (Math.max(-80, Math.min(6, v("cue_db", 0, 0))) / 20);
-  const fxCuePk = !fxCue ? 0 : bus || fam === "dist" ? Math.max(pre0(0), pre0(1)) : Math.max(t?.cue_peak?.[0] ?? 0, t?.cue_peak?.[1] ?? 0) / Math.max(1e-3, cueG);
+  const fxCuePk = !fxCue ? 0 : fam === "dist" ? Math.max(pre0(0), pre0(1)) : Math.max(t?.cue_peak?.[0] ?? 0, t?.cue_peak?.[1] ?? 0) / Math.max(1e-3, cueG);
   const cuePk = Math.max(0, fxCuePk, ...[0, 1, 2, 3].map((c) => (c < n && v("cue", c, 0) > 0.5 ? t?.decks?.[c]?.peak ?? 0 : 0)));
   const meterL = anyCue ? cuePk : pre0(0), meterR = anyCue && !split ? cuePk : pre0(1);
 
@@ -585,12 +590,12 @@ export function XonePx5Unit({ n, v, set, t, profile }: MixerProps) {
           <PKnob x={FXX} y={221.6} r={5.4} aria="FX focus" value={focus} min={-1} max={1} def={0} glow={focusCol}
             format={(y) => `${spec.focus} ${Math.abs(y) < 0.06 ? (spec.blue ? "centre" : "OFF") : spec.blue ? `${y > 0 ? "+" : ""}${Math.round(y * (fam === "pverb" || fam === "twarp" ? 12 : 100))}${fam === "pverb" || fam === "twarp" ? " st" : "%"}` : y < 0 ? `LPF ${Math.round(-y * 100)}%` : `HPF ${Math.round(y * 100)}%`}`}
             onChange={(y) => setFocus(Math.abs(y) < 0.04 ? 0 : y)}
-            title={timeTitle(`FOCUS (${spec.focus}; centre detent)${spec.blue ? (fam === "twarp" ? " — pitch −1 … +1 octave" : " — fixed in the engine equivalent") : " — LPF ← OFF → HPF"}`)} />
+            title={timeTitle(`FOCUS (${spec.focus}; centre detent)${spec.blue ? (fam === "twarp" ? " — pitch −1 … +1 octave" : fam === "mod" ? " — SPIRAL modulation speed ×0.25 … ×1 (centre) … ×4" : fam === "flanger" ? " — flanger modulation depth (centre = half)" : " — fixed in the engine equivalent") : " — LPF ← OFF → HPF"}`)} />
           <PKnob x={FXX} y={251.6} r={7} aria="FX level" value={level} min={0} max={1} def={0.5} glow={sendMode ? "#ff3030" : "#39e6ff"} format={(y) => `${Math.round(y * 100)}%`} onChange={setLevel}
             title={sendMode ? "LEVEL (red): XONE:FX output level to the LR MIX" : "LEVEL (cyan): blend between the channel / master audio and the XONE:FX"} />
           <PKey cx={FXX} cy={280.8} label="ON" tone="on" lit={fxOn} aria="FX on" onClick={() => setFxOn(!fxOn)} title={`FX ON: ${name} (engine: ${eq})`} />
           <PKey cx={FXX} cy={302} label="CUE" tone="cue" lit={fxCue} aria="FX cue" onClick={() => setFxCue(!fxCue)}
-            title={`FX CUE ${fxCue ? "on" : "off"}: ${bus || fam === "dist" ? `the FX in this setting (${eq}) has no cue path in the engine, so the phones (and MIX meters) take the main mix carrying it` : "the XONE:FX goes to the phones and MIX meters; with FX ON off it is heard in the phones only"}`} />
+            title={`FX CUE ${fxCue ? "on" : "off"}: ${fam === "dist" ? `the FX in this setting (${eq}) has no cue path in the engine, so the phones (and MIX meters) take the main mix carrying it` : bus ? "the send/return XONE:FX goes to the phones and MIX meters (after LEVEL; silent while FX ON is off)" : "the XONE:FX goes to the phones and MIX meters; with FX ON off it is heard in the phones only"}`} />
         </g>
 
         {/* curve switches, crossfader */}

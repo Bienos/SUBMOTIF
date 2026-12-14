@@ -507,12 +507,10 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
   const mono = v("booth_mono", 0, 0) > 0.5;
   add(<SB key="mono" cx={310.9} cy={93.7} aria="Booth stereo/mono" lit={mono} onClick={() => set("booth_mono", 0, mono ? 0 : 1)}
     title={`STEREO/MONO: booth output ${mono ? "MONO (L+R summed)" : "STEREO"}; MST, MONITOR and PHONES 2 unaffected — ${BOOTH}`} />);
-  ([["HI", 112.2, "booth_eq_hi"], ["MID", 131.0, ""], ["LO", 148.6, "booth_eq_lo"]] as const).forEach(([l, y, id]) => {
-    if (!id) return add(<DK key={`b${l}`} x={MC} y={y} b={5.6} aria={`Booth ${l}`} why="booth MID band — the engine's booth EQ has HI and LO bands only" />);
-    // printed −8 / centre / +8; engine range −12 … +6 dB, so the knob runs −8 … 0 … +6 dB with 0 dB at 12 o'clock
-    const toD = (x: number) => (x >= 0 ? x / 6 : x / 8), fromD = (d: number) => (d >= 0 ? d * 6 : d * 8);
-    add(<K key={`b${l}`} x={MC} y={y} b={5.6} aria={`Booth ${l}`} value={toD(Math.max(-8, Math.min(6, v(id, 0, 0))))} min={-1} max={1} def={0} format={(d) => dbFmt(fromD(d))}
-      onChange={(d) => set(id, 0, fromD(d))} title={`BOOTH ${l} EQ ${dbFmt(v(id, 0, 0))} — ${BOOTH}`} />);
+  ([["HI", 112.2, "booth_eq_hi"], ["MID", 131.0, "booth_eq_mid"], ["LO", 148.6, "booth_eq_lo"]] as const).forEach(([l, y, id]) => {
+    // printed −8 / centre / +8 dB (engine booth bands −12 … +10 dB), 0 dB at 12 o'clock
+    add(<K key={`b${l}`} x={MC} y={y} b={5.6} aria={`Booth ${l}`} value={Math.max(-8, Math.min(8, v(id, 0, 0)))} min={-8} max={8} def={0} format={dbFmt}
+      onChange={(x) => set(id, 0, x)} title={`BOOTH ${l} EQ ${dbFmt(v(id, 0, 0))} — ${BOOTH}`} />);
   });
   add(<K key="blvl" x={MC} y={173.0} aria="Booth level" value={boothLvl.current} min={-60} max={6} def={0} format={dbFmt}
     onChange={(x) => { boothLvl.current = x; if (!boothMute) set("booth_db", 0, x); else set("booth_db", 0, -60); }} title={`BOOTH level ${dbFmt(boothLvl.current)}${boothMute ? " (muted)" : ""} — ${BOOTH}`} />);
