@@ -29,7 +29,7 @@ const PADX = [74, 101.5, 129, 156], PADY = [270.5, 296.5];
 const MODEX = [69.5, 92.5, 115.5, 138.5, 161.5];
 const HOT = ["#ff3b3b", "#ff8a1f", "#3b6bff", "#ffe23b", "#3bff5a", "#ff3bf0", "#3bf3ff", "#9b3bff"]; // cue colours 1–8
 const RANGES = [8, 16, 50];                                     // Pitch Range: ±8 / ±16 / ±50 %
-const ROLLS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32];
+const ROLLS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32]; // the software's default roll set is 1/32 … 4
 const AUTOS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32]; // guide: 1/4 … 32 beats (window starts at 1/4)
 const PITCH: number[][] = [[-3, -2, -1, 0, -7, -6, -5, -4], [0, 1, 2, 3, -4, -3, -2, -1], [4, 5, 6, 7, 0, 1, 2, 3]]; // Down / Middle / Up
 const PITCH_RANGE = ["DOWN", "MIDDLE", "UP"];
@@ -49,7 +49,7 @@ const posToDb = (p: number, lo: number, hi: number) => (p <= 0 ? -p * lo : p * h
 const lvlToPos = (db: number) => (db <= -59.5 ? 0 : Math.min(1, Math.pow(10, db / 40)));
 const posToLvl = (p: number) => (p <= 0.0011 ? -60 : Math.max(-60, Math.min(0, 40 * Math.log10(p))));
 const at = (cx: number, cy: number, r: number, a: number) => [cx + r * Math.sin((a * Math.PI) / 180), cy - r * Math.cos((a * Math.PI) / 180)];
-const srOf = (x?: DeckView) => (x && x.position_s > 0 ? x.position_frames / x.position_s : 44100);
+const srOf = (x?: DeckView) => (x && x.position_s > 0 && x.position_frames > 0 ? x.position_frames / x.position_s : 44100);
 type Hud = (s: string) => void;
 type Mode = "hot" | "pitch" | "saved" | "roll" | "auto" | "sampler" | "bank" | "slicer" | "sloop";
 const MODE_KEYS: { label: string; a: Mode; b: Mode; col: string }[] = [
@@ -94,10 +94,10 @@ const shade = (hex: string, k: number) => {
   return `rgb(${f(16)},${f(8)},${f(0)})`;
 };
 /** Back-lit rubber key: dim (0), lit (1) or blinking (2). */
-const keyArt = (x: number, y: number, w: number, h: number, col: string, st: 0 | 1 | 2, rx = 1, text?: string, tsize = 2.4) => (
+const keyArt = (x: number, y: number, w: number, h: number, col: string, st: 0 | 1 | 2, rx = 1, text?: string, tsize = 2.4, dimK = 0.4) => (
   <>
     <rect x={x - 0.7} y={y - 0.7} width={w + 1.4} height={h + 1.4} rx={rx + 0.5} fill="#08090a" />
-    <rect x={x} y={y} width={w} height={h} rx={rx} fill={shade(col, 0.4)} stroke="#2a2d31" strokeWidth={0.3} />
+    <rect x={x} y={y} width={w} height={h} rx={rx} fill={shade(col, dimK)} stroke="#2a2d31" strokeWidth={0.3} />
     {st > 0 && <g><Blink on={st === 2} /><rect x={x} y={y} width={w} height={h} rx={rx} fill={col} stroke={shade(col, 0.75)} strokeWidth={0.3} filter="url(#r1-led)" /></g>}
     <rect x={x + 0.8} y={y + 0.45} width={w - 1.6} height={Math.min(1.1, h * 0.16)} rx={0.5} fill="#fff" opacity={st ? 0.4 : 0.07} />
     {text && T(x + w / 2, y + h / 2, text, tsize, st ? "#1d1d1f" : "#d8dde0", 800)}
@@ -182,7 +182,7 @@ function Toggle({ x, y, pos, labels, aria, title, onPick }: { x: number; y: numb
 
 /** Rotating strobe-dot rim of a platter (static artwork; drawn once, rotated by the parent group). */
 const RimDots = memo(function RimDots() {
-  const rows = [{ r: 97.2, n: 96, s: [0.75, 1.15] }, { r: 101, n: 104, s: [1.25, 0.85] }, { r: 104.6, n: 112, s: [0.9, 1.4] }];
+  const rows = [{ r: 97.4, n: 92, s: [0.85, 1.3] }, { r: 101.2, n: 100, s: [1.4, 0.95] }, { r: 104.9, n: 108, s: [1.05, 1.55] }];
   return (
     <g>
       {rows.flatMap((row, j) => Array.from({ length: row.n }, (_, i) => {
@@ -307,7 +307,7 @@ const Panel = memo(function Panel() {
             {dots(x, 17.7, 9.4)}{T(x - 6.4, 27.2, "0", 2.2, SUB)}{T(x + 6.8, 27.2, "10", 2.2, SUB)}
             {T(x - 9.6, 18, "2", 2.2, SUB)}{T(x - 4.6, 8.8, "4", 2.2, SUB)}{T(x + 4.6, 8.8, "6", 2.2, SUB)}{T(x + 9.6, 18, "8", 2.2, SUB)}
             {T(x, 31.3, "LEVEL", 2.4)}
-            {[45.8, 73.1, 100.8].map((y, i) => <g key={y}>{dots(y === 45.8 ? x : x, y, 9.4)}{T(x - 7, y + 9.6, "OFF", 2.2, SUB)}{T(x + 7.2, y + 9.6, "+6", 2.2, SUB)}
+            {[45.8, 73.1, 100.8].map((y, i) => <g key={y}>{dots(y === 45.8 ? x : x, y, 9.4)}{T(x - 7, y + 8.6, "OFF", 2.2, SUB)}{T(x + 7.2, y + 8.6, "+6", 2.2, SUB)}
               {T(x, y + 13.6, ["HIGH", "MID", "LOW"][i], 2.4)}</g>)}
             {dots(x, 135.7, 9.4)}{T(x - 7.2, 145.6, "LOW", 2.2, SUB)}{T(x + 7.4, 145.6, "HI", 2.2, SUB)}{T(x, 149.8, "LP/HP", 2.4)}
           </g>
@@ -408,7 +408,7 @@ function Deck({ n, ox, d, tr, color, v, set, hud, kbd, torque, sel, browse }: De
   const [loopIn, setLoopIn] = useState<number | null>(null);
   const [pitchRange, setPitchRange] = useState(1);
   const [pitchCue, setPitchCue] = useState<number | null>(null);
-  const [rollWin, setRollWin] = useState(3), [autoWin, setAutoWin] = useState(3), [autoLen, setAutoLen] = useState<number | null>(null);
+  const [rollWin, setRollWin] = useState(0), [autoWin, setAutoWin] = useState(3), [autoLen, setAutoLen] = useState<number | null>(null);
   const [domain, setDomain] = useState(2), [quant, setQuant] = useState(3);
   const [phrase, setPhrase] = useState<{ s: number; e: number } | null>(null);
   const [saved, setSaved] = useState<Record<string, Saved[]>>({});
@@ -417,7 +417,8 @@ function Deck({ n, ox, d, tr, color, v, set, hud, kbd, torque, sel, browse }: De
   const [touch, setTouch] = useState(false);
   const hold = useRef<{ k: number; kind: Mode; own: boolean } | null>(null);
   const censor = useRef<{ own: boolean } | null>(null);
-  useEffect(() => { reload(); setLoopIn(null); setPitchCue(null); setPhrase(null); if (mode === "slicer" || mode === "sloop") setMode("slicer"); }, [d?.asset_id]);
+  // loading another track leaves Slicer mode (guide, Slicer)
+  useEffect(() => { reload(); setLoopIn(null); setPitchCue(null); setPhrase(null); if (mode === "slicer" || mode === "sloop") setMode("hot"); }, [d?.asset_id]);
   const slots = (d?.asset_id && saved[d.asset_id]) || Array(8).fill(null) as Saved[];
 
   // ── motorised platter ──
@@ -686,7 +687,7 @@ function Deck({ n, ox, d, tr, color, v, set, hud, kbd, torque, sel, browse }: De
           const k = r * 4 + c, p = padInfo(k);
           return (
             <Key key={k} aria={`Deck ${n + 1} pad ${k + 1}: ${p.aria}`} on={p.st > 0} {...(p.dead ? dead(p.dead) : { onPress: (s: boolean) => padDown(k, s), onRelease: () => padUp(k) })}>
-              {keyArt(x - 10.75, y - 10.75, 21.5, 21.5, p.col, pressed === k && p.st === 0 ? 1 : p.st, 1.6)}
+              {keyArt(x - 10.75, y - 10.75, 21.5, 21.5, p.col, pressed === k && p.st === 0 ? 1 : p.st, 1.6, undefined, 2.4, 0.16)}
             </Key>
           );
         }))}
@@ -756,7 +757,8 @@ export function RaneOneUnit({ n: _n, v, set, t, profile, decks, tr, colors }: Co
   }, [decks[0]?.asset_id, decks[1]?.asset_id, decks[0]?.has_track, decks[1]?.has_track]);
   const press = async (c: number) => {
     if (focus === "crates") {
-      const ts = crateIdx === 0 ? all : all.filter((x) => crates[crateIdx - 1]?.members.includes(x.id));
+      let pool = all; try { pool = (await api.listTracks("")) ?? all; setAll(pool); } catch { /* keep the last list */ }
+      const ts = crateIdx === 0 ? pool : pool.filter((x) => crates[crateIdx - 1]?.members.includes(x.id));
       setLib(ts); setIdx(0); setFocus("tracks"); hud(`${srcName.toUpperCase()} · ${ts.length} TRACKS`); return;
     }
     const now = Date.now(), twice = now - lastLoad.current[c] < 450; lastLoad.current[c] = now;
@@ -775,7 +777,10 @@ export function RaneOneUnit({ n: _n, v, set, t, profile, decks, tr, colors }: Co
     try { await api.loadDeck(c, cur.id); hud(`DECK ${c + 1} ◂ ${cur.title}`); } catch (e) { fail(e); }
   };
   const back = async (shift: boolean) => {
-    if (!shift) { setFocus((f) => (f === "tracks" ? "crates" : "tracks")); hud(focus === "tracks" ? `CRATES ▸ ${srcName}` : `TRACKS · ${srcName}`); return; }
+    if (!shift) {
+      if (focus === "tracks") { try { setCrates((await api.listCrates()) ?? []); } catch { /* keep the last list */ } }
+      setFocus((f) => (f === "tracks" ? "crates" : "tracks")); hud(focus === "tracks" ? `CRATES ▸ ${srcName}` : `TRACKS · ${srcName}`); return;
+    }
     if (!cur) { hud("NO TRACK SELECTED"); return; }
     try { // LOAD PREP: add the selected track to the Prepare crate
       let c = ((await api.listCrates()) ?? []).find((x) => x.name === "Prepare");

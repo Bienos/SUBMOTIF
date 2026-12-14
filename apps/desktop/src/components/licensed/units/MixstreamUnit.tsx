@@ -200,7 +200,7 @@ type KeyX = Record<string, any>;
 const sbtn: React.CSSProperties = { background: "none", border: 0, padding: 0, minHeight: 0, color: "inherit", fontFamily: "inherit", fontSize: "inherit", cursor: "pointer", lineHeight: 1 };
 const flag: React.CSSProperties = { padding: "0.3px 1.2px", borderRadius: 0.5, color: "#fff", lineHeight: "2.6px", fontStyle: "normal" };
 const scrBtn = (label: ReactNode, onClick: () => void, aria: string, extra: React.CSSProperties = {}, more: Record<string, any> = {}) =>
-  <button type="button" onClick={onClick} aria-label={aria} {...more} style={{ ...sbtn, border: "0.3px solid #4a4e53", borderRadius: 0.8, padding: "0.8px 1.6px", background: "#1b1e22", ...extra }}>{label}</button>;
+  <button key={aria} type="button" onClick={onClick} aria-label={aria} {...more} style={{ ...sbtn, border: "0.3px solid #4a4e53", borderRadius: 0.8, padding: "0.8px 1.6px", background: "#1b1e22", ...extra }}>{label}</button>;
 const key = (x0: number, y0: number, x1: number, y1: number, label: ReactNode, extra: KeyX = {}) =>
   <SPush key={`${x0},${y0}`} x={X(x0)} y={Y(y0)} w={L(x1 - x0)} h={L(y1 - y0)} rx={0.8} label={label} size={2} fill="url(#msp-key)" ring="#070707" ringWidth={0.45}
     textColor="#e2e2e2" color="#4a4a4c" litText="#ffffff" {...extra} />;
@@ -210,6 +210,24 @@ type KnobX = Partial<React.ComponentProps<typeof SKnob>>;
 const knob = (x: number, y: number, r: number, p: KnobX & { value: number; min: number; max: number; def: number }) =>
   <SKnob x={X(x)} y={Y(y)} r={L(r)} tick="none" skirt="#111112" ring="#3a3a3b" face="url(#msp-knob)" capFill="url(#msp-cap)" pointer="#f4f4f4" capScale={1.05} {...p} />;
 const dead = (why: string) => ({ disabled: true, title: NA(why) });
+
+/** Touchscreen slider (mm-scaled; native range inputs are drawn at CSS-pixel size inside the panel screen). */
+function MiniSlider({ value, min, max, step, onChange, aria, text }: { value: number; min: number; max: number; step: number; onChange: (v: number) => void; aria: string; text?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const q = (x: number) => Math.max(min, Math.min(max, Math.round(x / step) * step));
+  const at = (e: React.PointerEvent) => { const b = ref.current!.getBoundingClientRect(); onChange(q(min + ((e.clientX - b.left) / b.width) * (max - min))); };
+  const n = (Math.max(min, Math.min(max, value)) - min) / (max - min);
+  return (
+    <div ref={ref} role="slider" tabIndex={0} aria-label={aria} aria-valuemin={min} aria-valuemax={max} aria-valuenow={Number(value.toFixed(2))} aria-valuetext={text}
+      style={{ flex: 1, minWidth: 8, height: 3, position: "relative", cursor: "pointer", touchAction: "none" }}
+      onPointerDown={(e) => { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* */ } at(e); }} onPointerMove={(e) => { if (e.buttons) at(e); }}
+      onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowUp") { onChange(q(value + step)); e.preventDefault(); } if (e.key === "ArrowLeft" || e.key === "ArrowDown") { onChange(q(value - step)); e.preventDefault(); } }}>
+      <div style={{ position: "absolute", left: 0, right: 0, top: 1.1, height: 0.8, borderRadius: 0.4, background: "#2c3035" }} />
+      <div style={{ position: "absolute", left: 0, width: `${n * 100}%`, top: 1.1, height: 0.8, borderRadius: 0.4, background: "#e3202a" }} />
+      <div style={{ position: "absolute", left: `calc(${n * 100}% - 1.2px)`, top: 0.3, width: 2.4, height: 2.4, borderRadius: 1.2, background: "#f2f2f2" }} />
+    </div>
+  );
+}
 
 /** Platter centre label, chrome edge and the red jog-ring light (drawn over SJog, pointer-transparent). */
 function JogFace({ cx, cy, d, touch, color, mode, msg }: { cx: number; cy: number; d?: DeckView; touch: boolean; color: string; mode: string; msg: string | null }) {
@@ -753,8 +771,8 @@ export function MixstreamUnit({ v, set, t, profile, decks, tr, colors }: Control
       {scrBtn("FREQ ◀", () => setFxFreq((x) => Math.max(-1, +(x - 0.4).toFixed(1))), "FX frequency lower")}
       <span style={{ minWidth: 12, textAlign: "center", fontSize: big ? 2.6 : 2.1 }}>{FREQ_TXT[freqBands(fxFreq)]}</span>
       {scrBtn("▶", () => setFxFreq((x) => Math.min(1, +(x + 0.4).toFixed(1))), "FX frequency higher")}
-      <input type="range" min={0} max={1} step={0.01} value={fxAmt[fxSel!]} aria-label="FX amount" style={{ flex: 1, minWidth: 0, height: 2.4 }}
-        onChange={(e) => { const y = Number(e.target.value); setFxAmt((a) => a.map((x, i) => (i === fxSel ? y : x))); }} />
+      <MiniSlider value={fxAmt[fxSel!]} min={0} max={1} step={0.01} aria="FX amount" text={`${Math.round(fxAmt[fxSel!] * 100)}%`}
+        onChange={(y) => setFxAmt((a) => a.map((x, i) => (i === fxSel ? y : x)))} />
       <span style={{ minWidth: 6 }}>{Math.round(fxAmt[fxSel!] * 100)}%</span>
     </div>
   );
@@ -762,7 +780,7 @@ export function MixstreamUnit({ v, set, t, profile, decks, tr, colors }: Control
     <>
       <div style={{ display: "flex", gap: 0.8, flexShrink: 0 }}>{header(0)}{header(1)}</div>
       {layout === 1 ? (
-        <div style={{ flex: 1, minHeight: 0, display: "flex", gap: 0.6 }}>
+        <div role="group" aria-label="Performance view, layout 1" style={{ flex: 1, minHeight: 0, display: "flex", gap: 0.6 }}>
           {vwave(0, 21, 58)}
           <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 0.5 }}>
             <div style={{ display: "flex", gap: 0.6 }}>{padStrip(0)}{padStrip(1)}</div>
@@ -771,7 +789,7 @@ export function MixstreamUnit({ v, set, t, profile, decks, tr, colors }: Control
           {vwave(1, 21, 58)}
         </div>
       ) : (
-        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 0.6 }}>
+        <div role="group" aria-label={`Performance view, layout ${layout}`} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 0.6 }}>
           {hwave(0, layout === 3 ? 22 : 13)}{hwave(1, layout === 3 ? 22 : 13)}
           {layout === 2 && <><div style={{ display: "flex", gap: 0.6 }}>{padStrip(0)}{padStrip(1)}</div>{libList(5, false)}</>}
         </div>
@@ -816,12 +834,12 @@ export function MixstreamUnit({ v, set, t, profile, decks, tr, colors }: Control
         {ccBtn("BT VOLUME", null, () => {}, "Bluetooth device volume", "Bluetooth audio input")}
         {ccBtn("LAYOUT", null, () => setView("layout"), "Layout menu")}
       </div>
-      <label style={{ display: "flex", alignItems: "center", gap: 1.4 }}>STOP TIME
-        <input type="range" min={0} max={6} step={0.1} value={stopTime} aria-label="Stop time" style={{ flex: 1 }} onChange={(e) => setStopTime(Number(e.target.value))} />
+      <label style={{ display: "flex", alignItems: "center", gap: 1.4 }}><span style={{ minWidth: 26 }}>STOP TIME</span>
+        <MiniSlider value={stopTime} min={0} max={6} step={0.1} aria="Stop time" text={`${stopTime.toFixed(1)} s`} onChange={setStopTime} />
         <span style={{ minWidth: 8 }}>{stopTime.toFixed(1)} s</span></label>
-      <label style={{ display: "flex", alignItems: "center", gap: 1.4 }}>X FADER CONTOUR
-        <input type="range" min={0} max={2} step={1} value={[0, 2, 1][v("xf_curve", 0, 0)] ?? 0} aria-label="Crossfader contour" style={{ flex: 1 }}
-          onChange={(e) => set("xf_curve", 0, [0, 2, 1][Number(e.target.value)])} />
+      <label style={{ display: "flex", alignItems: "center", gap: 1.4 }}><span style={{ minWidth: 26 }}>X FADER CONTOUR</span>
+        <MiniSlider value={[0, 2, 1][v("xf_curve", 0, 0)] ?? 0} min={0} max={2} step={1} aria="Crossfader contour" text={["smooth", "sharp cut", "club"][v("xf_curve", 0, 0)]}
+          onChange={(y) => set("xf_curve", 0, [0, 2, 1][Math.round(y)])} />
         <span style={{ minWidth: 14 }}>{["smooth", "sharp cut", "club"][v("xf_curve", 0, 0)] ?? ""}</span></label>
       <label style={{ display: "flex", alignItems: "center", gap: 1.4 }}>FADER ECHO BEATS
         {scrBtn("◀", () => setFeBeats((b) => Math.max(0, b - 1)), "Fader echo beats down")}<span>{beatsTxt(FE_BEATS[feBeats])}</span>{scrBtn("▶", () => setFeBeats((b) => Math.min(FE_BEATS.length - 1, b + 1)), "Fader echo beats up")}
@@ -868,7 +886,7 @@ export function MixstreamUnit({ v, set, t, profile, decks, tr, colors }: Control
       <div style={{ display: "flex", alignItems: "center", gap: 1.2, fontSize: 2.6 }}>
         {TOUCH.map((d, k) => scrBtn(d.name, () => setTouch((s) => ({ ...s, fx: k, latch: false })), `Touch FX ${d.name}`, { padding: "0.8px 1.2px", background: touch.fx === k ? "#5a0c10" : "#1b1e22" }, { "aria-pressed": touch.fx === k }))}
         <span>{tdef.slider}</span>
-        <input type="range" min={0} max={1} step={0.01} value={touch.slider} aria-label={`Touch FX ${tdef.slider.toLowerCase()}`} style={{ flex: 1, minWidth: 0 }} onChange={(e) => setTouch((s) => ({ ...s, slider: Number(e.target.value) }))} />
+        <MiniSlider value={touch.slider} min={0} max={1} step={0.01} aria={`Touch FX ${tdef.slider.toLowerCase()}`} text={`${Math.round(touch.slider * 100)}%`} onChange={(y) => setTouch((s) => ({ ...s, slider: y }))} />
         {scrBtn("LATCH", () => setTouch((s) => ({ ...s, latch: !s.latch })), "Touch FX latch", { padding: "0.8px 1.2px", background: touch.latch ? "#14532d" : "#1b1e22" }, { "aria-pressed": touch.latch })}
       </div>
     </div>
@@ -882,6 +900,8 @@ export function MixstreamUnit({ v, set, t, profile, decks, tr, colors }: Control
   const nearestBeat = (fr: number) => gbeats.reduce((b, x) => (Math.abs(x - fr) < Math.abs(b - fr) ? x : b), gbeats[0] ?? fr);
   const locked = gdt?.grid?.status === "confirmed";
 
+  const onBits = v("beat_fx_target", 0, 3);
+  const engaged = v("beat_fx_on", 0, 0) > 0.5 ? `engine FX on: ${onBits & 64 ? "main" : [0, 1].filter((c) => onBits & (1 << c)).map((c) => `channel ${c + 1}`).join(" + ")}` : "engine FX off";
   const ch = (c: number) => {
     const x = KX[c];
     return (
@@ -1003,11 +1023,12 @@ export function MixstreamUnit({ v, set, t, profile, decks, tr, colors }: Control
             setView(view === "perf" ? "lib" : "perf");
           } })}
 
-        {/* FX SELECT: one effect at a time (press the lit key again: off) */}
+        {/* FX SELECT: one effect at a time (press the lit key again: off); the title reads the engine state back */}
         {FXS.map((d, i) => {
           const [x0, y0] = [[578, 348], [603, 348], [578, 368], [603, 368]][i];
           return key(x0, y0, x0 + 19, y0 + 14, d.key, { size: 2.1, fill: "#0e0e0e", ring: fxSel === i ? "#ff3030" : "#b0161e", ringWidth: 0.6, textColor: "#ff3a3a", lit: fxSel === i, color: "#6a0c12", litText: "#ffe6e6",
-            aria: `FX select ${d.name.toLowerCase()}`, onClick: () => setFxSel(fxSel === i ? null : i) });
+            aria: `FX select ${d.name.toLowerCase()}`, onClick: () => setFxSel(fxSel === i ? null : i),
+            title: `${d.name}${fxSel === i ? ` — selected; ${engaged}` : ""} (press again: deselect; the channel paddles switch it on)` });
         })}
 
         {[0, 1].map(ch)}
