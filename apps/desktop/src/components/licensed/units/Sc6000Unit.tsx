@@ -245,14 +245,44 @@ const keySyncSemis = (from: string | null | undefined, to: string | null | undef
   return s;
 };
 type Mode = "hotcue" | "mloop" | "aloop" | "roll" | "slicer" | "sliceloop" | "sampler";
-// ACTIVE LOOP (rekordbox / Engine DJ): a saved loop flagged "active" engages by itself when playback reaches it. The
-// library has no flag field, so the flag is a per-track set of cue ids in localStorage (the same key on every unit).
-const activeKey = (asset: string) => `activeloops.${asset}`;
-const readActive = (asset?: string | null): Set<string> => {
-  if (!asset) return new Set();
-  try { const j = JSON.parse(localStorage.getItem(activeKey(asset)) ?? "[]"); return new Set(Array.isArray(j) ? j.filter((x): x is string => typeof x === "string") : []); } catch { return new Set(); }
-};
-const writeActive = (asset: string, s: Set<string>) => { try { localStorage.setItem(activeKey(asset), JSON.stringify([...s])); } catch { /* storage unavailable */ } };
+// ACTIVE LOOP (rekordbox / Engine DJ): a saved loop flagged "active" engages by itself when playback reaches it. The flag
+// lives with the cue in the library: `cues[i].active` in the track detail, written with api.setCueActive (saved loops only).
+// Older builds kept the flags in localStorage (`activeloops.<asset>`): migrated once when the track detail loads (ids that
+// are still saved loops get the library flag, then the key is removed). A change is announced with the window event
+// ACTIVE_EVT (detail = asset id) so every unit showing that track reloads its detail.
+const ACTIVE_EVT = "submotif:active-loops";
+const legacyActiveKey = (asset: string) => `activeloops.${asset}`;
+async function migrateActiveLoops(det: TrackDetail): Promise<boolean> {
+  const asset = det.summary?.id;
+  if (!asset) return false;
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(legacyActiveKey(asset)); } catch { return false; }
+  if (raw == null) return false;
+  let ids: string[] = [];
+  try { const j = JSON.parse(raw); if (Array.isArray(j)) ids = j.filter((x): x is string => typeof x === "string"); } catch { /* unreadable: dropped */ }
+  const loops = new Set((det.cues ?? []).filter((c) => c.loop_end_frame != null && !c.active).map((c) => c.id));
+  let changed = false;
+  for (const id of ids) if (loops.has(id)) { try { await api.setCueActive(id, true); changed = true; } catch { /* no longer a saved loop */ } }
+  try { localStorage.removeItem(legacyActiveKey(asset)); } catch { /* storage unavailable */ }
+  return changed;
+}
+/** Ids of the loaded track's active loops (library flag); runs the one-time migration and reloads the detail when a flag
+ *  of this track changes (ACTIVE_EVT). */
+function useActiveIds(det: TrackDetail | null, reload: () => void): Set<string> {
+  const rl = useRef(reload);
+  rl.current = reload;
+  const asset = det?.summary?.id ?? null;
+  useEffect(() => {
+    if (det) migrateActiveLoops(det).then((c) => { if (c) window.dispatchEvent(new CustomEvent(ACTIVE_EVT, { detail: det.summary.id })); });
+  }, [det]);
+  useEffect(() => {
+    if (!asset) return;
+    const on = (e: Event) => { if ((e as CustomEvent).detail === asset) rl.current(); };
+    window.addEventListener(ACTIVE_EVT, on);
+    return () => window.removeEventListener(ACTIVE_EVT, on);
+  }, [asset]);
+  return new Set((det?.cues ?? []).filter((c) => c.active && c.loop_end_frame != null).map((c) => c.id));
+}
 /** Arms (transport `loop_arm`) the first active loop ahead of the playhead — on load and after each one engages / exits;
  *  the engine engages it sample-accurately when forward playback reaches its start. */
 function useActiveLoopArm(d: DeckView | null | undefined, loops: { start: number; end: number }[], send: (c: TransportCmd) => void) {
@@ -303,7 +333,6 @@ export function Sc6000Unit({ n, d: dProp, tr, color, decks }: PlayerProps) {
   const [touch, setTouch] = useState(false);
   const [keyShift, setKeyShift] = useState<Record<number, number>>({});
   const [brake, setBrake] = useState<Record<number, number>>({});
-  const [activeLoops, setActiveLoopsRaw] = useState<Set<string>>(new Set()); // saved loops flagged "active loop" (stored per track)
   const slipHot = useRef(false);  // hot cue held with SLIP on during playback (released → slip return)
   const shiftKey = useRef(false);
   useEffect(() => {
@@ -341,6 +370,7 @@ export function Sc6000Unit({ n, d: dProp, tr, color, decks }: PlayerProps) {
   const pitch = local && Date.now() - local.at < 500 ? local.v : d ? (d.rate - 1) * 100 : 0;
   const setPitch = (x: number) => { setLocal({ v: x, at: Date.now() }); T({ action: "rate", rate: Math.max(0.25, 1 + x / 100) }); }; // engine minimum 0.25×
   const cues = detail?.cues ?? [];
+  const activeLoops = useActiveIds(detail, reload); // saved loops flagged "active loop" (library flag, stored with the cue)
   const hot: (CueInfo | undefined)[] = Array.from({ length: 8 }, (_, i) => cues.find((c) => c.hotcue_slot === i));
   const sh = (e?: { shiftKey?: boolean }) => shift || !!e?.shiftKey;
   const used = () => setShift(false);
@@ -380,12 +410,15 @@ export function Sc6000Unit({ n, d: dProp, tr, color, decks }: PlayerProps) {
   };
   const activeIs = (s: Saved | null) => !!s && !!d?.loop_active && Math.abs(d.loop_start_s * sr - s.start) < 2 && Math.abs(d.loop_end_s * sr - s.end) < 2;
   // "Active loops" begin looping as soon as the playhead reaches them (armed in the engine: loop_arm).
-  useEffect(() => setActiveLoopsRaw(readActive(d?.asset_id)), [d?.asset_id]);
-  const toggleActive = (id: string) => {
-    if (!d?.asset_id) return;
-    const nx = new Set(activeLoops); if (nx.has(id)) nx.delete(id); else nx.add(id);
-    writeActive(d.asset_id, nx); setActiveLoopsRaw(nx);
-    flash(nx.has(id) ? "ACTIVE LOOP ON" : "ACTIVE LOOP OFF");
+  const toggleActive = async (id: string) => {
+    const asset = d?.asset_id;
+    if (!asset) return;
+    const on = !activeLoops.has(id);
+    try {
+      await api.setCueActive(id, on);  // library flag; then every unit showing this track reloads its detail (this one included)
+      window.dispatchEvent(new CustomEvent(ACTIVE_EVT, { detail: asset }));
+      flash(on ? "ACTIVE LOOP ON" : "ACTIVE LOOP OFF");
+    } catch (e) { fail(e); }
   };
   useActiveLoopArm(d, cues.filter((c) => activeLoops.has(c.id) && c.loop_end_frame != null).map((c) => ({ start: c.frame, end: c.loop_end_frame! })), T);
   const autoLoop = (beatsN: number) => {

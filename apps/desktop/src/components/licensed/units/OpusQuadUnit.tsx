@@ -332,24 +332,42 @@ function useDetails(ids: (string | null | undefined)[]): [(TrackDetail | null)[]
 }
 
 // ACTIVE LOOP (rekordbox): a memory / hot loop flagged "active" engages by itself when playback reaches it. The flag
-// is set on the library side (this player only plays Active Loops back); the library has no flag field, so it is a
-// per-track set of cue ids in localStorage (the same key on every unit).
-const activeKey = (asset: string) => `activeloops.${asset}`;
-const readActive = (asset?: string | null): Set<string> => {
-  if (!asset) return new Set();
-  try { const j = JSON.parse(localStorage.getItem(activeKey(asset)) ?? "[]"); return new Set(Array.isArray(j) ? j.filter((x): x is string => typeof x === "string") : []); } catch { return new Set(); }
-};
-/** The active-loop flags of a track: read on track change, every 2 s and on `storage` events (flags set on another unit). */
-function useActiveIds(asset: string | null | undefined, detail: TrackDetail | null): Set<string> {
-  const [ids, setIds] = useState<Set<string>>(() => readActive(asset));
+// is set on the library side (this player only reads it): `cues[i].active` in the track detail (written with api.setCueActive).
+// Older builds kept the flags in localStorage (`activeloops.<asset>`): migrated once when the track detail loads (ids that
+// are still saved loops get the library flag, then the key is removed). A change is announced with the window event
+// ACTIVE_EVT (detail = asset id) so every unit showing that track reloads its detail.
+const ACTIVE_EVT = "submotif:active-loops";
+const legacyActiveKey = (asset: string) => `activeloops.${asset}`;
+async function migrateActiveLoops(det: TrackDetail): Promise<boolean> {
+  const asset = det.summary?.id;
+  if (!asset) return false;
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(legacyActiveKey(asset)); } catch { return false; }
+  if (raw == null) return false;
+  let ids: string[] = [];
+  try { const j = JSON.parse(raw); if (Array.isArray(j)) ids = j.filter((x): x is string => typeof x === "string"); } catch { /* unreadable: dropped */ }
+  const loops = new Set((det.cues ?? []).filter((c) => c.loop_end_frame != null && !c.active).map((c) => c.id));
+  let changed = false;
+  for (const id of ids) if (loops.has(id)) { try { await api.setCueActive(id, true); changed = true; } catch { /* no longer a saved loop */ } }
+  try { localStorage.removeItem(legacyActiveKey(asset)); } catch { /* storage unavailable */ }
+  return changed;
+}
+/** Ids of the loaded track's active loops (library flag); runs the one-time migration and reloads the detail when a flag
+ *  of this track changes (ACTIVE_EVT). */
+function useActiveIds(det: TrackDetail | null, reload: () => void): Set<string> {
+  const rl = useRef(reload);
+  rl.current = reload;
+  const asset = det?.summary?.id ?? null;
   useEffect(() => {
-    const upd = () => setIds((o) => { const nx = readActive(asset); return nx.size === o.size && [...nx].every((x) => o.has(x)) ? o : nx; });
-    upd();
-    const t = window.setInterval(upd, 2000);
-    window.addEventListener("storage", upd);
-    return () => { window.clearInterval(t); window.removeEventListener("storage", upd); };
-  }, [asset, detail]);
-  return ids;
+    if (det) migrateActiveLoops(det).then((c) => { if (c) window.dispatchEvent(new CustomEvent(ACTIVE_EVT, { detail: det.summary.id })); });
+  }, [det]);
+  useEffect(() => {
+    if (!asset) return;
+    const on = (e: Event) => { if ((e as CustomEvent).detail === asset) rl.current(); };
+    window.addEventListener(ACTIVE_EVT, on);
+    return () => window.removeEventListener(ACTIVE_EVT, on);
+  }, [asset]);
+  return new Set((det?.cues ?? []).filter((c) => c.active && c.loop_end_frame != null).map((c) => c.id));
 }
 /** Arms (transport `loop_arm`) the first active loop ahead of the playhead — on load and after each one engages / exits;
  *  the engine engages it sample-accurately when forward playback reaches its start. */
@@ -370,14 +388,14 @@ function useActiveLoopArm(d: DeckView | null | undefined, loops: { start: number
 }
 
 // --- per-deck background behaviour (runs for all four decks, shown or not) -------------------------------------------------
-function DeckBrain({ k, d, tr, detail, cfg, ui, set, pend, trackStep }: { k: number; d?: DeckView; tr: Tr; detail: TrackDetail | null; cfg: Cfg; ui: DeckUi; set: S;
+function DeckBrain({ k, d, tr, detail, reload, cfg, ui, set, pend, trackStep }: { k: number; d?: DeckView; tr: Tr; detail: TrackDetail | null; reload: () => void; cfg: Cfg; ui: DeckUi; set: S;
   pend: { current: Pend }; trackStep: (k: number, dir: 1 | -1, play: boolean) => void }) {
   const autoDone = useRef<string | null>(null);
   const endDone = useRef<string | null>(null);
   const prevAsset = useRef<string | null | undefined>(undefined);
   const sr = detail?.sample_rate ?? 44100;
   // ACTIVE LOOP: the active memory / hot loops of this track; the first one ahead of the playhead is armed in the engine
-  const activeIds = useActiveIds(d?.asset_id, detail);
+  const activeIds = useActiveIds(detail, reload);
   useActiveLoopArm(d, (detail?.cues ?? []).filter((c) => activeIds.has(c.id) && c.loop_end_frame != null).map((c) => ({ start: c.frame, end: c.loop_end_frame! })), (c) => tr(k, c));
   // loading a track cancels slip
   useEffect(() => {
@@ -1583,7 +1601,7 @@ export function OpusQuadUnit({ n, v, set, t, profile, decks, tr }: ControllerPro
       const r = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
       loadTo(layer[e.clientX - r.left < r.width / 2 ? 0 : 1], id);
     }}>
-      {[0, 1, 2, 3].map((k) => <DeckBrain key={k} k={k} d={decks[k]} tr={tr} detail={dets[k]} cfg={cfg} ui={ui[k]} set={set} pend={pend} trackStep={trackStep} />)}
+      {[0, 1, 2, 3].map((k) => <DeckBrain key={k} k={k} d={decks[k]} tr={tr} detail={dets[k]} reload={() => reloadDet(k)} cfg={cfg} ui={ui[k]} set={set} pend={pend} trackStep={trackStep} />)}
       <Unit w={W} h={H} bg={BG} label="OPUS-QUAD all-in-one DJ system" className="lic-unit">
         {/* ---- screen module */}
         {sqm(1054, 88, 1134, 114, "WAVEFORM", { size: 1.7, aria: "Waveform", lit: page === "wave", color: "#d8d8d8", onClick: () => { setMenu(null); setPage("wave"); } })}

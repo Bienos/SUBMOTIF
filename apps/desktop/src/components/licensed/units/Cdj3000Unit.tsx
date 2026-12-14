@@ -343,13 +343,43 @@ type Popup = null | "beatloop" | "keyshift" | "beatjump";
 const LISTS: Page[] = ["browse", "tag", "crate", "search"];
 
 // ACTIVE LOOP (rekordbox): a memory / hot loop flagged "active" engages by itself when playback reaches it. The flag
-// is set on the library side (this player only reads it); the library has no flag field, so it is a per-track set of cue
-// ids in localStorage (the same key on every unit).
-const activeKey = (asset: string) => `activeloops.${asset}`;
-const readActive = (asset?: string | null): Set<string> => {
-  if (!asset) return new Set();
-  try { const j = JSON.parse(localStorage.getItem(activeKey(asset)) ?? "[]"); return new Set(Array.isArray(j) ? j.filter((x): x is string => typeof x === "string") : []); } catch { return new Set(); }
-};
+// is set on the library side (this player only reads it): `cues[i].active` in the track detail (written with api.setCueActive).
+// Older builds kept the flags in localStorage (`activeloops.<asset>`): migrated once when the track detail loads (ids that
+// are still saved loops get the library flag, then the key is removed). A change is announced with the window event
+// ACTIVE_EVT (detail = asset id) so every unit showing that track reloads its detail.
+const ACTIVE_EVT = "submotif:active-loops";
+const legacyActiveKey = (asset: string) => `activeloops.${asset}`;
+async function migrateActiveLoops(det: TrackDetail): Promise<boolean> {
+  const asset = det.summary?.id;
+  if (!asset) return false;
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(legacyActiveKey(asset)); } catch { return false; }
+  if (raw == null) return false;
+  let ids: string[] = [];
+  try { const j = JSON.parse(raw); if (Array.isArray(j)) ids = j.filter((x): x is string => typeof x === "string"); } catch { /* unreadable: dropped */ }
+  const loops = new Set((det.cues ?? []).filter((c) => c.loop_end_frame != null && !c.active).map((c) => c.id));
+  let changed = false;
+  for (const id of ids) if (loops.has(id)) { try { await api.setCueActive(id, true); changed = true; } catch { /* no longer a saved loop */ } }
+  try { localStorage.removeItem(legacyActiveKey(asset)); } catch { /* storage unavailable */ }
+  return changed;
+}
+/** Ids of the loaded track's active loops (library flag); runs the one-time migration and reloads the detail when a flag
+ *  of this track changes (ACTIVE_EVT). */
+function useActiveIds(det: TrackDetail | null, reload: () => void): Set<string> {
+  const rl = useRef(reload);
+  rl.current = reload;
+  const asset = det?.summary?.id ?? null;
+  useEffect(() => {
+    if (det) migrateActiveLoops(det).then((c) => { if (c) window.dispatchEvent(new CustomEvent(ACTIVE_EVT, { detail: det.summary.id })); });
+  }, [det]);
+  useEffect(() => {
+    if (!asset) return;
+    const on = (e: Event) => { if ((e as CustomEvent).detail === asset) rl.current(); };
+    window.addEventListener(ACTIVE_EVT, on);
+    return () => window.removeEventListener(ACTIVE_EVT, on);
+  }, [asset]);
+  return new Set((det?.cues ?? []).filter((c) => c.active && c.loop_end_frame != null).map((c) => c.id));
+}
 /** Arms (transport `loop_arm`) the first active loop ahead of the playhead — on load and after each one engages / exits;
  *  the engine engages it sample-accurately when forward playback reaches its start. */
 function useActiveLoopArm(d: DeckView | null | undefined, loops: { start: number; end: number }[], send: (c: TransportCmd) => void) {
@@ -481,8 +511,7 @@ export function Cdj3000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const setKeyShift = (st: number) => { const v = Math.max(-12, Math.min(12, Math.round(st))); setKeyShiftS(v); api.setControl("key_shift", n, v).catch((e) => notify(errText(e), "err")); };
   const send = (c: TransportCmd) => tr(n, c);
   // ACTIVE LOOP: the active memory / hot loops of this track; the first one ahead of the playhead is armed in the engine
-  const [activeIds, setActiveIds] = useState<Set<string>>(new Set());
-  useEffect(() => setActiveIds(readActive(d?.asset_id)), [d?.asset_id, detail]);
+  const activeIds = useActiveIds(detail, reload);
   useActiveLoopArm(d, cues.filter((c) => activeIds.has(c.id) && c.loop_end_frame != null).map((c) => ({ start: c.frame, end: c.loop_end_frame! })), send);
   const loadTrack = async (id: string, thenPlay = false) => {
     if (cfg.loadLock && playing) { notify("LOAD LOCK is on: a track can't be loaded during playback", "err"); return; }
