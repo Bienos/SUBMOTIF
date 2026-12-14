@@ -122,3 +122,10 @@ before; the CDJ-3000X hot-cue check now frees slot A before mounting, since unit
 X1850 WASH OUT key sets `color_fx` 6 and FX CUE sets `beat_fx_cue`; CDJ-3000X hot cue pressed during a loop stores a
 hot loop (frame 96000, loop end 144000); CDJ-3000X USB STOP ejects the paused deck; no JS errors.
 The full per-control sweep was not re-run after these changes.
+
+## 14 Dec 2026 (evening) — after ADR-066 (active loops, SYNC ratio, per-channel colour FX, new beat FX and sub-parameters, outputs)
+
+Licensed build rebuilt. `e2e/licensed_controls.py --nosweep`: 344/349 pass, 0 fail, 5 not applicable.
+`e2e/licensed_newfeatures.py`: 10/10 — the seven ADR-065 checks plus PRIME GO+ channel 1 Wash Out sets only
+`color_fx_ch:0` = 6 (channel 2 stays 0), XONE:96 booth MID moves `booth_eq_mid` (0 → 3.2 dB), DJM-900NXS2 master balance
+moves `master_balance`; no JS errors. Full per-control sweep not re-run.

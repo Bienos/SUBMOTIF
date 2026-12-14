@@ -12,9 +12,13 @@ no Windows host (Wine broken here).
 - ADR-065 closed the listed engine gaps (beat FX CUE/preview, beat FX sub-parameter, submix bus, WASH OUT, slip hot
   cue, eject, trim off, saved loops in the library — migration 4) and the units use them; engine 36/36, real-app
   targeted 344/349 (5 n/a) + new-feature checks 7/7. Full sweep not re-run after that.
-- Not verified: behaviour against physical units; listening; hardware MIDI. Still missing: MP2015 submix meter
-  telemetry, Active Loop flag, effect sub-parameters with no engine counterpart (MOBIUS waveform, SHIMMER sparkle,
-  DJM-S11/S7/REV7 non-TRANS sub-parameters), per-channel colour FX types (one global type).
+- ADR-066 then added active loops (loop_arm; flags per track under `activeloops.<asset>` in localStorage — the
+  library has no flag field), SYNC ×½/×2, per-channel colour types, colour PITCH/WIDE FILTER, beat FX 17–25, the
+  DJM-S/REV7 sub-parameters, reverb freeze, flanger polarity, limiter, attenuators, booth MID, send cue, submix
+  meter, ×4 rates; units bound. Real app: targeted 344/349 (0 fail), new-feature checks 10/10.
+- Not verified: behaviour against physical units; listening; hardware MIDI. Still missing: HELIX speed, TIMEWARP,
+  ENIGMA JET/STRETCH, REV7 FILL OUT sound variations, HELIX OUT fade time, X1850 Bit Crush/RevRoll/BeatBreak, stacked
+  beat FX (one unit), active-loop flag in the library schema.
 
 ## State
 Phases 00–09 done earlier (qualified local Linux beta, ADR-044…050). Phase 10 (owner instruction of
