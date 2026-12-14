@@ -51,14 +51,14 @@ const plate = (x0: number, y0: number, x1: number, y1: number, s: string, size =
 const screw = (x: number, y: number, onRed: boolean) => {
   const cx = X(x), cy = Y(y), r = L(10.5);
   return `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r + 0.55)}" fill="${onRed ? "#7a0606" : "#b40f12"}"/><circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}" fill="url(#s5-screw)" stroke="#050505" stroke-width=".35"/>`
-    + `<path d="M${f(cx - r * 0.5)} ${f(cy)}h${f(r)}M${f(cx)} ${f(cy - r * 0.5)}v${f(r)}" stroke="#000" stroke-width=".55"/>`;
+    + `<ellipse cx="${f(cx - r * 0.25)}" cy="${f(cy - r * 0.3)}" rx="${f(r * 0.35)}" ry="${f(r * 0.22)}" fill="#fff" opacity=".25" transform="rotate(-35 ${f(cx - r * 0.25)} ${f(cy - r * 0.3)})"/>`;
 };
 /** Printed knob scale (top view, radius R px): end lines at ±150°, optional dots every 30°, optional 12 o'clock line. */
 const scale = (cx: number, cy: number, R: number, o: { dots?: boolean; top?: boolean; big?: number; c?: string } = {}) => {
   const x = X(cx), y = Y(cy), r = L(R), c = o.c ?? INK;
   let s = "";
   if (o.dots) for (let a = -120; a <= 120; a += 30) s += `<circle cx="${f(x + Math.cos(rad(a)) * r)}" cy="${f(y + Math.sin(rad(a)) * r)}" r="${a === o.big ? 0.8 : 0.55}" fill="${c}"/>`;
-  if (o.top) s += `<path d="M${f(x)} ${f(y - r - 1.4)}v3" stroke="${c}" stroke-width=".7"/>`;
+  if (o.top) s += `<path d="M${f(x)} ${f(y - r - 0.9)}v2.4" stroke="${c}" stroke-width=".7"/>`;
   for (const a of [-150, 150]) {
     const q0 = Math.cos(rad(a)), q1 = Math.sin(rad(a));
     s += `<path d="M${f(x + q0 * (r - 1.6))} ${f(y + q1 * (r - 1.6))}L${f(x + q0 * (r + 0.9))} ${f(y + q1 * (r + 0.9))}" stroke="${c}" stroke-width=".6"/>`;
@@ -153,14 +153,14 @@ function buildBg(): string {
     s.push(box(233 + o, 93, 277 + o, 118, "#050505", "#2e2e2e", 0.9, 0.4), box(236 + o, 96, 274 + o, 115, "#1b1b1b", "#3a3a3a", 0.7, 0.3));
     // TRIM / FILTER column
     const kx = m(254);
-    s.push(tx(kx, 155, "TRIM", 3.1), shade(kx, 189, 19), scale(kx, 189, 25), tx(kx - 24, 227.5, "−∞", 2.7), tx(kx + 27, 227.5, "+9", 2.5));
+    s.push(tx(kx, 155, "TRIM", 3.1), shade(kx, 189, 20.5), scale(kx, 189, 26.5), tx(kx - 24, 227.5, "−∞", 3.2), tx(kx + 27, 227.5, "+9", 2.8));
     s.push(tx(kx, 247.5, "FILTER", 3.1), shade(kx, 284, 21));
     s.push(`<path d="${arc(X(kx), Y(284), L(28.5), -148, -6)}" stroke="#d41414" stroke-width="${f(L(3.6))}" fill="none"/><path d="${arc(X(kx), Y(284), L(28.5), 6, 148)}" stroke="#d41414" stroke-width="${f(L(3.6))}" fill="none"/>`);
-    s.push(tx(kx - 28, 326, "LPF", 2.5), tx(kx + 31, 326, "HPF", 2.5));
+    s.push(tx(kx - 28, 326, "LPF", 2.7), tx(kx + 31, 326, "HPF", 2.7));
     // EQ column
     const ex = m(377.5);
     for (const [ly, ky, n] of [[62, 104, "HI"], [155, 192.5, "MID"], [246, 286, "LOW"]] as [number, number, string][]) {
-      s.push(tx(ex, ly, n, 3.1), shade(ex, ky, 22), scale(ex, ky, 27, { top: true }), tx(ex - 24.5, ky + 37.5, "−∞", 2.7), tx(ex + 25, ky + 37.5, "+6", 2.5));
+      s.push(tx(ex, ly, n, 3.1), shade(ex, ky, 23.5), scale(ex, ky, 29, { top: true }), tx(ex - 24.5, ky + 37.5, "−∞", 3.2), tx(ex + 25, ky + 37.5, "+6", 2.8));
     }
     // FX/CUT keys: printed shift plates, bus line, unit label
     const plates = c ? [["CF. HOT CUE", 0], ["BANK A", 0], ["BANK B", 0]] : [["CF. REVERSE", 0], ["CURVE", 1], ["CURVE", 2]];
@@ -195,16 +195,16 @@ function buildBg(): string {
     }
   }
   // ---- centre: master / booth / browse / beat / level-depth / shift / mode
-  s.push(tx(550, 62.3, "MASTER LEVEL", 3.1), shade(549.3, 100, 22), scale(549.3, 100, 26, { dots: true, big: 60 }), tx(520, 135, "−∞", 2.7), tx(578, 135.7, "+5", 2.6, { a: "start" }),
+  s.push(tx(550, 62.3, "MASTER LEVEL", 3.1), shade(549.3, 100, 23), scale(549.3, 100, 29, { dots: true, big: 60 }), tx(520, 135, "−∞", 3.2), tx(578, 135.7, "+5", 2.6, { a: "start" }),
     tx(585.5, 136.5, "dB", 1.9, { a: "start" }), tx(578.5, 88, "0", 2.6, { a: "start" }), tx(583.5, 89, "dB", 1.9, { a: "start" }));
-  s.push(tx(550, 155, "BOOTH LEVEL", 3.1), shade(549.3, 194, 22), scale(549.3, 194, 26, { dots: true }), tx(523, 233, "−∞", 2.7), tx(572, 233, "0", 2.6));
+  s.push(tx(550, 155, "BOOTH LEVEL", 3.1), shade(549.3, 194, 23), scale(549.3, 194, 29, { dots: true }), tx(523, 233, "−∞", 3.2), tx(572, 233, "0", 2.8));
   s.push(plate(458.3, 281.3, 505.7, 290.7, "VIEW", 2.3), plate(593.3, 281.3, 640.7, 290.7, "PREPARE", 2.3), tx(482, 298.5, "··INST. DOUBLES", 2.0, { c: "#bdbdbd" }), tx(617, 298.5, "··INST. DOUBLES", 2.0, { c: "#bdbdbd" }));
   s.push(ln(516.7, 260.7, 583.3, 260.7, "#bdbdbd", 0.45), tx(550, 271.7, "BROWSE", 3.1), plate(535, 280, 565, 289.3, "BACK", 2.3));
   s.push(`<circle cx="${f(X(550))}" cy="${f(Y(321.7))}" r="${f(L(30))}" fill="#000"/><circle cx="${f(X(550))}" cy="${f(Y(321.7))}" r="${f(L(27.8))}" fill="none" stroke="#d6d6d6" stroke-width="${f(L(2.6))}"/>`);
   s.push(tx(548.3, 357.3, "– UTILITY", 2.3, { c: "#bdbdbd" }));
   s.push(ln(516.7, 376, 583.3, 376, "#bdbdbd", 0.45), ln(516.7, 400, 583.3, 400, "#bdbdbd", 0.45), tx(550, 388.3, "BEAT", 3.2));
   s.push(plate(459, 408.3, 505.7, 417.7, "AUTO BPM", 2.3, true), plate(593.3, 408.3, 640, 417.7, "TAP", 2.4, true));
-  s.push(tx(550, 427.7, "LEVEL / DEPTH", 3.1), shade(550, 470, 22), scale(550, 470, 26, { top: true }), tx(521.7, 503.3, "MIN", 2.5), tx(578.3, 503.3, "MAX", 2.5));
+  s.push(tx(550, 427.7, "LEVEL / DEPTH", 3.1), shade(550, 470, 22), scale(550, 470, 28.5, { top: true }), tx(521.7, 503.3, "MIN", 2.5), tx(578.3, 503.3, "MAX", 2.5));
   s.push(box(527.5, 548.75, 571.5, 578.75, "#060606", "#1c1c1c", 1, 0.4), box(527.5, 609.5, 571.5, 639.5, "#060606", "#1c1c1c", 1, 0.4));
   // ---- level meter window
   s.push(box(500, 785, 600.5, 951, "#b50808", "#e03a3a", 1.2, 0.5), box(500, 785, 600.5, 951, "url(#s5-glass)", "none", 1.2));
@@ -223,7 +223,7 @@ function buildBg(): string {
   s.push(`</g>`, tx(550, 1155.5, "MAGVEL FADER PRO", 3.6, { c: "#e01a1a", w: 800, ls: 0.25 }));
   // ---- headphones
   s.push(tx(823.5, 690, "LEVEL", 2.9, { c: DARK }), phones(861.5, 689), tx(901, 690, "MIX", 2.9, { c: DARK }));
-  s.push(shade(823.5, 725, 19), scale(823.5, 725, 23, { c: DARK }), shade(901, 725, 19), scale(901, 725, 23, { top: true, c: DARK }));
+  s.push(shade(823.5, 725, 19), scale(823.5, 725, 24, { c: DARK }), shade(901, 725, 19), scale(901, 725, 24, { top: true, c: DARK }));
   s.push(tx(805, 752.5, "−∞", 2.5, { c: DARK }), tx(838.5, 752.5, "0", 2.5, { c: DARK }), tx(885, 752.5, "CUE", 2.4, { c: DARK }), tx(920, 752.5, "MASTER", 2.4, { c: DARK }));
   s.push(box(822.5, 788, 901.5, 795, "#141414", "#0a0a0a", 0.8, 0.35), ln(830, 771.5, 830, 811, DARK, 0.6), ln(894.5, 771.5, 894.5, 811, DARK, 0.6));
 
@@ -260,12 +260,15 @@ function Kn({ cx, cy, r, fin = "black", centre, at = 0.5, ...p }: KnobP) {
     const inv = (u: number) => (u < at ? lo + (u / at) * (c - lo) : c + ((u - at) / (1 - at)) * (hi - c));
     q = { ...p, value: Math.max(0, m(p.value)), min: 0, max: 1, def: m(p.def), floor: undefined, format: (u) => fmt(inv(u)), onChange: cb && ((u) => cb(inv(u))) };
   }
+  const lo0 = q.floor ?? q.min, ang = -135 + ((clampN(q.value, lo0, q.max) - lo0) / (q.max - lo0)) * 270;
   return (
     <>
       <SKnob x={cx} y={cy} r={r} {...q} tick="none" skirt="url(#s5-skirt)" face={spun ? "url(#s5-spun)" : "url(#s5-kb)"} ring="#1a1a1a" capFill={spun ? "url(#s5-spun)" : "url(#s5-kb)"}
-        capScale={0.02} pointer={spun ? "#202020" : "#f6f6f6"} />
+        capScale={0.02} pointer="none" />
       <circle cx={cx} cy={cy} r={tr} fill="none" stroke="#000" strokeWidth={r * 0.12} strokeDasharray={`${f((2 * Math.PI * tr) / teeth / 2)} ${f((2 * Math.PI * tr) / teeth / 2)}`}
         opacity={dead ? 0.35 : 0.6} style={{ pointerEvents: "none" }} />
+      <path d={`M${f(cx)} ${f(cy - r * (spun ? 0.15 : 0.05))}V${f(cy - r * (spun ? 0.72 : 1.04))}`} transform={`rotate(${f(ang)} ${f(cx)} ${f(cy)})`} stroke={spun ? "#1a1a1a" : "#f6f6f6"}
+        strokeWidth={r * (spun ? 0.11 : 0.13)} strokeLinecap="round" style={{ pointerEvents: "none" }} />
     </>
   );
 }
@@ -883,9 +886,9 @@ export function DjmS5Unit({ n, v, set, t, profile }: MixerProps) {
   return (
     <Unit w={W} h={H} bg={BG} label="Mixer" className="lic-unit">
       {/* ---- centre: master / booth / browse / load / beat / level-depth / shift / mode */}
-      <TK x={549.3} y={100} r={21} aria="Master level" value={v("master_db", 0, 0)} min={-60} max={5} def={0} centre={0} at={(60 + 135) / 270} format={dbFmt}
+      <TK x={549.3} y={100} r={23} aria="Master level" value={v("master_db", 0, 0)} min={-60} max={5} def={0} centre={0} at={(60 + 135) / 270} format={dbFmt}
         onChange={(x) => set("master_db", 0, x)} />
-      <TK x={549.3} y={194} r={21} aria="Booth level" value={v("booth_db", 0, 0)} min={-60} max={0} def={-10} centre={-10} at={0.55} format={dbFmt}
+      <TK x={549.3} y={194} r={23} aria="Booth level" value={v("booth_db", 0, 0)} min={-60} max={0} def={-10} centre={-10} at={0.55} format={dbFmt}
         {...(U.boothTerm === 1 ? { onChange: (x: number) => set("booth_db", 0, x), title: `Booth level: ${dbFmt(v("booth_db", 0, 0))} — Booth output: interface outputs 5/6` }
           : { disabled: true, title: "BOOTH/MASTER2 is set to MASTER in the Utility settings: the terminals carry the master output (Booth output: interface outputs 5/6)" })} />
       <SPush {...key(460, 248, 505, 275.7)} {...GKEY} label="LOAD" size={3.0} aria="Deck 1 load" title="LOAD the selected track on deck 1 (press twice: Instant Doubles; SHIFT: VIEW — browser layout)"
@@ -897,7 +900,7 @@ export function DjmS5Unit({ n, v, set, t, profile }: MixerProps) {
           : `BROWSE: turn = move the cursor, push = crates ⇄ library, hold 1 s = Utility settings${scr.open ? ` — ${pane === "lib" ? `track: ${sel?.title ?? "—"}` : `crate: ${crate.name}`}` : ""}`} />
       <SPush {...key(460.5, 375, 504.5, 401.7)} {...GKEY} label="◀" size={3.0} aria="Beat left" title={ut.open ? "BEAT ◀: previous Utility item / value" : `BEAT ◀ (${beatLabel}); SHIFT: AUTO BPM`} onClick={() => beatKey(-1)} />
       <SPush {...key(594.5, 375, 638.5, 401.7)} {...GKEY} label="▶" size={3.0} aria="Beat right" title={ut.open ? "BEAT ▶: next Utility item / value" : `BEAT ▶ (${beatLabel}); SHIFT: TAP (${fxBpm.toFixed(1)} BPM ${fxBpmSet > 0 ? "TAP" : "AUTO"})`} onClick={() => beatKey(1)} />
-      <TK x={550} y={470} r={21} aria="Beat FX level/depth" value={depthKnob} min={0} max={1} def={0.5} format={pct} onChange={setDepthKnob} />
+      <TK x={550} y={470} r={23} aria="Beat FX level/depth" value={depthKnob} min={0} max={1} def={0.5} format={pct} onChange={setDepthKnob} />
       <SPush {...key(529.5, 551, 569.5, 576.5)} fill="#2c2c2c" ring="#121212" ringWidth={0.5} label="" aria="Shift" lit={false}
         title={ut.open ? "SHIFT: select / confirm the Utility item" : `SHIFT ${shift ? "on" : "off"} (latches until the next shifted action)`} onClick={() => (ut.open ? utSelect() : setShift((s) => !s))} />
       <rect x={X(533)} y={Y(556)} width={L(33)} height={L(14.5)} rx={0.3} fill={shift ? "#ffffff" : "#8c8c8c"} style={{ pointerEvents: "none" }} filter={shift ? "url(#glow)" : undefined} />
@@ -944,15 +947,15 @@ export function DjmS5Unit({ n, v, set, t, profile }: MixerProps) {
               <rect x={X(239 + (c ? 590 : 0))} y={Y(98)} width={L(14)} height={L(15)} rx={0.4} fill="#8a8a8a" stroke="#222" strokeWidth={0.25} />
               <path d={`M${f(X(243 + (c ? 590 : 0)))} ${f(Y(100))}V${f(Y(111))}M${f(X(249 + (c ? 590 : 0)))} ${f(Y(100))}V${f(Y(111))}`} stroke="#444" strokeWidth={0.3} />
             </g>
-            <TK x={kx} y={189} r={18} aria={`Channel ${c + 1} trim`} value={v("trim", c, 0)} min={-24} max={9} def={0} centre={0} format={dbFmt}
+            <TK x={kx} y={189} r={20.5} aria={`Channel ${c + 1} trim`} value={v("trim", c, 0)} min={-24} max={9} def={0} centre={0} format={dbFmt}
               {...(on ? { onChange: (x: number) => set("trim", c, x) } : off)} />
             {profile.bands.slice(0, 3).map((b, i) => {
               const floor = b.kill ? -26 : b.min;
-              return <TK key={b.control} x={ex} y={[104, 192.5, 286][i]} r={21} aria={b.control === "eq_lo" ? `Channel ${c + 1} Low` : `Channel ${c + 1} ${["Hi", "Mid", "Low"][i]}`}
+              return <TK key={b.control} x={ex} y={[104, 192.5, 286][i]} r={23.5} aria={b.control === "eq_lo" ? `Channel ${c + 1} Low` : `Channel ${c + 1} ${["Hi", "Mid", "Low"][i]}`}
                 value={Math.max(v(b.control, c, 0), b.min)} min={b.min} max={Math.min(b.max, 6)} def={0} floor={b.kill ? floor : undefined} centre={0}
                 format={(x) => (b.kill && x <= floor ? "−∞ (kill)" : dbFmt(x))} {...(on ? { onChange: (x: number) => set(b.control, c, b.kill && x <= floor ? -80 : x) } : off)} />;
             })}
-            <TK x={kx} y={284} r={19.5} fin="spun" aria={`Channel ${c + 1} filter`} value={v("color", c, 0)} min={-1} max={1} def={0}
+            <TK x={kx} y={284} r={21.5} fin="spun" aria={`Channel ${c + 1} filter`} value={v("color", c, 0)} min={-1} max={1} def={0}
               format={(x) => (Math.abs(x) < 0.03 ? "off" : `${x < 0 ? "LPF" : "HPF"} ${Math.round(Math.abs(x) * 100)}%`)} {...(on ? { onChange: (x: number) => set("color", c, x) } : off)} />
             {/* effect lever */}
             <Lever hx={c ? 653 : 344} state={levers[c]} live={on} onSet={(s) => setLever(c, s)} aria={`Channel ${c + 1} effect lever`}
@@ -1007,8 +1010,8 @@ export function DjmS5Unit({ n, v, set, t, profile }: MixerProps) {
         onChange={xfMove} />
 
       {/* ---- headphones */}
-      <TK x={823.5} y={725} r={17.5} aria="Headphone level" value={v("cue_db", 0, 0)} min={-60} max={6} def={0} centre={0} at={0.75} format={dbFmt} onChange={(x) => set("cue_db", 0, x)} />
-      <TK x={901} y={725} r={17.5} aria="Headphone mix" value={v("cue_mix", 0, 0)} min={0} max={1} def={0.5}
+      <TK x={823.5} y={725} r={19} aria="Headphone level" value={v("cue_db", 0, 0)} min={-60} max={6} def={0} centre={0} at={0.75} format={dbFmt} onChange={(x) => set("cue_db", 0, x)} />
+      <TK x={901} y={725} r={19} aria="Headphone mix" value={v("cue_mix", 0, 0)} min={0} max={1} def={0.5}
         format={(x) => (x < 0.02 ? "CUE" : x > 0.98 ? "MASTER" : `${pct(x)} master`)} onChange={(x) => set("cue_mix", 0, x)} />
       <SFader x={X(830)} y={Y(791.5) - 0.3} w={L(64.5)} h={0.6} horizontal capw={L(22)} caph={L(33.5)} aria="Headphones cue fader" value={cuePos} min={0} max={1} def={0.5}
         tickSide="none" capFill="url(#s5-caph)" capLine="#ffffff" slotFill="#141414"
@@ -1016,6 +1019,10 @@ export function DjmS5Unit({ n, v, set, t, profile }: MixerProps) {
 
       {/* ---- software browser overlay (the Serato screen the S5 drives) */}
       {scr.open && !ut.open && <SScreen x={X(428)} y={Y(46)} w={L(244)} h={L(196)}>{screen}</SScreen>}
+
+      {/* engine read-back of the controls this unit drives (inspection / tests) */}
+      <g data-s5-engine={JSON.stringify(Object.fromEntries(["beat_fx_type", "beat_fx_time", "beat_fx_on", "beat_fx_target", "beat_fx_depth", "beat_fx_bpm", "xf_curve", "fader_curve",
+        "output_mode", "booth_mono", "color_fx"].map((id) => [id, v(id, 0, -1)]).concat([["xf_assign0", v("xf_assign", 0, -1)], ["xf_assign1", v("xf_assign", 1, -1)], ["key_shift0", v("key_shift", 0, 0)]])))} />
 
       {/* ================= front panel ================= */}
       <g role="group" aria-label="Front panel">

@@ -1256,7 +1256,10 @@ export function XdjXzUnit({ n, v, set, t, profile, decks, tr, colors }: Controll
   };
   useEffect(() => { const up = () => xpadUp(); window.addEventListener("pointerup", up); return () => window.removeEventListener("pointerup", up); });
   const onOff = () => { if (padHold.current) { padHold.current.keep = true; set("beat_fx_on", 0, 1); return; } if (bOn) disengage(); else engage(); };
-  const chsIdx = Math.max(0, CHS.findIndex((c) => c[1] === bTarget));
+  // the selector also rests on MIC / AUX / CH3 / CH4 positions; with no such input in the app the effect then has no source (target 0)
+  const [chsPos, setChsPos] = useState<number | null>(null);
+  const chsIdx = chsPos != null && (CHS[chsPos][1] ?? 0) === bTarget ? chsPos : Math.max(0, CHS.findIndex((c) => c[1] === bTarget));
+  const pickChs = (i: number) => { setChsPos(i); set("beat_fx_target", 0, CHS[i][1] ?? 0); };
 
   const mPeak = t?.master_peak ?? [0, 0];
   const mMax = Math.max(...mPeak);
@@ -1653,7 +1656,7 @@ export function XdjXzUnit({ n, v, set, t, profile, decks, tr, colors }: Controll
             onClick: () => set("beat_fx_bands", 0, bandOn(b) ? bands & ~b : bands | b), title: `FX FREQUENCY ${lb}: the effect is applied to the lit bands` }))}
         <Sel x={2485} y={2005} r={20} angles={SEL_ANG} idx={sIdx} labels={SEL.map((e) => e[1])} aria="Beat FX selector" onPick={pickType} />
         <Sel x={2490} y={2090} r={19} angles={CHS_ANG} idx={chsIdx} labels={CHS.map((c) => (c[1] == null ? `${c[0]} (${NA(c[0] === "AUX" ? "AUX input" : c[0].startsWith("MIC") ? "microphone input" : EXT(Number(c[0])))})` : c[0]))}
-          aria="Beat FX channel selector" onPick={(i) => { const b = CHS[i][1]; if (b != null) set("beat_fx_target", 0, b); }} />
+          aria="Beat FX channel selector" onPick={pickChs} />
         <Kn x={2490} y={2192} r={22} silver={false} aria="Beat FX time" value={timeU} min={0} max={1} def={unit === "beat" ? Math.log(Math.min(hi, Math.max(lo, beatMs)) / lo) / Math.log(hi / lo) : 0.5}
           format={() => (tapHeld && tap ? `${bpm.toFixed(1)} BPM` : unit === "beat" ? `${fmtMs(msNow)} ms` : `${valTxt(bTime)}`)} onChange={onTime} />
         <Kn x={2490} y={2302} r={22} aria="Beat FX level/depth" value={v("beat_fx_depth", 0, 0.5)} min={0} max={1} def={0.5}
