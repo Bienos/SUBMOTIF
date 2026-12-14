@@ -25,6 +25,7 @@ LOOP IN/4 BEAT (IN ADJUST) | press = loop in (cue during playback); hold = 4-bea
 LOOP OUT (OUT ADJUST) | loop out; in loop = OUT ADJUST | loop_set from loop-in (or cue) to quantized position; adjust mode | works
 RELOOP/EXIT | exit / reloop | loop_exit / reloop; lit during loop | works
 CUE/LOOP CALL ◀ ▶ | call saved cue/loop; in loop = 1/2X, 2X | previous/next memory cue/loop: pause, seek, set cue; a saved loop is set (`loop_set` to `loop_end_frame`, PLAY starts it); in loop: loop length ×½ / ×2 | works
+ACTIVE LOOP (rekordbox) | memory/hot loops set as Active Loop in rekordbox are played back: the loop is set automatically when playback reaches it (the flag is set in rekordbox; the unit only reads it) | flags read per track from localStorage `activeloops.<asset>` (the shared store written by FLX4/FLX10 SHIFT+4BEAT, SC6000, PRIME 4+), re-read on track change, every 2 s and on `storage` events; the first active saved loop (`loop_end_frame`) ahead of the playhead is armed in the engine (`loop_arm`), on load and after each one engages/exits (Rx3Unit.tsx DeckSection); no active-loop marker drawn | implemented; flags from the shared per-track store (type-check only; not run in the app here)
 DELETE | delete called saved point | api.deleteCue of the memory cue/loop at the playhead | works
 MEMORY | save cue / loop | api.addMemoryCue at the cue point; during a loop with the loop end (saved loop) | works
 SLIP | Slip mode; lit, blinks while slip in use; load turns off | slip on/off; lit/blink from slip/slip_active; turned off on track load | works

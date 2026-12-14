@@ -6,7 +6,7 @@
 // product image. No manufacturer or third-party logos are drawn. Behaviour follows the same manual (behaviour table:
 // scratchpad/behaviour/lic-xdjrx3.md). Hardware the app does not have (mic, AUX, USB media, Master Rec) is drawn but disabled.
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { api, errText, fmtTime, type CueInfo, type DeckView, type TrackDetail, type TrackSummary } from "../../../api";
+import { api, errText, fmtTime, type CueInfo, type DeckView, type TrackDetail, type TrackSummary, type TransportCmd } from "../../../api";
 import { useApp } from "../../../ctx";
 import { Waveform } from "../../Waveform";
 import { Label, SFader, SJog, SKnob, SPush, SScreen, Unit } from "../../rig/Svg";
@@ -401,6 +401,44 @@ function useDetail(id: string | null | undefined): [TrackDetail | null, () => vo
   return [det, load];
 }
 
+// ACTIVE LOOP (rekordbox): a memory / hot loop flagged "active" engages by itself when playback reaches it. The flag
+// is set on the library side (this player only plays Active Loops back); the library has no flag field, so it is a
+// per-track set of cue ids in localStorage (the same key on every unit).
+const activeKey = (asset: string) => `activeloops.${asset}`;
+const readActive = (asset?: string | null): Set<string> => {
+  if (!asset) return new Set();
+  try { const j = JSON.parse(localStorage.getItem(activeKey(asset)) ?? "[]"); return new Set(Array.isArray(j) ? j.filter((x): x is string => typeof x === "string") : []); } catch { return new Set(); }
+};
+/** The active-loop flags of a track: read on track change, every 2 s and on `storage` events (flags set on another unit). */
+function useActiveIds(asset: string | null | undefined, detail: TrackDetail | null): Set<string> {
+  const [ids, setIds] = useState<Set<string>>(() => readActive(asset));
+  useEffect(() => {
+    const upd = () => setIds((o) => { const nx = readActive(asset); return nx.size === o.size && [...nx].every((x) => o.has(x)) ? o : nx; });
+    upd();
+    const t = window.setInterval(upd, 2000);
+    window.addEventListener("storage", upd);
+    return () => { window.clearInterval(t); window.removeEventListener("storage", upd); };
+  }, [asset, detail]);
+  return ids;
+}
+/** Arms (transport `loop_arm`) the first active loop ahead of the playhead — on load and after each one engages / exits;
+ *  the engine engages it sample-accurately when forward playback reaches its start. */
+function useActiveLoopArm(d: DeckView | null | undefined, loops: { start: number; end: number }[], send: (c: TransportCmd) => void) {
+  const armed = useRef({ key: "", start: 0, end: 0 });
+  const pos = d?.position_frames ?? 0;
+  const next = d?.has_track ? loops.filter((l) => l.end > l.start + 16 && l.start > pos + 1).sort((a, b) => a.start - b.start)[0] : undefined;
+  const key = next ? `${d?.asset_id}:${Math.round(next.start)}:${Math.round(next.end)}` : "";
+  useEffect(() => {
+    if (!d?.has_track || d.loop_active) return;
+    const a = armed.current;
+    if (d.loop_armed && a.key && pos >= a.start && pos < a.end) return;  // reached: the engine engages it on its next tick
+    if (key === a.key && (key === "" || d.loop_armed)) return;
+    armed.current = next ? { key, start: next.start, end: next.end } : { key: "", start: 0, end: 0 };
+    send(next ? { action: "loop_arm", start: next.start, end: next.end } : { action: "loop_arm", start: 0, end: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, d?.asset_id, d?.has_track, d?.loop_active, d?.loop_armed]);
+}
+
 // --- one deck section (deck 1 at x+0, deck 2 at x+2015) -------------------------------------------------------------------
 type DeckProps = { k: number; d?: DeckView; tr: Tr; color: string; detail: TrackDetail | null; reload: () => void; ui: DeckUi; upd: (p: Partial<DeckUi>) => void;
   cfg: Cfg; v: V; set: S; flash: (k: number, s: string) => void; shift: boolean; setShift: (b: boolean) => void; pend: { current: Pend };
@@ -495,6 +533,9 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
   const cues = detail?.cues ?? [];
   const hot: (CueInfo | undefined)[] = Array.from({ length: 8 }, (_, i) => cues.find((c) => c.hotcue_slot === i));
   const mems = cues.filter((c) => c.role === "memory" && c.hotcue_slot == null).sort((a, b) => a.frame - b.frame);
+  // ACTIVE LOOP: the active memory / hot loops of this track; the first one ahead of the playhead is armed in the engine
+  const activeIds = useActiveIds(d?.asset_id, detail);
+  useActiveLoopArm(d, (detail?.cues ?? []).filter((c) => activeIds.has(c.id) && c.loop_end_frame != null).map((c) => ({ start: c.frame, end: c.loop_end_frame! })), (c) => tr(k, c));
   const loopLen = d && d.loop_end_s > d.loop_start_s ? (d.loop_end_s - d.loop_start_s) * sr : 0;
 
   // ---- transport handlers
