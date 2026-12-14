@@ -29,7 +29,7 @@ CH meter PK…−25 | channel level | t.decks[c].peak, 10 LEDs, 0 = −18 dBFS, 
 Channel fader (60 mm VCA) | channel level | fader(c) 0…1 | works
 Channels 5–6 (all controls) | as above | — | disabled (engine has four decks)
 RECORD OUT | 3.5 mm post-EQ record output | — | disabled (record out, hardware)
-LEFT/RIGHT meters | 10-point peak mix-bus meters, avoid PK (white); the mix buss before the MASTER 1/2 output levels (RECORD OUT is the pre-fader mix) | t.master_peak[0/1] ÷ master gain (master_db + master_att), same scale as the channel meters | works (approximation: the engine only measures after MASTER, so the mix-buss level is derived by division, reads 0 at MASTER 1 = OFF, balance/limiter/mono not compensated; implemented, not fully verified)
+LEFT/RIGHT meters | 10-point peak mix-bus meters, avoid PK (white); the mix buss before the MASTER 1/2 output levels (RECORD OUT is the pre-fader mix) | t.mix_peak[0/1] (mix bus before MASTER level / attenuator / balance / limiter / mono), same scale as the channel meters | works (telemetry ABI 4 tap; implemented, not fully verified)
 MASTER 1 (OFF…+6) | XLR mix output level | master_db −60…0 (at 80 %)…+6 | works
 MASTER 2 (OFF…+12) | TRS mix output level | — | disabled (second TRS mix output, hardware)
 EQ HF / MF / LF (−20…0…+6) | 3-band asymmetric master EQ on all mix outputs incl. booth and record | master_eq_hf/mf/lf, centre detent | works

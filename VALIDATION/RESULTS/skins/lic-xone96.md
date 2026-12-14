@@ -37,7 +37,7 @@ Hold HPF/BPF/LPF on both filters 3 s | CUE setup mode: MIDI 1/2 blink, then pres
 ## USB / MIDI / meters
 USB 1 / USB 2 ACTIVE LEDs | blue when computer on USB port enabled | unlit | disabled (USB audio interface)
 MIDI 1 / MIDI 2 | MIDI out to USB 1/2 on/off | blink in CUE setup mode only | disabled (MIDI output)
-MIX/MONITOR meters L/R | LR MIX pre-MASTER 1; summed CUE level when any CUE on; SPLIT CUE: L = CUE, R = PRG | pre-master = master_peak / master gain (master_db + master_att); CUE = cue_peak / headphone gain while CUE/MST is at CUE (also in split, where the engine mix is held at 0), else sum of cued deck peaks; split: L = max(cue L,R), R = max(mix L,R) (mono); PK! = -1 dBFS | works (approximation: the engine only measures after MASTER, so pre-master is derived by division, reads 0 at MASTER 1 = -inf, balance/limiter/mono not compensated; implemented, not fully verified)
+MIX/MONITOR meters L/R | LR MIX pre-MASTER 1; summed CUE level when any CUE on; SPLIT CUE: L = CUE, R = PRG | mix = t.mix_peak (mix bus before MASTER level / attenuator / balance / limiter / mono); CUE = t.cue_bus_peak (cue bus before CUE/MST blend and headphone level); split: L = max(cue L,R), R = max(mix L,R) (mono); PK! = -1 dBFS | works (telemetry ABI 4 taps; implemented, not fully verified)
 
 ## Master / booth / monitor
 MASTER 1 | MST 1 level, meters unaffected | master_db | works

@@ -14,7 +14,7 @@ CROSSOVER mid/high (1–8 kHz) | adjusts the mid/high crossover | master_iso_hi_
 ISO ACTIVE key | isolator on/off, LED lit when on (MIDI note 1) | master_iso_on toggle; key lit green when on; knob titles say "bypassed: press ISO ACTIVE" when off | works
 
 ## Main section
-LEFT / RIGHT meter (16 seg. OL, +10 … −24) | stereo Q-peak meter with peak hold, common to all main outputs; "if the red OL LED is off the mixer will not clip at any output level" (p. 13) | t.master_peak ÷ master gain (master_db + master_att; meter reads the mix before MAIN level); legend L lights at L − 11 dBFS, OL at ≥ −0.2 dBFS; green ≤ +1, amber +2…+7, red +10/OL; highest segment held 1.5 s | works (approximation: the engine only measures after MAIN, so the pre-MAIN level is derived by division, reads 0 at MAIN = off, balance/limiter/mono not compensated; calibration is a display choice, not from the manual)
+LEFT / RIGHT meter (16 seg. OL, +10 … −24) | stereo Q-peak meter with peak hold, common to all main outputs; "if the red OL LED is off the mixer will not clip at any output level" (p. 13) | t.mix_peak (mix bus before MAIN level / attenuator / balance / limiter / mono); legend L lights at L − 11 dBFS, OL at ≥ −0.2 dBFS; green ≤ +1, amber +2…+7, red +10/OL; highest segment held 1.5 s | works (telemetry ABI 4 tap, implemented, not fully verified; calibration is a display choice, not from the manual)
 MAIN level | main output level, off … 0 dB (p. 13) | master_db, taper off (−60) … 0 dB at 10 | works
 BOOTH level | booth output level, off … 0 dB | booth_db, same taper; title "Booth output: interface outputs 5/6" | works
 

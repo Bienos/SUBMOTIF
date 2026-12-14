@@ -699,7 +699,7 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
   const setPitch = (x: number) => {
     if (ui.reset) { upd({ sl: x }); return; }   // TEMPO RESET on: the slider position is kept, the track plays at its original speed
     setLocal({ v: x, at: Date.now() });
-    if (ui.range === 100 && x <= -99.5) { tr(k, { action: "pause" }); return; }   // WIDE −100 %: "playback stops" (manual p.41)
+    if (ui.range === 100 && x <= -99.5) { tr(k, { action: "pause" }); return; }   // WIDE −100 %: "playback stops" (manual p.42)
     tr(k, { action: "rate", rate: Math.max(0.25, 1 + x / 100) });                 // engine minimum 0.25× for −75 … −99.5 %
   };
   const tempoReset = () => {

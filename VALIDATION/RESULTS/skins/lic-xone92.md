@@ -33,7 +33,7 @@ X2 TEMPO + LED | double LFO speed | filter_lfo_hz ×2 / ÷2 | works
 TEMPO ADJ / START-STOP (MIDI) | MIDI clock | — | disabled (MIDI clock out)
 MIX 1 | master level, max = unity | master_db −60…0 | works
 MIX 2 | second master output, max +10 | — | disabled (second master output hardware)
-MIX/MONITOR meters | headphone source: mix, or cue when active; SPLIT: L cue / R program mono; "0" = +4 dBu at the MIX 1 outputs, MIX knobs only set output level | mix = master_peak ÷ master gain (master_db + master_att); cue = cue_peak ÷ headphone gain while CUE/ADD MIX is fully at CUE (also in split, where the engine mix is held at 0), else the sum of the cued channels' peaks; split: L = max(cue L,R), R = max(mix L,R) | works (approximation: the engine only measures after MIX 1, so the mix level is derived by division, reads 0 at MIX 1 = −∞, balance/limiter/mono not compensated; implemented, not fully verified)
+MIX/MONITOR meters | headphone source: mix, or cue when active; SPLIT: L cue / R program mono; "0" = +4 dBu at the MIX 1 outputs, MIX knobs only set output level | mix = t.mix_peak (mix bus before MIX 1 level / attenuator / balance / limiter / mono); cue = t.cue_bus_peak (cue bus before CUE/ADD MIX and headphone level); split: L = max(cue L,R), R = max(mix L,R) | works (telemetry ABI 4 taps; implemented, not fully verified)
 BOOTH level | booth monitor level | booth_db (interface outputs 5/6) | works
 BOOTH MUTE + red LED | mute booth only | local mute, booth_db = −60 (true silence in the engine), level restored on unmute | works
 BOOTH MONO | sum booth L/R (headphones unaffected) | booth_mono 0/1, lit when on | works
