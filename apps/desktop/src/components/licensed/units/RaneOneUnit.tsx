@@ -75,9 +75,9 @@ const BG = `<defs>
 <radialGradient id="r1-rim" cx="50%" cy="50%" r="50%"><stop offset=".86" stop-color="#1a1b1f"/><stop offset=".93" stop-color="#26272c"/><stop offset="1" stop-color="#3b3c42"/></radialGradient>
 <radialGradient id="r1-label" cx="42%" cy="36%" r="70%"><stop stop-color="#34353a"/><stop offset="1" stop-color="#16171a"/></radialGradient>
 <radialGradient id="r1-spindle" cx="40%" cy="35%" r="70%"><stop stop-color="#ffffff"/><stop offset=".5" stop-color="#b8b8bb"/><stop offset="1" stop-color="#5a5a5d"/></radialGradient>
-<linearGradient id="r1-fcap" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#6a6a6c"/><stop offset=".45" stop-color="#3a3a3c"/><stop offset="1" stop-color="#232325"/></linearGradient>
+<linearGradient id="r1-fcap" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#3c3d40"/><stop offset=".35" stop-color="#1c1d20"/><stop offset="1" stop-color="#0c0c0e"/></linearGradient>
 <linearGradient id="r1-pcap" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fbfcfc"/><stop offset=".45" stop-color="#d9dcdd"/><stop offset=".55" stop-color="#b6babb"/><stop offset="1" stop-color="#e6e8e9"/></linearGradient>
-<linearGradient id="r1-xcap" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#d4d5d6"/><stop offset=".5" stop-color="#9c9e9f"/><stop offset="1" stop-color="#c8c9ca"/></linearGradient>
+<linearGradient id="r1-xcap" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#3a3b3e"/><stop offset=".5" stop-color="#151518"/><stop offset="1" stop-color="#2e2f32"/></linearGradient>
 <linearGradient id="r1-paddle" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f4f6f7"/><stop offset=".45" stop-color="#b8bdc0"/><stop offset="1" stop-color="#7d8286"/></linearGradient>
 <linearGradient id="r1-face" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#1d1e21"/><stop offset="1" stop-color="#141517"/></linearGradient>
 <filter id="r1-led" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation=".55" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
@@ -235,7 +235,7 @@ const deckArt = (ox: number, left: boolean) => (
     <rect x={6.5} y={3.5} width={24} height={44} rx={2.4} fill="url(#r1-box)" stroke="#565f69" strokeWidth={0.3} />
     {T(18.6, 7.4, "SCROLL / LOAD", 2.3)}
     {T(18.6, 29.8, "INST. DOUBLES", 2.3, SUB)}{T(18.6, 33.9, "BACK", 2.3)}{T(18.6, 46.2, "LOAD PREP", 2.3, SUB)}
-    {left && T(70.6, 13.2, "ONE", 6.2, "#e6eaee", 800)}
+    {left && T(70.6, 12.2, "ONE", 8.4, "#e6eaee", 800)}
     {/* needle-search strip */}
     <rect x={171.7} y={9.6} width={91.3} height={15.4} rx={1} fill="#0c0d0f" stroke="#4a4e53" strokeWidth={0.5} />
     <rect x={173.4} y={11.2} width={87.9} height={12.2} rx={0.5} fill="#2d2f33" stroke="#151618" strokeWidth={0.3} />
@@ -636,7 +636,7 @@ function Deck({ n, ox, d, tr, color, v, set, hud, kbd, torque, sel, browse }: De
         <rect ref={stripRef} x={173.4} y={11.2} width={87.9} height={12.2} fill="transparent" />
       </g>
       {/* stop time, slip / motor off, censor / reverse */}
-      <SKnob x={247.2} y={47} r={6.6} aria={`Deck ${n + 1} stop time`} value={Math.sqrt(brake / 6)} min={0} max={1} def={Math.sqrt(0.5 / 6)}
+      <SKnob x={247.2} y={47} r={7.2} aria={`Deck ${n + 1} stop time`} value={Math.sqrt(brake / 6)} min={0} max={1} def={Math.sqrt(0.5 / 6)}
         format={(p) => (p < 0.02 ? "instant" : `${(6 * p * p).toFixed(2)} s`)} {...knobFinish("grey")} onChange={(p) => set("vinyl_brake", n, p < 0.02 ? 0 : 6 * p * p)} />
       <Key aria={`Deck ${n + 1} slip (SHIFT: motor ${motor ? "off" : "on"})`} on={!!d?.slip} title={`SLIP ${d?.slip ? "on" : "off"} · platter motor ${motor ? "on" : "OFF"}`} onPress={slipKey}>
         {keyArt(240.6, 68.3, 13.1, 12.9, BLUE, d?.slip ? 1 : 0, 1.2)}</Key>
@@ -878,7 +878,7 @@ export function RaneOneUnit({ n: _n, v, set, t, profile, decks, tr, colors }: Co
         <Key aria={`Channel ${c + 1} cue`} on={v("cue", c, 0) > 0.5} onPress={() => set("cue", c, v("cue", c, 0) > 0.5 ? 0 : 1)}>
           {keyArt(cx - 6.05, 204.1, 12.1, 7.1, AMBER, v("cue", c, 0) > 0.5 ? 1 : 0, 0.8)}</Key>
         <SFader x={fx - 1.2} y={209} w={2.4} h={47} aria={`Fader ${c + 1}${rev[c] ? " (reversed)" : ""}`} value={phys(c)} min={0} max={1} def={rev[c] ? 0 : 1} tickSide="none"
-          capw={21} caph={6.2} capFill="url(#r1-fcap)" capLine="#f2f4f5" slotFill="transparent" format={(p) => `${Math.round(p * 100)}%${rev[c] ? " (reversed)" : ""}`}
+          capw={22} caph={9} capFill="url(#r1-fcap)" capLine="#f2f4f5" slotFill="transparent" format={(p) => `${Math.round(p * 100)}%${rev[c] ? " (reversed)" : ""}`}
           onChange={(p) => set("fader", c, rev[c] ? 1 - p : p)} />
       </g>
     );
@@ -932,7 +932,7 @@ export function RaneOneUnit({ n: _n, v, set, t, profile, decks, tr, colors }: Co
         }))}
         {paddleEl(0)}{paddleEl(1)}
         <SFader x={314} y={293.5} w={45.6} h={2.2} horizontal aria={`Crossfader${xfRev ? " (reversed)" : ""}`} value={v("xf_pos", 0, 0)} min={-1} max={1} def={0} tickSide="none"
-          capw={4.6} caph={21} capFill="url(#r1-xcap)" capLine="#ffffff" slotFill="transparent" onChange={(x) => set("xf_pos", 0, x)} />
+          capw={7} caph={24} capFill="url(#r1-xcap)" capLine="#ffffff" slotFill="transparent" onChange={(x) => set("xf_pos", 0, x)} />
 
         {/* software read-out (what the laptop screen shows) */}
         {(msg || fxOn) && (
