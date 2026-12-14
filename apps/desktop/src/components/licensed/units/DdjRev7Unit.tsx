@@ -20,7 +20,7 @@ import { dbFmt, NA, type ControllerProps } from "./common";
 
 const W = 732, HT = 360, FY = 366, H = 416;      // top panel depth, front band origin, total drawing height
 const DX = 488.9;                                  // right deck = left deck + DX
-const JX = 121, JY = 231.3, RD = 34.5, DS = 0.74;  // platter centre, display layout radius and its scale (screen r ≈ 25.5 mm)
+const JX = 121, JY = 231.3, RD = 34.5, DS = 0.95;  // platter centre, display layout radius and its scale (screen r ≈ 33 mm)
 const CHX = [324.6, 407.4];                        // channel fader centres
 const LEG = "#e4e4e4", SUBBG = "#7c7c7c", SUBTX = "#161616";
 const BLUE = "#2a8cff", AMBER = "#f0a828", RED = "#ff3b36";
@@ -34,7 +34,7 @@ const SCRATCH_CRATE = "Scratch Bank";
 // Static artwork helpers (mm).
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 const T = (x: number, y: number, s: string, size = 2.6, fill = LEG, w = 700, anchor = "middle") =>
-  `<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" font-size="${size}" fill="${fill}" font-weight="${w}" text-anchor="${anchor}">${esc(s)}</text>`;
+  `<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" font-size="${(size >= 2 ? size * 1.15 : size).toFixed(2)}" fill="${fill}" font-weight="${w}" text-anchor="${anchor}">${esc(s)}</text>`;
 const SUB = (x: number, y: number, w: number, s: string, size = 1.85) =>
   `<rect x="${(x - w / 2).toFixed(2)}" y="${(y - 1.75).toFixed(2)}" width="${w}" height="3" rx=".3" fill="${SUBBG}"/>${T(x, y + 0.65, s, size, SUBTX, 700)}`;
 const LINE = (x1: number, y1: number, x2: number, y2: number, c = "#9a9a9a", w = 0.45) => `<path d="M${x1.toFixed(2)} ${y1.toFixed(2)}L${x2.toFixed(2)} ${y2.toFixed(2)}" stroke="${c}" stroke-width="${w}"/>`;
@@ -314,7 +314,7 @@ type Saved = { start: number; end: number } | null;
 // ---------------------------------------------------------------------------------------------------------------
 /** Platter top (aluminium ring, strobe dots, control vinyl), drawn over SJog and rotated with the motor. */
 const PlatterBody = memo(function PlatterBody({ cx, cy }: { cx: number; cy: number }) {
-  const rows: [number, number, number][] = [[100.6, 180, 0.62], [97.5, 150, 0.85], [94.6, 180, 0.55]];
+  const rows: [number, number, number][] = [[100.5, 160, 0.78], [97.4, 136, 1.05], [94.4, 160, 0.7]];
   return (
     <g>
       <circle cx={cx} cy={cy} r={106.3} fill="none" stroke="url(#rev7-ring)" strokeWidth={3.6} />
@@ -351,9 +351,10 @@ function Encoder({ x, y, r, aria, text, onStep, onPress, title }: { x: number; y
         if (e.key === "Enter" || e.key === " ") { onPress(); e.preventDefault(); }
       }}>
       <title>{title}</title>
-      <circle cx={x} cy={y} r={r} fill="url(#rev7-knob)" stroke="#050505" strokeWidth={0.8} />
-      <circle cx={x} cy={y} r={r * 0.86} fill="none" stroke="#5a5a5c" strokeWidth={r * 0.16} strokeDasharray=".8 .8" />
-      <circle cx={x} cy={y} r={r * 0.62} fill="url(#rev7-chrome)" stroke="#0a0a0a" strokeWidth={0.4} />
+      <circle cx={x} cy={y} r={r} fill="url(#rev7-chrome)" stroke="#050505" strokeWidth={0.6} />
+      <circle cx={x} cy={y} r={r * 0.9} fill="none" stroke="#2a2a2a" strokeWidth={r * 0.14} strokeDasharray=".7 .9" />
+      <circle cx={x} cy={y} r={r * 0.72} fill="url(#rev7-knob)" stroke="#0a0a0a" strokeWidth={0.4} />
+      <circle cx={x} cy={y} r={r * 0.45} fill="url(#rev7-cap)" />
     </g>
   );
 }
@@ -678,7 +679,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
     const deckNo = dk + 1;
     const dead = (why: string) => ({ disabled: true, title: NA(why) });
     const key = (x: number, y: number, w: number, h: number, label: ReactNode, col: string, extra: Record<string, any> = {}) =>
-      <SPush x={X(x)} y={y} w={w} h={h} rx={1} label={label} size={2.5} fill={`${col}2e`} ring="#0e0e0e" ringWidth={0.6} textColor={col} color={col} litText="#0a0a0a" {...extra} />;
+      <SPush x={X(x)} y={y} w={w} h={h} rx={1} label={label} size={3} fill="#2b2b2b" ring="#0e0e0e" ringWidth={0.6} textColor={col} color={col} litText="#0a0a0a" {...extra} />;
     // tempo
     const pitch = pitchOf(dk), rg = range[dk];
     const resetPress = () => {
@@ -901,7 +902,8 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
         <SPush cx={X(110)} cy={52.5} r={4.6} label="⊶" size={3.6} fill="#151515" ring={d?.keylock ? RED : "#7a2a2a"} ringWidth={1.3} textColor={d?.keylock ? RED : "#8a3a3a"} color={RED} litText="#200"
           aria={`Deck ${deckNo} key lock`} lit={!!d?.keylock} disabled={!has} onClick={() => { if (instant[dk]) { flash(dk, "KEY LOCK OFF (INSTANT SCRATCH)"); return; } tr(dk, { action: "keylock", on: !d?.keylock }); }} />
         <SPush cx={X(140)} cy={52.5} r={4.6} label="" fill="#151515" ring={d?.sync ? "#ffffff" : "#9a9a9a"} ringWidth={1.3} color="#ffffff" lit={!!d?.sync}
-          aria={`Deck ${deckNo} sync (SHIFT: sync off)`} disabled={!has} onClick={(e) => { if (sh(e)) { unshift(); tr(dk, { action: "sync", on: false }); return; } if (instant[dk]) { flash(dk, "SYNC OFF (INSTANT SCRATCH)"); return; } tr(dk, { action: "sync", on: true }); }} />
+          aria={`Deck ${deckNo} sync (SHIFT: sync off)`} litText="#000" disabled={!has} onClick={(e) => { if (sh(e)) { unshift(); tr(dk, { action: "sync", on: false }); return; } if (instant[dk]) { flash(dk, "SYNC OFF (INSTANT SCRATCH)"); return; } tr(dk, { action: "sync", on: true }); }} />
+        <circle cx={X(140)} cy={52.5} r={1.6} fill={d?.sync ? "#1a1a1a" : "#e8e8e8"} style={{ pointerEvents: "none" }} />
         {/* browse */}
         <Encoder x={X(206)} y={21} r={10} aria={`Deck ${deckNo} rotary selector`} text={rotTxt} onStep={rotStep} onPress={rotPress}
           title="Rotary selector: turn = move the cursor (crates / tracks); press = move between crates and track list. Hold an FX SELECT key and turn = assign an effect. In the settings screen: select / confirm." />
@@ -933,12 +935,12 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
         {key(189, 98.5, 15, 9.5, "HOT CUE", BLUE, { size: 2.1, aria: `Deck ${deckNo} deck pads hot cue mode (SHIFT: saved loop)`, lit: !instant[dk] && (dm === "hot" || dm === "saved"), blink: dm === "saved" && !instant[dk], onClick: (e: React.MouseEvent) => deckModeKey("hot", e) })}
         {key(209, 98.5, 14.5, 9.5, <tspan><tspan x={X(216.25)} dy={-1.1}>SCRATCH</tspan><tspan x={X(216.25)} dy={2.4}>BANK</tspan></tspan>, BLUE, { size: 1.9, aria: `Deck ${deckNo} deck pads scratch bank mode (SHIFT: sampler)`, lit: !instant[dk] && (dm === "scratch" || dm === "sampler"), blink: dm === "sampler" && !instant[dk], onClick: (e: React.MouseEvent) => deckModeKey("scratch", e) })}
         {/* platter */}
-        <SJog cx={X(JX)} cy={JY} r={108} innerR={31} n={dk} d={d} tr={jogTr(dk)} vinyl sensitivity={(rpm45[dk] ? 100 / 3 / 45 : 1) * (cfg.torque === 1 ? 0.9 : 1)} color={colors[dk] ?? "#fff"} />
+        <SJog cx={X(JX)} cy={JY} r={108} innerR={34.6} n={dk} d={d} tr={jogTr(dk)} vinyl sensitivity={(rpm45[dk] ? 100 / 3 / 45 : 1) * (cfg.torque === 1 ? 0.9 : 1)} color={colors[dk] ?? "#fff"} />
         <g transform={`rotate(${platterRot(dk)} ${X(JX)} ${JY})`} style={{ pointerEvents: "none" }} aria-hidden><PlatterBody cx={X(JX)} cy={JY} /></g>
         {jogDisplay(dk)}
         {/* STOP TIME */}
         <SKnob x={X(206)} y={137.5} r={4.4} aria={`Deck ${deckNo} stop time`} value={v("vinyl_brake", dk, 0)} min={0} max={6} def={0} onChange={(x) => set("vinyl_brake", dk, x)}
-          format={(x) => (x < 0.05 ? "instant stop" : `${x.toFixed(1)} s`)} tick="none" skirt="#0e0e0e" face="url(#rev7-chrome)" capFill="url(#rev7-cap)" pointer="#f2f2f2" ring="#0a0a0a" />
+          format={(x) => (x < 0.05 ? "instant stop" : `${x.toFixed(1)} s`)} tick="none" skirt="#0e0e0e" face="url(#rev7-chrome)" capFill="url(#rev7-chrome)" pointer="#f2f2f2" ring="#0a0a0a" />
         {/* pitch bend, 33 / 45, START/STOP */}
         {key(20, 340.5, 14, 6.5, "−", "#e8e8e8", { size: 3.2, aria: `Deck ${deckNo} pitch bend − (SHIFT: waveform zoom out)`, ...bend(-1) })}
         {key(39.5, 340.5, 13.5, 6.5, "+", "#e8e8e8", { size: 3.2, aria: `Deck ${deckNo} pitch bend + (SHIFT: waveform zoom in)`, ...bend(1) })}
@@ -1079,8 +1081,9 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
     }
     return (
       <g style={{ pointerEvents: "none" }} aria-label={`Deck ${dk + 1} on jog display`}>
-        <circle cx={cx} cy={cy} r={31} fill="#0a0a0a" stroke="#4a4a4a" strokeWidth={0.8} />
+        <circle cx={cx} cy={cy} r={34.6} fill="#0a0a0a" stroke="#4a4a4a" strokeWidth={0.8} />
         <circle cx={cx} cy={cy} r={RD * DS} fill="#000" />
+        {[0, 1, 2, 3, 4, 5].map((i) => <circle key={i} cx={cx} cy={cy} r={26.4 + i * 1.05} fill="none" stroke="#3a3a3a" strokeWidth={0.22} />)}
         <g opacity={bright} transform={`translate(${cx} ${cy}) scale(${DS}) translate(${-cx} ${-cy})`}>
           {body}
           {marker[dk] && !settings && <g transform={`rotate(${rot} ${cx} ${cy})`}><rect x={cx - 1.1} y={cy - 30} width={2.2} height={26} rx={1.1} fill="#f4f4f4" /></g>}
@@ -1136,7 +1139,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
   const fxDown = (k: number, e?: { shiftKey?: boolean }) => {
     fxHeld.current = k; downAt.current[`fxr${k}`] = 0;
     if (sh(e)) {
-      unshift();
+      unshift(); downAt.current[`fxr${k}`] = -1;
       if (k === 4 || k === 5) { const b = k - 4; setCfg((c) => ({ ...c, slots: [...c.banks[b]], bank: b })); setFxSel(null); notify?.(`FX BANK ${b ? "B" : "A"} loaded`, "info"); return; }
       if (k === 1) { notify?.(NA("software effects of the DJ application (SUBMOTIF has one beat FX engine — SHIFT + ECHO selects Beat FX)"), "warn"); return; }
       if (k === 0) { notify?.("FX SELECT: Beat FX", "info"); return; }
@@ -1310,7 +1313,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
     );
   }
   const key2 = (x: number, y: number, w: number, h: number, label: ReactNode, col: string, extra: Record<string, any> = {}) =>
-    <SPush x={x} y={y} w={w} h={h} rx={0.8} label={label} size={2.6} fill={`${col}2e`} ring="#0e0e0e" ringWidth={0.6} textColor={col} color={col} litText="#0a0a0a" {...extra} />;
+    <SPush x={x} y={y} w={w} h={h} rx={0.8} label={label} size={2.9} fill="#2b2b2b" ring="#0e0e0e" ringWidth={0.6} textColor={col} color={col} litText="#0a0a0a" {...extra} />;
 
   // ---- mixer section ---------------------------------------------------------------------------------------
   const peak = (c: number) => t?.decks?.[c]?.peak ?? 0;
@@ -1335,15 +1338,15 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
           return (
             <g key={`ch${c}`}>
               <Slide3 x={fx} y={21.8} w={17} h={7} pos={0} aria={`Channel ${c + 1} input selector`} names={["A (computer A)", "PHONO/LINE", "B (computer B)"]} why={INPUT_WHY} />
-              <SKnob x={fx} y={45.5} r={5.6} aria={`Channel ${c + 1} trim`} value={db2c(v("trim", c, 0), -24, 9)} min={-1} max={1} def={0} format={(p) => dbFmt(c2db(p, -24, 9))} {...knob} face="url(#rev7-trim)" capFill="url(#rev7-trim)" pointer="#1a1a1a"
+              <SKnob x={fx} y={45.5} r={6.8} aria={`Channel ${c + 1} trim`} value={db2c(v("trim", c, 0), -24, 9)} min={-1} max={1} def={0} format={(p) => dbFmt(c2db(p, -24, 9))} {...knob} face="url(#rev7-trim)" capFill="url(#rev7-trim)" pointer="#1a1a1a"
                 {...(live ? { onChange: (p: number) => set("trim", c, c2db(p, -24, 9)) } : why)} />
-              <SKnob x={fx} y={71} r={7.6} aria={`Channel ${c + 1} filter (${ftype[0]})`} value={v("color", c, 0)} min={-1} max={1} def={0} {...knob} face="url(#rev7-chrome)" capFill="url(#rev7-chrome)" pointer="#1a1a1a"
+              <SKnob x={fx} y={71} r={9.2} aria={`Channel ${c + 1} filter (${ftype[0]})`} value={v("color", c, 0)} min={-1} max={1} def={0} {...knob} face="url(#rev7-chrome)" capFill="url(#rev7-chrome)" pointer="#1a1a1a"
                 format={(x) => (Math.abs(x) < 0.02 ? "off (centre)" : `${x < 0 ? "LPF" : "HPF"} ${Math.round(Math.abs(x) * 100)}%`)}
                 {...(live && ftype[1] != null ? { onChange: (x: number) => set("color", c, Math.abs(x) < 0.02 ? 0 : x) } : { disabled: true, title: NA(ftype[1] == null ? "PITCH filter-knob effect (no pitch colour FX in the engine; choose another FILTER TYPE in the utility settings)" : "channel not in use") })} />
               {profile.bands.slice(0, 3).map((b, i) => {
                 const y = [21, 46, 70.5][i], lo = b.kill ? -26 : b.min, hi = b.max;
                 const val = v(b.control, c, 0), pv = b.kill && val <= -26 ? -1 : db2c(val, lo, hi);
-                return <SKnob key={b.control} x={ex} y={y} r={6.4} aria={`Channel ${c + 1} ${["hi", "mid", "low"][i]} (${b.label})`} value={pv} min={-1} max={1} def={0}
+                return <SKnob key={b.control} x={ex} y={y} r={7.6} aria={`Channel ${c + 1} ${["hi", "mid", "low"][i]} (${b.label})`} value={pv} min={-1} max={1} def={0}
                   format={(p) => (b.kill && p <= -0.995 ? "−∞ (kill)" : dbFmt(c2db(p, lo, hi)))} {...knob}
                   {...(live ? { onChange: (p: number) => set(b.control, c, b.kill && p <= -0.995 ? -80 : c2db(p, lo, hi)) } : why)} />;
               })}
@@ -1356,9 +1359,9 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
         {padSection(0)}
         {padSection(1)}
         {/* master / booth */}
-        <SKnob x={346.5} y={21} r={6.4} aria="Booth level" value={db2b(boothKnobDb)} min={0} max={1} def={0} onChange={(p) => setBooth(b2db(p))} format={(p) => dbFmt(b2db(p))} {...knob}
+        <SKnob x={346.5} y={21} r={7.6} aria="Booth level" value={db2b(boothKnobDb)} min={0} max={1} def={0} onChange={(p) => setBooth(b2db(p))} format={(p) => dbFmt(b2db(p))} {...knob}
           title={`Booth level: ${dbFmt(boothKnobDb)}${boothAtt ? ` (BOOTH ATT. ${boothAtt} dB)` : ""}. Booth output: interface outputs 5/6`} />
-        <SKnob x={385.5} y={21} r={6.4} aria="Master level" value={db2m(v("master_db", 0, 0))} min={0} max={1} def={0.72} onChange={(p) => set("master_db", 0, m2db(p))} format={(p) => dbFmt(m2db(p))} {...knob} />
+        <SKnob x={385.5} y={21} r={7.6} aria="Master level" value={db2m(v("master_db", 0, 0))} min={0} max={1} def={0.72} onChange={(p) => set("master_db", 0, m2db(p))} format={(p) => dbFmt(m2db(p))} {...knob} />
         <SMeter x={363.9} y={246.9} w={1.2} h={49.3} n={9} peak={mp[0]} label="Master level L" off="#151515" colors={meterCols} />
         <SMeter x={367.5} y={246.9} w={1.2} h={49.3} n={9} peak={mp[1]} label="Master level R" off="#151515" colors={meterCols} />
         <text x={366} y={245.2} fontSize={2.2} fontWeight={700} fill={clip ? "#ff3030" : "#5a1414"} textAnchor="middle" style={{ pointerEvents: "none" }}>CLIP{clip && <animate attributeName="opacity" values="1;0.15;1" dur="0.6s" repeatCount="indefinite" />}</text>
@@ -1375,7 +1378,7 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
         {key2(340.5, 77.5, 14.5, 8.5, "◀", "#e8e8e8", { aria: "Beat ◀ (SHIFT: parameter ◀)", onClick: (e: React.MouseEvent) => beatStep(-1, e) })}
         {key2(359.6, 77.5, 14.2, 8.5, "TAP", "#e8e8e8", { aria: "TAP (SHIFT: auto BPM)", lit: fxBpmSet > 0, onClick: (e: React.MouseEvent) => tapPress(e) })}
         {key2(378.6, 77.5, 14.5, 8.5, "▶", "#e8e8e8", { aria: "Beat ▶ (SHIFT: parameter ▶)", onClick: (e: React.MouseEvent) => beatStep(1, e) })}
-        <SKnob x={366.5} y={114} r={6.4} aria="Beat FX level/depth" value={depth} min={0} max={1} def={0.5} onChange={(x) => setDepth(x)} format={(x) => `${Math.round(x * 100)}%`} {...knob} />
+        <SKnob x={366.5} y={114} r={7.6} aria="Beat FX level/depth" value={depth} min={0} max={1} def={0.5} onChange={(x) => setDepth(x)} format={(x) => `${Math.round(x * 100)}%`} {...knob} />
         <SPush x={359.6} y={135.8} w={15} h={8.6} rx={0.8} label="SHIFT" size={2.6} fill="#8a8a8a" ring="#2a2a2a" ringWidth={0.5} textColor="#1a1a1a" color="#ffffff" litText="#000"
           aria="Shift" lit={shift} onClick={() => setShift((s) => !s)} title="SHIFT: latched for the next control (or hold the keyboard Shift key while clicking)" />
         {/* FX SELECT keys (left ECHO SPIN FLANGER, right REVERB BRAKE DUCK DOWN) */}
@@ -1392,13 +1395,13 @@ export function DdjRev7Unit({ n, v, set, t, profile, decks, tr, colors }: Contro
         <Paddle hx={401} state={levers[1]} onSet={(s) => setLevers((p) => [p[0], s])} lit={levers[1] !== "off" && !!fxName} aria="Channel 2 effect lever"
           title={`Effect lever CH 2: up = LOCK ON, hold down = ON — applies ${fxName ?? "the selected Beat FX (none selected)"} to CH 2`} />
         {/* sampler volume, smooth echo */}
-        <SKnob x={254.6} y={239.5} r={4.6} aria="Sampler volume" value={0} min={0} max={1} def={0} disabled title={NA(SAMPLER_WHY)} {...knob} />
+        <SKnob x={254.6} y={239.5} r={5.6} aria="Sampler volume" value={0} min={0} max={1} def={0} disabled title={NA(SAMPLER_WHY)} {...knob} />
         <SPush x={249.1} y={260.6} w={11} h={8} rx={0.8} label="ON" size={2.6} fill="#0e2a4a" ring="#0a0a0a" ringWidth={0.5} textColor="#5aa8ff" color="#2a8cff" litText="#001"
           aria="Smooth echo on" lit={smooth} onClick={() => { if (instant[0] || instant[1]) { notify?.("Smooth Echo is off while Instant Scratch is on", "warn"); return; } setSmooth((s) => !s); }}
           title="SMOOTH ECHO ON: echo on the triggers set in the utility settings (crossfader cut, channel fader cut, silent cue, load, hot cue). SAMPLER FX (SHIFT): no sampler in SUBMOTIF" />
         {/* headphones */}
-        <SKnob x={455.5} y={239.5} r={4.6} aria="Headphones level" value={v("cue_db", 0, 0)} min={-60} max={6} def={0} onChange={(x) => set("cue_db", 0, x)} format={dbFmt} {...knob} />
-        <SKnob x={478.5} y={239.5} r={4.6} aria="Headphones mix" value={v("cue_mix", 0, 0.5)} min={0} max={1} def={0.5} onChange={(x) => set("cue_mix", 0, x)} format={(x) => `${Math.round((1 - x) * 100)}% cue / ${Math.round(x * 100)}% master`} {...knob} />
+        <SKnob x={455.5} y={239.5} r={5.6} aria="Headphones level" value={v("cue_db", 0, 0)} min={-60} max={6} def={0} onChange={(x) => set("cue_db", 0, x)} format={dbFmt} {...knob} />
+        <SKnob x={478.5} y={239.5} r={5.6} aria="Headphones mix" value={v("cue_mix", 0, 0.5)} min={0} max={1} def={0.5} onChange={(x) => set("cue_mix", 0, x)} format={(x) => `${Math.round((1 - x) * 100)}% cue / ${Math.round(x * 100)}% master`} {...knob} />
         <SFader x={467.6} y={259.5} w={21.8} h={2} horizontal aria="Headphones cue fader (CH 1 ↔ CH 2)" value={hpCue} min={-1} max={1} def={0} capw={3.6} caph={9} capFill="url(#rev7-xcap)" capLine="#2a2a2a" slotFill="#050505" tickSide="none"
           format={(x) => (x <= -0.9 ? "CH 1" : x >= 0.9 ? "CH 2" : "CH 1 + CH 2")}
           onChange={(x) => { setHpCue(x); set("cue", 0, x < 0.9 ? 1 : 0); set("cue", 1, x > -0.9 ? 1 : 0); }} />
