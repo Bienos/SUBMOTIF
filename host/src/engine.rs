@@ -135,6 +135,8 @@ pub mod param {
     pub const BOOTH_ATT_DB: u16 = 93;
     pub const DECK_SYNC_RATIO: u16 = 94;
     pub const SEND_CUE: u16 = 95;
+    pub const BEAT_FX_PITCH: u16 = 96;
+    pub const BEAT_FX_PATTERN: u16 = 97;
 }
 
 fn err_string(buf: &[c_char]) -> String {

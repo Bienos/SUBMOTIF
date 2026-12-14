@@ -8,7 +8,7 @@ export function errText(e: unknown): string {
   return String(e);
 }
 
-export interface ControlDef { id: string; label: string; scope: "channel" | "filter" | "global"; min: number; max: number; default: number; unit: string }
+export interface ControlDef { id: string; label: string; scope: "channel" | "filter" | "global" | "fx_unit"; min: number; max: number; default: number; unit: string }
 export interface RecipeInfo { id: Recipe; name: string; summary: string; overlaps: number[] }
 export type Recipe = "blend" | "bass_swap" | "percussion_first" | "filter_out" | "breakdown";
 export interface AppInfo { research_stems: boolean; engine: string; sqlite: string; data_dir: string; analyzer_found: boolean; planner: string; audio_warning: string | null; controls: ControlDef[]; recipes: RecipeInfo[]; eq_profiles: EqProfile[] }
@@ -21,7 +21,7 @@ export interface TrackSummary {
 }
 export interface ImportReport { scanned: number; added: string[]; duplicates: string[]; relinked: number; unsupported: number; errors: string[] }
 export interface GridInfo { id: string; status: string; bpm: number | null; frames_per_beat: number | null; first_beat_frame: number | null; bar_phase: number | null; confidence: number; beats: number[]; beat_in_bar: number[] }
-export interface CueInfo { id: string; frame: number; role: string; label: string | null; score: number | null; origin: string; protected: boolean; hotcue_slot: number | null; loop_end_frame?: number | null }
+export interface CueInfo { id: string; frame: number; role: string; label: string | null; score: number | null; origin: string; protected: boolean; hotcue_slot: number | null; loop_end_frame?: number | null; active?: boolean }
 export interface Waveform { frames_per_bin: number; bins: number; peak: string; low: string; mid: string; high: string }
 export interface Segment { start_bar: number; end_bar: number; start_frame: number; end_frame: number; label: string; energy_db: number }
 export interface TrackDetail { summary: TrackSummary; sample_rate: number | null; frames: number | null; grid: GridInfo | null; cues: CueInfo[]; analysis: any; waveform: Waveform | null }
@@ -115,6 +115,7 @@ export const api = {
   deleteCue: (cue_id: string) => invoke<void>("delete_cue", { cue_id }),
   addMemoryCue: (id: string, frame: number, loopEnd?: number) => invoke<CueInfo>("add_memory_cue", { id, frame, loop_end: loopEnd ?? null }),
   unloadDeck: (deck: number) => invoke<void>("unload_deck", { deck }),
+  setCueActive: (cueId: string, on: boolean) => invoke<void>("set_cue_active", { cue_id: cueId, on }),
   listCrates: () => invoke<Crate[]>("list_crates"),
   createCrate: (name: string) => invoke<string>("create_crate", { name }),
   setCrateMembers: (crate_id: string, asset_ids: string[]) => invoke<void>("set_crate_members", { crate_id, asset_ids }),

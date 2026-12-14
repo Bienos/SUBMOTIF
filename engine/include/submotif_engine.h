@@ -97,7 +97,9 @@ enum sm_param {
   SM_P_BOOTH_EQ_MID_DB, SM_P_MASTER_LIMITER, SM_P_MASTER_ATT_DB, SM_P_BOOTH_ATT_DB,
   SM_P_DECK_SYNC_RATIO, /* per deck sync tempo ratio 0.5 / 1 / 2 */
   SM_P_SEND_CUE, /* send/return into the headphone cue 0/1 */
-  SM_P_COUNT
+  SM_P_BEAT_FX_PITCH, /* TIMEWARP pitch shift semitones */
+  SM_P_BEAT_FX_PATTERN, /* BEAT BREAK 16-step mask */
+  SM_P_COUNT /* note: every SM_P_BEAT_FX_* parameter's target selects the effect unit (0 or 1) */
 };
 #define SM_FLAG_QUANTIZE 1u
 #define SM_FLAG_ABSOLUTE 2u

@@ -19,7 +19,7 @@ const DECK_ACTIONS: { label: string; a: DeckAction }[] = [
 export function targetText(t: MidiTarget, labels: Record<string, string>): string {
   if (t.type === "control") {
     const scope = labels[`scope:${t.id}`];
-    const where = scope === "channel" ? ` · ch ${t.target + 1}` : scope === "filter" ? ` · filter ${t.target + 1}` : "";
+    const where = scope === "channel" ? ` · ch ${t.target + 1}` : scope === "filter" ? ` · filter ${t.target + 1}` : scope === "fx_unit" ? ` · FX ${t.target + 1}` : "";
     return `${labels[t.id] ?? t.id}${where}`;
   }
   const beats = "beats" in t ? t.beats : undefined;
@@ -41,7 +41,7 @@ export default function MidiPanel() {
   const labels: Record<string, string> = {};
   controls.forEach((c) => { labels[c.id] = c.label; labels[`scope:${c.id}`] = c.scope; });
   const def = controls.find((c) => c.id === control);
-  const targets = kind === "deck" ? 4 : def?.scope === "channel" ? 4 : def?.scope === "filter" ? 2 : 1;
+  const targets = kind === "deck" ? 4 : def?.scope === "channel" ? 4 : def?.scope === "filter" || def?.scope === "fx_unit" ? 2 : 1;
 
   useEffect(() => {
     api.midiStatus().then(setSt).catch(() => setSt(null));
@@ -75,7 +75,7 @@ export default function MidiPanel() {
               {controls.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
           : <label className="field">Action<select value={deckAction} onChange={(e) => setDeckAction(Number(e.target.value))}>
               {DECK_ACTIONS.map((a, i) => <option key={i} value={i}>{a.label}</option>)}</select></label>}
-        {targets > 1 && <label className="field">{kind === "deck" ? "Deck" : def?.scope === "filter" ? "Filter" : "Channel"}<select value={target} onChange={(e) => setTarget(Number(e.target.value))}>
+        {targets > 1 && <label className="field">{kind === "deck" ? "Deck" : def?.scope === "filter" ? "Filter" : def?.scope === "fx_unit" ? "FX unit" : "Channel"}<select value={target} onChange={(e) => setTarget(Number(e.target.value))}>
           {Array.from({ length: targets }, (_, i) => <option key={i} value={i}>{i + 1}</option>)}</select></label>}
         {kind === "control" && <label className="text2" style={{ display: "flex", alignItems: "center", gap: 6 }}><input type="checkbox" checked={relative} onChange={(e) => setRelative(e.target.checked)} />Endless encoder</label>}
         {st?.learning

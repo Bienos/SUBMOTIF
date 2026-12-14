@@ -526,6 +526,8 @@ fn set_control(app: State<'_, App>, id: String, target: u16, value: f64) -> R<f6
 
 #[tauri::command(rename_all = "snake_case")]
 fn transport(app: State<'_, App>, deck: u16, command: Transport) -> R<()> { app.live.lock().unwrap().transport(deck, command) }
+#[tauri::command(rename_all = "snake_case")]
+fn set_cue_active(app: State<'_, App>, cue_id: String, on: bool) -> R<()> { analysis::set_cue_active(&app.db.lock().unwrap(), &cue_id, on) }
 #[tauri::command]
 fn unload_deck(app: State<'_, App>, deck: u16) -> R<()> { app.live.lock().unwrap().unload(deck) }
 
@@ -683,7 +685,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            app_info, import_folder, list_tracks, track_detail, reanalyze, correct_grid, set_hotcue, delete_cue, add_memory_cue, unload_deck, list_crates, create_crate,
+            app_info, import_folder, list_tracks, track_detail, reanalyze, correct_grid, set_hotcue, delete_cue, add_memory_cue, unload_deck, set_cue_active, list_crates, create_crate,
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,

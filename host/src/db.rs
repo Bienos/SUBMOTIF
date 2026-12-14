@@ -154,6 +154,8 @@ CREATE TABLE derived_assets(
 CREATE INDEX derived_assets_source ON derived_assets(source_asset_id);
 "#), (4, r#"
 ALTER TABLE cues ADD COLUMN loop_end_frame REAL CHECK(loop_end_frame IS NULL OR loop_end_frame > source_frame);
+"#), (5, r#"
+ALTER TABLE cues ADD COLUMN active INTEGER NOT NULL DEFAULT 0 CHECK(active IN (0,1));
 "#)];
 
 pub struct Db {

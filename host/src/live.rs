@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum Scope { Channel, Filter, Global }
+/// `FxUnit`: one of the two beat FX units (target 0 = FX 1, 1 = FX 2).
+pub enum Scope { Channel, Filter, Global, FxUnit }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ControlDef {
@@ -61,13 +62,13 @@ pub fn registry() -> Vec<ControlDef> {
         c("filter_lfo_depth", "Filter LFO depth", Filter, 0.0, 1.0, 0.0, "", param::FILTER_LFO_DEPTH),
         c("filter_lfo_hz", "Filter LFO rate", Filter, 0.02, 20.0, 1.0, "Hz", param::FILTER_LFO_HZ),
         // beat FX (one unit; tempo from the master deck)
-        c("beat_fx_on", "Beat FX on", Global, 0.0, 1.0, 0.0, "on/off", param::BEAT_FX_ON),
-        c("beat_fx_type", "Beat FX type", Global, 0.0, 25.0, 1.0,
+        c("beat_fx_on", "Beat FX on", FxUnit, 0.0, 1.0, 0.0, "on/off", param::BEAT_FX_ON),
+        c("beat_fx_type", "Beat FX type", FxUnit, 0.0, 31.0, 1.0,
           "delay/echo/ping pong/spiral/reverb/shimmer/flanger/phaser/filter/triplet filter/trans/roll/triplet roll/pitch/vinyl brake/helix/mobius", param::BEAT_FX_TYPE),
-        c("beat_fx_time", "Beat FX time", Global, -1.0, 64.0, 0.5, "beats (reverb: size 0..1, pitch: -1..1)", param::BEAT_FX_TIME),
-        c("beat_fx_depth", "Beat FX level/depth", Global, 0.0, 1.0, 0.5, "", param::BEAT_FX_DEPTH),
-        c("beat_fx_target", "Beat FX channel select", Global, 0.0, 127.0, 64.0, "bits: ch1-4, CF.A, CF.B, master", param::BEAT_FX_TARGET),
-        c("beat_fx_bands", "Beat FX frequency", Global, 1.0, 7.0, 7.0, "bits: low/mid/high", param::BEAT_FX_BANDS),
+        c("beat_fx_time", "Beat FX time", FxUnit, -1.0, 64.0, 0.5, "beats (reverb: size 0..1, pitch: -1..1)", param::BEAT_FX_TIME),
+        c("beat_fx_depth", "Beat FX level/depth", FxUnit, 0.0, 1.0, 0.5, "", param::BEAT_FX_DEPTH),
+        c("beat_fx_target", "Beat FX channel select", FxUnit, 0.0, 127.0, 64.0, "bits: ch1-4, CF.A, CF.B, master", param::BEAT_FX_TARGET),
+        c("beat_fx_bands", "Beat FX frequency", FxUnit, 1.0, 7.0, 7.0, "bits: low/mid/high", param::BEAT_FX_BANDS),
         // send / return bus
         c("send", "Send level", Channel, 0.0, 1.0, 0.0, "", param::CH_SEND),
         c("send_type", "Send effect", Global, 0.0, 3.0, 0.0, "short delay/long delay/dub echo/reverb", param::SEND_TYPE),
@@ -97,8 +98,8 @@ pub fn registry() -> Vec<ControlDef> {
         c("master_iso_lo_hz", "Master isolator low crossover", Global, 40.0, 1000.0, 300.0, "Hz", param::MASTER_ISO_LO_HZ),
         c("master_iso_hi_hz", "Master isolator high crossover", Global, 1000.0, 12000.0, 4000.0, "Hz", param::MASTER_ISO_HI_HZ),
         c("mute", "Channel mute", Channel, 0.0, 1.0, 0.0, "on/off", param::CH_MUTE),
-        c("beat_fx_cue", "Beat FX cue", Global, 0.0, 1.0, 0.0, "on/off", param::BEAT_FX_CUE),
-        c("beat_fx_param", "Beat FX parameter", Global, -1.0, 1.0, -1.0, "0..1 (-1 = type default)", param::BEAT_FX_PARAM),
+        c("beat_fx_cue", "Beat FX cue", FxUnit, 0.0, 1.0, 0.0, "on/off", param::BEAT_FX_CUE),
+        c("beat_fx_param", "Beat FX parameter", FxUnit, -1.0, 1.0, -1.0, "0..1 (-1 = type default)", param::BEAT_FX_PARAM),
         c("submix", "Channel to submix", Channel, 0.0, 1.0, 0.0, "on/off", param::CH_SUBMIX),
         c("submix_db", "Submix level", Global, -60.0, 6.0, 0.0, "dB", param::SUBMIX_DB),
         c("submix_hi", "Submix high", Global, -80.0, 6.0, 0.0, "dB", param::SUBMIX_HI_DB),
@@ -107,14 +108,14 @@ pub fn registry() -> Vec<ControlDef> {
         c("submix_color", "Submix filter", Global, -1.0, 1.0, 0.0, "LPF..HPF", param::SUBMIX_COLOR),
         c("submix_res", "Submix filter resonance", Global, 0.0, 1.0, 0.2, "", param::SUBMIX_RES),
         c("submix_cue", "Submix cue", Global, 0.0, 1.0, 0.0, "on/off", param::SUBMIX_CUE),
-        c("beat_fx_hpf", "Beat FX wet high-pass", Global, 0.0, 1.0, 0.0, "0 off .. 1 (8 kHz)", param::BEAT_FX_HPF),
-        c("beat_fx_swing", "Beat FX delay swing", Global, 0.0, 1.0, 0.0, "", param::BEAT_FX_SWING),
-        c("beat_fx_rate", "Beat FX speed", Global, -1.0, 1.0, -1.0, "0..1 = x0.25..x4 (-1 = default)", param::BEAT_FX_RATE),
-        c("beat_fx_mod_depth", "Beat FX modulation depth", Global, -1.0, 1.0, -1.0, "0..1 (-1 = default)", param::BEAT_FX_MOD_DEPTH),
-        c("beat_fx_mute", "Beat FX roll mute", Global, -1.0, 1.0, -1.0, "0..1 (-1 = default)", param::BEAT_FX_MUTE),
-        c("beat_fx_shape", "Beat FX waveform", Global, -1.0, 1.0, -1.0, "saw up / triangle / saw down (-1 = default)", param::BEAT_FX_SHAPE),
-        c("beat_fx_freeze", "Beat FX reverb freeze", Global, 0.0, 1.0, 0.0, "on/off", param::BEAT_FX_FREEZE),
-        c("beat_fx_polarity", "Beat FX flanger polarity", Global, 0.0, 1.0, 0.0, "0 + / 1 -", param::BEAT_FX_POLARITY),
+        c("beat_fx_hpf", "Beat FX wet high-pass", FxUnit, 0.0, 1.0, 0.0, "0 off .. 1 (8 kHz)", param::BEAT_FX_HPF),
+        c("beat_fx_swing", "Beat FX delay swing", FxUnit, 0.0, 1.0, 0.0, "", param::BEAT_FX_SWING),
+        c("beat_fx_rate", "Beat FX speed", FxUnit, -1.0, 1.0, -1.0, "0..1 = x0.25..x4 (-1 = default)", param::BEAT_FX_RATE),
+        c("beat_fx_mod_depth", "Beat FX modulation depth", FxUnit, -1.0, 1.0, -1.0, "0..1 (-1 = default)", param::BEAT_FX_MOD_DEPTH),
+        c("beat_fx_mute", "Beat FX roll mute", FxUnit, -1.0, 1.0, -1.0, "0..1 (-1 = default)", param::BEAT_FX_MUTE),
+        c("beat_fx_shape", "Beat FX waveform", FxUnit, -1.0, 1.0, -1.0, "saw up / triangle / saw down (-1 = default)", param::BEAT_FX_SHAPE),
+        c("beat_fx_freeze", "Beat FX reverb freeze", FxUnit, 0.0, 1.0, 0.0, "on/off", param::BEAT_FX_FREEZE),
+        c("beat_fx_polarity", "Beat FX flanger polarity", FxUnit, 0.0, 1.0, 0.0, "0 + / 1 -", param::BEAT_FX_POLARITY),
         c("color_fx_ch", "Channel sound colour type", Channel, -1.0, 8.0, -1.0, "-1 = global type", param::CH_COLOR_FX),
         c("booth_eq_mid", "Booth EQ mid", Global, -12.0, 10.0, 0.0, "dB", param::BOOTH_EQ_MID_DB),
         c("master_limiter", "Master peak limiter", Global, 0.0, 1.0, 0.0, "on/off", param::MASTER_LIMITER),
@@ -122,6 +123,8 @@ pub fn registry() -> Vec<ControlDef> {
         c("booth_att", "Booth output attenuator", Global, -24.0, 0.0, 0.0, "dB", param::BOOTH_ATT_DB),
         c("sync_ratio", "Sync tempo ratio", Channel, 0.5, 2.0, 1.0, "x0.5 / x1 / x2", param::DECK_SYNC_RATIO),
         c("send_cue", "Send FX cue", Global, 0.0, 1.0, 0.0, "on/off", param::SEND_CUE),
+        c("beat_fx_pitch", "Beat FX pitch (TIMEWARP)", FxUnit, -12.0, 12.0, 0.0, "semitones", param::BEAT_FX_PITCH),
+        c("beat_fx_pattern", "Beat FX BEAT BREAK pattern", FxUnit, 0.0, 65535.0, 4369.0, "16-step mask", param::BEAT_FX_PATTERN),
         // deck features (target = deck)
         c("key_shift", "Key shift", Channel, -12.0, 12.0, 0.0, "semitones", param::DECK_KEY_SHIFT),
         c("vinyl_start", "Vinyl start time", Channel, 0.0, 6.0, 0.0, "s", param::DECK_START_S),
@@ -277,7 +280,7 @@ impl Live {
         let reg = registry();
         let def = reg.iter().find(|c| c.id == id).ok_or_else(|| HostError::invalid(format!("unknown control '{id}'")))?;
         if !value.is_finite() { return Err(HostError::invalid("non-finite control value")); }
-        let lim = match def.scope { Scope::Channel => 4, Scope::Filter => 2, Scope::Global => 1 };
+        let lim = match def.scope { Scope::Channel => 4, Scope::Filter => 2, Scope::FxUnit => 2, Scope::Global => 1 };
         if target >= lim { return Err(HostError::invalid("control target out of range")); }
         if id == "eq_profile" && self.engine.telemetry().is_some_and(|t| t.decks.iter().any(|d| d.state == 2)) {
             return Err(HostError::conflict("pause all decks before changing the EQ profile"));

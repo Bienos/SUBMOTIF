@@ -68,6 +68,10 @@ fn import_analyse_correct() {
     assert_eq!(stored.iter().find(|c| c.id == hl.id).unwrap().loop_end_frame, Some(16000.0));
     assert_eq!(stored.iter().find(|c| c.id == ml.id).unwrap().loop_end_frame, Some(21000.0));
     assert_eq!(stored.iter().find(|c| c.id == m1.id).unwrap().loop_end_frame, None);
+    // ACTIVE LOOP flag: only on saved loops, stored with the cue
+    analysis::set_cue_active(&d, &ml.id, true).unwrap();
+    assert!(analysis::set_cue_active(&d, &m1.id, true).is_err(), "a plain cue cannot be an active loop");
+    assert!(analysis::cues(&d, &id).unwrap().iter().find(|c| c.id == ml.id).unwrap().active);
     drop(d);
     let g2 = analysis::correct_grid(&db, &id, &g.id, analysis::GridOp::Shift { frames: 441.0 }).unwrap();
     assert_eq!(g2.status, "user_verified");

@@ -5,6 +5,7 @@
 // Doppler pitch shifting); they are not measurements of any manufacturer's algorithm.
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -87,12 +88,13 @@ struct Reverb {
 struct Doppler {
   double phase = 0, win = 2400;
   void init(double fs) { win = 0.05 * fs; phase = 0; }
-  inline void process(const Ring& r, double ratio, double& l, double& rr) {
+  // base: delay (frames) the shifted read sits behind the write head (2 = "now")
+  inline void process(const Ring& r, double ratio, double& l, double& rr, double base = 2.0) {
     phase += (1.0 - ratio) / win;
     phase -= std::floor(phase);
     const double p2 = phase + 0.5 - std::floor(phase + 0.5);
     const double g1 = std::sin(dsp::kPi * phase), g2 = std::sin(dsp::kPi * p2);
-    const double d1 = 2.0 + phase * win, d2 = 2.0 + p2 * win;
+    const double d1 = base + phase * win, d2 = base + p2 * win;
     l = r.read(0, d1) * g1 * g1 + r.read(0, d2) * g2 * g2;
     rr = r.read(1, d1) * g1 * g1 + r.read(1, d2) * g2 * g2;
   }
@@ -114,7 +116,9 @@ enum BeatType : int {
   Delay = 0, Echo, PingPong, Spiral, Reverb_, Shimmer, Flanger, Phaser, Filter, TripletFilter, Trans, Roll,
   TripletRoll, Pitch, VinylBrake, Helix, Mobius,
   // appended (ADR-066)
-  TimeSweepEcho, DuckingEcho, EchoOut, FillOut, HelixOut, HpFilter, LpFilter, FaderSynth, BackSpin, kBeatTypes
+  TimeSweepEcho, DuckingEcho, EchoOut, FillOut, HelixOut, HpFilter, LpFilter, FaderSynth, BackSpin,
+  // appended (ADR-067)
+  TimeWarp, EnigmaJet, Stretch, BitCrush, RevRoll, BeatBreak, kBeatTypes
 };
 
 // One beat-synchronised effect unit (Pioneer-style BEAT FX section). `time` is in beats for timed effects,
@@ -129,6 +133,10 @@ struct BeatFx {
   BandSplit split;
   dsp::Svf svf, svf2, wetHp;
   double wetHpApplied = -1, sweepD = 0, duckEnv = 0, outGain = 1.0, synthPhase = 0, spinSpeed = 0, spinRead = 0;
+  double hxRead = 0, hxSpeed = 1, hxGain = 1, jetPhase = 0, stRead = 0, stGrainPh = 0, stGrainA = 0, stGrainB = 0;
+  double crushHeld[2] = {0, 0}, bbRead = 0, fillCell = 0;
+  int crushCount = 0, bbStep = -1, fillStep = -1;
+  uint32_t rnd = 0x2545F491u;
   dsp::Biquad ap[6];
   OnePoleLp fbTone;
   double apState[2] = {0, 0};
@@ -141,6 +149,8 @@ struct BeatFx {
   // roll mute amount, MOBIUS waveform; reverb freeze and flanger polarity switches
   double hpf = 0.0, swing = 0.0, rate = -1.0, modDepth = -1.0, mute = -1.0, shape = -1.0;
   bool freeze = false, invert = false;
+  double pitchSemi = 0.0;  // TIMEWARP pitch shift in the delay, semitones
+  int pattern = 0x1111;    // BEAT BREAK: 16 steps of the bar, bit k = re-strike on 16th k (main beats always strike)
   double time = 0.5, depth = 0.5, bpm = 120.0, beatPhase = 0.0, beatInc = 0.0;
   // runtime
   dsp::Smoother inGain, wetGain;
@@ -164,7 +174,7 @@ struct BeatFx {
   }
   bool hasTail() const {
     return type == Echo || type == Spiral || type == Helix || type == Reverb_ || type == Shimmer || type == PingPong ||
-           type == TimeSweepEcho || type == DuckingEcho || type == EchoOut;
+           type == TimeSweepEcho || type == DuckingEcho || type == EchoOut || type == TimeWarp;
   }
   double rateMul() const { return rate < 0.0 ? 1.0 : 0.25 * std::pow(16.0, std::clamp(rate, 0.0, 1.0)); }
   double beatFrames() const { return 60.0 * fs / std::clamp(bpm, 40.0, 300.0); }
@@ -185,6 +195,8 @@ struct BeatFx {
     if (eng && !wasOn) {  // engage: capture points for ROLL / VINYL BRAKE / HELIX OUT / BACK SPIN, ECHO OUT fade
       rolling = false; rollPos = 0; rollLen = size_t(timedFrames()); brakeSpeed = 1.0; brakeRead = 0;
       sweepD = timedFrames(); outGain = 1.0; spinSpeed = 3.0; spinRead = 1.0;
+      hxRead = 0; hxSpeed = 1; hxGain = 1; stRead = 0; stGrainPh = 0; stGrainA = stGrainB = 0; crushCount = 0; bbStep = -1;
+      fillStep = -1; fillCell = 0;
     }
     wasOn = eng;
     const bool tail = hasTail();
@@ -231,7 +243,9 @@ struct BeatFx {
                                                        : (depth > 0.95 ? 1.0 : 0.6 + 0.35 * depth);
         double rd = D;
         if (type == Spiral) rd *= 1.0 - 0.004 * std::sin(2 * dsp::kPi * lfo);
-        el = fbRing.read(0, rd); er = fbRing.read(1, rd);
+        if (type == Helix && rate >= 0.0 && std::fabs(rateMul() - 1.0) > 1e-3)
+          dop.process(fbRing, std::pow(rateMul(), 0.125), el, er, rd);  // HELIX speed: each repeat a little faster / slower
+        else { el = fbRing.read(0, rd); er = fbRing.read(1, rd); }
         double inL = xl, inR = xr;
         if (type == Helix) { inL *= 1.0 - depth; inR *= 1.0 - depth; mix = 1.0; }
         double fl = el * fb, fr = er * fb;
@@ -322,23 +336,131 @@ struct BeatFx {
         el = xl * keep + el * mix; er = xr * keep + er * mix; mix = 1.0;
         break;
       }
-      case FillOut: {  // a 1/4-beat roll under a rising high-pass, the original cut: the fill before a drop
-        const size_t len = std::max<size_t>(64, size_t(0.25 * beatFrames()));
-        if (rollPos < len) { roll[0][rollPos] = float(sl); roll[1][rollPos] = float(sr); }
-        const size_t i = rollPos % len;
+      case FillOut: {
+        // a fill (a roll whose rhythm follows the selected pattern) over `time` beats, then the input is muted and the
+        // fill's echo repeats while dying away. Pattern = shape (8 choices: 1..7, R).
+        const double bf = beatFrames(), fillLen = std::max(1.0, time) * bf;
+        const double t = double(rollPos);
         if (eng) ++rollPos;
-        const double prog = std::min(1.0, double(rollPos) / std::max(64.0, std::max(1.0, time) * beatFrames()));
-        svf.set(fs, 40.0 * std::pow(100.0, prog), 0.9);
-        el = svf.process(0, roll[0][i], 4); er = svf.process(1, roll[1][i], 4);
+        if (t < fillLen) {
+          const int pat = shape < 0.0 ? 0 : std::min(7, int(shape * 8.0));
+          const int step = int(t / (0.25 * bf));
+          if (step != fillStep) {  // a new 1/4-beat cell: choose its roll length
+            fillStep = step;
+            static const double cells[7][4] = {{0.25, 0.25, 0.25, 0.25}, {0.125, 0.125, 0.125, 0.125}, {0.0625, 0.0625, 0.0625, 0.0625},
+                                               {0.25, 0.125, 0.25, 0.125}, {0.125, 0.0625, 0.125, 0.0625}, {0.25, 0.25, 0.125, 0.0625},
+                                               {1.0 / 6.0, 1.0 / 6.0, 1.0 / 12.0, 1.0 / 12.0}};
+            if (pat == 7) { rnd ^= rnd << 13; rnd ^= rnd >> 17; rnd ^= rnd << 5; fillCell = std::array<double, 3>{0.25, 0.125, 0.0625}[rnd % 3]; }
+            else if (pat == 5) fillCell = std::max(1.0 / 32.0, 0.25 * std::pow(0.5, 3.0 * t / fillLen));  // accelerating
+            else fillCell = cells[pat][step & 3];
+          }
+          const double c0 = double(fillStep) * 0.25 * bf, len = std::max(32.0, fillCell * bf);
+          const size_t k = size_t(t - c0);
+          if (k < roll[0].size() && double(k) < len) { roll[0][k] = float(sl); roll[1][k] = float(sr); }
+          const size_t i = size_t(std::fmod(t - c0, len));
+          el = roll[0][std::min(i, roll[0].size() - 1)]; er = roll[1][std::min(i, roll[1].size() - 1)];
+          fbRing.push(el, er);
+        } else {  // after the fill: input muted, the fill's 1/2-beat echo dies away
+          const double D2 = std::clamp(0.5 * bf, 16.0, double(fbRing.n - 4));
+          el = fbRing.read(0, D2) * 0.6; er = fbRing.read(1, D2) * 0.6;
+          fbRing.push(el, er);
+        }
+        const double after = t >= fillLen ? 1.0 : 0.0;
+        el = xl * (1.0 - depth) * (1.0 - after) + el * depth; er = xr * (1.0 - depth) * (1.0 - after) + er * depth; mix = 1.0;
+        break;
+      }
+      case HelixOut: {
+        // records `time` beats, then repeats them over and over, each pass faster and higher, fading by the fade-out
+        // sub-parameter (beat_fx_param: 1 = no fade); the original is muted
+        if (rollPos < rollLen && rollPos < roll[0].size()) { roll[0][rollPos] = float(sl); roll[1][rollPos] = float(sr); }
+        if (eng) ++rollPos;
+        if (rollPos <= rollLen) { el = sl; er = sr; }
+        else {
+          const double L = double(std::max<size_t>(rollLen, 2));
+          const size_t i = size_t(hxRead);
+          el = roll[0][std::min(i, rollLen - 1)] * hxGain; er = roll[1][std::min(i, rollLen - 1)] * hxGain;
+          hxRead += hxSpeed;
+          if (hxRead >= L) { hxRead -= L; hxSpeed = std::min(4.0, hxSpeed * (1.0 + 0.06 * rateMul())); hxGain *= 0.5 + 0.5 * sub(1.0); }
+        }
+        mix = 1.0;
+        el = xl * (1.0 - depth) + el * depth; er = xr * (1.0 - depth) + er * depth;
+        break;
+      }
+      case TimeWarp: {  // delay with a pitch shifter in its loop (PITCH semitones), DECAY = feedback (sub-parameter)
+        dop.process(fbRing, std::pow(2.0, std::clamp(pitchSemi, -12.0, 12.0) / 12.0), el, er, D);
+        const double fb = 0.95 * sub(0.5);
+        fbRing.push(xl + el * fb, xr + er * fb);
+        break;
+      }
+      case EnigmaJet: {  // a flanger whose pitch keeps rising (or falling): two crossfaded sweeping taps, high feedback
+        const bool up = shape < 0.5;
+        jetPhase += rateMul() / std::max(64.0, std::max(1.0 / 16.0, time) * beatFrames());
+        jetPhase -= std::floor(jetPhase);
+        const double pa = jetPhase, pb = jetPhase + 0.5 - std::floor(jetPhase + 0.5);
+        auto dly = [&](double ph) { return (0.0006 + 0.009 * (up ? 1.0 - ph : ph)) * fs; };
+        const double ga = std::sin(dsp::kPi * pa), gb = std::sin(dsp::kPi * pb);
+        const double tl = fbRing.read(0, dly(pa)) * ga + fbRing.read(0, dly(pb)) * gb;
+        const double tr = fbRing.read(1, dly(pa)) * ga + fbRing.read(1, dly(pb)) * gb;
+        const double ff = 0.75 * sub(1.0);
+        fbRing.push(xl + ff * tl, xr + ff * tr);
+        el = 0.5 * (xl + tl); er = 0.5 * (xr + tr);
         el = xl * (1.0 - depth) + el * depth; er = xr * (1.0 - depth) + er * depth; mix = 1.0;
         break;
       }
-      case HelixOut: {  // captures `time` beats and repeats them with the original muted
-        if (rollPos < rollLen) { roll[0][rollPos] = float(sl); roll[1][rollPos] = float(sr); }
-        const size_t i = rollPos % std::max<size_t>(rollLen, 1);
+      case Stretch: {
+        // records the input when engaged (again every `time` beats) and plays it stretched: grains at normal speed
+        // whose start moves at 1/k, k = 1..4 set by LEVEL/DEPTH (the number of beats of stretch)
+        const double cyc = std::max(64.0, std::max(1.0 / 16.0, time) * beatFrames());
+        if (double(rollPos) >= cyc) { rollPos = 0; stRead = 0; }
+        if (rollPos < roll[0].size()) { roll[0][rollPos] = float(sl); roll[1][rollPos] = float(sr); }
         if (eng) ++rollPos;
-        el = roll[0][i]; er = roll[1][i]; mix = 1.0;
-        el = xl * (1.0 - depth) + el * depth; er = xr * (1.0 - depth) + er * depth;
+        const double k = 1.0 + 3.0 * depth, G = 0.04 * fs;
+        stRead += 1.0 / k;
+        stGrainPh += 1.0 / G;
+        if (stGrainPh >= 1.0) { stGrainPh -= 1.0; stGrainA = stGrainB; stGrainB = stRead; }
+        const double wa = std::cos(0.5 * dsp::kPi * stGrainPh), wb = std::sin(0.5 * dsp::kPi * stGrainPh);
+        const double off = stGrainPh * G;
+        const size_t ia = std::min(size_t(stGrainA + off + G), size_t(rollPos ? rollPos - 1 : 0));
+        const size_t ib = std::min(size_t(stGrainB + off), size_t(rollPos ? rollPos - 1 : 0));
+        el = roll[0][ia] * wa + roll[0][ib] * wb; er = roll[1][ia] * wa + roll[1][ib] * wb;
+        mix = 1.0;
+        break;
+      }
+      case BitCrush: {  // sample-and-hold + bit reduction; the parameter sets bit average (hold) and depth together
+        const double a = sub(0.5);
+        if (crushCount == 0) {
+          const double step = std::pow(2.0, 1.0 - (16.0 - 13.0 * a));
+          crushHeld[0] = std::round(xl / step) * step; crushHeld[1] = std::round(xr / step) * step;
+        }
+        if (++crushCount >= 1 + int(a * 15.0)) crushCount = 0;
+        el = xl * (1.0 - depth) + crushHeld[0] * depth; er = xr * (1.0 - depth) + crushHeld[1] * depth; mix = 1.0;
+        break;
+      }
+      case RevRoll: {  // samples `time` beats and repeats them backwards
+        if (rollPos < rollLen && rollPos < roll[0].size()) { roll[0][rollPos] = float(sl); roll[1][rollPos] = float(sr); }
+        if (eng) ++rollPos;
+        if (rollPos <= rollLen) { el = xl; er = xr; }
+        else {
+          const size_t L = std::max<size_t>(rollLen, 2), i = L - 1 - ((rollPos - rollLen) % L);
+          el = roll[0][i]; er = roll[1][i];
+        }
+        el = xl * (1.0 - depth) + el * depth; er = xr * (1.0 - depth) + er * depth; mix = 1.0;
+        break;
+      }
+      case BeatBreak: {
+        // samples each beat from its start and re-strikes it on the pattern's 16th steps (main beats always strike)
+        const double bf = beatFrames(), fr = beatPhase - std::floor(beatPhase);
+        const size_t w = size_t(fr * bf);
+        if (w < roll[0].size()) { roll[0][w] = float(sl); roll[1][w] = float(sr); }
+        const int step = int(std::floor(beatPhase * 4.0)) & 15;
+        if (step != bbStep) {
+          bbStep = step;
+          if ((step & 3) == 0 || ((pattern >> step) & 1)) bbRead = 0.0;  // strike: back to the start of the beat
+        }
+        const size_t i = std::min(size_t(bbRead), w);
+        bbRead += 1.0;
+        el = roll[0][i]; er = roll[1][i];
+        el = xl * (1.0 - depth) + el * depth; er = xr * (1.0 - depth) + er * depth; mix = 1.0;
         break;
       }
       case HpFilter: case LpFilter: {  // cycling high-/low-pass sweep over `time` beats, resonance = sub-parameter
@@ -388,7 +510,7 @@ struct BeatFx {
     // timed delays/echoes add the wet signal on top of the dry; transform effects replace it
     double ol, orr;
     if (hpf > 0.001 && (type == Delay || type == Echo || type == Spiral || type == PingPong || type == Reverb_ || type == Shimmer ||
-                        type == TimeSweepEcho || type == DuckingEcho || type == EchoOut || type == Helix)) {  // HPF on the wet
+                        type == TimeSweepEcho || type == DuckingEcho || type == EchoOut || type == Helix || type == TimeWarp)) {  // HPF on the wet
       if (hpf != wetHpApplied) { wetHp.set(fs, 20.0 * std::pow(400.0, std::min(hpf, 1.0)), 0.7); wetHpApplied = hpf; }
       el = wetHp.process(0, el, 4); er = wetHp.process(1, er, 4);
     }
@@ -396,7 +518,7 @@ struct BeatFx {
       const double dg = eng ? outGain : 1.0;
       ol = sl * dg + mix * el * wg; orr = sr * dg + mix * er * wg;
     } else if (type == Delay || type == Echo || type == Spiral || type == PingPong || type == Reverb_ || type == Shimmer ||
-               type == TimeSweepEcho || type == DuckingEcho) {
+               type == TimeSweepEcho || type == DuckingEcho || type == TimeWarp) {
       ol = sl + mix * el * wg; orr = sr + mix * er * wg;  // wet on top of the dry; when off the tail rings out
     } else if (type == Helix) {
       ol = sl * (1.0 - depth * wg) + el * wg; orr = sr * (1.0 - depth * wg) + er * wg;

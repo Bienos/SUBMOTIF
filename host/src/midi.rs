@@ -109,7 +109,7 @@ impl Mapper {
             Target::Control { id, target } => {
                 let reg = registry();
                 let def = reg.iter().find(|c| c.id == id).ok_or_else(|| HostError::invalid(format!("unknown control '{id}'")))?;
-                let lim = match def.scope { crate::live::Scope::Channel => 4, crate::live::Scope::Filter => 2, crate::live::Scope::Global => 1 };
+                let lim = match def.scope { crate::live::Scope::Channel => 4, crate::live::Scope::Filter => 2, crate::live::Scope::FxUnit => 2, crate::live::Scope::Global => 1 };
                 if *target >= lim { return Err(HostError::invalid("control target out of range")); }
             }
             Target::Deck { deck, action } => {

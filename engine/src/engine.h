@@ -120,6 +120,8 @@ enum class Param : uint16_t {
   BoothAttDb,  // booth output attenuator dB
   DeckSyncRatio,  // per deck SYNC tempo ratio (0.5, 1, 2)
   SendCue,  // send/return effect into the headphone cue 0/1
+  BeatFxPitch,  // TIMEWARP pitch shift in semitones (-12..12)
+  BeatFxPattern,  // BEAT BREAK step pattern: 16-bit mask of the bar's 16ths
   Count
 };
 
@@ -334,10 +336,11 @@ class Engine {
   dsp::Smoother xfPos_, masterGain_, cueGain_, cueMix_, previewGain_;
   OutputMode outputMode_ = OutputMode::Auto;
   // effects and master/booth processing (buffers sized in the constructor)
-  fx::BeatFx beatFx_;
+  // two beat FX units: every BeatFx* parameter's target selects the unit (0 = FX 1, 1 = FX 2)
+  fx::BeatFx beatFx_[2];
   fx::ColorTail colorTail_[kMaxDecks];
   fx::SendFx sendFx_;
-  int beatTarget_ = 1 << 6;   // bits 0-3 channels, 4 CF.A, 5 CF.B, 6 master
+  int beatTarget_[2] = {1 << 6, 0};   // per unit: bits 0-3 channels, 4 CF.A, 5 CF.B, 6 master
   int sendType_ = 0, sendTail_ = 0;
   double sendSize_ = 0.5, sendTime_ = 0.5, sendTone_ = 0.0;
   dsp::Smoother sendReturn_;
@@ -359,7 +362,7 @@ class Engine {
   dsp::Biquad boothLo_, boothHi_;
   double fxBpm_ = 120.0, fxManualBpm_ = 0.0;
   int previewRoute_ = 0;
-  bool fxCue_ = false;
+  bool fxCue_[2] = {false, false};
   // submix bus: assigned channels, own three-band isolator, one-knob filter, level and cue
   dsp::Smoother subGain_, subLo_, subMid_, subHi_, subColor_;
   dsp::Biquad subLoLP_[2], subLoHP_[2], subHiLP_[2], subHiHP_[2];

@@ -970,6 +970,63 @@ TEST(active_loop_sync_ratio_colour_types_limiter_new_fx) {
   }
 }
 
+TEST(two_fx_units_timewarp_beat_break_stretch) {
+  // two independent beat FX units: TRANS on channel 1 (FX 1) and on channel 2 (FX 2) gate both channels
+  {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, sine(300, 1.5)));
+    e->send(load(1, sine(2000, 1.5)));
+    for (int u : {0, 1})
+      for (auto c : {param(Param::BeatFxType, u, 10), param(Param::BeatFxTime, u, 0.25), param(Param::BeatFxDepth, u, 1.0),
+                     param(Param::BeatFxTarget, u, u == 0 ? 1 : 2), param(Param::BeatFxOn, u, 1)}) e->send(c);
+    e->send(cmd(Cmd::Play, 0)); e->send(cmd(Cmd::Play, 1));
+    auto out = run(*e, 48000);
+    const double p2k = tonePower(out.data(), 2, 24000, 48000, 2000), p300 = tonePower(out.data(), 2, 24000, 48000, 300);
+    std::printf("    two units: ch1 (FX 1) %.3f, ch2 (FX 2) %.3f (0.5 = untouched)\n", p300, p2k);
+    CHECK(p300 < 0.42 && p2k < 0.42, "both gated %.3f %.3f", p300, p2k);
+  }
+  // TIMEWARP +12 semitones: the delayed signal is an octave up
+  {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, sine(440, 3)));
+    for (auto c : {param(Param::BeatFxType, 0, 26), param(Param::BeatFxTime, 0, 0.25), param(Param::BeatFxDepth, 0, 1.0),
+                   param(Param::BeatFxTarget, 0, 64), param(Param::BeatFxPitch, 0, 12), param(Param::BeatFxParam, 0, 0.0), param(Param::BeatFxOn, 0, 1)}) e->send(c);
+    e->send(cmd(Cmd::Play, 0));
+    auto out = run(*e, 72000);
+    const double p880 = tonePower(out.data(), 2, 36000, 72000, 880);
+    std::printf("    TIMEWARP +12: 880 Hz %.3f\n", p880);
+    CHECK(p880 > 0.1, "timewarp octave %.3f", p880);
+  }
+  // BEAT BREAK with every 16th struck: the click at each beat start is re-struck four times per beat
+  {
+    auto clicks = [](int pattern) {
+      std::unique_ptr<Engine> e(stereoEngine());
+      e->send(load(0, clickTrack(120, 4, 48000)));
+      for (auto c : {param(Param::BeatFxType, 0, 31), param(Param::BeatFxDepth, 0, 1.0), param(Param::BeatFxTarget, 0, 64),
+                     param(Param::BeatFxPattern, 0, pattern), param(Param::BeatFxOn, 0, 1)}) e->send(c);
+      e->send(cmd(Cmd::Play, 0));
+      auto out = run(*e, 96000);
+      int n = 0; bool high = false;
+      for (size_t i = 48000; i < 96000; ++i) { const bool h = std::fabs(out[i * 2]) > 0.2f; if (h && !high) ++n; high = h; }
+      return n;
+    };
+    const int plain = clicks(0x1111), all = clicks(0xFFFF);
+    std::printf("    BEAT BREAK: clicks in 1 s, main beats %d, every 16th %d\n", plain, all);
+    CHECK(all >= 3 * plain && plain >= 1, "beat break %d vs %d", all, plain);
+  }
+  // STRETCH plays the captured beat slower (stays audible and bounded)
+  {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, sine(500, 3)));
+    for (auto c : {param(Param::BeatFxType, 0, 28), param(Param::BeatFxTime, 0, 1.0), param(Param::BeatFxDepth, 0, 1.0),
+                   param(Param::BeatFxTarget, 0, 64), param(Param::BeatFxOn, 0, 1)}) e->send(c);
+    e->send(cmd(Cmd::Play, 0));
+    auto out = run(*e, 48000);
+    const double r = rms(out, 0, 2, 12000);
+    CHECK(r > 0.05 && r < 1.0, "stretch rms %.3f", r);
+  }
+}
+
 TEST(key_shift_and_vinyl_brake) {
   // KEY SHIFT +12 doubles the pitch at unchanged tempo; vinyl BRAKE slows the platter to a stop over its time.
   std::unique_ptr<Engine> e(stereoEngine());

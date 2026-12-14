@@ -352,6 +352,8 @@ pub struct CueInfo {
     pub hotcue_slot: Option<i64>,
     /// Saved loop: loop out point in source frames (the cue is the loop in point).
     pub loop_end_frame: Option<f64>,
+    /// ACTIVE LOOP (rekordbox / Engine DJ): a saved loop that engages by itself when playback reaches it.
+    pub active: bool,
 }
 
 fn check_loop(frame: f64, loop_end: Option<f64>, frames: Option<i64>) -> Result<()> {
@@ -364,12 +366,12 @@ fn check_loop(frame: f64, loop_end: Option<f64>, frames: Option<i64>) -> Result<
 
 pub fn cues(db: &Db, asset_id: &str) -> Result<Vec<CueInfo>> {
     let mut stmt = db.conn.prepare(
-        "SELECT c.id, c.source_frame, c.role, c.label, c.score, c.origin, c.protected, c.hotcue_slot, c.loop_end_frame FROM cues c
+        "SELECT c.id, c.source_frame, c.role, c.label, c.score, c.origin, c.protected, c.hotcue_slot, c.loop_end_frame, c.active FROM cues c
          LEFT JOIN asset_heads h ON h.asset_id=c.asset_id
          WHERE c.asset_id=?1 AND (c.origin='user' OR c.analysis_id=h.current_analysis_id) ORDER BY c.source_frame")?;
     let rows = stmt.query_map([asset_id], |r| Ok(CueInfo {
         id: r.get(0)?, frame: r.get(1)?, role: r.get(2)?, label: r.get(3)?, score: r.get(4)?, origin: r.get(5)?,
-        protected: r.get::<_, i64>(6)? == 1, hotcue_slot: r.get(7)?, loop_end_frame: r.get(8)?,
+        protected: r.get::<_, i64>(6)? == 1, hotcue_slot: r.get(7)?, loop_end_frame: r.get(8)?, active: r.get::<_, i64>(9)? == 1,
     }))?;
     Ok(rows.flatten().collect())
 }
@@ -388,7 +390,7 @@ pub fn set_hotcue(db: &Db, asset_id: &str, slot: i64, frame: f64, loop_end: Opti
     tx.execute("INSERT INTO cues(id, asset_id, analysis_id, grid_id, source_frame, role, label, origin, protected, hotcue_slot, created_at, loop_end_frame) VALUES (?1,?2,NULL,?3,?4,'hotcue',?5,'user',1,?6,?7,?8)",
                params![id, asset_id, grid_id, frame, label, slot, now_utc(), loop_end])?;
     tx.commit()?;
-    Ok(CueInfo { id, frame, role: "hotcue".into(), label: Some(label), score: None, origin: "user".into(), protected: true, hotcue_slot: Some(slot), loop_end_frame: loop_end })
+    Ok(CueInfo { id, frame, role: "hotcue".into(), label: Some(label), score: None, origin: "user".into(), protected: true, hotcue_slot: Some(slot), loop_end_frame: loop_end, active: false })
 }
 
 /// Memory cue (CDJ MEMORY): a user cue point without a hot-cue slot. Storing one at an existing memory cue's
@@ -407,13 +409,20 @@ pub fn add_memory_cue(db: &Db, asset_id: &str, frame: f64, loop_end: Option<f64>
         params![asset_id, frame, tol, loop_end], |r| r.get(0)).optional()?;
     let label = Some(if loop_end.is_some() { "Memory loop" } else { "Memory" }.to_string());
     if let Some(id) = existing {
-        return Ok(CueInfo { id, frame, role: "memory".into(), label, score: None, origin: "user".into(), protected: true, hotcue_slot: None, loop_end_frame: loop_end });
+        return Ok(CueInfo { id, frame, role: "memory".into(), label, score: None, origin: "user".into(), protected: true, hotcue_slot: None, loop_end_frame: loop_end, active: false });
     }
     let grid_id: Option<String> = db.conn.query_row("SELECT current_grid_id FROM asset_heads WHERE asset_id=?1", [asset_id], |r| r.get(0)).optional()?.flatten();
     let id = new_id();
     db.conn.execute("INSERT INTO cues(id, asset_id, analysis_id, grid_id, source_frame, role, label, origin, protected, hotcue_slot, created_at, loop_end_frame) VALUES (?1,?2,NULL,?3,?4,'memory',?5,'user',1,NULL,?6,?7)",
                     params![id, asset_id, grid_id, frame, label, now_utc(), loop_end])?;
-    Ok(CueInfo { id, frame, role: "memory".into(), label, score: None, origin: "user".into(), protected: true, hotcue_slot: None, loop_end_frame: loop_end })
+    Ok(CueInfo { id, frame, role: "memory".into(), label, score: None, origin: "user".into(), protected: true, hotcue_slot: None, loop_end_frame: loop_end, active: false })
+}
+
+/// Flags a saved loop (user cue with a loop end) as an ACTIVE LOOP, or clears the flag.
+pub fn set_cue_active(db: &Db, cue_id: &str, on: bool) -> Result<()> {
+    let n = db.conn.execute("UPDATE cues SET active=?2 WHERE id=?1 AND origin='user' AND loop_end_frame IS NOT NULL", params![cue_id, on as i64])?;
+    if n == 0 { return Err(HostError::invalid("only saved loops can be active loops")); }
+    Ok(())
 }
 
 pub fn delete_user_cue(db: &Db, cue_id: &str) -> Result<()> {
