@@ -971,7 +971,7 @@ export function DjmS5Unit({ n, v, set, t, profile }: MixerProps) {
               const x0 = P[p], pv = D.padView(p);
               const usable = on && !modeArm ? D.has && !pv.dead : on && modeArm;
               const why = !on ? NA("channel not in use") : modeArm ? `MODE + pad ${p + 1}: ${MODE_NAME[ONCE[p]]} (again: ${MODE_NAME[TWICE[p]]}; with SHIFT: ${MODE_NAME[SONCE[p]]}, again: ${MODE_NAME[STWICE[p]]})`
-                : pv.dead ? NA(pv.dead) : !D.has ? `Load a track on deck ${c + 1} first` : pv.title;
+                : pv.dead ? `${MODE_NAME[D.mode]}: ${NA(pv.dead)}` : !D.has ? `${MODE_NAME[D.mode]} mode${D.bank ? " (pads 5–8)" : ""}: load a track on deck ${c + 1} first` : pv.title;
               return (
                 <g key={p}>
                   <SPush {...key(x0 + 4, 590, x0 + 73.5, 659.5, 1.3)} fill={modeArm ? dim(MODE_COL[ONCE[p]] ?? "#ffd640", 0.8) : pv.fill} ring="#050505" ringWidth={0.4} label="" aria={`Deck ${c + 1} performance pad ${p + 1}`} title={why}
