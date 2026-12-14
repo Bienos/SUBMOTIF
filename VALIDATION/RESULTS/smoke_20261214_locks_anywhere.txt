@@ -1,0 +1,60 @@
+# App smoke after ADR-065 (locks anywhere) — 14 Dec 2026, commit 015de73
+# Linux x86_64 cloud VM, Xvfb 1600x1000x24, webkit2gtk 4.1 + WebKitWebDriver 2.52.6, tauri-driver 2.2.0, no audio/MIDI hardware.
+# Build: (apps/desktop) npm run build; (src-tauri) CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --release --features tauri/custom-protocol
+# Fixtures (engine/build/sm_fixture <out.wav> ...; .truth.json removed), 7 files:
+#   Alpha  --bpm 126 --root 9 --minor 1 --seed 1      Beta    --bpm 127 --root 4 --minor 1 --seed 2
+#   Gamma  --bpm 128 --root 2 --minor 1 --seed 3      Delta   --bpm 128 --root 7 --minor 1 --seed 4 --layout intro:16,groove:48,outro:16
+#   Epsilon --bpm 129 --root 0 --minor 0 --seed 5     Far     --bpm 150 --root 5 --minor 1 --seed 6
+#   Zeta   --bpm 127 --root 2 --minor 1 --seed 7   (file names "Fixture - <Title>.wav")
+# Runner: XDG_DATA_HOME=<empty dir>; tauri-driver --port 4444 &; python3 -I apps/desktop/e2e/smoke.py <ABSOLUTE app path> <fixtures> <out>
+#   under: xvfb-run -a -s "-screen 0 1600x1000x24". The app path must be absolute: tauri-driver resolves it
+#   against its own working directory, and a relative path fails session creation with HTTP 500.
+# ALSA "no card" messages are filtered (no sound hardware; engine runs on the null backend).
+note: document.visibilityState = visible (hidden => WebKit throttles timers under Xvfb)
+PASS app starts on Library with empty state and getting-started steps
+PASS analyser available  [submotif-engine 0.1.0 (dsp rev 1)]
+PASS import adds fixtures  [{"scanned": 7, "added": 7, "duplicates": 0, "relinked": 0, "unsupported": 0, "errors": 0}]
+PASS background analysis completes  [6.1s]
+PASS library table shows BPM and key
+PASS inspector shows grid tools and marker
+PASS grid correction creates verified revision
+PASS discovery modes rank mixable ideas (complement)  [top: Beta]
+PASS online lookups are off by default (default deny)
+PASS release build: research stems off and refused
+PASS rendered preview plays  [pos 7.43s]
+PASS A/B comparison recorded and the preference model reports its status  [needs at least 12 comparisons (have 1)]
+PASS Learn: A/B lessons built from the library and an example plays  [bass: Band collision A 0.50 B 0.00; phrase: Phrase fit A 1.00 B 0.67; filter: Outgoing presence A 0.53 B 0.41; groove: The analysed grooves in this library are too similar to give a contrast; add percussion tools or tracks with different hat patterns.; tempo: Tempo change (%) A 0.00 B 2.38, Pitch shift (semitones) A 0.00 B 0.41]
+PASS accepting a set feeds the set-preference model  [2 pairs, needs at least 12 comparisons (have 2)]
+PASS accepted set is a new revision  [6 tracks, 687s]
+PASS accepted set shows its development and explains each transition  [hands over as the outgoing builds, into the incoming kick; little frequency overlap (band collision 0.00) | changes land on phrase boundaries; little frequency overlap (band collision 0.00)]
+PASS lock recorded
+PASS regenerate keeps locked opening
+PASS undo moves head back
+PASS full set renders and passes gates  [687s peak -1.44 dBFS]
+PASS cue sheet exported
+PASS portable project exports and re-imports as a new project  [6 tracks, 2956710 bytes, locks re-hashed 1]
+PASS malformed project file refused  [import_project: {'retryable': False, 'code': 'invalid_input', 'message': 'not a ]
+PASS deck plays on engine clock  [1.50s advanced]
+PASS key lock engages on a playing deck  [150 ms look-ahead]
+PASS deck loop IN/OUT sets a manual loop  [1.52 s loop]
+PASS hot cue pad A stores a cue and jumps back to it  [cue 2.00s, now 2.40s]
+PASS jog scratch moves a paused deck forward and leaves it paused  [moved +1.63s, playing False]
+PASS REV plays backwards; with SLIP it resumes where playback would have been  [4.64s → reversed to 3.64s → resumed at 5.99s]
+PASS 4-deck Booth: deck 3 loads and plays  [Delta]
+PASS club mixer model: 3-band EQ/ISO switch and per-channel colour filter drive the engine  [colour ch1 -0.25]
+PASS turntable model: 45 plays 35% faster, 33 back to normal  [45 → 1.35, 33 → 1]
+PASS analogue mixer model restores its 4-band isolator
+PASS MIDI status is reported honestly  [MIDI unavailable: MIDI support could not be initialized]
+PASS MIDI learn arms and cancels
+PASS Booth knobs show host values after navigating away and back  [host -2.15 ui -2.15]
+PASS taste profile: avoided track and technique are not used, and this is reported  [profile v2, 3 options; avoided ['filter_out']; zeta used False; recipes ['percussion_first']]
+PASS musical models active (analysis v2 in the packaged analyser)  [tension [0.8, 0.82, 0.82, 0.8], novelty [0, 0.03, 0.0, 0.0]]
+PASS three-deck brief plans validly (layers where they complement, never avoided tracks)  [1 layer(s): Gamma deck 3]
+PASS taste profile reset deletes profile and recorded choices
+PASS exports can never overwrite the live library
+PASS invalid export destinations are refused
+PASS restore refused while a deck is playing
+PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261214T081138Z-15621705.sqlite]
+PASS notifications expire on their own
+PASS no uncaught UI errors
+46 passed, 0 failed
