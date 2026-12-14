@@ -326,7 +326,6 @@ export function CdjUnit({ n, d, tr, color, decks }: { n: number; d?: DeckView; t
   const [keyShift, setKeyShiftS] = useState(0);
   const [keySync, setKeySync] = useState(false);
   const [masterKey, setMasterKey] = useState<string | null>(null);
-  const [loopEnds, setLoopEnds] = useState<Record<string, number>>({}); // loop length of hot/memory loops (this session)
   const [page, setPage] = useState<Page>("wave");
   const [popup, setPopup] = useState<Popup>(null);
   const [grid, setGrid] = useState(false);              // Grid Adjust mode (rotary selector held)
@@ -347,7 +346,7 @@ export function CdjUnit({ n, d, tr, color, decks }: { n: number; d?: DeckView; t
   const adjustTimer = useRef<number | null>(null);
   const holdTimer = useRef<number | null>(null), held = useRef(false);
   const repeat = useRef<number | null>(null);
-  const shadow = useRef<{ pos: number; t: number; rate: number } | null>(null);
+  const slipPad = useRef<null | "cue" | "loop">(null);   // Slip Hot Cue / Slip Hot Loop held
   const gate = useRef<number | null>(null);
 
   const has = !!d?.has_track;
@@ -413,6 +412,13 @@ export function CdjUnit({ n, d, tr, color, decks }: { n: number; d?: DeckView; t
   const loadTrack = async (id: string, thenPlay = false) => {
     if (cfg.loadLock && playing) { notify("Load Lock is on: can't load during playback", "err"); return; }
     try { await api.loadDeck(n, id); if (thenPlay) send({ action: "play", quantize }); } catch (e) { notify(errText(e), "err"); }
+  };
+  // USB STOP: stops the medium the track was loaded from, i.e. unloads the deck. Refused during playback (the player keeps the
+  // playing track; with Eject Lock it is locked anyway). The SUBMOTIF Library stands in for both USB media.
+  const eject = async () => {
+    if (!has) return;
+    if (playing) { notify(cfg.ejectLock ? "Eject Lock is on: can't eject during playback" : "Pause playback before stopping the USB device", "err"); return; }
+    try { await api.unloadDeck(n); } catch (e) { notify(errText(e), "err"); }
   };
   const passesFilter = (t: TrackSummary) => {
     if (!filterOn) return true;
@@ -488,7 +494,8 @@ export function CdjUnit({ n, d, tr, color, decks }: { n: number; d?: DeckView; t
   const highlighted = rows[cursor]?.id;
 
   // Hot cues
-  const isLoopCue = (c?: CueInfo) => !!c && loopEnds[c.id] != null;
+  const loopEndOf = (c?: CueInfo) => (c?.loop_end_frame != null && c.loop_end_frame > c.frame ? c.loop_end_frame : null);  // saved hot/memory loop
+  const isLoopCue = (c?: CueInfo) => loopEndOf(c) != null;
   const padCol = (i: number) => { const c = hot[i]; return !c ? "#3a3a3c" : cfg.hotCueColor ? PAD[i] : isLoopCue(c) ? ORANGE : GREEN; };
   const isCalled = (c?: CueInfo) => !!c && (cfg.hotCueAutoLoad || called.has(c.id));
   const callMode = callDel && !cfg.hotCueAutoLoad && hot.some((c) => c && !called.has(c.id));
@@ -501,19 +508,22 @@ export function CdjUnit({ n, d, tr, color, decks }: { n: number; d?: DeckView; t
       if (c && (callDel || shiftKey.current)) { await api.deleteCue(c.id); reload(); return; }
       if (!c) {  // set: during loop playback a loop is set instead
         const f = d.loop_active ? d.loop_start_s * sr : snap(pos);
-        const ci = await api.setHotcue(d.asset_id, i, f);
-        if (d.loop_active && ci) setLoopEnds((m) => ({ ...m, [ci.id]: (d.loop_end_s - d.loop_start_s) * sr }));
+        await api.setHotcue(d.asset_id, i, f, d.loop_active ? d.loop_end_s * sr : undefined);  // HOT LOOP stored with the track
         smart(f); reload(); return;
       }
       if (!isCalled(c)) return;
-      const len = loopEnds[c.id];
+      const end = loopEndOf(c);
       if (cfg.gateCue && !playing) {  // Gate Cue: plays while held from a paused state
         gate.current = c.frame;
-        if (len != null) send({ action: "loop_set", start: c.frame, end: c.frame + len }); else send({ action: "seek", frame: c.frame });
+        if (end != null) send({ action: "loop_set", start: c.frame, end }); else send({ action: "seek", frame: c.frame });
         send({ action: "play", quantize }); return;
       }
-      if (d.slip && playing) shadow.current = { pos, t: performance.now(), rate: d.rate };  // Slip Hot Cue/Loop
-      if (len != null) send({ action: "loop_set", start: c.frame, end: c.frame + len }); else { if (d.loop_active) send({ action: "loop_exit" }); send({ action: "seek", frame: c.frame }); }
+      const slipHeld = !!d.slip && playing;  // Slip Hot Cue / Slip Hot Loop: the engine's slip playhead runs on while held
+      if (end != null) { send({ action: "loop_set", start: c.frame, end }); if (slipHeld) slipPad.current = "loop"; }
+      else {
+        if (d.loop_active) send({ action: "loop_exit" });
+        if (slipHeld) { send({ action: "slip_jump", frame: c.frame, hold: true }); slipPad.current = "cue"; } else send({ action: "seek", frame: c.frame });
+      }
       if (!playing) send({ action: "play", quantize });
       smart(c.frame);
     } catch (e) { notify(errText(e), "err"); }
@@ -521,13 +531,12 @@ export function CdjUnit({ n, d, tr, color, decks }: { n: number; d?: DeckView; t
   const padUp = (i: number) => {
     const c = hot[i];
     if (gate.current != null) {
-      send({ action: "pause" }); if (c && loopEnds[c.id] != null) send({ action: "loop_exit" }); send({ action: "seek", frame: gate.current }); gate.current = null; return;
+      send({ action: "pause" }); if (isLoopCue(c)) send({ action: "loop_exit" }); send({ action: "seek", frame: gate.current }); gate.current = null; return;
     }
-    const s = shadow.current;
-    if (s) {
-      shadow.current = null;
-      if (c && loopEnds[c.id] != null) send({ action: "loop_exit" });  // the engine returns to the background position
-      else send({ action: "seek", frame: s.pos + ((performance.now() - s.t) / 1000) * s.rate * sr });
+    const s = slipPad.current;
+    if (s) {  // release: the engine returns to where the track would have been
+      slipPad.current = null;
+      if (s === "loop") send({ action: "loop_exit" }); else send({ action: "slip_jump", frame: 0, hold: false });
     }
   };
 
@@ -668,10 +677,8 @@ export function CdjUnit({ n, d, tr, color, decks }: { n: number; d?: DeckView; t
   const memoryPress = async () => {
     if (!d?.asset_id) return;
     try {
-      if (d.loop_active) {
-        const ci = await api.addMemoryCue(d.asset_id, d.loop_start_s * sr);
-        if (ci) setLoopEnds((m) => ({ ...m, [ci.id]: (d.loop_end_s - d.loop_start_s) * sr }));
-      } else await api.addMemoryCue(d.asset_id, d.cue_s * sr);
+      if (d.loop_active) await api.addMemoryCue(d.asset_id, d.loop_start_s * sr, d.loop_end_s * sr);  // memory LOOP stored with the track
+      else await api.addMemoryCue(d.asset_id, d.cue_s * sr);
       reload();
     } catch (e) { notify(errText(e), "err"); }
   };
@@ -680,9 +687,9 @@ export function CdjUnit({ n, d, tr, color, decks }: { n: number; d?: DeckView; t
     const ref = playing ? pos : (d?.cue_s ?? 0) * sr;
     const t = dir > 0 ? memories.find((c) => c.frame > ref + 10) : [...memories].reverse().find((c) => c.frame < ref - 10);
     if (!t) return;
-    const len = loopEnds[t.id];
+    const end = loopEndOf(t);
     send({ action: "set_cue", frame: t.frame });
-    if (len != null) { send({ action: "loop_set", start: t.frame, end: t.frame + len }); return; }
+    if (end != null) { send({ action: "loop_set", start: t.frame, end }); return; }
     if (playing) { send({ action: "cue_down" }); send({ action: "cue_up" }); } else send({ action: "seek", frame: t.frame });
   };
   const curMemory = memories.find((c) => Math.abs(c.frame - (d?.cue_s ?? -1) * sr) < sr / 1000 + 1 || (d?.loop_active && Math.abs(c.frame - d.loop_start_s * sr) < sr / 1000 + 1));
@@ -892,8 +899,8 @@ export function CdjUnit({ n, d, tr, color, decks }: { n: number; d?: DeckView; t
 
         {/* left column */}
         <rect x={9.2} y={77} width={21} height={63.5} fill="transparent"><title>{NA("USB media slots — tracks come from the Library")}</title></rect>
-        <SPush x={16} y={102.4} w={8} h={3.6} rx={0.8} label="" aria="USB 1 stop" fill="#0c0c0c" ring="#3a3a3a" ringWidth={0.4} {...dead("USB media slots")} />
-        <SPush x={16} y={146.4} w={8} h={3.6} rx={0.8} label="" aria="USB 2 stop" fill="#0c0c0c" ring="#3a3a3a" ringWidth={0.4} {...dead("USB media slots")} />
+        {[102.4, 146.4].map((y, k) => <SPush key={y} x={16} y={y} w={8} h={3.6} rx={0.8} label="" aria={`USB ${k + 1} stop (unload the track)`} fill="#0c0c0c" ring="#3a3a3a" ringWidth={0.4}
+          disabled={!has || playing} onClick={eject} title={playing ? "USB STOP: not during playback" : "USB STOP: stop the medium and unload the track (the Library stands in for the USB device)"} />)}
         <SPush x={13} y={160.6} w={14} h={6} rx={0.8} label="QUANTIZE" size={2.3} aria="Quantize" lit={quantize} color={RED} textColor="#c94c5b" litText="#3a0606"
           fill="#2a1416" ring="#0c0c0c" ringWidth={0.5} onClick={() => setQuantize((q) => !q)} title={`QUANTIZE (${beatTxt(cfg.quantizeBeat)} beat)`} />
         <SPush x={13} y={173.6} w={14} h={6} rx={0.8} label="SLIP" size={2.8} aria="Slip" lit={d?.slip} blink={d?.slip_active} color={RED} textColor="#c94c5b" litText="#3a0606"

@@ -333,7 +333,7 @@ function Encoder({ cx, cy, r, onTurn, onPress, onDouble, onHold, title }: { cx: 
   );
 }
 
-type Saved = ({ s: number; e: number } | null)[];
+type Saved = ({ id: string; s: number; e: number } | null)[];
 
 export function Rp8000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const { notify } = useApp();
@@ -547,9 +547,19 @@ export function Rp8000Unit({ n, d, tr, color, decks }: PlayerProps) {
   // ---- performance pads
   const cues: CueInfo[] = detail?.cues ?? [];
   const hot: (CueInfo | undefined)[] = Array.from({ length: 8 }, (_, i) => cues.find((c) => c.hotcue_slot === i));
-  const [saved, setSavedS] = useState<Saved>(Array(8).fill(null));
-  useEffect(() => { setSavedS(d?.asset_id ? ls<Saved>(`rp8.loops.${d.asset_id}`, Array(8).fill(null)) : Array(8).fill(null)); }, [d?.asset_id]);
-  const setSaved = (v: Saved) => { setSavedS(v); if (d?.asset_id) lsSet(`rp8.loops.${d.asset_id}`, v); };
+  // SAVED LOOP: the loops are stored with the track in the library (memory loops = cues with a loop end), as Serato/VirtualDJ
+  // keep them with the file; the pads list them in track order.
+  const saved: Saved = cues.filter((c) => c.role === "memory" && c.hotcue_slot == null && c.loop_end_frame != null && c.loop_end_frame > c.frame)
+    .sort((a, b) => a.frame - b.frame).slice(0, 8).map((c) => ({ id: c.id, s: c.frame, e: c.loop_end_frame! }));
+  while (saved.length < 8) saved.push(null);
+  // One-time move of loops an earlier build kept only in this browser (localStorage) into the library.
+  useEffect(() => {
+    const id = d?.asset_id, k = `rp8.loops.${id}`;
+    if (!id || !detail || localStorage.getItem(k) == null) return;
+    const old = ls<({ s: number; e: number } | null)[]>(k, []).filter((x): x is { s: number; e: number } => !!x && x.e > x.s + 16);
+    Promise.all(old.map((x) => api.addMemoryCue(id, x.s, x.e).catch(() => null))).then(() => { try { localStorage.removeItem(k); } catch { /* */ } reload(); });
+  }, [detail, d?.asset_id]);
+  const slipHot = useRef(false);  // hot cue held with SLIP on during playback
   const [pitchCue, setPitchCue] = useState(0);
   const [held, setHeld] = useState<Set<number>>(new Set());
   const slipOwned = useRef(false);
@@ -600,20 +610,24 @@ export function Rp8000Unit({ n, d, tr, color, decks }: PlayerProps) {
         case "cue": {
           const c = hot[i];
           if (c && shift) { await api.deleteCue(c.id); reload(); return; }
-          if (c) { if (d.loop_active) tr(n, { action: "loop_exit" }); tr(n, { action: "seek", frame: c.frame }); return; }
+          if (c) {  // with SLIP on during playback: jump while held, return to the slip playhead on release
+            if (d.loop_active) tr(n, { action: "loop_exit" });
+            if (d.slip && playing) { slipHot.current = true; tr(n, { action: "slip_jump", frame: c.frame, hold: true }); } else tr(n, { action: "seek", frame: c.frame });
+            return;
+          }
           await api.setHotcue(d.asset_id, i, Math.round(posF)); reload(); return;
         }
         case "saved": {
           const s = saved[i];
           holdFired.current = false;
           if (s) {
-            holdTimer.current = window.setTimeout(() => { holdFired.current = true; const v = [...saved]; v[i] = null; setSaved(v); tr(n, { action: "loop_exit" }); show("dEL", 900); }, 2000);
+            holdTimer.current = window.setTimeout(() => { holdFired.current = true; api.deleteCue(s.id).then(reload).catch((e) => notify(errText(e), "err")); tr(n, { action: "loop_exit" }); show("dEL", 900); }, 2000);
             const isOn = d.loop_active && Math.abs(d.loop_start_s * sr - s.s) < sr * 0.01 && Math.abs(d.loop_end_s * sr - s.e) < sr * 0.01;
             if (shift) { tr(n, { action: "seek", frame: s.s }); tr(n, { action: "loop_set", start: s.s, end: s.e }); return; }
             tr(n, isOn ? { action: "loop_exit" } : { action: "loop_set", start: s.s, end: s.e });
             return;
           }
-          if (d.loop_active) { const v = [...saved]; v[i] = { s: Math.round(d.loop_start_s * sr), e: Math.round(d.loop_end_s * sr) }; setSaved(v); }
+          if (d.loop_active) { await api.addMemoryCue(d.asset_id, Math.round(d.loop_start_s * sr), Math.round(d.loop_end_s * sr)); reload(); }
           else show("no.LP", 900);
           return;
         }
@@ -647,6 +661,7 @@ export function Rp8000Unit({ n, d, tr, color, decks }: PlayerProps) {
     if (holdTimer.current) { window.clearTimeout(holdTimer.current); holdTimer.current = null; }
     if (setupOpen) return;
     if (pp) { setHeldPad((h) => (h === i ? null : h)); setFlash(null); return; }
+    if (slipHot.current) { slipHot.current = false; tr(n, { action: "slip_jump", frame: 0, hold: false }); }
     if (mode === "roll" || mode === "slicer") {
       tr(n, { action: "loop_exit" }); slipOff();
       if (mode === "slicer") slicerDom.current = null;

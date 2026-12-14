@@ -3,7 +3,7 @@
 // specifications); colours and finishes sampled from the official top-down product image. No manufacturer logos or
 // wordmarks are drawn (only the printed model name). Controls behave as the user guide (v3.3) describes: pad modes (hot
 // cue, manual/auto loop, roll, slicer/slicer loop), LAYER A/B, STOP TIME, KEY LOCK + key change/key sync, track skip,
-// SHIFT functions and the platter display. Media slots and the sampler (no sample player) stay drawn but disabled.
+// SHIFT functions and the platter display. MEDIA EJECT unloads the deck; saved loops are stored with the track. Media slots and the sampler (no sample player) stay drawn but disabled.
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { api, CueInfo, errText, GridOp, TrackDetail, TransportCmd } from "../../../api";
 import { useApp } from "../../../ctx";
@@ -245,7 +245,7 @@ const keySyncSemis = (from: string | null | undefined, to: string | null | undef
   return s;
 };
 type Mode = "hotcue" | "mloop" | "aloop" | "roll" | "slicer" | "sliceloop" | "sampler";
-type Saved = { start: number; end: number; active: boolean };
+type Saved = { id: string; start: number; end: number; active: boolean };
 const MODE_NAME: Record<Mode, string> = { hotcue: "HOT CUE", mloop: "MANUAL LOOP", aloop: "AUTO LOOP", roll: "ROLL", slicer: "SLICER", sliceloop: "SLICER LOOP", sampler: "SAMPLER" };
 const ROLLS = [1 / 8, 1 / 6, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 1, 2]; // 1/8, 1/4T, 1/4, 1/2T, 1/2, 1T, 1, 2 (user guide)
 const rollTxt = (b: number, i: number) => (i % 2 === 1 && i < 6 ? `${["1/4", "1/2", "1"][(i - 1) / 2]}T` : beatsTxt(b));
@@ -277,7 +277,14 @@ export function Sc6000Unit({ n, d: dProp, tr, color, decks }: PlayerProps) {
   const [touch, setTouch] = useState(false);
   const [keyShift, setKeyShift] = useState<Record<number, number>>({});
   const [brake, setBrake] = useState<Record<number, number>>({});
-  const [saved, setSaved] = useState<Record<string, (Saved | null)[]>>({});
+  const [activeLoops, setActiveLoops] = useState<Set<string>>(new Set()); // saved loops flagged "active loop" (this session)
+  const slipHot = useRef(false);  // hot cue held with SLIP on during playback (released → slip return)
+  const shiftKey = useRef(false);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { shiftKey.current = e.shiftKey; };
+    window.addEventListener("keydown", k); window.addEventListener("keyup", k);
+    return () => { window.removeEventListener("keydown", k); window.removeEventListener("keyup", k); };
+  }, []);
   const [pendIn, setPendIn] = useState<{ pad: number; start: number } | null>(null);
   const [arm, setArm] = useState(false); // PARAMETER ◀ held (latched) in Manual Loop mode: next pad toggles "active loop"
   const [page, setPage] = useState<"perf" | "key" | "grid" | "cc">("perf");
@@ -313,6 +320,11 @@ export function Sc6000Unit({ n, d: dProp, tr, color, decks }: PlayerProps) {
   const used = () => setShift(false);
   const dead = (why: string) => ({ disabled: true, title: NA(why) });
   const fail = (e: unknown) => notify?.(errText(e), "err");
+  const eject = async () => {
+    if (!has) return;
+    if (d?.playing) { flash("MEDIA IN USE"); return; }  // the player won't eject the medium of a playing track
+    try { await api.unloadDeck(dn); flash("EJECTED"); } catch (e) { fail(e); }
+  };
   const ks = keyShift[dn] ?? 0;
   const camelot = detail?.summary?.camelot ?? null;
   const keyNow = camShift(camelot, ks);
@@ -329,15 +341,24 @@ export function Sc6000Unit({ n, d: dProp, tr, color, decks }: PlayerProps) {
   // ---- loops ----
   const loopLen = d && d.loop_end_s > d.loop_start_s ? (d.loop_end_s - d.loop_start_s) * sr : 0;
   const loopBeats = loopLen ? loopLen / fpb : 0;
-  const mySaved = (d?.asset_id && saved[d.asset_id]) || Array(8).fill(null);
-  const putSaved = (i: number, s: Saved | null) => { if (!d?.asset_id) return; const id = d.asset_id; setSaved((all) => { const l = [...(all[id] ?? Array(8).fill(null))]; l[i] = s; return { ...all, [id]: l }; }); };
+  // Saved loops are stored with the track (library memory loops, i.e. cues with a loop end); the pads list them in track order.
+  const mySaved: (Saved | null)[] = (() => {
+    const l: (Saved | null)[] = cues.filter((c) => c.role === "memory" && c.hotcue_slot == null && c.loop_end_frame != null && c.loop_end_frame > c.frame)
+      .sort((a, b) => a.frame - b.frame).slice(0, 8).map((c) => ({ id: c.id, start: c.frame, end: c.loop_end_frame!, active: activeLoops.has(c.id) }));
+    while (l.length < 8) l.push(null);
+    return l;
+  })();
+  const saveLoop = async (start: number, end: number) => {
+    if (!d?.asset_id) return;
+    try { await api.addMemoryCue(d.asset_id, start, end); flash("LOOP SAVED"); reload(); } catch (e) { fail(e); }
+  };
   const activeIs = (s: Saved | null) => !!s && !!d?.loop_active && Math.abs(d.loop_start_s * sr - s.start) < 2 && Math.abs(d.loop_end_s * sr - s.end) < 2;
   // "Active loops" begin looping as soon as the playhead reaches them.
   const lastPos = useRef(pos);
   useEffect(() => {
     const prev = lastPos.current; lastPos.current = pos;
     if (!d?.playing || d.loop_active || pos < prev || pos - prev > sr) return;
-    const hit = mySaved.find((s: Saved | null) => s?.active && prev < s.start && pos >= s.start);
+    const hit = mySaved.find((s) => s?.active && prev < s.start && pos >= s.start);
     if (hit) T({ action: "loop_set", start: hit.start, end: hit.end });
   }, [pos]);
   const autoLoop = (beatsN: number) => {
@@ -389,29 +410,33 @@ export function Sc6000Unit({ n, d: dProp, tr, color, decks }: PlayerProps) {
   const curIdx = beats.length ? beatIdx(pos) : 0;
   const ps = mode === "sliceloop" && phrase != null ? phrase : Math.floor(curIdx / 8) * 8;
   const playingSlice = d?.grid_valid && beats.length && curIdx >= ps && curIdx < ps + 8 ? curIdx - ps : null;
+  // Hot cue: with SLIP on during playback the jump is held and playback returns to the slip playhead on release.
   const hotPad = async (i: number, del: boolean) => {
     if (!d?.asset_id) return;
     const c = hot[i];
     try {
       if (del) { if (c) { await api.deleteCue(c.id); reload(); } used(); }
-      else if (c) T({ action: "seek", frame: c.frame });
+      else if (c) {
+        if (d.slip && d.playing) { slipHot.current = true; T({ action: "slip_jump", frame: c.frame, hold: true }); } else T({ action: "seek", frame: c.frame });
+      }
       else { await api.setHotcue(d.asset_id, i, snap(pos)); reload(); }
     } catch (e) { fail(e); }
   };
-  const loopPad = (i: number, del: boolean) => {
+  const hotUp = () => { if (slipHot.current) { slipHot.current = false; T({ action: "slip_jump", frame: 0, hold: false }); } };
+  const loopPad = async (i: number, del: boolean) => {
     if (!d) return;
-    const s = mySaved[i] as Saved | null;
-    if (del) { putSaved(i, null); if (pendIn?.pad === i) setPendIn(null); used(); return; }
-    if (arm) { if (s) putSaved(i, { ...s, active: !s.active }); setArm(false); return; }
+    const s = mySaved[i];
+    if (del) { if (s) await api.deleteCue(s.id).then(reload).catch(fail); if (pendIn?.pad === i) setPendIn(null); used(); return; }
+    if (arm) { if (s) setActiveLoops((a) => { const nx = new Set(a); if (nx.has(s.id)) nx.delete(s.id); else nx.add(s.id); return nx; }); setArm(false); return; }
     if (s) {
       if (activeIs(s)) T({ action: "loop_exit" });
       else { T({ action: "loop_set", start: s.start, end: s.end }); T({ action: "seek", frame: s.start }); }
       return;
     }
-    if (d.loop_active && loopLen) { putSaved(i, { start: d.loop_start_s * sr, end: d.loop_end_s * sr, active: false }); return; }
+    if (d.loop_active && loopLen) { saveLoop(d.loop_start_s * sr, d.loop_end_s * sr); return; }
     if (pendIn?.pad === i) {
       const end = snap(pos);
-      if (end > pendIn.start + 16) { putSaved(i, { start: pendIn.start, end, active: false }); T({ action: "loop_set", start: pendIn.start, end }); }
+      if (end > pendIn.start + 16) { saveLoop(pendIn.start, end); T({ action: "loop_set", start: pendIn.start, end }); }
       setPendIn(null);
       return;
     }
@@ -519,13 +544,13 @@ export function Sc6000Unit({ n, d: dProp, tr, color, decks }: PlayerProps) {
     switch (mode) {
       case "hotcue": {
         const c = hot[i];
-        return { led: PAD[i], on: !!c, dim: 0.4, p: { aria: c ? `Hot cue ${i + 1} (SHIFT: clear)` : `Set hot cue ${i + 1}`, disabled: !has, onClick: (e: React.MouseEvent) => hotPad(i, sh(e)) } };
+        return { led: PAD[i], on: !!c, dim: 0.4, p: { aria: c ? `Hot cue ${i + 1} (SHIFT: clear)` : `Set hot cue ${i + 1}`, disabled: !has, onDown: () => hotPad(i, sh({ shiftKey: shiftKey.current })), onUp: hotUp } };
       }
       case "mloop": {
-        const s = mySaved[i] as Saved | null;
+        const s = mySaved[i];
         return { led: s?.active ? "#f2d22a" : "#3a7bf0", on: !!s, blink: pendIn?.pad === i || (arm && !!s), dim: 0.35,
           p: { aria: s ? `Saved loop ${i + 1}${s.active ? " (active)" : ""} (SHIFT: delete)` : `Save loop ${i + 1}`, disabled: !has,
-            title: "Manual loop pad: press to set loop in, again for loop out (or press while a loop plays to save it). Saved loops are kept for this session.",
+            title: "Manual loop pad: press to set loop in, again for loop out (or press while a loop plays to save it). Saved loops are stored with the track (pads list them in track order).",
             onClick: (e: React.MouseEvent) => loopPad(i, sh(e)) } };
       }
       case "aloop": {
@@ -544,11 +569,11 @@ export function Sc6000Unit({ n, d: dProp, tr, color, decks }: PlayerProps) {
     }
   };
   const stripText = (i: number) => mode === "hotcue" ? (hot[i]?.label ?? `Cue ${i + 1}`)
-    : mode === "mloop" ? `Loop ${i + 1}${(mySaved[i] as Saved | null)?.active ? " ▶" : ""}`
+    : mode === "mloop" ? `Loop ${i + 1}${mySaved[i]?.active ? " ▶" : ""}`
     : mode === "aloop" ? `${beatsTxt(padSize(i))}`
     : mode === "roll" ? `${rollTxt(rollSize(i), i)}`
     : mode === "sampler" ? "—" : `Slice ${i + 1}`;
-  const stripCol = (i: number) => mode === "hotcue" ? (hot[i] ? PAD[i] : "#2c3034") : mode === "mloop" ? ((mySaved[i] as Saved | null) ? "#3a7bf0" : "#2c3034") : pad(i).led;
+  const stripCol = (i: number) => mode === "hotcue" ? (hot[i] ? PAD[i] : "#2c3034") : mode === "mloop" ? (mySaved[i] ? "#3a7bf0" : "#2c3034") : pad(i).led;
 
   const keyPage = (
     <div style={{ display: "flex", alignItems: "center", gap: 2.4, height: 12, background: "#16181b", padding: "0 2px", borderRadius: 0.6, fontSize: 4 }}>
@@ -600,7 +625,8 @@ export function Sc6000Unit({ n, d: dProp, tr, color, decks }: PlayerProps) {
         <Panel />
 
         {/* screen-module controls (left) */}
-        {rk(21, 32, 6.2, "⏏", { size: 4, aria: "Media eject", ...dead("USB/SD media slots — tracks come from the Library") })}
+        {rk(21, 32, 6.2, "⏏", { size: 4, aria: "Media eject (unload the track)", disabled: !has, onClick: eject,
+          title: "MEDIA EJECT: eject the medium the track came from, i.e. unload this deck (the Library stands in for USB/SD); not while the track plays" })}
         {rk(21, 65.5, 6.2, "VIEW", { size: 2.2, aria: "View (Library view)", title: "VIEW: switch to Library view (Engine Lighting / Profile menus: device menus not in SUBMOTIF)", onClick: () => go?.("library") })}
         {key(11.8, 86.4, 21.6, 13.1, "SOURCE", { size: 2.6, textColor: GREEN, aria: "Source (Library)", title: "SOURCE: the SUBMOTIF Library (USB/SD/network sources are hardware SUBMOTIF does not have)", onClick: () => go?.("library") })}
         {key(11.8, 114.5, 21.6, 13.1, "SHORTCUTS", { size: 2.4, textColor: GREEN, aria: "Shortcuts (Control Center)", lit: page === "cc", color: "#1d2a22", litText: GREEN, onClick: () => setPage((p) => (p === "cc" ? "perf" : "cc")) })}

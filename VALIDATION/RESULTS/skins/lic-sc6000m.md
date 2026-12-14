@@ -7,7 +7,7 @@ control | manual | implementation | status
 ---|---|---|---
 Touchscreen | performance view: track, key, BPM, pitch/range, time, waveform, pads, overview (tap = needle search), tap key = key change (needs key lock), tap Sync Lead | SScreen: header (layer box nA/nB, title, artist, BPM, key tap → key page), bars + beat meter, remaining time, sync-lead button (tr master), BPM/pitch/range/♪, flags, Waveform (zoom), pad strip per mode, overview (seek) | works
 Media indicators USB/SD/LINK | lit when media connected | drawn, always off | disabled (USB/SD media slots)
-MEDIA EJECT | list/eject USB/SD | — | disabled (USB/SD media slots)
+MEDIA EJECT | list/eject USB/SD | unloads this deck (api.unloadDeck; the Library stands in for the media); while playing: "MEDIA IN USE" on the platter display, nothing ejected | implemented (type-check only; not run in the app or Playwright here)
 VIEW | Library ↔ Performance view; double = Engine Lighting; hold = Profile | go("library") | works (lighting/profile: device menus)
 SOURCE | list of sources | go("library") (the SUBMOTIF Library is the source) | works (USB/SD/network sources: hardware)
 SHORTCUTS | open Control Center | screen page: QUANTIZE, BEAT GRID EDIT, KEY, SOURCE, PLATTER START, close; key lit while open | works
@@ -37,8 +37,8 @@ LOOP (mode) | 1st press manual loop, 2nd auto loop | toggles mloop/aloop (key fl
 ROLL (mode) | roll; twice / SHIFT = sampler | roll; again or SHIFT → sampler (key flashes) | roll works; sampler disabled (no sample player in SUBMOTIF)
 SLICER (mode) | 1st slicer, 2nd slicer loop | slicer / sliceloop (phrase loop set on entry, exited on leave) | works
 PARAMETER ◀ ▶ | functions per pad mode | manual loop: ◀ arms "active loop" toggle; auto loop/roll: halve/double pad sizes; slicer: slice repeat length 1/8…1 beat; hot cue: no documented function | works (disabled in hot cue mode: no function per the guide)
-Pads — hot cue | dim = empty (press sets), lit = assigned (press jumps), SHIFT clears | api.setHotcue / seek / api.deleteCue; colours per pad | works
-Pads — manual loop | dim pad: 1st press in, 2nd out (or press during a loop to save it); press = enable; ◀+pad = active loop (auto-engage); SHIFT deletes | saved loops per track (session memory), pending in blinks, active loops shown yellow + auto loop_set when reached | works (kept for this session; the app has no persistent saved-loop store — memory cues hold only one frame)
+Pads — hot cue | dim = empty (press sets), lit = assigned (press jumps), SHIFT clears; with SLIP the jump is held and playback resumes where it would have been | api.setHotcue / seek / api.deleteCue; SLIP + playback: slip_jump hold on press, release returns; colours per pad | implemented (type-check only; not run in the app or Playwright here)
+Pads — manual loop | dim pad: 1st press in, 2nd out (or press during a loop to save it); press = enable; ◀+pad = active loop (auto-engage); SHIFT deletes | saved loops stored with the track (api.addMemoryCue(in, out) → library memory loops; pads list them in track order, the library has no saved-loop slot number); pending in blinks; SHIFT → api.deleteCue; active loops shown yellow + auto loop_set when reached | implemented (type-check only; not run in the app or Playwright here) — the "active loop" flag is kept for this session only (no library field)
 Pads — auto loop | press = loop of that length, again = off | loop beats 1/8…16 (×bank) | works
 Pads — roll | hold = roll 1/8, 1/4T, 1/4, 1/2T, 1/2, 1T, 1, 2 (triplets purple), resume on release | slip + loop beats, exit + slip restore | works
 Pads — slicer | 8 slices of the 8-beat phrase, lit pad follows playback, hold plays slice, release resumes | slip + loop_set(slice × repeat), release loop_exit | works

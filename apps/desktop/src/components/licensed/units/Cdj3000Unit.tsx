@@ -365,7 +365,6 @@ export function Cdj3000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const [keyShift, setKeyShiftS] = useState(0);
   const [keySync, setKeySync] = useState(false);
   const [masterKey, setMasterKey] = useState<string | null>(null);
-  const [loopEnds, setLoopEnds] = useState<Record<string, number>>({}); // loop length of hot/memory loops (this session)
   const [page, setPage] = useState<Page>("wave");
   const [popup, setPopup] = useState<Popup>(null);
   const [grid, setGrid] = useState(false);              // Grid Adjust mode (rotary selector held on the Waveform screen)
@@ -391,7 +390,7 @@ export function Cdj3000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const adjustTimer = useRef<number | null>(null);
   const holdTimer = useRef<number | null>(null), held = useRef(false);
   const repeat = useRef<number | null>(null);
-  const shadow = useRef<{ pos: number; t: number; rate: number } | null>(null);
+  const slipPad = useRef<null | "cue" | "loop">(null);   // Slip Hot Cue / Slip Hot Loop held
 
   const has = !!d?.has_track;
   const playing = !!d?.playing;
@@ -458,6 +457,12 @@ export function Cdj3000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const loadTrack = async (id: string, thenPlay = false) => {
     if (cfg.loadLock && playing) { notify("LOAD LOCK is on: a track can't be loaded during playback", "err"); return; }
     try { await api.loadDeck(n, id); if (thenPlay) send({ action: "play", quantize }); } catch (e) { notify(errText(e), "err"); }
+  };
+  // USB STOP: stops the medium the track came from, i.e. unloads the deck; not during playback. The Library stands in for the USB device.
+  const eject = async () => {
+    if (!has) return;
+    if (playing) { notify("Pause playback before stopping the USB device", "err"); return; }
+    try { await api.unloadDeck(n); } catch (e) { notify(errText(e), "err"); }
   };
   const filterRef = () => ({ bpm: master?.bpm || d?.bpm || 0, key: masterKey ?? myKey });
   const passesFilter = (t: TrackSummary) => {
@@ -552,7 +557,8 @@ export function Cdj3000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const highlighted = rows[cursor]?.id;
 
   // Hot cues
-  const isLoopCue = (c?: CueInfo) => !!c && loopEnds[c.id] != null;
+  const loopEndOf = (c?: CueInfo) => (c?.loop_end_frame != null && c.loop_end_frame > c.frame ? c.loop_end_frame : null);  // saved hot/memory loop
+  const isLoopCue = (c?: CueInfo) => loopEndOf(c) != null;
   const padCol = (i: number) => { const c = hot[i]; return !c ? "#3a3a3c" : isLoopCue(c) ? ORANGE : cfg.hotCueColor ? PAD[i] : GREEN; };
   const isCalled = (c?: CueInfo) => !!c && (cfg.hotCueAutoLoad || called.has(c.id));
   const callMode = callDel && !cfg.hotCueAutoLoad && hot.some((c) => c && !called.has(c.id));
@@ -565,24 +571,25 @@ export function Cdj3000Unit({ n, d, tr, color, decks }: PlayerProps) {
       if (c && (callDel || shiftKey.current)) { await api.deleteCue(c.id); reload(); return; }
       if (!c) {  // set: during loop playback a loop is set instead
         const f = d.loop_active ? d.loop_start_s * sr : snap(pos);
-        const ci = await api.setHotcue(d.asset_id, i, f);
-        if (d.loop_active && ci) setLoopEnds((m) => ({ ...m, [ci.id]: (d.loop_end_s - d.loop_start_s) * sr }));
+        await api.setHotcue(d.asset_id, i, f, d.loop_active ? d.loop_end_s * sr : undefined);  // HOT LOOP stored with the track
         reload(); return;
       }
       if (!isCalled(c)) return;
-      const len = loopEnds[c.id];
-      if (d.slip && playing) shadow.current = { pos, t: performance.now(), rate: d.rate };  // Slip Hot Cue
-      if (len != null) send({ action: "loop_set", start: c.frame, end: c.frame + len }); else { if (d.loop_active) send({ action: "loop_exit" }); send({ action: "seek", frame: c.frame }); }
+      const end = loopEndOf(c);
+      const slipHeld = !!d.slip && playing;  // Slip Hot Cue / Slip Hot Loop: the engine's slip playhead runs on while held
+      if (end != null) { send({ action: "loop_set", start: c.frame, end }); if (slipHeld) slipPad.current = "loop"; }
+      else {
+        if (d.loop_active) send({ action: "loop_exit" });
+        if (slipHeld) { send({ action: "slip_jump", frame: c.frame, hold: true }); slipPad.current = "cue"; } else send({ action: "seek", frame: c.frame });
+      }
       if (!playing) send({ action: "play", quantize });
     } catch (e) { notify(errText(e), "err"); }
   };
-  const padUp = (i: number) => {
-    const c = hot[i];
-    const s = shadow.current;
-    if (s) {
-      shadow.current = null;
-      if (c && loopEnds[c.id] != null) send({ action: "loop_exit" });  // the engine returns to the background position
-      else send({ action: "seek", frame: s.pos + ((performance.now() - s.t) / 1000) * s.rate * sr });
+  const padUp = (_i: number) => {
+    const s = slipPad.current;
+    if (s) {  // release: the engine returns to where the track would have been
+      slipPad.current = null;
+      if (s === "loop") send({ action: "loop_exit" }); else send({ action: "slip_jump", frame: 0, hold: false });
     }
   };
 
@@ -724,10 +731,8 @@ export function Cdj3000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const memoryPress = async () => {
     if (!d?.asset_id) return;
     try {
-      if (d.loop_active) {
-        const ci = await api.addMemoryCue(d.asset_id, d.loop_start_s * sr);
-        if (ci) setLoopEnds((m) => ({ ...m, [ci.id]: (d.loop_end_s - d.loop_start_s) * sr }));
-      } else await api.addMemoryCue(d.asset_id, d.cue_s * sr);
+      if (d.loop_active) await api.addMemoryCue(d.asset_id, d.loop_start_s * sr, d.loop_end_s * sr);  // memory LOOP stored with the track
+      else await api.addMemoryCue(d.asset_id, d.cue_s * sr);
       reload();
     } catch (e) { notify(errText(e), "err"); }
   };
@@ -736,9 +741,9 @@ export function Cdj3000Unit({ n, d, tr, color, decks }: PlayerProps) {
     const ref = playing ? pos : (d?.cue_s ?? 0) * sr;
     const t = dir > 0 ? memories.find((c) => c.frame > ref + 10) : [...memories].reverse().find((c) => c.frame < ref - 10);
     if (!t) return;
-    const len = loopEnds[t.id];
+    const end = loopEndOf(t);
     send({ action: "set_cue", frame: t.frame });
-    if (len != null) { send({ action: "loop_set", start: t.frame, end: t.frame + len }); return; }
+    if (end != null) { send({ action: "loop_set", start: t.frame, end }); return; }
     if (playing) { send({ action: "cue_down" }); send({ action: "cue_up" }); } else send({ action: "seek", frame: t.frame });
   };
   const curMemory = memories.find((c) => Math.abs(c.frame - (d?.cue_s ?? -1) * sr) < sr / 1000 + 1 || (d?.loop_active && Math.abs(c.frame - d.loop_start_s * sr) < sr / 1000 + 1));
@@ -780,7 +785,6 @@ export function Cdj3000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const timeDown = () => startHold(() => setOpt("autoCue", !cfg.autoCue));
   const timeUp = () => { if (!endHold()) setOpt("timeMode", cfg.timeMode === "REMAIN" ? "TIME" : "REMAIN"); };
 
-  const dead = (why: string) => ({ disabled: true, title: NA(why) });
   const remainS = (d?.duration_s ?? 0) - (d?.position_s ?? 0);
   const slipBlink = !!d?.slip && cfg.slipFlashing;
   const atCue = has && Math.abs((d?.position_s ?? 0) - (d?.cue_s ?? -1)) < 0.02;
@@ -980,7 +984,8 @@ export function Cdj3000Unit({ n, d, tr, color, decks }: PlayerProps) {
 
         {/* left plate */}
         <rect x={7.4} y={34.1} width={21.1} height={14.5} fill="transparent"><title>{NA("USB media slots — tracks come from the Library")}</title></rect>
-        <SPush cx={36.7} cy={57.8} r={4} label="" aria="USB stop" fill="url(#c3k-cone)" ring="#0a0a0a" ringWidth={0.6} {...dead("USB media slots")} />
+        <SPush cx={36.7} cy={57.8} r={4} label="" aria="USB stop (unload the track)" fill="url(#c3k-cone)" ring="#0a0a0a" ringWidth={0.6}
+          disabled={!has || playing} onClick={eject} title={playing ? "USB STOP: not during playback" : "USB STOP: stop the medium and unload the track (the Library stands in for the USB device)"} />
         <rect x={6.6} y={70.7} width={36.6} height={23.3} fill="transparent"><title>{NA("SD memory card slot (media slots) — tracks come from the Library")}</title></rect>
         <SPush cx={25.3} cy={116} r={3.2} label="" aria="Time mode (hold: Auto Cue)" fill="url(#c3k-cone)" ring="#0a0a0a" ringWidth={0.5} lit={false}
           title="TIME MODE: switch remaining / elapsed time; press and hold: AUTO CUE on/off" onDown={timeDown} onUp={timeUp} />

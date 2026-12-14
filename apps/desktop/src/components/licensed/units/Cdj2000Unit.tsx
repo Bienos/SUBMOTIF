@@ -315,6 +315,13 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const [resetOn, setResetOn] = useState(false);
   const [held, setHeld] = useState(0);
   const downAt = useRef<Record<string, number>>({});
+  const slipPad = useRef<null | "cue" | "loop">(null);   // Slip Hot Cue / hot loop held
+  const shiftKey = useRef(false);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { shiftKey.current = e.shiftKey; };
+    window.addEventListener("keydown", k); window.addEventListener("keyup", k);
+    return () => { window.removeEventListener("keydown", k); window.removeEventListener("keyup", k); };
+  }, []);
   const pendingPlay = useRef<string | null>(null);
   const pendingDouble = useRef<{ asset: string; p0: number; t0: number; r: number } | null>(null);
   const autoDone = useRef<string | null>(null);
@@ -331,6 +338,8 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const HALF = sr / 150; // ½ CD frame (≈ 6.7 ms), the unit's fine-adjust step
   const flash = (text: string) => setMsg({ text, at: Date.now() });
   const fail = (e: unknown) => notify(errText(e), "err");
+  // USB STOP: stops the medium the track came from, i.e. unloads the deck; not during playback (the Library stands in for the USB device).
+  const eject = async () => { if (!has) return; if (d?.playing) { flash("USB STOP: PAUSE FIRST"); return; } try { await api.unloadDeck(n); } catch (e) { fail(e); } };
   const reload = () => { if (d?.asset_id) api.trackDetail(d.asset_id).then(setDetail).catch(() => setDetail(null)); else setDetail(null); };
 
   // Track loaded: new detail, loop/beat-select/adjust cleared, slip cancelled (manual), history + tag state + track number.
@@ -401,19 +410,38 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const cues = detail?.cues ?? [];
   const hot: (CueInfo | undefined)[] = Array.from({ length: 8 }, (_, i) => cues.find((c) => c.hotcue_slot === i));
   const mems = cues.filter((c) => c.role === "memory" && c.hotcue_slot == null).sort((a, b) => a.frame - b.frame);
+  const loopEndOf = (c?: CueInfo) => (c?.loop_end_frame != null && c.loop_end_frame > c.frame ? c.loop_end_frame : null);  // saved hot/memory loop
+  // HOT CUE: empty pad stores the point (during loop playback: the loop, kept with the track); a stored pad calls it (a stored loop
+  // starts looping). With SLIP on during playback the call is a Slip Hot Cue: the background keeps running while held and playback
+  // returns there on release.
   const pad = async (i: number, del: boolean) => {
     if (!d?.asset_id) return;
     const c = hot[i];
     try {
-      if (c && (del || shift)) { await api.deleteCue(c.id); setShift(false); reload(); }
-      else if (c) tr(n, { action: "seek", frame: c.frame });
-      else { await api.setHotcue(d.asset_id, i, d.loop_active ? d.loop_start_s * sr : snap(pos)); reload(); }
+      if (c && (del || shift)) { await api.deleteCue(c.id); setShift(false); reload(); return; }
+      if (!c) {
+        await api.setHotcue(d.asset_id, i, d.loop_active ? d.loop_start_s * sr : snap(pos), d.loop_active ? d.loop_end_s * sr : undefined);
+        if (d.loop_active) flash("↺ HOT LOOP");
+        reload(); return;
+      }
+      const end = loopEndOf(c), slipHeld = !!d.slip && !!d.playing;
+      if (end != null) { tr(n, { action: "loop_set", start: c.frame, end }); if (slipHeld) slipPad.current = "loop"; return; }
+      if (d.loop_active) tr(n, { action: "loop_exit" });
+      if (slipHeld) { tr(n, { action: "slip_jump", frame: c.frame, hold: true }); slipPad.current = "cue"; } else tr(n, { action: "seek", frame: c.frame });
     } catch (e) { fail(e); }
+  };
+  const padUp = () => {
+    const s = slipPad.current;
+    if (!s) return;
+    slipPad.current = null;
+    if (s === "loop") tr(n, { action: "loop_exit" }); else tr(n, { action: "slip_jump", frame: 0, hold: false });
   };
   // CUE/LOOP CALL: cue to the previous/next stored (memory) point and pause; during loop playback LOOP 1/2X / 2X.
   const callMem = (dir: 1 | -1) => {
     const t = dir > 0 ? mems.find((c) => c.frame > pos + HALF) : [...mems].reverse().find((c) => c.frame < pos - HALF);
     if (!t) return;
+    const end = loopEndOf(t);
+    if (end != null) { tr(n, { action: "set_cue", frame: t.frame }); tr(n, { action: "loop_set", start: t.frame, end }); return; }  // memory loop: loop playback
     if (d?.playing) tr(n, { action: "pause" });
     tr(n, { action: "seek", frame: t.frame });
     tr(n, { action: "set_cue", frame: t.frame });
@@ -421,7 +449,7 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const memory = async () => {
     if (!d?.asset_id) return;
     const f = d.loop_active ? d.loop_start_s * sr : d.cue_s * sr;
-    try { await api.addMemoryCue(d.asset_id, f); flash(d.loop_active ? "↺ MEMORY" : "◆ MEMORY"); reload(); } catch (e) { fail(e); }
+    try { await api.addMemoryCue(d.asset_id, f, d.loop_active ? d.loop_end_s * sr : undefined); flash(d.loop_active ? "↺ MEMORY" : "◆ MEMORY"); reload(); } catch (e) { fail(e); }
   };
   const memAtPos = mems.find((c) => Math.abs(c.frame - pos) <= Math.max(HALF * 2, sr * 0.02));
   const delMem = async () => {
@@ -742,13 +770,14 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
         {/* left column: USB stop, hot cues, bank, call/delete */}
         <rect x={5.3} y={23.3} width={20.5} height={18.7} fill="transparent"><title>{NA("USB media slot")}</title></rect>
         <rect x={5.5} y={61} width={35} height={20} fill="transparent"><title>{NA("SD card slot")}</title></rect>
-        {chrome(34.1, 46.4, 4.4, "", { aria: "USB stop", ...dead("USB media slot") })}
+        {chrome(34.1, 46.4, 4.4, "", { aria: "USB stop (unload the track)", disabled: !has || !!d?.playing, onClick: eject,
+          title: d?.playing ? "USB STOP: not during playback" : "USB STOP: stop the medium and unload the track (the Library stands in for the USB device)" })}
         {[0, 1, 2, 3].map((i) => {
           const y = 103 + i * 25, slot = bank * 4 + i, c = hot[slot], col = PAD[i], letter = "ABCDEFGH"[slot];
           return (
             <g key={i}>
               <SPush x={11.6} y={y} w={22.9} h={12.8} rx={1.4} label="" color="#4a4a4a" fill="url(#nxs2-pad)" ring="#141414" ringWidth={0.8} lit={!!c} blink={shift && !!c} disabled={!has}
-                aria={c ? `Hot cue ${letter}${shift ? " (delete)" : " (shift deletes)"}` : `Set hot cue ${letter}`} onClick={(e) => pad(slot, e.shiftKey)} />
+                aria={c ? `Hot cue ${letter}${shift ? " (delete)" : " (shift deletes)"}` : `Set hot cue ${letter}`} onDown={() => pad(slot, shiftKey.current)} onUp={padUp} />
               <rect x={13.8} y={y + 2.2} width={18.3} height={8.4} rx={0.3} fill="none" stroke={col} strokeWidth={0.8} opacity={c ? 1 : 0.5} filter={c ? "url(#glow)" : undefined} style={{ pointerEvents: "none" }} />
               {T(8.8, y + 7.6, "ABCD"[i], 3.6, bank ? "#bdbdbd" : "#f4f4f4")}
               {T(37.6, y + 7.6, "EFGH"[i], 3.6, bank ? "#f4f4f4" : "#bdbdbd")}
