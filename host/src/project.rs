@@ -123,6 +123,17 @@ pub fn list(db: &Db) -> Result<Vec<ProjectInfo>> {
     Ok(v.flatten().collect())
 }
 
+/// Records a render result on the revision it rendered. `render_status` is diagnostic and excluded from
+/// `snapshot_hash`, so the revision's protected content and hash are unchanged.
+pub fn mark_rendered(db: &Db, project_id: &str, revision_id: &str, status: &str) -> Result<()> {
+    let json: String = db.conn.query_row("SELECT snapshot_json FROM project_revisions WHERE id=?1 AND project_id=?2", params![revision_id, project_id], |r| r.get(0))
+        .optional()?.ok_or_else(|| HostError::not_found("revision"))?;
+    let mut snap: Snapshot = serde_json::from_str(&json).map_err(|e| HostError::new("corrupt", e.to_string()))?;
+    snap.render_status = status.into();
+    db.conn.execute("UPDATE project_revisions SET snapshot_json=?1 WHERE id=?2", params![serde_json::to_string(&snap).unwrap(), revision_id])?;
+    Ok(())
+}
+
 /// Undo: new head = parent of `base` (still CAS-checked; history is never deleted).
 pub fn undo(db: &Db, project_id: &str, base: &str) -> Result<String> {
     let parent: Option<String> = db.conn.query_row("SELECT parent_id FROM project_revisions WHERE id=?1 AND project_id=?2", params![base, project_id], |r| r.get(0)).optional()?.flatten();

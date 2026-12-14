@@ -433,7 +433,7 @@ fn undo(app: State<'_, App>, project_id: String, base_rev: String) -> R<String> 
 async fn render_set(window: tauri::Window, app: State<'_, App>, project_id: String, dest: String) -> R<project::RenderReport> {
     let dest = export_path(&app, &dest, &["wav"])?;
     let db = app.db.clone();
-    let (_, snap) = project::head(&db.lock().unwrap(), &project_id)?;
+    let (rev, snap) = project::head(&db.lock().unwrap(), &project_id)?;
     if snap.placements.is_empty() { return Err(HostError::invalid("project has no set yet")); }
     app.render_cancel.store(false, Ordering::SeqCst);
     let cancel = app.render_cancel.clone();
@@ -445,6 +445,8 @@ async fn render_set(window: tauri::Window, app: State<'_, App>, project_id: Stri
         project::render_wav(&db, &snap, &ms, &dest, &|p| { let _ = win.emit("render-progress", p); }, &|| cancel.load(Ordering::Relaxed))
     }).await;
     app.rendering.fetch_sub(1, Ordering::SeqCst);
+    // the rendered revision remembers its result (Estimated / Verified in the Set Maker)
+    if let Ok(rep) = &r { let _ = project::mark_rendered(&app.db.lock().unwrap(), &project_id, &rev, &rep.status); }
     r
 }
 

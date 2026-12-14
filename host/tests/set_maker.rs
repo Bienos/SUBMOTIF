@@ -166,6 +166,15 @@ fn set_maker_end_to_end() {
     // Gain staging (ADR-045 §8): every segment gets a trim, and the summed set keeps >= 1 dB headroom on these fixtures.
     assert!(rr.peak_dbfs < -1.0, "set peak {:.2} dBFS", rr.peak_dbfs);
     assert_eq!(rr.frames as i64, s1.duration_frames);
+    {
+        // the rendered revision records its result without changing its hash
+        let d = db.lock().unwrap();
+        let (rev_r, before) = project::head(&d, &pid).unwrap();
+        project::mark_rendered(&d, &pid, &rev_r, &rr.status).unwrap();
+        let (_, after) = project::head(&d, &pid).unwrap();
+        assert_eq!(after.render_status, rr.status);
+        assert_eq!(project::snapshot_hash(&after), project::snapshot_hash(&before));
+    }
     assert_eq!(rr.nonfinite_samples, 0);
     let pcm = submotif_host::engine::Pcm::decode(wav.to_str().unwrap(), 0.0).unwrap();
     assert_eq!(pcm.frames() as i64, s1.duration_frames);

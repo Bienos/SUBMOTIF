@@ -64,7 +64,7 @@ export default function App() {
           <Meter label="Master" height={32} peaks={t?.master_peak ?? [0, 0]} />
         </div>
       </header>
-      <div style={{ position: "fixed", right: 16, bottom: 16, zIndex: 10, display: "flex", flexDirection: "column", gap: 8, maxWidth: 420, pointerEvents: "none" }} aria-live="assertive">
+      <div style={{ position: "fixed", zIndex: 10, ...(screen === "set" ? { left: "calc(50% + 126px)", transform: "translateX(-50%)", bottom: 104 } /* above the audition bar, clear of the keep list */ : { right: 16, bottom: 16 }), display: "flex", flexDirection: "column", gap: 8, maxWidth: 420, pointerEvents: "none" }} aria-live="assertive">
         {notices.map((n) => <div key={n.id} className={`notice ${n.kind === "ok" ? "" : n.kind}`} role={n.kind === "err" ? "alert" : "status"}
           style={{ pointerEvents: "auto", cursor: "pointer" }} title="Click to dismiss" onClick={() => setNotices((x) => x.filter((y) => y.id !== n.id))}>{n.msg}</div>)}
       </div>

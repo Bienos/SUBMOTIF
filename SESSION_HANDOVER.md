@@ -100,3 +100,14 @@ render state) when nothing is selected, and layer details when a layer clip is s
 information kept. Verified: tsc, vite build, release build, app smoke 48/48 (selectors unchanged),
 screenshots reviewed at 1600×1000. Not verified: narrow windows below ~860 px beyond the CSS breakpoints,
 macOS/Windows WebViews.
+
+### 14 Dec 2026 — Set Maker guided flow (ADR-066)
+The Set screen is now the round-3 design from the Set Maker mockups canvas: Describe (brief as a
+sentence, journey shapes), Choose (options on one time axis vs the target, tags, lowest join, hear it),
+Shape (set strip with analysed sections, crossfade curves, phrase grid, join scores; animated mix
+diagram per recipe; Keep → affected range → replan), Finish (render, rehearse, export), and an audition
+bar with A/B (another technique for the same two tracks). New: `components/SetStrip.tsx`,
+`components/MixDiagram.tsx`; `SetMap.tsx` removed. Host: `project::mark_rendered` keeps Verified across
+reloads (E2E asserts hash unchanged). Smoke updated and extended (hear a join, A/B, finish step): 50/50.
+Layout fixes found by the smoke: primary actions moved above long lists; toasts above the audition bar;
+motion off under WebDriver. Not verified: usability with DJs, macOS/Windows WebViews, audible A/B.
