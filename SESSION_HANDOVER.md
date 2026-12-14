@@ -1,6 +1,16 @@
-# Session handover — 13 Dec 2026
+# Session handover — 14 Dec 2026
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
 no Windows host (Wine broken here).
+
+## 14 Dec 2026 — licensed units
+- 38 licensed replica units (flag-gated, NOT LICENSED; rights holders in COMMERCIAL/LICENSED_SKINS.md). Engine gained beat FX
+  (17 types), SPACE/DUB ECHO, send bus, master isolator/EQ, booth bus, COMP, pre-EQ cue, key shift, vinyl start/brake, mute,
+  memory cues (engine tests 35/35).
+- Real-app verification with the licensed build (apps/desktop/e2e/licensed_controls.py + licensed_retest.py): 344/349 targeted
+  checks pass (5 n/a), 2985 controls operated, every one without a visible result re-tested on a fresh unit; 0 dead controls.
+  Results: VALIDATION/RESULTS/skins/realapp_sweep.md.
+- Not verified: behaviour against physical units; listening; hardware MIDI. Known engine gaps: FX cue path, separate submix
+  bus, deck unload, WASH OUT, beat FX feedback sub-parameter, trim −∞, slip hot cue, loop length stored with cues.
 
 ## State
 Phases 00–09 done earlier (qualified local Linux beta, ADR-044…050). Phase 10 (owner instruction of
