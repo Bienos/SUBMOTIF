@@ -271,7 +271,11 @@ type Mode = "hotcue" | "mloop" | "aloop" | "roll" | "slicer" | "sliceloop" | "sa
 type Saved = { id: string; start: number; end: number; active: boolean };
 // Saved-loop pad order and the ACTIVE LOOP flags, per track (asset id). The library stores the loops themselves (memory
 // cues with a loop end) but has no active flag or pad slot, so these live in localStorage like the units' slot orders.
-const LS_SLOTS = "submotif.lic.prime4.loopSlots", LS_ACTIVE = "submotif.lic.prime4.activeLoops";
+const LS_SLOTS = "submotif.lic.prime4.loopSlots";
+// ACTIVE LOOP flags: a per-track set of cue ids under the key every unit shares (`activeloops.<asset>`), so a loop
+// flagged on one player engages on another, like flags stored with the track in Engine DJ / rekordbox.
+const activeKey = (asset: string) => `activeloops.${asset}`;
+const readActiveIds = (asset: string): string[] => { try { const j = JSON.parse(localStorage.getItem(activeKey(asset)) ?? "[]"); return Array.isArray(j) ? j.filter((x): x is string => typeof x === "string") : []; } catch { return []; } };
 const lsGet = <X,>(k: string): Record<string, X> => { try { const j = JSON.parse(localStorage.getItem(k) ?? "null"); return j && typeof j === "object" && !Array.isArray(j) ? j : {}; } catch { return {}; } };
 const lsPut = <X,>(k: string, asset: string, x: X) => { try { localStorage.setItem(k, JSON.stringify({ ...lsGet<X>(k), [asset]: x })); } catch { /* storage unavailable */ } };
 const MODE_NAME: Record<Mode, string> = { hotcue: "HOT CUE", mloop: "MANUAL LOOP", aloop: "AUTO LOOP", roll: "ROLL", slicer: "SLICER", sliceloop: "SLICER LOOP", sampler: "SAMPLER" };
@@ -306,9 +310,9 @@ function Side({ side, n, dn, setDn, decks, tr, colors, shift, setShift, quantize
   const [censor, setCensor] = useState(false);
   const [touch, setTouch] = useState(false);
   const [slots, setSlots] = useState<Record<string, (string | null)[]>>(() => lsGet(LS_SLOTS));   // asset → memory-loop cue id per pad
-  const [activeL, setActiveL] = useState<Record<string, string[]>>(() => lsGet(LS_ACTIVE));        // asset → active-loop cue ids
+  const [activeL, setActiveL] = useState<Record<string, string[]>>(() => (d?.asset_id ? { [d.asset_id]: readActiveIds(d.asset_id) } : {}));        // asset → active-loop cue ids
   // the other deck section may have written the same track: re-read the stored maps when this deck's track changes
-  useEffect(() => { setSlots(lsGet(LS_SLOTS)); setActiveL(lsGet(LS_ACTIVE)); }, [d?.asset_id]);
+  useEffect(() => { setSlots(lsGet(LS_SLOTS)); setActiveL(d?.asset_id ? { [d.asset_id]: readActiveIds(d.asset_id) } : {}); }, [d?.asset_id]);
   const [pendIn, setPendIn] = useState<{ pad: number; start: number } | null>(null);
   const [arm, setArm] = useState(false);
   const [page, setPage] = useState<"grid" | "adjust" | null>(null);
@@ -374,7 +378,7 @@ function Side({ side, n, dn, setDn, decks, tr, colors, shift, setShift, quantize
   const activeIs = (s: Saved | null) => !!s && !!d?.loop_active && Math.abs(d.loop_start_s * sr - s.start) < 2 && Math.abs(d.loop_end_s * sr - s.end) < 2;
   const toggleActive = (s: Saved) => {
     const id = d?.asset_id; if (!id) return;
-    setActiveL((all) => { const l = (all[id] ?? []).filter((x) => x !== s.id); if (!s.active) l.push(s.id); lsPut(LS_ACTIVE, id, l); return { ...all, [id]: l }; });
+    setActiveL((all) => { const l = (all[id] ?? []).filter((x) => x !== s.id); if (!s.active) l.push(s.id); try { localStorage.setItem(activeKey(id), JSON.stringify(l)); } catch { /* storage unavailable */ } return { ...all, [id]: l }; });
   };
   // ACTIVE LOOP: the first active saved loop ahead of the playhead is armed in the engine (`loop_arm`), which engages it
   // sample-accurately when playback reaches its start; re-armed after it engages / exits, after seeks and flag changes.
