@@ -799,6 +799,8 @@ export function Prime4Unit({ n, v, set, t, profile, decks, tr, colors }: Control
     if (next != null) set("color_fx", 0, SWEEP[next][1]!);
     [0, 1, 2, 3].forEach((c) => live(c) && set("color", c, next == null ? 0 : sk[c]));
   };
+  // the unit's own state on first use: Sweep FX = FILTER, FX 2 not sending
+  useEffect(() => { set("color_fx", 0, 0); applySend(false, [false, false, false, false]); }, []);
   const turnSweep = (c: number, x: number) => { setSk((s) => s.map((y, i) => (i === c ? x : y))); if (sweep != null) set("color", c, x); };
 
   const sideProps = (side: 0 | 1) => ({
