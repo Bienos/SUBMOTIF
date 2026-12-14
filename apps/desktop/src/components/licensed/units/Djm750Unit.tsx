@@ -234,7 +234,7 @@ function buildBg(): string {
   s.push(tx(XM, 2464, "EQ CURVE", 3.6), box(2056, 2489, 2190, 2516, "#cfcfcf", "none", 0.3), tx(2123, 2502.5, "ISOLATOR", 2.75, { c: "#0c0c0c", w: 700 }), tx(2225, 2502, "EQ", 3.0));
   s.push(dot(2181, 2526, 0.6), dot(2200, 2526, 0.6));
   s.push(tx(XM, 2658, "CH FADER", 3.6), rampIcon(2117, 2690, 0), rampIcon(2186, 2690, 1), rampIcon(2260, 2690, 2));
-  s.push(tx(XM, 2839, "CROSS FADER", 3.6), xfIcon(2115, 2867, 0), xfIcon(2191, 2867, 1), xfIcon(2265, 2867, 2));
+  s.push(tx(XM, 2839, "CROSS FADER", 3.6), xfIcon(2115, 2871, 0), xfIcon(2191, 2871, 1), xfIcon(2265, 2871, 2));
 
   // ---- SEND / RETURN
   s.push(band(2340, 245, 2835, 298, "SEND / RETURN"));
@@ -303,7 +303,7 @@ type KnobP = { x: number; y: number; r: number; fin?: Fin; aria: string; value: 
   centre?: number };
 /** Knurled knob at reference pixel (x, y), body radius r px; the printed scale is part of the panel artwork. */
 function Kn({ x, y, r, fin = "dark", centre, ...p }: KnobP) {
-  const F = FIN[fin], R = L(r), tr = R * 0.86, teeth = fin === "color" ? 14 : Math.max(14, Math.round((2 * Math.PI * tr) / 1.3));
+  const F = FIN[fin], R = L(r), tr = R * (fin === "color" ? 0.95 : 0.86), teeth = fin === "color" ? 14 : Math.max(14, Math.round((2 * Math.PI * tr) / 1.3));
   const dead = p.disabled || !p.onChange;
   let q: Omit<KnobP, "x" | "y" | "r" | "fin" | "centre"> = p;
   if (centre != null) {
@@ -317,8 +317,20 @@ function Kn({ x, y, r, fin = "dark", centre, ...p }: KnobP) {
     <>
       <SKnob x={X(x)} y={Y(y)} r={R} {...q} tick="none" skirt={F.skirt} face={F.face} ring={F.ring} capFill={F.face} capScale={0.02}
         pointer={fin === "enc" ? "none" : fin === "grey" ? "#f4f4f4" : "#f2f2f2"} />
-      <circle cx={X(x)} cy={Y(y)} r={fin === "color" ? R * 0.95 : tr} fill="none" stroke={F.teeth} strokeWidth={R * (fin === "color" ? 0.1 : 0.2)}
+      <circle cx={X(x)} cy={Y(y)} r={tr} fill="none" stroke={F.teeth} strokeWidth={R * (fin === "color" ? 0.1 : 0.2)}
         strokeDasharray={`${f((2 * Math.PI * tr) / teeth / 2)} ${f((2 * Math.PI * tr) / teeth / 2)}`} opacity={dead ? 0.35 : 0.6} style={{ pointerEvents: "none" }} />
+      {fin === "color" && (() => {
+        // the COLOR knob is spun metal right to its scalloped edge: draw the full-size cap over the primitive's body
+        const lo = q.floor ?? q.min, u = (Math.min(q.max, Math.max(lo, q.value)) - lo) / (q.max - lo), a = -135 + u * 270, cx = X(x), cy = Y(y);
+        return (
+          <g style={{ pointerEvents: "none" }} opacity={dead ? 0.75 : 1}>
+            <circle cx={cx} cy={cy} r={R * 0.97} fill="url(#d750-spun)" stroke="#1a1a1a" strokeWidth={0.3} />
+            <circle cx={cx} cy={cy} r={R * 0.93} fill="none" stroke="#202020" strokeWidth={R * 0.09} strokeDasharray={`${f((2 * Math.PI * R * 0.93) / 28)} ${f((2 * Math.PI * R * 0.93) / 28)}`} opacity={0.55} />
+            <circle cx={cx} cy={cy} r={R * 0.8} fill="url(#d750-spun)" />
+            <g transform={`rotate(${f(a)} ${f(cx)} ${f(cy)})`}><path d={`M${f(cx)} ${f(cy - R * 0.84)}v${f(R * 0.5)}`} stroke="#f6f6f6" strokeWidth={R * 0.12} strokeLinecap="round" /></g>
+          </g>
+        );
+      })()}
     </>
   );
 }
