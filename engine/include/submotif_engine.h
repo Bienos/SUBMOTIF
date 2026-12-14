@@ -99,7 +99,13 @@ enum sm_param {
   SM_P_SEND_CUE, /* send/return into the headphone cue 0/1 */
   SM_P_BEAT_FX_PITCH, /* TIMEWARP pitch shift semitones */
   SM_P_BEAT_FX_PATTERN, /* BEAT BREAK 16-step mask */
-  SM_P_COUNT /* note: every SM_P_BEAT_FX_* parameter's target selects the effect unit (0 or 1) */
+  SM_P_BEAT_FX_LPF, /* wet low-pass 0..1 (0 = off, 1 = 200 Hz); DISTORTION LPF */
+  SM_P_BEAT_FX_FINE, /* HP/LP FILTER fine-fluctuation cycle 0..1 (< 0 = none) */
+  SM_P_BEAT_FX_SCALE, /* FADER SYNTH / FADER PITCH scale index */
+  SM_P_BEAT_FX_UNIT_BPM, /* this unit's own tempo (0 = shared) */
+  SM_P_BEAT_FX_TEMPO_DECK, /* this unit follows deck N's tempo and phase (-1 = shared) */
+  SM_P_BEAT_FX_FOCUS, /* RESO GATE resonator frequency 0..1 */
+  SM_P_COUNT /* note: every SM_P_BEAT_FX_* parameter's target selects the effect unit (0..7) */
 };
 #define SM_FLAG_QUANTIZE 1u
 #define SM_FLAG_ABSOLUTE 2u

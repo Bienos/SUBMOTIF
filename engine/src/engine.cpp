@@ -156,7 +156,7 @@ Engine::Engine(const EngineConfig& cfg)
   cueMix_.setTimeConstant(0.005, fs_); cueMix_.reset(0.0);
   previewGain_.setTimeConstant(0.005, fs_); previewGain_.reset(1.0);
   // effects and master/booth processing: every buffer is sized here, never in the callback
-  for (auto& b : beatFx_) b.init(fs_);
+  for (int u = 0; u < kFxUnits; ++u) beatFx_[u].init(fs_, u < 2 ? 8.0 : 4.0);  // FX 1/2: 8 s; chain slots 4 s
   for (auto& ct : colorTail_) ct.init(fs_);
   sendFx_.init(fs_);
   sendReturn_.setTimeConstant(0.01, fs_); sendReturn_.reset(0.0);
@@ -366,8 +366,9 @@ void Engine::apply(const Command& c, bool lateIn) {
     // beat FX parameters address one of the two effect units through the target
     const bool perUnit = (p >= int(Param::BeatFxOn) && p <= int(Param::BeatFxBands)) || pp == Param::BeatFxCue ||
                          pp == Param::BeatFxParam || (p >= int(Param::BeatFxHpf) && p <= int(Param::BeatFxPolarity)) ||
-                         pp == Param::BeatFxPitch || pp == Param::BeatFxPattern;
-    if ((perChannel && t >= kMaxDecks) || (perFilter && t >= kNumFilters) || (perUnit && t >= 2)) { ack(c.id, AckStatus::Rejected, 4); return; }
+                         pp == Param::BeatFxPitch || pp == Param::BeatFxPattern ||
+                         (p >= int(Param::BeatFxLpf) && p <= int(Param::BeatFxFocus));
+    if ((perChannel && t >= kMaxDecks) || (perFilter && t >= kNumFilters) || (perUnit && t >= kFxUnits)) { ack(c.id, AckStatus::Rejected, 4); return; }
     params_[p][perChannel || perFilter || perUnit ? t : 0] = v;
     const int fu = perUnit ? t : 0;
     fx::BeatFx& bf = beatFx_[fu];
@@ -400,7 +401,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::FilterResonance: filters_[t].res.target = std::clamp(v, 0.0, 1.0); break;
       case Param::ChColor: ch_[t].color.target = std::clamp(v, -1.0, 1.0); break;
       case Param::ColorRes: colorRes_.target = std::clamp(v, 0.0, 1.0); break;
-      case Param::ColorFx: colorFx_ = std::clamp(int(v), 0, 8); break;  // 4 SPACE, 5 DUB ECHO, 6 WASH OUT, 7 PITCH, 8 WIDE FILTER
+      case Param::ColorFx: colorFx_ = std::clamp(int(v), 0, 9); break;  // 4 SPACE, 5 DUB ECHO, 6 WASH OUT, 7 PITCH, 8 WIDE FILTER, 9 TIME GATER
       case Param::ChFaderCurve: faderCurve_ = std::clamp(int(v), 0, 2); break;
       case Param::FilterCrunch: filters_[t].crunch = std::clamp(v, 0.0, 1.0); break;
       // level controls: the bottom of the range (<= -59.9 dB, shown as -inf on the faces) is silence
@@ -413,7 +414,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::EqProfile: eqProfile_ = std::clamp(int(v), 0, 5); break;
       case Param::BeatFxOn: bf.on = v > 0.5; break;
       case Param::BeatFxType: bf.type = std::clamp(int(v), 0, int(fx::kBeatTypes) - 1); break;
-      case Param::BeatFxTime: bf.time = std::clamp(v, -1.0, 64.0); break;  // LFO cycles to 64 beats; delays clamp to their buffer
+      case Param::BeatFxTime: bf.time = std::clamp(v, -64.0, 64.0); break;  // LFO cycles to 64 beats (negative: MOBIUS falling, PUMPER offset, FADER SYNTH level); delays clamp to their buffer
       case Param::BeatFxDepth: bf.depth = std::clamp(v, 0.0, 1.0); break;
       case Param::BeatFxTarget: beatTarget_[fu] = int(v) & 0x7F; break;
       case Param::BeatFxBands: bf.bands = std::clamp(int(v), 1, 7); break;
@@ -460,7 +461,7 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::BeatFxShape: bf.shape = v < 0.0 ? -1.0 : std::min(v, 1.0); break;
       case Param::BeatFxFreeze: bf.freeze = v > 0.5; break;
       case Param::BeatFxPolarity: bf.invert = v > 0.5; break;
-      case Param::ChColorFx: ch_[t].colorFxSel = v < 0.0 ? -1 : std::clamp(int(v), 0, 8); break;
+      case Param::ChColorFx: ch_[t].colorFxSel = v < 0.0 ? -1 : std::clamp(int(v), 0, 9); break;
       case Param::BoothEqMidDb: boothMidDb_ = std::clamp(v, -12.0, 10.0); break;
       case Param::MasterLimiter: limiterOn_ = v > 0.5; break;
       case Param::MasterAttDb: masterAtt_.target = dsp::dbToGain(std::clamp(v, -24.0, 0.0)); break;
@@ -469,6 +470,12 @@ void Engine::apply(const Command& c, bool lateIn) {
       case Param::SendCue: sendCue_ = v > 0.5; break;
       case Param::BeatFxPitch: bf.pitchSemi = std::clamp(v, -12.0, 12.0); break;
       case Param::BeatFxPattern: bf.pattern = int(std::clamp(v, 0.0, 65535.0)); break;
+      case Param::BeatFxLpf: bf.lpf = std::clamp(v, 0.0, 1.0); break;
+      case Param::BeatFxFine: bf.fine = v < 0.0 ? -1.0 : std::min(v, 1.0); break;
+      case Param::BeatFxScale: bf.scale = std::clamp(int(v), 0, fx::kScales - 1); break;
+      case Param::BeatFxUnitBpm: fxUnitBpm_[fu] = v <= 0.0 ? 0.0 : std::clamp(v, 40.0, 300.0); break;
+      case Param::BeatFxTempoDeck: fxTempoDeck_[fu] = v < 0.0 ? -1 : std::clamp(int(v), 0, kMaxDecks - 1); break;
+      case Param::BeatFxFocus: bf.focus = std::clamp(v, 0.0, 1.0); break;
       case Param::BoothEqHiDb: boothEqDb_[1] = std::clamp(v, -12.0, 10.0); break;
       case Param::BoothEqLoDb: boothEqDb_[0] = std::clamp(v, -12.0, 10.0); break;
       case Param::DeckKeyShift: decks_[t].keyShift = std::clamp(std::round(v), -12.0, 12.0); break;
@@ -930,6 +937,10 @@ void Engine::controlTick() {
             ch.colorSvf.set(fs_, fc, v < 0 ? 4.0 - 3.6 * a : 0.7 + 8.0 * a);
             break;
           }
+          case 9:  // TIME GATER: a gate plus the low-/high-pass flavour of the direction (the gate is in the per-sample path)
+            ch.colorMode = v < 0 ? 1 : 4;
+            ch.colorSvf.set(fs_, ch.colorMode == 1 ? lpCut : hpCut, 0.707);
+            break;
           default: {  // FILTER
             ch.colorMode = v < 0 ? 1 : 4;
             ch.colorSvf.set(fs_, ch.colorMode == 1 ? lpCut : hpCut, 0.6 + cres * cres * 5.4);
@@ -995,7 +1006,26 @@ void Engine::controlTick() {
       inc = fxBpm_ / (60.0 * fs_);
     }
     if (inc <= 0) inc = fxBpm_ / (60.0 * fs_);
-    for (auto& b : beatFx_) { b.beatInc = inc; if (ph >= 0) b.beatPhase = ph; b.bpm = fxBpm_; }
+    gateInc_ = inc;
+    if (ph >= 0) gatePhase_ = ph;
+    for (int u = 0; u < kFxUnits; ++u) {
+      fx::BeatFx& b = beatFx_[u];
+      double ubpm = fxBpm_, uinc = inc, uph = ph;
+      const int td = fxTempoDeck_[u];
+      if (fxUnitBpm_[u] > 0.0) {  // this module has its own tapped / manual tempo: its phase free-runs
+        ubpm = fxUnitBpm_[u]; uinc = ubpm / (60.0 * fs_); uph = -1;
+      } else if (td >= 0 && td < cfg_.activeDecks) {  // this module follows one deck (SEVENTY: tempo per deck)
+        const DeckRt& D = decks_[td];
+        if (D.grid && D.pcm && D.state == DeckState::Playing) {
+          const double bl = D.grid->beatLengthAt(D.pos), sp = deckStep(D);
+          if (bl > 0 && sp > 0) { ubpm = 60.0 * fs_ * sp / bl; uinc = sp / bl; uph = D.grid->beatAt(D.pos); }
+          else { ubpm = b.bpm; uinc = b.beatInc; uph = -1; }
+        } else { ubpm = b.bpm; uinc = b.beatInc; uph = -1; }  // deck stopped: the module keeps its last tempo
+      }
+      b.beatInc = uinc > 0 ? uinc : ubpm / (60.0 * fs_);
+      if (uph >= 0) b.beatPhase = uph;
+      b.bpm = ubpm;
+    }
   }
   {  // master one-knob filter, master EQ and booth EQ coefficients (only when a control moved)
     const double mc = masterColor_.tick();
@@ -1231,21 +1261,43 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
   float cmax[kMaxDecks][2] = {};
   float mmax[2] = {0, 0}, qmax[2] = {0, 0}, smax[2] = {0, 0};
   // beat FX insert point per unit: 4 master, 2 CF.A bus, 3 CF.B bus, 1 assigned channels (post-fader), 0 none
-  int fxBus[2];
-  for (int u = 0; u < 2; ++u) {
+  int fxBus[kFxUnits];
+  for (int u = 0; u < kFxUnits; ++u) {
     const int bt = beatTarget_[u];
     fxBus[u] = (bt & 0x40) ? 4 : (bt & 0x10) ? 2 : (bt & 0x20) ? 3 : (bt & 0x0F) ? 1 : 0;
   }
   auto unitTakes = [&](int u, int c, int xa) {
     return (fxBus[u] == 1 && ((beatTarget_[u] >> c) & 1)) || (fxBus[u] == 2 && xa == 1) || (fxBus[u] == 3 && xa == 2);
   };
+  // Routing (per block, the assignments only change between blocks): a channel enters the first unit that takes it and
+  // then runs through every later unit that takes it too (a chain: FX 1 > FX 2 > ...). A unit's summed output goes to the
+  // first later unit that shares one of its channels, otherwise into the mix.
+  int chUnit[kMaxDecks], faderCtl[kMaxDecks], chainNext[kFxUnits];
+  for (int c = 0; c < kMaxDecks; ++c) {
+    chUnit[c] = -1; faderCtl[c] = -1;
+    if (c >= nd) continue;
+    for (int u = 0; u < kFxUnits; ++u)
+      if (unitTakes(u, c, ch_[c].xfAssign)) {
+        if (chUnit[c] < 0) chUnit[c] = u;
+        if (faderCtl[c] < 0 && beatFx_[u].on && beatFx_[u].usesFader()) faderCtl[c] = u;  // FADER PITCH / SYNTH: the fader is the control
+      }
+  }
+  for (int u = 0; u < kFxUnits; ++u) {
+    chainNext[u] = -1;
+    if (fxBus[u] < 1 || fxBus[u] > 3) continue;
+    for (int v = u + 1; v < kFxUnits && chainNext[u] < 0; ++v) {
+      if (fxBus[v] < 1 || fxBus[v] > 3) continue;
+      for (int c = 0; c < nd; ++c)
+        if (unitTakes(u, c, ch_[c].xfAssign) && unitTakes(v, c, ch_[c].xfAssign)) { chainNext[u] = v; break; }
+    }
+  }
   const double compAtk = 1.0 - std::exp(-1.0 / (0.005 * fs_)), compRel = 1.0 - std::exp(-1.0 / (0.12 * fs_));
   const double beatFrames = 60.0 * fs_ / std::max(40.0, fxBpm_);
 
   for (uint32_t f = 0; f < n; ++f) {
     double mL = 0, mR = 0, cL = 0, cR = 0, sndL = 0, sndR = 0, sbL = 0, sbR = 0;
-    double fL[2] = {0, 0}, fR[2] = {0, 0};
-    bool chain = false;  // a channel taken by FX 1 is also assigned to FX 2: FX 1's output runs through FX 2
+    double fL[kFxUnits] = {}, fR[kFxUnits] = {};
+    gatePhase_ += gateInc_;
     const double xp = xfPos_.tick();
     const double tt = (xp + 1.0) * 0.5;
     double gA, gB;
@@ -1272,6 +1324,16 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
         const double thr = dsp::dbToGain(-6.0 - 24.0 * ch.comp), ratio = 1.0 + 7.0 * ch.comp;
         if (ch.compEnv > thr) cg = std::pow(ch.compEnv / thr, 1.0 / ratio - 1.0);
         cg *= dsp::dbToGain(6.0 * ch.comp);  // make-up gain
+      }
+      double gateG = 1.0;
+      if (ch.colorOn && cfx == 9) {  // TIME GATER: PARAMETER picks the rate (1, 1/2, 1/4, 1/8 beat), the knob widens the closed part
+        const double cellB = std::pow(0.5, std::min(3.0, std::floor(colorRes_.value * 4.0)));
+        const double cp = gatePhase_ / cellB - std::floor(gatePhase_ / cellB);
+        const double openFrac = 1.0 - 0.85 * std::min(1.0, std::fabs(ch.color.value) * 1.3);
+        ch.gateEnv += ((cp < openFrac ? 1.0 : 0.0) - ch.gateEnv) * 0.02;
+        gateG = ch.gateEnv;
+      } else {
+        ch.gateEnv = 1.0;
       }
       for (int k = 0; k < 2; ++k) {
         double x = s[k] * trim;
@@ -1326,6 +1388,7 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
               break;
             }
             case 3: { const double y = ch.colorSvf.process(k, x, ch.colorMode); x += ch.colorWet * (y - x); break; }
+            case 9: x = ch.colorSvf.process(k, x, ch.colorMode) * gateG; break;  // TIME GATER: filter flavour + gate
             case 4: case 5: case 6: case 7: break;  // SPACE / DUB ECHO / WASH OUT / PITCH: after this loop
             default: x = ch.colorSvf.process(k, x, ch.colorMode); break;
           }
@@ -1357,17 +1420,17 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       if (ch.cue) { cL += cuePreEq_ ? pre[0] : s[0]; cR += cuePreEq_ ? pre[1] : s[1]; }  // pre-fader cue (post or pre EQ)
       // channel-fader curve: linear, slow start (steep near the top) or fast cut (full level after ~1/6 travel)
       double g = faderCurve_ == 1 ? fader * fader : faderCurve_ == 2 ? std::min(1.0, fader * 6.0) : fader;
+      if (faderCtl[c] >= 0) { g = 1.0; beatFx_[faderCtl[c]].faderPos = fader; }  // FADER PITCH / SYNTH: fader controls pitch, not level
       g *= mu;  // channel mute (ramped, post cue tap)
       const double pL = s[0] * g, pR = s[1] * g;  // post-fader
       if (snd > 1e-4) { sndL += pL * snd; sndR += pR * snd; }
       const double xg = ch.xfAssign == 1 ? gA : ch.xfAssign == 2 ? gB : 1.0;
       if (ch.submix) { sbL += pL * xg; sbR += pR * xg; continue; }  // submix bus (processed below, then into the mix)
-      const int u = unitTakes(0, c, ch.xfAssign) ? 0 : unitTakes(1, c, ch.xfAssign) ? 1 : -1;
+      const int u = chUnit[c];
       if (u < 0) { mL += pL * xg; mR += pR * xg; }
       else {
         const double gi = fxBus[u] == 1 ? xg : 1.0;  // a crossfader-side bus gets its side's gain after the effect
         fL[u] += pL * gi; fR[u] += pR * gi;
-        if (u == 0 && unitTakes(1, c, ch.xfAssign)) chain = true;
       }
     }
     {  // submix: three-band isolator, one-knob filter, level; returns into the main mix (and the cue)
@@ -1391,7 +1454,7 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       }
     }
     // beat FX CUE: the effect output goes to the headphones; with the effect off it is previewed there only
-    for (int u = 0; u < 2; ++u) {
+    for (int u = 0; u < kFxUnits; ++u) {
       beatFx_[u].preview = fxCue_[u] && fxBus[u] != 0;
       if (fxBus[u] < 1 || fxBus[u] > 3) continue;  // assigned channels / a crossfader side (before that side's gain)
       fx::BeatFx& B = beatFx_[u];
@@ -1400,8 +1463,11 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       if (fxCue_[u]) { cL += fL[u]; cR += fR[u]; }
       if (fxCue_[u] && !B.on) { fL[u] = dl; fR[u] = dr; }  // preview only: the main mix stays dry
       const double gb = fxBus[u] == 2 ? gA : fxBus[u] == 3 ? gB : 1.0;
-      if (u == 0 && chain && fxBus[1] >= 1 && fxBus[1] <= 3) { fL[1] += fL[0] * gb; fR[1] += fR[0] * gb; }
-      else { mL += fL[u] * gb; mR += fR[u] * gb; }
+      if (chainNext[u] >= 0) {  // into the next unit that shares a channel; a crossfader side's gain is applied once, at the end
+        const int v = chainNext[u];
+        const double hop = fxBus[v] == 1 ? gb : 1.0;
+        fL[v] += fL[u] * hop; fR[v] += fR[u] * hop;
+      } else { mL += fL[u] * gb; mR += fR[u] * gb; }
     }
     const double pg = previewGain_.tick();
     if (previewPlaying_ && preview_) {
@@ -1416,7 +1482,7 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       }
       if (previewRoute_ == 1) { mL += pl; mR += pr; } else { cL += pl; cR += pr; }
     }
-    for (int u = 0; u < 2; ++u) {  // master inserts: FX 1 then FX 2
+    for (int u = 0; u < kFxUnits; ++u) {  // master inserts in unit order
       if (fxBus[u] != 4) continue;
       fx::BeatFx& B = beatFx_[u];
       const double dl = mL, dr = mR;

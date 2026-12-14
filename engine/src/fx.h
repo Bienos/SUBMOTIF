@@ -118,8 +118,52 @@ enum BeatType : int {
   // appended (ADR-066)
   TimeSweepEcho, DuckingEcho, EchoOut, FillOut, HelixOut, HpFilter, LpFilter, FaderSynth, BackSpin,
   // appended (ADR-067)
-  TimeWarp, EnigmaJet, Stretch, BitCrush, RevRoll, BeatBreak, kBeatTypes
+  TimeWarp, EnigmaJet, Stretch, BitCrush, RevRoll, BeatBreak,
+  // appended (ADR-068)
+  Scratch, Pumper, OneShotSpin, OneShotBrake, Kill, FaderPitch, ResoGate, PitchVerb, Distortion, DuckDown, BackSpinFade,
+  kBeatTypes
 };
+
+// Note sets (semitones within an octave) for FADER SYNTH / FADER PITCH scale quantisation. Index = BeatFxScale.
+// The manufacturers publish the scale names only, not the note sets: these are common textbook definitions
+// (JAPANESE = hirajoshi, CHINESE = major pentatonic, HAWAIIAN = major scale, RYUKYU = 0,4,5,7,11).
+constexpr int kScales = 12;
+inline const int* scaleNotes(int idx, int& count) {
+  static const int kNotes[kScales][12] = {
+      {0},                                   // 0 continuous (LINEAR / 2OCT ANALOG): no quantisation
+      {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11},  // 1 chromatic
+      {0, 2, 4, 5, 7, 9, 11},                // 2 major
+      {0, 2, 3, 5, 7, 8, 10},                // 3 natural minor
+      {0, 2, 3, 5, 7, 8, 11},                // 4 harmonic minor
+      {0, 2, 4, 7, 9},                       // 5 major pentatonic
+      {0, 3, 5, 7, 10},                      // 6 minor pentatonic
+      {0, 2, 3, 7, 8},                       // 7 japanese (hirajoshi)
+      {0, 2, 4, 7, 9},                       // 8 chinese (pentatonic)
+      {0, 2, 4, 5, 7, 9, 11},                // 9 hawaiian (major)
+      {0, 4, 5, 7, 11},                      // 10 ryukyu
+      {0},                                   // 11 4-step (handled separately)
+  };
+  static const int kCount[kScales] = {0, 12, 7, 7, 7, 5, 5, 5, 5, 7, 5, 0};
+  idx = std::clamp(idx, 0, kScales - 1);
+  count = kCount[idx];
+  return kNotes[idx];
+}
+// Quantise a pitch offset in semitones (>= 0, up to the range) to the nearest note of a scale.
+inline double quantiseSemitones(double semis, int scale, double range) {
+  if (scale == 0) return semis;
+  if (scale == 11) return range * std::round(3.0 * std::clamp(semis / std::max(1.0, range), 0.0, 1.0)) / 3.0;  // 4 steps
+  int n = 0;
+  const int* notes = scaleNotes(scale, n);
+  const double oct = std::floor(semis / 12.0), rest = semis - oct * 12.0;
+  double best = 0.0, bd = 1e9;
+  for (int o = 0; o < 2; ++o)
+    for (int i = 0; i < n; ++i) {
+      const double cand = double(notes[i]) + 12.0 * o;
+      const double d = std::fabs(cand - rest);
+      if (d < bd) { bd = d; best = cand; }
+    }
+  return oct * 12.0 + best;
+}
 
 // One beat-synchronised effect unit (Pioneer-style BEAT FX section). `time` is in beats for timed effects,
 // 0..1 size for REVERB/SHIMMER and −1..+1 (−50 %…+100 %) for PITCH; `depth` is LEVEL/DEPTH 0..1.
@@ -136,6 +180,11 @@ struct BeatFx {
   double hxRead = 0, hxSpeed = 1, hxGain = 1, jetPhase = 0, stRead = 0, stGrainPh = 0, stGrainA = 0, stGrainB = 0;
   double crushHeld[2] = {0, 0}, bbRead = 0, fillCell = 0;
   int crushCount = 0, bbStep = -1, fillStep = -1;
+  // ADR-068 state: wet low-pass, KILL ramp, PUMPER gain, FADER PITCH / SYNTH smoothing, HP/LP fine LFO, RESO GATE
+  dsp::Svf wetLp, resoSvf;
+  double wetLpApplied = -1, killT = 0, pumpG = 1.0, fineLfo = 0, pitchS = 0, synthHz = 220.0, synthPh2 = 0, scrRead = 0;
+  double duckEnv2 = 0, bsT = 0;
+  long lastCyc = -1000000;
   uint32_t rnd = 0x2545F491u;
   dsp::Biquad ap[6];
   OnePoleLp fbTone;
@@ -149,7 +198,12 @@ struct BeatFx {
   // roll mute amount, MOBIUS waveform; reverb freeze and flanger polarity switches
   double hpf = 0.0, swing = 0.0, rate = -1.0, modDepth = -1.0, mute = -1.0, shape = -1.0;
   bool freeze = false, invert = false;
-  double pitchSemi = 0.0;  // TIMEWARP pitch shift in the delay, semitones
+  double pitchSemi = 0.0;  // TIMEWARP / PITCH VERB pitch shift in the delay or reverb loop, semitones
+  double lpf = 0.0;        // wet low-pass 0..1 (0 = off, 1 = 200 Hz); DISTORTION: its LPF
+  double fine = -1.0;      // HP/LP FILTER fine fluctuation cycle 0..1 (< 0 = none)
+  double focus = 0.5;      // RESO GATE resonator frequency 0..1 (80 Hz .. 5 kHz)
+  int scale = 0;           // FADER SYNTH / FADER PITCH scale (scaleNotes index)
+  double faderPos = 1.0;   // channel-fader position 0..1 of the assigned channel (FADER PITCH / SYNTH use it as the control)
   int pattern = 0x1111;    // BEAT BREAK: 16 steps of the bar, bit k = re-strike on 16th k (main beats always strike)
   double time = 0.5, depth = 0.5, bpm = 120.0, beatPhase = 0.0, beatInc = 0.0;
   // runtime
@@ -159,12 +213,12 @@ struct BeatFx {
   bool rolling = false, wasOn = false;
   double tailEnergy = 0;
 
-  void init(double sampleRate) {
+  void init(double sampleRate, double seconds = 8.0) {
     fs = sampleRate;
-    ring.init(size_t(fs * 8.0));
-    fbRing.init(size_t(fs * 8.0));
-    roll[0].assign(size_t(fs * 8.0), 0.f);
-    roll[1].assign(size_t(fs * 8.0), 0.f);
+    ring.init(size_t(fs * seconds));
+    fbRing.init(size_t(fs * seconds));
+    roll[0].assign(size_t(fs * seconds), 0.f);
+    roll[1].assign(size_t(fs * seconds), 0.f);
     rv.init(fs);
     dop.init(fs);
     split.init(fs);
@@ -174,8 +228,17 @@ struct BeatFx {
   }
   bool hasTail() const {
     return type == Echo || type == Spiral || type == Helix || type == Reverb_ || type == Shimmer || type == PingPong ||
-           type == TimeSweepEcho || type == DuckingEcho || type == EchoOut || type == TimeWarp;
+           type == TimeSweepEcho || type == DuckingEcho || type == EchoOut || type == TimeWarp || type == ResoGate || type == PitchVerb;
   }
+  // wet signal added on top of the dry (the tail rings out when the effect is off)
+  bool additive() const {
+    return type == Delay || type == Echo || type == Spiral || type == PingPong || type == Reverb_ || type == Shimmer ||
+           type == TimeSweepEcho || type == DuckingEcho || type == TimeWarp || type == ResoGate || type == PitchVerb;
+  }
+  // wet HPF / LPF apply to these
+  bool wetFiltered() const { return additive() || type == EchoOut || type == Helix; }
+  // the channel fader is the control (its volume is bypassed while the unit is on)
+  bool usesFader() const { return type == FaderPitch || type == FaderSynth; }
   double rateMul() const { return rate < 0.0 ? 1.0 : 0.25 * std::pow(16.0, std::clamp(rate, 0.0, 1.0)); }
   double beatFrames() const { return 60.0 * fs / std::clamp(bpm, 40.0, 300.0); }
   double timedFrames() const {
@@ -197,6 +260,7 @@ struct BeatFx {
       sweepD = timedFrames(); outGain = 1.0; spinSpeed = 3.0; spinRead = 1.0;
       hxRead = 0; hxSpeed = 1; hxGain = 1; stRead = 0; stGrainPh = 0; stGrainA = stGrainB = 0; crushCount = 0; bbStep = -1;
       fillStep = -1; fillCell = 0;
+      killT = 0; pumpG = 1.0; bsT = 0; duckEnv2 = 0;
     }
     wasOn = eng;
     const bool tail = hasTail();
@@ -212,7 +276,7 @@ struct BeatFx {
     double el = 0, er = 0;          // effect output (replaces the selected bands, mixed by depth)
     double mix = depth;             // wet amount
     const double D = timedFrames();
-    lfo += rateMul() / std::max(16.0, (type == TripletFilter ? 2.0 / 3.0 : 1.0) * time * beatFrames());
+    lfo += rateMul() / std::max(16.0, (type == TripletFilter ? 2.0 / 3.0 : 1.0) * std::fabs(time) * beatFrames());
     if (lfo >= 1.0) lfo -= 1.0;
     switch (type) {
       case Delay: {  // SWING: every second repeat lands later (up to a third of the delay)
@@ -239,7 +303,10 @@ struct BeatFx {
         break;
       }
       case Echo: case Spiral: case Helix: {
-        const double fb = type == Echo ? 0.25 + 0.7 * sub(0.43) : type == Spiral ? 0.6 + 0.38 * sub(0.58)
+        // ECHO HOLD (`freeze`): extra feedback; at sub-parameter 1.0 the feedback is exactly 1.0, so the repeats recirculate
+        // for ever (a soft clip keeps the loop bounded while the input keeps arriving)
+        const bool hold = type == Echo && freeze;
+        const double fb = type == Echo ? (hold ? 0.4 + 0.6 * sub(0.9) : 0.25 + 0.7 * sub(0.43)) : type == Spiral ? 0.6 + 0.38 * sub(0.58)
                                                        : (depth > 0.95 ? 1.0 : 0.6 + 0.35 * depth);
         double rd = D;
         if (type == Spiral) rd *= 1.0 - 0.004 * std::sin(2 * dsp::kPi * lfo);
@@ -250,7 +317,8 @@ struct BeatFx {
         if (type == Helix) { inL *= 1.0 - depth; inR *= 1.0 - depth; mix = 1.0; }
         double fl = el * fb, fr = er * fb;
         if (type == Spiral) { fl = fbTone.process(0, fl); fr = fbTone.process(1, fr); }
-        fbRing.push(inL + fl, inR + fr);
+        if (hold && fb >= 0.999) fbRing.push(std::tanh(inL + fl), std::tanh(inR + fr));
+        else fbRing.push(inL + fl, inR + fr);
         break;
       }
       case PingPong: {
@@ -300,16 +368,18 @@ struct BeatFx {
         break;
       }
       case Filter: case TripletFilter: case Mobius: {
-        double pos = 1.0 - std::fabs(2.0 * lfo - 1.0);
-        if (type == Mobius) pos = shape < 0.0 || shape < 0.34 ? lfo : shape > 0.66 ? 1.0 - lfo : 1.0 - std::fabs(2.0 * lfo - 1.0);  // saw up / triangle / saw down
+        // MOBIUS with a negative time (the DDJ-FLX10 beat list shows negative values) sweeps downwards: the cycle runs backwards
+        const double lf = (type == Mobius && time < 0.0) ? 1.0 - lfo : lfo;
+        double pos = 1.0 - std::fabs(2.0 * lf - 1.0);
+        if (type == Mobius) pos = shape < 0.0 || shape < 0.34 ? lf : shape > 0.66 ? 1.0 - lf : 1.0 - std::fabs(2.0 * lf - 1.0);  // saw up / triangle / saw down
         const double hz = 120.0 * std::pow(100.0, pos);
         const double q = param < 0.0 ? 1.2 + 4.0 * depth : 0.7 + 9.0 * param;  // sub-parameter = resonance
         svf.set(fs, hz, q);
         el = svf.process(0, xl, 2); er = svf.process(1, xr, 2);
         if (type == Mobius) {  // second band an octave-cycle later, crossfaded (Shepard-like)
-          const double p2 = lfo + 0.5 - std::floor(lfo + 0.5);
+          const double p2 = lf + 0.5 - std::floor(lf + 0.5);
           svf2.set(fs, 120.0 * std::pow(100.0, p2), q);
-          const double g1 = std::sin(dsp::kPi * lfo), g2 = std::sin(dsp::kPi * p2);
+          const double g1 = std::sin(dsp::kPi * lf), g2 = std::sin(dsp::kPi * p2);
           el = el * g1 + svf2.process(0, xl, 2) * g2; er = er * g1 + svf2.process(1, xr, 2) * g2;
         }
         mix = 1.0;
@@ -465,28 +535,180 @@ struct BeatFx {
       }
       case HpFilter: case LpFilter: {  // cycling high-/low-pass sweep over `time` beats, resonance = sub-parameter
         const double tri = 1.0 - std::fabs(2.0 * lfo - 1.0);
-        const double hz = type == HpFilter ? 30.0 * std::pow(200.0, tri) : 20000.0 * std::pow(0.01, tri);
-        svf.set(fs, hz, 0.7 + 6.0 * sub(0.3));
+        double hz = type == HpFilter ? 30.0 * std::pow(200.0, tri) : 20000.0 * std::pow(0.01, tri);
+        if (fine >= 0.0) {  // "cycle to finely fluctuate the effect" (sub-parameter 1..9): a faster ripple on the cut-off, ±1/3 octave
+          fineLfo += (3.0 + 9.0 * fine) * rateMul() / std::max(16.0, std::fabs(time) * beatFrames());
+          fineLfo -= std::floor(fineLfo);
+          hz *= std::pow(2.0, 0.33 * std::sin(2.0 * dsp::kPi * fineLfo));
+        }
+        svf.set(fs, hz, 0.7 + 6.0 * (param < 0.0 ? 0.3 : param));
         el = svf.process(0, xl, type == HpFilter ? 4 : 1); er = svf.process(1, xr, type == HpFilter ? 4 : 1);
         el = xl * (1.0 - depth) + el * depth; er = xr * (1.0 - depth) + er * depth; mix = 1.0;
         break;
       }
-      case FaderSynth: {  // a saw voice gated on each beat, pitch from the sub-parameter (4 octaves from 55 Hz)
-        const double hz = 55.0 * std::pow(2.0, 4.0 * sub(0.5));
-        synthPhase += hz / fs; synthPhase -= std::floor(synthPhase);
-        const double ph = beatPhase - std::floor(beatPhase);
-        const double env = ph < 0.6 ? std::exp(-ph * 4.0) : 0.0;
-        const double v = (2.0 * synthPhase - 1.0) * 0.3 * env;
-        el = xl * (1.0 - depth) + (xl + v) * depth; er = xr * (1.0 - depth) + (xr + v) * depth; mix = 1.0;
+      case FaderSynth: {
+        // DJM-S11 / DDJ-REV7: a synth voice is the audio source; the channel fader sets its pitch (the fader no longer
+        // controls the volume), the beat buttons (`time`, -3..+3) its base frequency and the sub-parameter its scale.
+        // Model: base C3 shifted by 6 semitones per level; the fader spans two octaves above it, quantised to the scale.
+        const double lvl = std::clamp(std::round(time), -3.0, 3.0);
+        const double base = 130.81 * std::pow(2.0, lvl * 0.5);
+        const double fp = std::clamp(faderPos, 0.0, 1.0);
+        const double note = quantiseSemitones(fp * 24.0, scale, 24.0);
+        const double target = base * std::pow(2.0, note / 12.0);
+        synthHz += (target - synthHz) * 0.002;  // glide so a stepped scale does not click
+        synthPh2 += synthHz / fs; synthPh2 -= std::floor(synthPh2);
+        double w;  // SINE / SAW / SQUARE (shape < 0.34 sine, < 0.67 saw (default), else square)
+        if (shape >= 0.0 && shape < 0.34) w = std::sin(2.0 * dsp::kPi * synthPh2);
+        else if (shape > 0.66) w = synthPh2 < 0.5 ? 0.7 : -0.7;
+        else w = 2.0 * synthPh2 - 1.0;
+        const double v = w * 0.3 * depth;
+        el = xl + v; er = xr + v; mix = 1.0;
         break;
       }
-      case BackSpin: {  // the record spun backwards: the read head runs back fast, slows down and stops
-        const double T = std::max(64.0, time * beatFrames() / rateMul());
+      case BackSpin: {  // the record spun backwards: the read head runs back fast, slows down and stops; repeats every cycle
+        const double cb = std::max(1.0 / 16.0, std::fabs(time));
+        const long cyc = long(std::floor(beatPhase / cb));
+        if (cyc != lastCyc) { lastCyc = cyc; spinSpeed = 3.0; spinRead = 1.0; }  // cyclic (DJM-S11 / REV7 BACK SPIN)
+        const double T = std::max(64.0, std::fabs(time) * beatFrames() / rateMul());
         if (eng) spinSpeed = std::max(0.0, spinSpeed - 3.0 / T);
         spinRead = std::min(spinRead + 1.0 + spinSpeed, double(ring.n - 8));
         const double g = spinSpeed > 0.0 ? 1.0 : 0.0;
         el = ring.read(0, spinRead) * g; er = ring.read(1, spinRead) * g;
         el = xl * (1.0 - depth) + el * depth; er = xr * (1.0 - depth) + er * depth; mix = 1.0;
+        break;
+      }
+      case Scratch: {
+        // X1850 PRIME SCRATCH: each beat (cell of `time` beats) plays forwards for its first half and then the same
+        // audio backwards, like a vinyl scratch. Model after the user-guide wording, not the manufacturer's algorithm.
+        const double cellBeats = std::max(1.0 / 16.0, std::fabs(time));
+        const double cell = std::clamp(cellBeats * beatFrames(), 64.0, double(roll[0].size()) * 2.0 - 8.0);
+        const double cp = beatPhase / cellBeats - std::floor(beatPhase / cellBeats);
+        const double pos = cp * cell, half = 0.5 * cell;
+        if (pos < half) {
+          const size_t w = size_t(pos);
+          if (w < roll[0].size()) { roll[0][w] = float(sl); roll[1][w] = float(sr); }
+          el = xl; er = xr;
+        } else {
+          const double back = std::clamp(half - 1.0 - (pos - half), 0.0, double(roll[0].size() - 1));
+          el = roll[0][size_t(back)]; er = roll[1][size_t(back)];
+        }
+        el = xl * (1.0 - depth) + el * depth; er = xr * (1.0 - depth) + er * depth; mix = 1.0;
+        break;
+      }
+      case Pumper: {
+        // X1850 PRIME PUMPER: ducks the audio on each downbeat like a sidechain compressor. DUCK = sub-parameter
+        // (-2 dB .. -20 dB); OFFSET = `time` in beats (-1/16, -1/8, -1/4, -1/2: the duck starts before the beat).
+        const double offs = std::clamp(time, -1.0, 1.0);
+        double ph = beatPhase - offs; ph -= std::floor(ph);
+        const double lo = dsp::dbToGain(-2.0 - 18.0 * sub(0.5));
+        const double rec = std::clamp(ph / 0.6, 0.0, 1.0);
+        const double g = lo + (1.0 - lo) * (1.0 - (1.0 - rec) * (1.0 - rec));  // instant drop, fast then slow recovery
+        pumpG += (g - pumpG) * 0.02;  // ~1 ms attack so the drop does not click
+        el = xl * (1.0 - depth + depth * pumpG); er = xr * (1.0 - depth + depth * pumpG); mix = 1.0;
+        break;
+      }
+      case OneShotSpin: case OneShotBrake: {
+        // DJM-S11 / DDJ-REV7 ONE-SHOT SPIN: the input is quickly reversed; ONE-SHOT BRAKE: it slows down and stops. `time` = effect
+        // time in beats, LEVEL/DEPTH = balance and playback speed, sub-parameter = curve. Once only per engage (no restart).
+        const double T = std::max(64.0, std::fabs(time) * beatFrames() / rateMul());
+        const double curve = 0.5 + 2.0 * sub(0.5);
+        const double wmix = std::clamp(depth * 2.0, 0.0, 1.0), spd0 = 1.0 + 3.0 * depth;
+        if (eng) bsT += 1.0;
+        const double rem = std::clamp(1.0 - bsT / T, 0.0, 1.0), sp = std::pow(rem, curve);
+        if (type == OneShotSpin) {  // reverse playback from "now" at speed spd0·sp, decelerating to a stop
+          spinRead = std::min(spinRead + 1.0 + spd0 * sp, double(ring.n - 8));
+          const double g = sp > 0.0 ? 1.0 : 0.0;
+          el = ring.read(0, spinRead) * g; er = ring.read(1, spinRead) * g;
+        } else {  // the read head slows from 1 to 0 while the input keeps arriving (delay grows)
+          brakeRead += 1.0 - sp;
+          el = ring.read(0, 1.0 + brakeRead) * sp; er = ring.read(1, 1.0 + brakeRead) * sp;
+        }
+        el = xl * (1.0 - wmix) + el * wmix; er = xr * (1.0 - wmix) + er * wmix; mix = 1.0;
+        break;
+      }
+      case BackSpinFade: {
+        // SEVENTY-TWO pad FX BACKSPIN: the audio plays backwards and speeds up as if a platter is spun backwards, fading out
+        // to silence after the selected time (`time` beats).
+        const double T = std::max(64.0, std::fabs(time) * beatFrames() / rateMul());
+        if (eng) bsT += 1.0;
+        const double u = std::clamp(bsT / T, 0.0, 1.0);
+        spinRead = std::min(spinRead + 1.0 + (1.0 + 2.0 * u), double(ring.n - 8));
+        const double g = 1.0 - u;
+        el = ring.read(0, spinRead) * g; er = ring.read(1, spinRead) * g;
+        el = xl * (1.0 - depth) + el * depth; er = xr * (1.0 - depth) + er * depth; mix = 1.0;
+        break;
+      }
+      case Kill: {
+        // DJM-S11 KILL: the input is attenuated gradually and then muted. `time` = attenuation time in beats, LEVEL/DEPTH =
+        // balance and attenuation time (full = the whole time), sub-parameter = attenuation curve.
+        if (eng) killT += 1.0;
+        const double T = std::max(64.0, std::fabs(time) * beatFrames() * (0.2 + 0.8 * depth));
+        const double e = 0.4 + 2.6 * sub(0.5);
+        const double g = std::pow(std::clamp(1.0 - killT / T, 0.0, 1.0), e);
+        const double wmix = std::clamp(depth * 2.0, 0.0, 1.0);
+        el = xl * (1.0 - wmix + wmix * g); er = xr * (1.0 - wmix + wmix * g); mix = 1.0;
+        break;
+      }
+      case FaderPitch: {
+        // DJM-S11 FADER PITCH: the pitch of the input follows the channel fader (the fader no longer sets the volume).
+        // `time` = maximum pitch change in octaves (-2, -1, +1, +2), sub = scale. Model: fader at the top = unchanged,
+        // moving it down walks toward the maximum change, quantised to the scale.
+        const double oct = std::clamp(time, -2.0, 2.0);
+        const double range = std::fabs(oct) * 12.0;
+        const double semis = quantiseSemitones((1.0 - std::clamp(faderPos, 0.0, 1.0)) * range, scale, range);
+        const double tgt = (oct < 0 ? -semis : semis);
+        pitchS += (tgt - pitchS) * 0.003;
+        dop.process(ring, std::pow(2.0, pitchS / 12.0), el, er);
+        el = xl * (1.0 - depth) + el * depth; er = xr * (1.0 - depth) + er * depth; mix = 1.0;
+        break;
+      }
+      case ResoGate: {
+        // XONE:PX5 RESO GATE: a stereo beat delay (time offset = `time` beats) feeds a gated resonator: sub-parameter = decay
+        // (release time of the resonance), FOCUS = resonator frequency. Model: high-Q band-pass excited by the delayed signal.
+        const double D = timedFrames();
+        const double hz = 80.0 * std::pow(2.0, 6.0 * std::clamp(focus, 0.0, 1.0));
+        const double q = 4.0 + 56.0 * sub(0.5);
+        resoSvf.set(fs, hz, q);
+        el = resoSvf.process(0, ring.read(0, D), 2); er = resoSvf.process(1, ring.read(1, D), 2);
+        el = std::tanh(2.5 * el); er = std::tanh(2.5 * er);  // narrow band-pass of broadband input is quiet: boost, bounded by the soft clip
+        break;
+      }
+      case PitchVerb: {
+        // XONE:PX5 PITCH VERB: a reverb whose output is pitch-shifted (FOCUS = semitones, up to an octave either way) and fed back
+        // into itself, so the tail climbs or falls. `time` = reverb decay (0..1), sub-parameter = HF slope (tone).
+        rv.set(std::clamp(time, 0.0, 1.0), sub(0.6));
+        double pl, pr; dop.process(fbRing, std::pow(2.0, std::clamp(pitchSemi, -12.0, 12.0) / 12.0), pl, pr);
+        rv.process(xl + 0.5 * pl, xr + 0.5 * pr, el, er);
+        fbRing.push(el, er);
+        break;
+      }
+      case Distortion: {
+        // XONE:PX5 DISTORTION: clipper (drive = sub-parameter) followed by a low-pass filter (FOCUS = `lpf`)
+        const double dr = 1.0 + 40.0 * sub(0.4) * sub(0.4);
+        const double norm = 1.0 / std::tanh(dr);
+        double yl = std::tanh(dr * xl) * norm, yr = std::tanh(dr * xr) * norm;
+        if (lpf > 0.001) {
+          svf.set(fs, 20000.0 * std::pow(0.01, std::min(lpf, 1.0)), 0.7);
+          yl = svf.process(0, yl, 1); yr = svf.process(1, yr, 1);
+        }
+        el = xl * (1.0 - depth) + yl * depth; er = xr * (1.0 - depth) + yr * depth; mix = 1.0;
+        break;
+      }
+      case DuckDown: {
+        // DDJ-REV7 DUCK DOWN: a roll that fades out while lowering its pitch (each pass slower and quieter), the
+        // sub-parameter sets the fade-out time; the original is muted by LEVEL/DEPTH
+        if (rollPos < rollLen && rollPos < roll[0].size()) { roll[0][rollPos] = float(sl); roll[1][rollPos] = float(sr); }
+        if (eng) ++rollPos;
+        if (rollPos <= rollLen) { el = sl; er = sr; }
+        else {
+          const double L = double(std::max<size_t>(rollLen, 2));
+          const size_t i = size_t(hxRead);
+          el = roll[0][std::min(i, rollLen - 1)] * hxGain; er = roll[1][std::min(i, rollLen - 1)] * hxGain;
+          hxRead += hxSpeed;
+          if (hxRead >= L) { hxRead -= L; hxSpeed = std::max(0.25, hxSpeed * 0.9); hxGain *= 0.55 + 0.4 * sub(0.5); }
+        }
+        mix = 1.0;
+        el = xl * (1.0 - depth) + el * depth; er = xr * (1.0 - depth) + er * depth;
         break;
       }
       case Pitch: {
@@ -496,8 +718,11 @@ struct BeatFx {
         break;
       }
       case VinylBrake: {
-        // turntable stop over `time` beats: read speed falls from 1 to 0 while the input keeps arriving
-        const double T = std::max(64.0, time * beatFrames() / rateMul());
+        // turntable stop over `time` beats: read speed falls from 1 to 0 while the input keeps arriving; repeats every cycle
+        const double cb = std::max(1.0 / 16.0, std::fabs(time));
+        const long cyc = long(std::floor(beatPhase / cb));
+        if (cyc != lastCyc) { lastCyc = cyc; brakeSpeed = 1.0; brakeRead = 0; }  // cyclic (DJM-S11 / REV7 VINYL BRAKE)
+        const double T = std::max(64.0, std::fabs(time) * beatFrames() / rateMul());
         if (eng) brakeSpeed = std::max(0.0, brakeSpeed - 1.0 / T);
         brakeRead += 1.0 - brakeSpeed;  // delay grows as the read head slows
         el = ring.read(0, 1.0 + brakeRead) * brakeSpeed; er = ring.read(1, 1.0 + brakeRead) * brakeSpeed;
@@ -509,16 +734,18 @@ struct BeatFx {
     beatPhase += beatInc;
     // timed delays/echoes add the wet signal on top of the dry; transform effects replace it
     double ol, orr;
-    if (hpf > 0.001 && (type == Delay || type == Echo || type == Spiral || type == PingPong || type == Reverb_ || type == Shimmer ||
-                        type == TimeSweepEcho || type == DuckingEcho || type == EchoOut || type == Helix || type == TimeWarp)) {  // HPF on the wet
+    if (hpf > 0.001 && wetFiltered()) {  // HPF on the wet
       if (hpf != wetHpApplied) { wetHp.set(fs, 20.0 * std::pow(400.0, std::min(hpf, 1.0)), 0.7); wetHpApplied = hpf; }
       el = wetHp.process(0, el, 4); er = wetHp.process(1, er, 4);
+    }
+    if (lpf > 0.001 && wetFiltered()) {  // LPF on the wet (OPUS-QUAD XY pad lower half): 20 kHz .. 200 Hz
+      if (lpf != wetLpApplied) { wetLp.set(fs, 20000.0 * std::pow(0.01, std::min(lpf, 1.0)), 0.7); wetLpApplied = lpf; }
+      el = wetLp.process(0, el, 1); er = wetLp.process(1, er, 1);
     }
     if (type == EchoOut) {
       const double dg = eng ? outGain : 1.0;
       ol = sl * dg + mix * el * wg; orr = sr * dg + mix * er * wg;
-    } else if (type == Delay || type == Echo || type == Spiral || type == PingPong || type == Reverb_ || type == Shimmer ||
-               type == TimeSweepEcho || type == DuckingEcho || type == TimeWarp) {
+    } else if (additive()) {
       ol = sl + mix * el * wg; orr = sr + mix * er * wg;  // wet on top of the dry; when off the tail rings out
     } else if (type == Helix) {
       ol = sl * (1.0 - depth * wg) + el * wg; orr = sr * (1.0 - depth * wg) + er * wg;
