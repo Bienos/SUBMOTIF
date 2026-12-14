@@ -167,7 +167,7 @@ function Panel() {
       {Box(21.8, 174, 9.6, "SHIFT")}
       {T(21.8, 254.8, "PLAY/PAUSE", 3.2)}
       {["KEYBOARD", "PAD FX 2", "BEAT LOOP", "KEY SHIFT"].map((s, i) => Box(PADX[i], 204.9, 16, s))}
-      {PADX.flatMap((x) => PAD_ROWS.map((y) => <rect key={`${x}-${y}`} x={x - 10.2} y={y - 10.2} width={20.4} height={20.4} rx={1.6} fill="#151515" stroke="#4e4e4e" strokeWidth={0.4} />))}
+      {PADX.flatMap((x) => PAD_ROWS.map((y) => <rect key={`${x}-${y}`} x={x - 10.2} y={y - 10.2} width={20.4} height={20.4} rx={1.6} fill="#151515" stroke="#6a6a6a" strokeWidth={0.45} />))}
       {/* tempo fader housing, scale */}
       {Array.from({ length: 13 }, (_, k) => 182.9 + k * (60.8 / 12)).map((y, k) => {
         const big = k === 0 || k === 6 || k === 12;
@@ -212,8 +212,10 @@ function Panel() {
       {/* mixer section lines */}
       <path d="M203.3 31V233.8M280.8 31V233.8" stroke="#141414" strokeWidth={0.7} />
       <path d="M203.8 31V233.8M281.3 31V233.8" stroke="#3a3a3a" strokeWidth={0.3} />
-      {T(183.9, 32.6, "PERFORMANCE", 2.3, "#b4b4b4")}{T(183.9, 36.3, "DJ CONTROLLER", 2.3, "#b4b4b4")}
-      {T(183.9, 42, "DDJ-FLX4", 3.9, "#cfcfcf", 800)}
+      {T(183.9, 32.6, "PERFORMANCE", 2.5, "#b4b4b4")}{T(183.9, 36.3, "DJ CONTROLLER", 2.5, "#b4b4b4")}
+      {T(183.9, 42, "DDJ-FLX4", 4.3, "#cfcfcf", 800)}
+      {[[184.2, 86.6, 7.4], [184.2, 164.2, 7.2], [184.2, 192.6, 7.2], [221.4, 38, 7.4], [261.8, 38, 7.4]].map(([x, y, r]) => <path key={`${x}${y}`} d={`M${at(x, y, r + 0.3, -135)[0]} ${at(x, y, r + 0.3, -135)[1]}L${at(x, y, r + 2, -135)[0]} ${at(x, y, r + 2, -135)[1]}M${at(x, y, r + 0.3, 135)[0]} ${at(x, y, r + 0.3, 135)[1]}L${at(x, y, r + 2, 135)[0]} ${at(x, y, r + 2, 135)[1]}`} stroke="#bdbdbd" strokeWidth={0.45} />)}
+      <path d="M184.2 155.4v1.2" stroke="#bdbdbd" strokeWidth={0.45} />
       {T(184.2, 74.6, "MIC LEVEL", 3.2)}{T(177.4, 96.8, "−∞", 2.7)}{T(190.8, 96.8, "0", 2.5)}
       {Box(184.2, 147.2, 14.2, "FX SELECT")}
       <path d="M192.3 136.7H200.4M201.8 136.7H210.9M230.6 136.7H252.6" stroke="#6a6a6a" strokeWidth={0.4} />
@@ -222,7 +224,7 @@ function Panel() {
       {strip(221.4)}{strip(261.8)}
       {T(221.9, 172.2, "1", 4.6, "#d0d0d0", 600)}{T(262.1, 172.2, "2", 4.6, "#d0d0d0", 600)}
       {/* bluetooth/MIDI */}
-      <path d="M240.7 45.2l1.6 1.2-1.6 1.2M240.7 45.2v2.4l1.6-1.2-1.6-1.2" stroke={SUB} strokeWidth={0.25} fill="none" transform="translate(0 -0.2)" />
+      <path d="M240.9 45.6l2 1.6-1 .9v-3.4l1 .9-2 1.6" stroke={SUB} strokeWidth={0.3} fill="none" />
       {T(241.9, 50.7, "MIDI", 1.9, SUB, 700)}
       {/* master / beat fx column */}
       {T(299.3, 25.8, "MASTER LEVEL", 3.2)}{T(291.6, 47.7, "−∞", 2.7)}{T(307, 47.7, "0", 2.5)}
@@ -568,23 +570,25 @@ function Deck({ n, ox, d, tr, color, shift, consume, v, set, hud, override, sync
 function JogArt() {
   return (
     <g style={{ pointerEvents: "none" }}>
-      <circle cx={JX} cy={JY} r={JR} fill="#0f0f0f" />
-      <circle cx={JX} cy={JY} r={63.6} fill="none" stroke="#2d2d2d" strokeWidth={13} />
+      <circle cx={JX} cy={JY} r={JR} fill="#0e0e0e" />
+      <circle cx={JX} cy={JY} r={61.6} fill="none" stroke="#323232" strokeWidth={9.6} />
+      <circle cx={JX} cy={JY} r={66.4} fill="none" stroke="#1a1a1a" strokeWidth={0.5} />
       {Array.from({ length: 18 }, (_, i) => {
-        const a = i * 20, [x, y] = at(JX, JY, 63.4, a);
+        const a = i * 20, [x, y] = at(JX, JY, 61.8, a);
         return (
           <g key={i} transform={`rotate(${a} ${x} ${y})`}>
-            <ellipse cx={x} cy={y} rx={6.6} ry={3} fill="#1b1b1b" />
-            <ellipse cx={x} cy={y + 0.7} rx={5.8} ry={2.1} fill="#383838" opacity={0.75} />
+            <ellipse cx={x} cy={y + 0.35} rx={5.6} ry={2.5} fill="#1e1e1e" />
+            <ellipse cx={x} cy={y - 0.1} rx={5.3} ry={2.15} fill="#464646" />
+            <ellipse cx={x} cy={y - 0.5} rx={4} ry={1.1} fill="#5a5a5a" opacity={0.55} />
           </g>
         );
       })}
-      <circle cx={JX} cy={JY} r={57.2} fill="none" stroke="#5a5a5a" strokeWidth={0.5} />
-      <circle cx={JX} cy={JY} r={56.5} fill="url(#flx4-platter)" />
-      <circle cx={JX} cy={JY} r={28.3} fill="#2c2c2c" />
+      <circle cx={JX} cy={JY} r={56.8} fill="none" stroke="#575757" strokeWidth={0.6} />
+      <circle cx={JX} cy={JY} r={56.4} fill="url(#flx4-platter)" />
+      <circle cx={JX} cy={JY} r={28.3} fill="#272727" />
       <circle cx={JX} cy={JY} r={24.2} fill="none" stroke="#c8c8c8" strokeWidth={1.7} strokeDasharray="0.45 0.55" />
-      <circle cx={JX} cy={JY} r={17.4} fill="none" stroke="#a8a8a8" strokeWidth={2.4} />
-      <circle cx={JX} cy={JY} r={16.1} fill="#363636" />
+      <circle cx={JX} cy={JY} r={17.5} fill="none" stroke="#a8a8a8" strokeWidth={2.5} />
+      <circle cx={JX} cy={JY} r={16.2} fill="#323232" />
     </g>
   );
 }
