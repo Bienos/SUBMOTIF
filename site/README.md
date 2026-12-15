@@ -1,0 +1,44 @@
+# SUBMOTIF landing page
+
+A static page: `index.html`, `style.css`, `page.js`, `assets/`, `downloads.json` and `downloads/`. No build step, no
+framework, no web fonts, no analytics, and no request to any other site (the page's Content-Security-Policy forbids
+it). Copy the folder to any static host, or open `index.html` in a browser.
+
+Not deployed anywhere. Putting it on a public host is the owner's decision (see ADR-068 and
+`COMMERCIAL/RELEASE_READINESS.md`: provisional name, placeholder icon, counsel review of MPL components).
+
+## Preview
+```bash
+python3 -m http.server -d site 8765    # then open http://127.0.0.1:8765/
+```
+
+## Make the download real for a new build
+The `.deb` is a build output and is **not committed** (`.gitignore`). The page's size, SHA-256, version and dependency line are
+generated from the file, never typed in.
+```bash
+cd apps/desktop && npm ci && npx tauri build --bundles deb      # default build: no licensed skins, no research stems
+cd ../.. && python3 -I tools/make_download_manifest.py apps/desktop/src-tauri/target/release/bundle/deb/SUBMOTIF_<version>_amd64.deb
+python3 -I tools/make_download_manifest.py --check              # exits 1 if the files, manifest and page disagree
+```
+**macOS (Apple silicon)** cannot be built here. Run the `cross-platform` workflow (Actions, or `gh api -X POST
+repos/Bienos/SUBMOTIF/actions/workflows/cross-platform.yml/dispatches -f ref=<branch> -F 'inputs[bundle]=true' -F 'inputs[tests]=false'`),
+download the `submotif-beta-macOS` artifact, and add the `SUBMOTIF_<version>_aarch64.dmg` the same way (`--built YYYY-MM-DD` sets
+the build date to the run's date). The page offers macOS only once such a file is in the manifest; every version must match.
+The tool copies the packages to `site/downloads/`, writes `site/downloads.json` and regenerates every platform-dependent part of
+`index.html` (the `gen:` regions: buttons, notes, status lists), so do not edit those by hand. Before publishing a build, run the installed-package smoke
+(`apps/desktop/e2e/smoke.py`) and `python3 tools/sbom.py` (release-exclusion guard), and update the "Checked" numbers on the
+page by hand if they changed. Never build with `SUBMOTIF_LICENSED_SKINS=1` or `--features research-stems` for this page. The macOS .dmg is
+unsigned and not notarised unless the repository holds the Apple secrets named in the workflow (ADR-069).
+
+To host an installer elsewhere (for example a GitHub release), change the `path` prefix `downloads/` in
+`tools/make_download_manifest.py`; keep the SHA-256 on the page.
+
+## Other generated parts
+- `assets/screens/*.webp`: window screenshots of the installed package from `apps/desktop/e2e/landing_shots.py`
+  (generated test tracks, not music). Convert the PNGs it writes with Pillow (`quality=86, method=6`).
+- `assets/transition.svg`: `python3 -I tools/landing_transition_svg.py`. A schematic, not a measurement.
+
+## What the page must keep saying
+It states the beta status, which builds are offered (and that they are unsigned), that nothing has been tested on real audio hardware or MIDI
+controllers, that the name is provisional and that no equipment maker is involved (CLAUDE.md, MASTER_SPEC). Keep claims in the
+"Checked" column to things that were run or read; move anything else to "Built, not yet proven".

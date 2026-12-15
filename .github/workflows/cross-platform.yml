@@ -1,13 +1,23 @@
 # Cross-platform build and test (roadmap A10, ADR-059). Manual dispatch only: it does not run on push,
 # so it never consumes CI minutes unasked. Builds the C++ engine + analyser, runs the engine and analyser
 # fixture tests, the host unit and integration tests, and builds the desktop app (no bundle, unsigned).
-# Signing, notarisation and installers are release requirements and are not done here.
+# With `bundle` it also builds the beta installer for the landing page (ADR-068, ADR-069): Linux .deb and
+# macOS (Apple silicon) .dmg, uploaded as workflow artifacts with their SHA-256. Installers are UNSIGNED unless the
+# repository has the Apple secrets (see the signing step); notarisation and clean-machine tests are not done here.
 name: cross-platform
 on:
   workflow_dispatch:
     inputs:
       soak:
         description: "Also run the long-form soak test (slow)"
+        type: boolean
+        default: false
+      tests:
+        description: "Run the engine, analyser and host tests (turn off to only package)"
+        type: boolean
+        default: true
+      bundle:
+        description: "Build the beta installers (.deb on Linux, .dmg on macOS) and upload them as artifacts"
         type: boolean
         default: false
 permissions:
@@ -35,16 +45,20 @@ jobs:
           sudo apt-get install -y --no-install-recommends ninja-build libwebkit2gtk-4.1-dev libgtk-3-dev \
             librsvg2-dev libayatana-appindicator3-dev libasound2-dev patchelf
       - name: Engine (configure + build)
+        if: inputs.tests
         run: |
           cmake -S engine -B engine/build -DCMAKE_BUILD_TYPE=Release
           cmake --build engine/build --config Release --parallel
       - name: Engine tests
+        if: inputs.tests
         shell: bash
         run: |
           if [ -x engine/build/Release/engine_tests.exe ]; then engine/build/Release/engine_tests.exe; else engine/build/engine_tests; fi
       - name: Analyser fixture tests
+        if: inputs.tests
         run: python -I engine/tests/analyzer_fixtures.py engine/build
       - name: Host tests
+        if: inputs.tests
         working-directory: host
         run: |
           cargo test --lib --test library_analysis --test set_maker --test security --test live --test multideck --test stems
@@ -54,10 +68,58 @@ jobs:
         working-directory: host
         run: cargo test --release --test soak -- --ignored --nocapture
       - name: Desktop app (frontend + release build, no bundle)
+        if: ${{ !inputs.bundle || runner.os == 'Windows' }}
         working-directory: apps/desktop
         run: |
           npm ci
           npx tauri build --no-bundle
+      - name: "macOS signing (only when the repository holds all Apple secrets, otherwise the .dmg stays unsigned)"
+        if: inputs.bundle && runner.os == 'macOS'
+        shell: bash
+        env:
+          S_CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          S_CERT_PW: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          S_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          S_ID: ${{ secrets.APPLE_ID }}
+          S_PW: ${{ secrets.APPLE_PASSWORD }}
+          S_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$S_CERT" ] && [ -n "$S_CERT_PW" ] && [ -n "$S_IDENTITY" ] && [ -n "$S_ID" ] && [ -n "$S_PW" ] && [ -n "$S_TEAM" ]; then
+            { echo "APPLE_CERTIFICATE=$S_CERT"; echo "APPLE_CERTIFICATE_PASSWORD=$S_CERT_PW"; echo "APPLE_SIGNING_IDENTITY=$S_IDENTITY"
+              echo "APPLE_ID=$S_ID"; echo "APPLE_PASSWORD=$S_PW"; echo "APPLE_TEAM_ID=$S_TEAM"; } >> "$GITHUB_ENV"
+            echo "Apple signing secrets present: the build will be signed and notarised by tauri."
+          else
+            echo "Apple signing secrets not set: building an UNSIGNED, not notarised .dmg."
+          fi
+      - name: "Beta installer (default build, no licensed skins, no research stems)"
+        if: inputs.bundle && runner.os != 'Windows'
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          npm ci
+          if [ "$RUNNER_OS" = "macOS" ]; then npx tauri build --bundles dmg; else npx tauri build --bundles deb; fi
+      - name: Checksums
+        if: inputs.bundle && runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p installer
+          find apps/desktop/src-tauri/target/release/bundle \( -name '*.deb' -o -name '*.dmg' \) -exec cp {} installer/ \;
+          cd installer
+          ls -l
+          python3 - <<'EOF' | tee SHA256SUMS.txt
+          import hashlib, pathlib
+          for p in sorted(pathlib.Path('.').iterdir()):
+              if p.is_file() and p.name != 'SHA256SUMS.txt':
+                  print(hashlib.sha256(p.read_bytes()).hexdigest(), p.name, p.stat().st_size)
+          EOF
+      - name: Upload installer
+        if: inputs.bundle && runner.os != 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: submotif-beta-${{ runner.os }}
+          path: installer/
+          if-no-files-found: error
+          retention-days: 14
       - name: SBOM and release-exclusion guard
         if: runner.os == 'Linux'
         run: python3 tools/sbom.py --out ${{ runner.temp }}/sbom

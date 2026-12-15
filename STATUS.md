@@ -18,6 +18,10 @@ Production build in progress on branch `claude/serene-wright-27agbu`. Verified o
 
 Engine fix this session: denormal flush-to-zero guard in `Engine::process` (offline set render 66 s → 6 s for 8.4 min; also protects live callback from CPU spikes).
 
+Landing page (15 Dec 2026, ADR-068): static site in `site/` offering the Linux x86_64 beta `.deb` (rebuilt from current code, 6.62 MiB, sha256 in `site/downloads.json`).
+Installed-package smoke 47/47, engine 38/38, `.deb` removes cleanly, release-exclusion guard PASS, no licensed skins in the package (`VALIDATION/RESULTS/landing_page.md`).
+Implemented, not fully verified: page only driven in Chromium, not deployed anywhere, no fresh-machine install. The installer is not committed (gitignored); publishing is the owner's decision.
+
 ## Blocked (does not block development)
 Real audio device routing/latency/hotplug and MIDI ports (no hardware), macOS build/sign (no Mac), listening tests (SM16, MA07 DJ ratings), authorised music corpus, legal/licence approval, held-out analysis accuracy.
 

@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<title>SUBMOTIF: plan, preview and rehearse DJ sets on your own computer</title>
+<meta name="description" content="SUBMOTIF is a local-first DJ application, in beta for Linux. Build a set from your own music, hear every transition before you accept it, and rehearse on a two- or four-deck booth.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#101110">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="wrap top">
+  <a class="brand" href="#top" aria-label="SUBMOTIF, back to top">SUBMOTIF</a>
+  <nav class="nav" aria-label="Page">
+    <a class="hide-sm" href="#how">How it works</a>
+    <a class="hide-sm" href="#status">Where it stands</a>
+    <a class="nav-dl" href="#download">Download</a>
+  </nav>
+</header>
+
+<main id="main">
+<div id="top"></div>
+<section class="hero">
+  <div class="wrap hero-grid">
+    <h1>Beyond the next track.</h1>
+    <div class="hero-side">
+      <p class="lede">SUBMOTIF builds a set from your own music, lets you hear each transition before you accept it, and rehearses the result on a two- or four-deck booth. It runs on your computer, with your files.</p>
+      <div class="cta">
+        <!-- gen:hero-cta -->
+<a class="btn" href="#download">Download for Linux</a>
+        <p class="note">Beta for Ubuntu and Debian. macOS and Windows builds are not ready yet.</p>
+<!-- /gen:hero-cta -->
+      </div>
+    </div>
+  </div>
+  <div class="schematic">
+    <img src="assets/transition.svg" width="1600" height="380" alt="Schematic of a bass-swap transition: track A in blue gives way to track B in amber on a shared beat grid while a playhead moves across.">
+  </div>
+  <div class="wrap">
+    <p class="caption">A bass-swap transition, drawn as a schematic. The screens below are the real app.</p>
+  </div>
+</section>
+
+<section class="section" id="how" aria-labelledby="how-h">
+  <div class="wrap">
+    <h2 id="how-h">From a folder of tracks to a rehearsed set</h2>
+    <p class="intro">Made for techno first, where long blends, groove and the handover of the bass decide whether a set holds together.</p>
+    <ol class="steps">
+      <li class="step">
+        <div>
+          <h3><span class="n">1</span>Import a folder and check the grid</h3>
+          <p>Point SUBMOTIF at a folder of WAV, AIFF, FLAC or MP3 files. It analyses each track in the background for tempo, key, beat grid and structure, shows how sure it is, and lets you correct a grid by hand. Your files stay where they are.</p>
+        </div>
+        <figure class="shot">
+          <div class="frame"><img src="assets/screens/library.webp" width="1440" height="900" loading="lazy" alt="The Library screen: a table of tracks with tempo, key and analysis status, and an inspector with the waveform and beat grid of the selected track."></div>
+          <figcaption>Library, with generated test tracks.</figcaption>
+        </figure>
+      </li>
+      <li class="step">
+        <div>
+          <h3><span class="n">2</span>Ask for a set</h3>
+          <p>Give it a length, pin the tracks you want in, and choose how the set should develop. SUBMOTIF proposes arrangements and checks each one with a separate validator before you see it. Accept a proposal and it becomes a revision you can return to. Lock a chapter and regenerating the rest leaves it exactly as it was.</p>
+        </div>
+        <figure class="shot">
+          <div class="frame"><img src="assets/screens/set.webp" width="1440" height="900" loading="lazy" alt="The Set screen: a timeline of the accepted set with transitions between tracks, lock controls and the set brief."></div>
+          <figcaption>An accepted set on the timeline.</figcaption>
+        </figure>
+      </li>
+      <li class="step">
+        <div>
+          <h3><span class="n">3</span>Hear the transition before you accept it</h3>
+          <p>Choose a recipe (bass swap, blend, percussion first, filter or breakdown) and SUBMOTIF renders the real audio for that handover. The preview runs through the same audio engine as the booth and the export, so what you hear is what you get.</p>
+          <p>Not sure why a transition works? The Learn screen plays short A/B examples built from your own tracks.</p>
+        </div>
+        <figure class="shot">
+          <div class="frame"><img src="assets/screens/transition-lab.webp" width="1440" height="900" loading="lazy" alt="The Transition lab: two tracks, a choice of transition recipes, and a rendered preview that can be played back."></div>
+          <figcaption>Transition lab, rendering a preview.</figcaption>
+        </figure>
+      </li>
+      <li class="step">
+        <div>
+          <h3><span class="n">4</span>Rehearse in the booth</h3>
+          <ul>
+            <li>Two or four decks and a mixer, with a separate master and headphone cue.</li>
+            <li>Key lock, hot cues, loops, slip and reverse, plus jog scratch and bend on screen.</li>
+            <li>Keyboard control, and MIDI input with learn. MIDI is built but has not been tried with a real controller yet.</li>
+          </ul>
+        </div>
+        <figure class="shot">
+          <div class="frame"><img src="assets/screens/booth.webp" width="1440" height="900" loading="lazy" alt="The Booth: two media players with waveforms and jog wheels either side of a two-channel mixer with filters, EQ and meters."></div>
+          <figcaption>The booth with two decks. The test machine has no sound card, so output here is silent.</figcaption>
+        </figure>
+      </li>
+      <li class="step">
+        <div>
+          <h3><span class="n">5</span>Export what you made</h3>
+          <p>Render the whole set to a WAV file, write a cue sheet and an M3U playlist, or save a portable project that re-renders to an identical file. Back up your library and restore it with an integrity check.</p>
+        </div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="section" id="trust" aria-labelledby="trust-h">
+  <div class="wrap">
+    <h2 id="trust-h">Built to stay out of your way</h2>
+    <dl class="trust">
+      <div>
+        <dt>Your files stay where they are.</dt>
+        <dd>SUBMOTIF reads the folders you point it at. There is no account and no telemetry. Online lookups are off until you switch them on.</dd>
+      </div>
+      <div>
+        <dt>The planner proposes. You decide.</dt>
+        <dd>Nothing changes your set until you accept it. Locked chapters stay as they are, and every accepted version is kept so you can go back.</dd>
+      </div>
+      <div>
+        <dt>What you hear is what gets rendered.</dt>
+        <dd>Live decks, previews and exports all run through one audio engine. A transition that works in the lab sounds the same in the exported mix.</dd>
+      </div>
+      <div>
+        <dt>It says when it isn't sure.</dt>
+        <dd>Tempo, key and beat-grid proposals come with a confidence value. When the analysis can't tell, you see that and fix the grid yourself instead of getting a guess.</dd>
+      </div>
+    </dl>
+  </div>
+</section>
+
+<section class="section" id="status" aria-labelledby="status-h">
+  <div class="wrap">
+    <h2 id="status-h">Where it stands</h2>
+    <p class="intro">This is a beta. It has been built and tested on one Linux test machine with generated test tracks and no sound card. Here is what that does and doesn't cover.</p>
+    <div class="ledger">
+      <section class="tested" aria-labelledby="l-tested">
+        <h3 id="l-tested">Checked</h3>
+        <p class="scope">Tests run on Linux x86_64 with generated test tracks and a silent output, plus code review where marked.</p>
+        <ul>
+          <li><strong>Install, run and remove.</strong> The installed package passes its end-to-end test, 47 of 47 checks, and removes cleanly.</li>
+          <li><strong>Set planning and rendering.</strong> Sets are planned, rendered and exported, including a two-hour set, with a separate validator and a clipping check on every render. The audio engine passes its 38 tests.</li>
+          <li><strong>Bad input.</strong> Corrupt audio, oversized files, and tampered project files are refused without crashing.</li>
+          <li><strong>Privacy, from the source.</strong> There is no account, telemetry or log file, and the only network code is the optional MusicBrainz lookup, off until you switch it on. This was checked by reading the code, not with a network trace.</li>
+        </ul>
+      </section>
+      <section class="unproven" aria-labelledby="l-unproven">
+        <h3 id="l-unproven">Built, not yet proven</h3>
+        <p class="scope">The features exist and run. The evidence is missing.</p>
+        <ul>
+          <li><strong>Real sound cards.</strong> Latency, output routing and hot-plugging have not been measured on real audio interfaces.</li>
+          <li><strong>MIDI controllers.</strong> Input and learn are built. No controller has been connected yet.</li>
+          <li><strong>How it sounds.</strong> Key lock and transition quality have not had a listening test.</li>
+          <li><strong>Analysis on real libraries.</strong> Tempo, key and grid accuracy has only been checked on generated material.</li>
+          <li><strong>Learning features.</strong> The A/B lessons and preference learning have not been tried by DJs.</li>
+          <!-- gen:ledger-unproven-extra -->
+<!-- /gen:ledger-unproven-extra -->
+        </ul>
+      </section>
+      <section class="missing" aria-labelledby="l-missing">
+        <h3 id="l-missing">Not available</h3>
+        <p class="scope">Not in this download.</p>
+        <ul>
+          <!-- gen:ledger-missing -->
+<li><strong>macOS and Windows.</strong> The code builds and passes its build tests on both. There is no installer yet, and nothing has run on a Mac or on Windows hardware.</li>
+          <li><strong>A signed package.</strong> The .deb has no signature.</li>
+          <li><strong>A final icon and name.</strong> The app icon is a placeholder, and SUBMOTIF is a provisional name.</li>
+          <li><strong>Streaming services.</strong> SUBMOTIF does not connect to any. Each one needs the provider's agreement first.</li>
+<!-- /gen:ledger-missing -->
+        </ul>
+      </section>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="download" aria-labelledby="dl-h">
+  <div class="wrap">
+    <h2 id="dl-h">Try the beta</h2>
+    <!-- gen:dl-intro -->
+<p class="intro">This beta is built, installs cleanly and passes its end-to-end test, but it has only run on a machine without a sound card. Read <a href="#status">where it stands</a> before you rely on it for a gig.</p>
+<!-- /gen:dl-intro -->
+    <!-- gen:downloads -->
+<div class="dl">
+        <div class="cards">
+        <div class="card">
+          <h3>SUBMOTIF 0.1.0 beta for Linux</h3>
+          <p class="sub">64-bit Debian and Ubuntu package. Not signed.</p>
+          <a class="btn" href="downloads/SUBMOTIF_0.1.0_amd64.deb" download>Download the .deb (6.9 MB)</a>
+          <dl class="facts">
+            <div><dt>File</dt><dd><code>SUBMOTIF_0.1.0_amd64.deb</code></dd></div>
+            <div><dt>Version</dt><dd>0.1.0, built 15 December 2026</dd></div>
+            <div><dt>SHA-256</dt><dd class="hash"><code id="sha-deb">615881e66f3d705761eaa9be16b11682192be402fe5031c210f44ecab3275b1b</code><button class="copy" type="button" data-copy="sha-deb" hidden>Copy</button></dd></div>
+            <div><dt>Needs</dt><dd><code>libasound2</code> or <code>libasound2t64</code>, <code>libwebkit2gtk-4.1-0</code>, <code>libgtk-3-0</code>. apt adds any that are missing.</dd></div>
+          </dl>
+          <div class="cmds">
+            <h4>Check the download</h4>
+            <div class="cmd"><code id="c-sum-deb">sha256sum SUBMOTIF_0.1.0_amd64.deb</code><button class="copy" type="button" data-copy="c-sum-deb" hidden>Copy</button></div>
+            <h4>Install</h4>
+            <div class="cmd"><code id="c-install">sudo apt install ./SUBMOTIF_0.1.0_amd64.deb</code><button class="copy" type="button" data-copy="c-install" hidden>Copy</button></div>
+            <h4>Remove</h4>
+            <div class="cmd"><code id="c-remove">sudo apt remove submotif</code><button class="copy" type="button" data-copy="c-remove" hidden>Copy</button></div>
+          </div>
+        </div>
+        </div>
+        <aside class="others" aria-labelledby="oth-h">
+          <h3 id="oth-h">Other systems</h3>
+          <ul>
+          <li><strong>macOS</strong>No build yet. It needs a Mac to build, sign and notarise.</li>
+          <li><strong>Windows</strong>No installer yet. The code compiles, but nothing has run on Windows audio hardware.</li>
+          <li><strong>From source</strong>The code is on <a href="https://github.com/Bienos/SUBMOTIF">GitHub</a>. Build steps for the desktop app are in <code>apps/desktop/README.md</code>.</li>
+          </ul>
+          <p class="fine">Your library lives in <code>~/.local/share/app.submotif.desktop</code>. Removing the package keeps it. Delete that folder to remove all SUBMOTIF data.</p>
+        </aside>
+      </div>
+<!-- /gen:downloads -->
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="wrap cols">
+    <p><strong>The name is provisional.</strong> SUBMOTIF has not been cleared as a trademark and may change before a release.</p>
+    <p><strong>No equipment maker is involved.</strong> SUBMOTIF is not affiliated with any DJ hardware brand. Its mixer and players imitate how this kind of gear behaves in practice, and are not copies of any product.</p>
+    <p><strong>You bring the music.</strong> SUBMOTIF doesn't supply, download or stream tracks, so check you have the right to use what you import. Licence terms and pricing for the software are not decided yet. Source and issues are on <a href="https://github.com/Bienos/SUBMOTIF">GitHub</a>. This page sets no cookies and loads nothing from other sites.</p>
+  </div>
+</footer>
+
+<script src="page.js"></script>
+</body>
+</html>

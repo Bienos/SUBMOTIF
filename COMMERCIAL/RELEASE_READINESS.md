@@ -53,6 +53,11 @@ tested with a 10–20 DJ pilot (willingness to pay, task success, support load) 
 manufacturer and makes no 1:1 hardware or scientific claims; mixer behaviour is labelled a functional
 approximation. App icons are still the framework placeholders and must be replaced before distribution.
 
+## Landing page and beta download (15 Dec 2026, ADR-068)
+`site/` offers the unsigned Linux x86_64 beta with its unproven areas listed on the page. This is a beta for testing, not a release candidate:
+publishing the page or the installer publicly is the owner's decision and the open items below (name, icons, counsel review of MPL/LGPL components,
+signing) still apply. Licence terms and pricing are stated as undecided.
+
 ## Open items before a release candidate
 1. Counsel review: MPL-2.0 components, licence texts for the 19 packages without one, LGPL system
    libraries (WebKitGTK, ALSA), music rights wording, name/trademark.
