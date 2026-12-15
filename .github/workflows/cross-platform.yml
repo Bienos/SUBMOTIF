@@ -2,8 +2,9 @@
 # so it never consumes CI minutes unasked. Builds the C++ engine + analyser, runs the engine and analyser
 # fixture tests, the host unit and integration tests, and builds the desktop app (no bundle, unsigned).
 # With `bundle` it also builds the beta installer for the landing page (ADR-068, ADR-069): Linux .deb and
-# macOS (Apple silicon) .dmg, uploaded as workflow artifacts with their SHA-256. Installers are UNSIGNED unless the
-# repository has the Apple secrets (see the signing step); notarisation and clean-machine tests are not done here.
+# macOS (Apple silicon) .dmg and Windows x64 NSIS setup .exe, uploaded as workflow artifacts with their SHA-256. Installers are UNSIGNED
+# unless the repository has the Apple secrets (see the signing step); Windows code signing is not wired (needs a certificate);
+# notarisation and clean-machine tests are not done here.
 name: cross-platform
 on:
   workflow_dispatch:
@@ -17,7 +18,7 @@ on:
         type: boolean
         default: true
       bundle:
-        description: "Build the beta installers (.deb on Linux, .dmg on macOS) and upload them as artifacts"
+        description: "Build the beta installers (.deb on Linux, .dmg on macOS, NSIS .exe on Windows) and upload them as artifacts"
         type: boolean
         default: false
 permissions:
@@ -68,7 +69,7 @@ jobs:
         working-directory: host
         run: cargo test --release --test soak -- --ignored --nocapture
       - name: Desktop app (frontend + release build, no bundle)
-        if: ${{ !inputs.bundle || runner.os == 'Windows' }}
+        if: ${{ !inputs.bundle }}
         working-directory: apps/desktop
         run: |
           npm ci
@@ -92,28 +93,30 @@ jobs:
             echo "Apple signing secrets not set: building an UNSIGNED, not notarised .dmg."
           fi
       - name: "Beta installer (default build, no licensed skins, no research stems)"
-        if: inputs.bundle && runner.os != 'Windows'
+        if: inputs.bundle
         working-directory: apps/desktop
         shell: bash
         run: |
           npm ci
-          if [ "$RUNNER_OS" = "macOS" ]; then npx tauri build --bundles dmg; else npx tauri build --bundles deb; fi
+          if [ "$RUNNER_OS" = "macOS" ]; then npx tauri build --bundles dmg
+          elif [ "$RUNNER_OS" = "Windows" ]; then npx tauri build --bundles nsis
+          else npx tauri build --bundles deb; fi
       - name: Checksums
-        if: inputs.bundle && runner.os != 'Windows'
+        if: inputs.bundle
         shell: bash
         run: |
           mkdir -p installer
-          find apps/desktop/src-tauri/target/release/bundle \( -name '*.deb' -o -name '*.dmg' \) -exec cp {} installer/ \;
+          find apps/desktop/src-tauri/target/release/bundle \( -name '*.deb' -o -name '*.dmg' -o -name '*-setup.exe' \) -exec cp {} installer/ \;
           cd installer
           ls -l
-          python3 - <<'EOF' | tee SHA256SUMS.txt
+          python - <<'EOF' | tee SHA256SUMS.txt
           import hashlib, pathlib
           for p in sorted(pathlib.Path('.').iterdir()):
               if p.is_file() and p.name != 'SHA256SUMS.txt':
                   print(hashlib.sha256(p.read_bytes()).hexdigest(), p.name, p.stat().st_size)
           EOF
       - name: Upload installer
-        if: inputs.bundle && runner.os != 'Windows'
+        if: inputs.bundle
         uses: actions/upload-artifact@v4
         with:
           name: submotif-beta-${{ runner.os }}
