@@ -23,6 +23,7 @@ a = ap.parse_args()
 site = pathlib.Path(a.site)
 mpath = site / "downloads.json"
 e = html.escape
+SITE = "https://submotif.vercel.app"   # origin of the page; the Mac Terminal install command downloads from it (change it if the site moves)
 
 def die(msg):
     sys.exit(msg)
@@ -99,6 +100,8 @@ T = {
   "mac_needs": "A Mac with Apple silicon. Intel Macs are not supported by this build.",
   "mac_install": "Open the .dmg and drag SUBMOTIF into Applications.",
   "mac_first": "The app is not signed by an Apple developer or notarised, so macOS blocks it the first time, with &ldquo;Apple could not verify SUBMOTIF is free of malware&rdquo;. Approve it once: open SUBMOTIF from Applications and choose Done, then open System Settings, Privacy &amp; Security, scroll down to Security, choose Open Anyway next to the note that SUBMOTIF was blocked, and confirm with your password. On macOS 14 and earlier you can instead Control-click SUBMOTIF, choose Open, then Open again. Do this only for software you trust. We have not yet confirmed that this build starts on a Mac, so tell us if these steps differ on your version of macOS.",
+  "mac_term_h": "Or install from Terminal",
+  "mac_term": "Downloads made by Terminal are not flagged by macOS, so this opens without the prompt described below. Delete any old SUBMOTIF from Applications first, then paste the command. We have not tested this on a Mac.",
   "mac_damaged": "Or skip the prompt: copy SUBMOTIF into Applications, run this once in Terminal, then open it. It also fixes &ldquo;SUBMOTIF is damaged and can&rsquo;t be opened&rdquo;, which is the same block and not a broken download (compare the SHA-256 above):",
   "mac_remove": "Drag SUBMOTIF to the Bin. Your library stays in <code>~/Library/Application Support/app.submotif.desktop</code> until you delete that folder.",
   "win_h": "SUBMOTIF {v} beta for Windows", "win_sub": "For 64-bit Windows 10 and 11. Not signed.", "win_btn": "Download the .exe ({mb})",
@@ -119,6 +122,8 @@ T = {
   "mac_needs": "Mac z procesorem Apple silicon. Maców z procesorem Intel ta wersja nie obsługuje.",
   "mac_install": "Otwórz plik .dmg i przeciągnij SUBMOTIF do folderu Programy.",
   "mac_first": "Aplikacja nie jest podpisana przez dewelopera Apple ani notaryzowana, więc macOS blokuje ją przy pierwszym uruchomieniu i pisze, że Apple nie mogło jej zweryfikować. Zatwierdzasz ją raz: otwórz SUBMOTIF z folderu Programy i zamknij komunikat, potem otwórz Ustawienia systemowe, Prywatność i ochrona, przewiń do sekcji Zabezpieczenia, wybierz Otwórz mimo to przy informacji o zablokowaniu SUBMOTIF i potwierdź hasłem. W macOS 14 i starszych możesz zamiast tego kliknąć SUBMOTIF z wciśniętym klawiszem Control, wybrać Otwórz, a potem jeszcze raz Otwórz. Rób to tylko z oprogramowaniem, któremu ufasz. Nie potwierdziliśmy jeszcze, że ta wersja uruchamia się na Macu, więc daj znać, jeśli te kroki różnią się w Twojej wersji macOS.",
+  "mac_term_h": "Albo zainstaluj z Terminala",
+  "mac_term": "Pobrania wykonane przez Terminal nie są oznaczane przez macOS, więc aplikacja otworzy się bez komunikatu opisanego poniżej. Najpierw usuń stare SUBMOTIF z folderu Programy, potem wklej polecenie. Nie testowaliśmy tego na Macu.",
   "mac_damaged": "Albo pomiń ten komunikat: skopiuj SUBMOTIF do folderu Programy, uruchom raz to polecenie w Terminalu i otwórz aplikację. Pomaga ono także, gdy macOS pisze, że SUBMOTIF jest &bdquo;uszkodzony i nie można go otworzyć&rdquo;. To ta sama blokada, a nie uszkodzony plik (porównaj SHA-256 powyżej):",
   "mac_remove": "Przeciągnij SUBMOTIF do Kosza. Twoja biblioteka zostaje w <code>~/Library/Application Support/app.submotif.desktop</code>, dopóki nie usuniesz tego folderu.",
   "win_h": "SUBMOTIF {v} beta na Windowsa", "win_sub": "Dla 64-bitowego Windowsa 10 i 11. Niepodpisana.", "win_btn": "Pobierz plik .exe ({mb})",
@@ -161,9 +166,15 @@ def card(loc, pre, f, key, needs, cmds):
           </div>
         </div>"""
 
+def mac_terminal(f):
+    n = f["name"]
+    return (f'cd ~/Downloads && curl -fLO {SITE}/{f["path"]} && MNT=$(mktemp -d) && hdiutil attach -nobrowse -readonly -mountpoint "$MNT" {n} '
+            f'&& cp -R "$MNT/SUBMOTIF.app" /Applications/ && hdiutil detach "$MNT" && open /Applications/SUBMOTIF.app')
+
 def mac_card(loc, pre, f):
     cmds = (f'<h4>{L(loc, "check")}</h4>\n            {cmd(loc, "c-sum-dmg", "shasum -a 256 " + f["name"])}\n'
             f'            <h4>{L(loc, "install")}</h4>\n            <p class="step-note">{L(loc, "mac_install")}</p>\n'
+            f'            <h4>{L(loc, "mac_term_h")}</h4>\n            <p class="step-note">{L(loc, "mac_term")}</p>\n            {cmd(loc, "c-term", mac_terminal(f))}\n'
             f'            <h4>{L(loc, "first")}</h4>\n            <p class="step-note">{L(loc, "mac_first")}</p>\n'
             f'            <p class="step-note">{L(loc, "mac_damaged")}</p>\n            {cmd(loc, "c-xattr", "xattr -cr /Applications/SUBMOTIF.app")}\n'
             f'            <h4>{L(loc, "remove")}</h4>\n            <p class="step-note">{L(loc, "mac_remove")}</p>')
