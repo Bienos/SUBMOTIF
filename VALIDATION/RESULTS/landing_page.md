@@ -27,6 +27,8 @@ Size 4.33 MiB (phase 09) → 6.62 MiB: ADR-051…067 added engine, models and UI
 | No licensed skins / stems | same 19-term `grep -a -c -i` as the Linux binary, plus `research-stems`, `demucs`, `htdemucs` | 0 for every model name and stem term in both executables; "Pioneer" 1 and "Rane" 2 in `submotif-desktop` only, as on Linux (embedded word list, "Mediterranean") |
 | Page | `python3 -I tools/make_download_manifest.py <deb> <dmg> --built 2026-12-15`, then `--check` | manifest, page and both files agree; the page now offers both installers |
 
+| Full tests, same workflow and branch | `bundle=false, tests=true` — run 49568863885 | **success** on ubuntu-24.04, macos-latest and windows-2022: engine tests, analyser fixture tests, host tests and the no-bundle desktop build all passed on each; the SBOM and release-exclusion guard step passed on Linux (it is skipped on the other two by design); the optional soak was skipped. Step-level results only: the job logs could not be read here (HTTP 404), so there are no per-test counts from CI |
+
 The installers are gitignored. The `.dmg` is in this session's `site/downloads/` and in the Actions artifact (14 days); neither is committed.
 
 ## Install, run, remove

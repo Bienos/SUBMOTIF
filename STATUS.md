@@ -20,6 +20,7 @@ Engine fix this session: denormal flush-to-zero guard in `Engine::process` (offl
 
 Landing page (15 Dec 2026, ADR-068/069): static site in `site/` offering two beta installers listed in `site/downloads.json` with their sha256: the Linux x86_64 `.deb` (rebuilt from current code, 6.62 MiB) and the macOS Apple-silicon `.dmg` (5.35 MiB, built by the `cross-platform` workflow, run 49568694957, unsigned and not notarised).
 Installed-package smoke 47/47, engine 38/38, `.deb` removes cleanly, release-exclusion guard PASS, no licensed skins in the package (`VALIDATION/RESULTS/landing_page.md`).
+CI `cross-platform` on the work branch: bundle run 49568694957 and test run 49568863885 both green on ubuntu-24.04, macos-latest and windows-2022 (step-level; no per-test counts readable).
 macOS package inspected from the CI artifact: valid UDIF, `SUBMOTIF.app` with arm64 app and analyser executables, bundle id/version correct, no licensed-skin or stem strings.
 Implemented, not fully verified: the macOS app has never been run on a Mac (WKWebView, Core Audio, MIDI, Gatekeeper steps, signing/notarisation all unverified; signing needs an Apple Developer ID and six repo secrets); Intel Macs and Windows installers are not offered; page only driven in Chromium, not deployed anywhere, no fresh-machine install. Installers are not committed (gitignored); publishing is the owner's decision.
 
