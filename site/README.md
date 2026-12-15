@@ -23,12 +23,17 @@ python3 -I tools/make_download_manifest.py --check              # exits 1 if the
 **macOS (Apple silicon)** cannot be built here. Run the `cross-platform` workflow (Actions, or `gh api -X POST
 repos/Bienos/SUBMOTIF/actions/workflows/cross-platform.yml/dispatches -f ref=<branch> -F 'inputs[bundle]=true' -F 'inputs[tests]=false'`),
 download the `submotif-beta-macOS` artifact, and add the `SUBMOTIF_<version>_aarch64.dmg` the same way (`--built YYYY-MM-DD` sets
-the build date to the run's date). The page offers macOS only once such a file is in the manifest; every version must match.
+the build date to the run's date).
+**Windows (x64)** is built the same way: the workflow's `bundle` input runs `tauri build --bundles nsis` on `windows-2022`; download the
+`submotif-beta-Windows` artifact and add `SUBMOTIF_<version>_x64-setup.exe`. Pass `-f 'inputs[only]=windows-2022'` to run a single runner
+(macOS minutes cost ten times as much). The tool checks the PE header and the NSIS signature; the CI job also lists the installer
+with 7z and fails if the analyser sidecar is not inside. The page offers macOS only once such a file is in the manifest; every version must match.
 The tool copies the packages to `site/downloads/`, writes `site/downloads.json` and regenerates every platform-dependent part of
 `index.html` (the `gen:` regions: buttons, notes, status lists), so do not edit those by hand. Before publishing a build, run the installed-package smoke
 (`apps/desktop/e2e/smoke.py`) and `python3 tools/sbom.py` (release-exclusion guard), and update the "Checked" numbers on the
 page by hand if they changed. Never build with `SUBMOTIF_LICENSED_SKINS=1` or `--features research-stems` for this page. The macOS .dmg is
-unsigned and not notarised unless the repository holds the Apple secrets named in the workflow (ADR-069).
+unsigned and not notarised unless the repository holds the Apple secrets named in the workflow (ADR-069). The Windows installer is never
+signed (no code-signing certificate; ADR-070).
 
 To host an installer elsewhere (for example a GitHub release), change the `path` prefix `downloads/` in
 `tools/make_download_manifest.py`; keep the SHA-256 on the page.

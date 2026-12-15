@@ -5,10 +5,11 @@ updates site/downloads.json and re-renders every platform-dependent part of site
 can never show a number nobody measured, and macOS is only offered when a real .dmg has been added.
 
 Usage:
-  python3 -I tools/make_download_manifest.py <SUBMOTIF_x.y.z_amd64.deb | SUBMOTIF_x.y.z_aarch64.dmg> [...] [--built YYYY-MM-DD]
+  python3 -I tools/make_download_manifest.py <SUBMOTIF_x.y.z_amd64.deb | SUBMOTIF_x.y.z_aarch64.dmg | SUBMOTIF_x.y.z_x64-setup.exe> [...] [--built YYYY-MM-DD]
   python3 -I tools/make_download_manifest.py --check        # verify files, manifest and page agree; exit 1 if not
 Options: --site DIR (default site). --built overrides the build date of the packages given (default: file date, UTC).
-.deb metadata is read with dpkg-deb (Linux). A .dmg is checked for the UDIF 'koly' trailer.
+.deb metadata is read with dpkg-deb (Linux). A .dmg is checked for the UDIF 'koly' trailer. A setup .exe is checked for the
+PE header and the NSIS ('NullsoftInst') signature; the CI job lists its contents with 7z.
 """
 import argparse, datetime, hashlib, html, json, pathlib, re, shutil, subprocess, sys
 
@@ -56,6 +57,15 @@ def describe(pkg: pathlib.Path):
                 die(f"refusing: {pkg.name} does not end with a disk-image (UDIF) trailer")
         return {"platform": "macos-aarch64", "kind": "dmg", "version": m.group(1), "built": built, "name": pkg.name,
                 "path": f"downloads/{pkg.name}", "bytes": size, "sha256": sha, "signed": False, "notarised": False}
+    if pkg.suffix == ".exe":
+        m = re.fullmatch(r"SUBMOTIF_(\d+\.\d+\.\d+)_x64-setup\.exe", pkg.name)
+        if not m:
+            die(f"refusing: {pkg.name} is not named SUBMOTIF_<version>_x64-setup.exe (64-bit Windows NSIS installer)")
+        data = pkg.read_bytes()
+        if data[:2] != b"MZ" or b"NullsoftInst" not in data:
+            die(f"refusing: {pkg.name} is not a Windows (PE) NSIS installer")
+        return {"platform": "windows-x86_64", "kind": "exe", "version": m.group(1), "built": built, "name": pkg.name,
+                "path": f"downloads/{pkg.name}", "bytes": size, "sha256": sha, "signed": False}
     die(f"unsupported package type: {pkg.name}")
 
 # ---------------------------------------------------------------- manifest
@@ -83,7 +93,7 @@ version = manifest["version"]
 files = {f["platform"]: f for f in manifest["files"]}
 if not files:
     die("manifest has no files")
-lin, mac = files.get("linux-x86_64"), files.get("macos-aarch64")
+lin, mac, win = files.get("linux-x86_64"), files.get("macos-aarch64"), files.get("windows-x86_64")
 
 # ---------------------------------------------------------------- regions
 def mb(f): return f"{f['bytes'] / 1_000_000:.1f} MB"
@@ -137,18 +147,40 @@ def mac_card(f):
           </div>
         </div>'''
 
+def win_card(f):
+    return f'''<div class="card">
+          <h3>SUBMOTIF {e(f["version"])} beta for Windows</h3>
+          <p class="sub">For 64-bit Windows 10 and 11. Not signed.</p>
+          <a class="btn" href="{e(f["path"])}" download>Download the installer ({mb(f)})</a>
+          {facts(f, "64-bit Windows 10 or 11 (Intel or AMD). Windows on ARM is not supported by this build. The installer fetches Microsoft's WebView2 runtime if it is missing.")}
+          <div class="cmds">
+            <h4>Check the download</h4>
+            {cmd("c-sum-exe", "Get-FileHash " + f["name"] + " -Algorithm SHA256")}
+            <p class="step-note">Run that in PowerShell from the folder you downloaded to, and compare it with the SHA-256 above.</p>
+            <h4>Install</h4>
+            <p class="step-note">Run the installer and follow the steps. It installs for your user and should not ask for administrator rights.</p>
+            <h4>First launch</h4>
+            <p class="step-note">Because the installer is not signed, Windows SmartScreen may show &ldquo;Windows protected your PC&rdquo;. Choose More info, then Run anyway. Do this only for software you trust. We have not run this build on Windows, so tell us if these steps differ on your version of Windows.</p>
+            <h4>Remove</h4>
+            <p class="step-note">Open Settings, Apps, Installed apps, find SUBMOTIF and choose Uninstall. Your library stays in <code>%APPDATA%\\app.submotif.desktop</code> until you delete that folder.</p>
+          </div>
+        </div>'''
+
 def other_items():
     items = []
     if not mac:
         items.append("<li><strong>macOS</strong>No build yet. It needs a Mac to build, sign and notarise.</li>")
-    items.append("<li><strong>Windows</strong>No installer yet. The code compiles, but nothing has run on Windows audio hardware.</li>")
+    if not win:
+        items.append("<li><strong>Windows</strong>No installer yet. The code compiles, but nothing has run on Windows audio hardware.</li>")
+    if mac and win:
+        items.append("<li><strong>Intel Macs, Windows on ARM</strong>Not built in this beta. Build from source if you need them.</li>")
     items.append('<li><strong>From source</strong>The code is on <a href="https://github.com/Bienos/SUBMOTIF">GitHub</a>. Build steps for the desktop app are in <code>apps/desktop/README.md</code>.</li>')
     return "\n          ".join(items)
 
 def r_downloads():
-    cards = "\n        ".join(c for c in (linux_card(lin) if lin else None, mac_card(mac) if mac else None) if c)
+    cards = "\n        ".join(c for c in (linux_card(lin) if lin else None, mac_card(mac) if mac else None, win_card(win) if win else None) if c)
     data = ("Your library lives in the folder shown in Settings, under Data. Removing SUBMOTIF keeps it. Delete that folder to remove all SUBMOTIF data."
-            if mac else "Your library lives in <code>~/.local/share/app.submotif.desktop</code>. Removing the package keeps it. Delete that folder to remove all SUBMOTIF data.")
+            if (mac or win) else "Your library lives in <code>~/.local/share/app.submotif.desktop</code>. Removing the package keeps it. Delete that folder to remove all SUBMOTIF data.")
     return f'''<div class="dl">
         <div class="cards">
         {cards}
@@ -163,18 +195,25 @@ def r_downloads():
       </div>'''
 
 def r_hero_cta():
-    if lin and mac:
-        return ('<a class="btn" href="#download">Download the beta</a>\n'
-                '        <p class="note">Beta for Ubuntu and Debian, and for Macs with Apple silicon. Windows is not ready yet.</p>')
-    if lin:
-        return ('<a class="btn" href="#download">Download for Linux</a>\n'
-                '        <p class="note">Beta for Ubuntu and Debian. macOS and Windows builds are not ready yet.</p>')
-    return ('<a class="btn" href="#download">Download for macOS</a>\n'
-            '        <p class="note">Beta for Macs with Apple silicon.</p>')
+    have = [(n, short) for n, short, f in (("Ubuntu and Debian", "Linux", lin), ("Macs with Apple silicon", "macOS", mac), ("64-bit Windows", "Windows", win)) if f]
+    missing = [short for short, f in (("macOS", mac), ("Windows", win)) if not f]
+    parts = ["for " + n for n, _ in have]
+    who = parts[0] if len(parts) == 1 else f"{parts[0]}, and {parts[1]}" if len(parts) == 2 else f"{parts[0]}, {parts[1]}, and {parts[2]}"
+    tail = ""
+    if len(missing) == 1:
+        tail = f" {missing[0]} is not ready yet."
+    elif len(missing) == 2:
+        tail = f" {missing[0]} and {missing[1]} builds are not ready yet."
+    btn = f"Download for {have[0][1]}" if len(have) == 1 else "Download the beta"
+    return f'<a class="btn" href="#download">{btn}</a>\n        <p class="note">Beta {who}.{tail}</p>'
 
 def r_dl_intro():
-    if lin and mac:
-        t = ("The Linux build installs cleanly and passes its end-to-end test. Neither build has been tried with a real sound card, and we have not run the macOS build on a Mac. "
+    if mac and win:
+        t = ("The Linux build installs cleanly and passes its end-to-end test. None of the builds has been tried with a real sound card, and we have not run the "
+             'macOS or Windows builds on a real Mac or Windows PC. Read <a href="#status">where it stands</a> before you rely on any of them for a gig.')
+    elif mac or win:
+        other, machine = ("macOS", "Mac") if mac else ("Windows", "Windows PC")
+        t = (f"The Linux build installs cleanly and passes its end-to-end test. Neither build has been tried with a real sound card, and we have not run the {other} build on a {machine}. "
              'Read <a href="#status">where it stands</a> before you rely on either for a gig.')
     else:
         t = ("This beta is built, installs cleanly and passes its end-to-end test, but it has only run on a machine without a sound card. "
@@ -182,16 +221,25 @@ def r_dl_intro():
     return f'<p class="intro">{t}</p>'
 
 def r_ledger_unproven_extra():
-    if not mac:
-        return ""
-    return ("<li><strong>The macOS build.</strong> It is compiled on a macOS build server, which also runs the engine and library tests. "
-            "Nobody here has opened the app on a Mac, and Core Audio output is untested.</li>")
+    items = []
+    if mac:
+        items.append("<li><strong>The macOS build.</strong> It is compiled on a macOS build server, which also runs the engine and library tests. "
+                     "Nobody here has opened the app on a Mac, and Core Audio output is untested.</li>")
+    if win:
+        items.append("<li><strong>The Windows build.</strong> It is compiled and packaged on a Windows build server, which also runs the engine and library tests. "
+                     "Nobody here has installed or opened it on Windows, and Windows audio output is untested.</li>")
+    return "\n          ".join(items)
 
 def r_ledger_missing():
     items = []
-    if mac:
+    if mac and win:
+        items.append("<li><strong>Signed packages.</strong> The .deb has no signature. The .dmg is not signed or notarised, so macOS warns before it opens. The Windows installer is not signed, so SmartScreen may warn.</li>")
+    elif mac:
         items.append("<li><strong>Windows.</strong> The code builds and passes its build tests. There is no installer yet, and nothing has run on Windows hardware.</li>")
         items.append("<li><strong>Signed packages.</strong> The .deb has no signature. The .dmg is not signed or notarised, so macOS warns before it opens.</li>")
+    elif win:
+        items.append("<li><strong>macOS.</strong> The code builds and passes its build tests. There is no installer yet, and nothing has run on a Mac.</li>")
+        items.append("<li><strong>Signed packages.</strong> The .deb has no signature. The Windows installer is not signed, so SmartScreen may warn.</li>")
     else:
         items.append("<li><strong>macOS and Windows.</strong> The code builds and passes its build tests on both. There is no installer yet, and nothing has run on a Mac or on Windows hardware.</li>")
         items.append("<li><strong>A signed package.</strong> The .deb has no signature.</li>")
