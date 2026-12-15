@@ -41,11 +41,11 @@ no Windows host (Wine broken here).
 
 ### Still missing (and why)
 - **Factory BEAT BREAK patterns**: not published. X1850 prints 3 examples (used as presets); PRIME 4+/GO+ prints 3 of 10 patterns (those 3 only);
-  SEVENTY-TWO prints none (16 user patterns at the neutral 0x1111, only 11–16 persist, as the guide says). The "4 main beats always sound" rule is not forced by the engine.
+  SEVENTY-TWO prints none (16 user patterns at the neutral 0x1111, only 11–16 persist, as the guide says). The engine always strikes the 4 main beats of every pattern (tested), which is the X1850 rule.
 - **ACTIVE LOOP marker** on CDJ-3000 / 3000X / RX3 / OPUS-QUAD: their manuals describe the function, not the look → none drawn.
 - **Manuals not obtained**: DJM-S7 (French edition only), DDJ-FLX10.
 - **Needs from engine/host (controls stay disabled with a reason)**: previewing a library track on the cue bus (Touch Cue / CUE(LINK)); `beat_fx_fine` for types
-  6/7/8/9 (V10 / A9 X-PAD); A9 limiter thresholds; more than 4 channels; per-channel L/R and pre-EQ peak telemetry; a grid-RESET command for the CdjUnit;
+  6/7/8/9 (V10 / A9 X-PAD); A9 limiter thresholds; more than 4 channels; per-channel L/R and pre-EQ peak telemetry;
   a gated-reverb type for the PX5 ATTACK GATE (reverb approximation); second cue/phones system; headphone pan and a summed CUE+MIX; 11 PRIME effects with no engine
   equivalent (Swell Verb, Recycler, …) and PRIME Touch FX / Fader Echo.
 - **Hardware / external, unchanged**: microphones, line/phono inputs, USB/SD export, power, MIDI out, Serato software FX and sampler, licences for the replica skins, listening

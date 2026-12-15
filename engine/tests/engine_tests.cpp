@@ -1048,9 +1048,10 @@ TEST(two_fx_units_timewarp_beat_break_stretch) {
       for (size_t i = 48000; i < 96000; ++i) { const bool h = std::fabs(out[i * 2]) > 0.2f; if (h && !high) ++n; high = h; }
       return n;
     };
-    const int plain = clicks(0x1111), all = clicks(0xFFFF);
-    std::printf("    BEAT BREAK: clicks in 1 s, main beats %d, every 16th %d\n", plain, all);
+    const int plain = clicks(0x1111), all = clicks(0xFFFF), none = clicks(0);
+    std::printf("    BEAT BREAK: clicks in 1 s, main beats %d, every 16th %d, empty pattern %d\n", plain, all, none);
     CHECK(all >= 3 * plain && plain >= 1, "beat break %d vs %d", all, plain);
+    CHECK(none == plain, "the four main beats always strike, even in an empty pattern (%d vs %d)", none, plain);
   }
   // STRETCH plays the captured beat slower (stays audible and bounded)
   {
