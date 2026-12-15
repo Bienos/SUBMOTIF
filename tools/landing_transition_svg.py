@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generates site/assets/transition.svg: the schematic on the landing page (two tracks on a beat grid, a
-bass-swap transition, a playhead that sweeps once). It is an illustration, not a measurement: the
+bass-exchange transition, a playhead that sweeps once). It is an illustration, not a measurement: the
 amplitudes are a synthetic four-on-the-floor pattern with seeded jitter, so output is reproducible.
 
 Usage: python3 -I tools/landing_transition_svg.py [out.svg]
@@ -59,8 +59,8 @@ for k in range(0, BARS + 1, 2):
     x = X0 + k * 4 * BEAT
     bars.append(f'<text x="{x}" y="{H - 18}" text-anchor="middle">{k + 1}</text>')
 
-svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Schematic of a bass-swap transition: track A in blue gives way to track B in amber on a shared beat grid while a playhead moves across.">
-<title>Schematic of a bass-swap transition</title>
+svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Schematic of a bass exchange: track A in blue gives way to track B in amber on a shared beat grid while a playhead moves across.">
+<title>Schematic of a bass exchange</title>
 <style>
   text{{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:15px;fill:{MUTED}}}
   .name{{fill:{INK};font-size:17px;font-weight:700}}
@@ -83,7 +83,7 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{
 <text class="num" x="16" y="{H - 18}">bar</text>
 <rect id="unplayed" x="{X0}" y="0" width="{X1 - X0 + 40}" height="{H - 46}" fill="#101110" opacity=".62"/>
 <rect id="head" x="{X0 - 1}" y="14" width="2.5" height="{H - 58}" fill="{INK}"/>
-<text class="swap" x="{SWAP + 10}" y="42">bass swap</text>
+<text class="swap" x="{SWAP + 10}" y="42">bass exchange</text>
 </svg>
 '''
 open(OUT, "w", encoding="utf-8").write(svg)

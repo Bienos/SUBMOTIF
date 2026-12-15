@@ -5,22 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
 <title>SUBMOTIF: plan, preview and rehearse DJ sets on your own computer</title>
-<meta name="description" content="SUBMOTIF is a local-first DJ application, in beta for Linux. Build a set from your own music, hear every transition before you accept it, and rehearse on a two- or four-deck booth.">
+<meta name="description" content="SUBMOTIF is a local-first DJ application, in beta for Linux and Apple-silicon Macs. Build a set from your own music, hear every transition before you accept it, and rehearse on a two- or four-deck booth.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#101110">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="graphics.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="wrap top">
-  <a class="brand" href="#top" aria-label="SUBMOTIF, back to top">SUBMOTIF</a>
-  <nav class="nav" aria-label="Page">
-    <a class="hide-sm" href="#how">How it works</a>
-    <a class="hide-sm" href="#status">Where it stands</a>
-    <a class="nav-dl" href="#download">Download</a>
-  </nav>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="#top" aria-label="SUBMOTIF, back to top">SUBMOTIF</a>
+    <nav class="nav" aria-label="Page">
+      <a class="hide-sm" href="#explore">Handovers</a>
+      <a class="hide-sm" href="#how">How it works</a>
+      <a class="hide-sm" href="#status">Where it stands</a>
+      <a class="nav-dl" href="#download">Download</a>
+    </nav>
+  </div>
 </header>
 
 <main id="main">
@@ -39,10 +43,23 @@
     </div>
   </div>
   <div class="schematic">
-    <img src="assets/transition.svg" width="1600" height="380" alt="Schematic of a bass-swap transition: track A in blue gives way to track B in amber on a shared beat grid while a playhead moves across.">
+    <img src="assets/transition.svg" width="1600" height="380" alt="Schematic of a bass exchange: track A in blue gives way to track B in amber on a shared beat grid while a playhead moves across.">
   </div>
   <div class="wrap">
-    <p class="caption">A bass-swap transition, drawn as a schematic. The screens below are the real app.</p>
+    <p class="caption">A bass exchange, drawn as a schematic. <a href="#explore">Compare it with four other recipes.</a> The screenshots further down are the real app.</p>
+  </div>
+</section>
+
+<section class="section" id="explore" aria-labelledby="explore-h">
+  <div class="wrap">
+    <h2 id="explore-h">Five ways to hand over a track</h2>
+    <p class="intro">A handover is the stretch where two tracks play together. The hard part is the low end: two basslines at once turn to mud. Pick a recipe and watch what happens to the lows, mids and highs while one track leaves and the other arrives.</p>
+    <div class="explorer" id="explorer" role="radiogroup" aria-label="Transition recipe">
+<!-- gen:explorer -->
+<input type="radio" name="recipe" id="rc-bass_swap" value="bass_swap" checked><input type="radio" name="recipe" id="rc-blend" value="blend"><input type="radio" name="recipe" id="rc-percussion_first" value="percussion_first"><input type="radio" name="recipe" id="rc-filter_out" value="filter_out"><input type="radio" name="recipe" id="rc-breakdown" value="breakdown"><input type="radio" name="recipe" id="rc-crossfade" value="crossfade"><div class="ex-tabs"><label for="rc-bass_swap"><svg class="mini" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="shared" d="M0.0,95.0 L500.0,95.0 L508.3,56.4 L515.6,95.0 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L250.0,5.0 L500.0,12.2 L515.6,95.0 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L500.0,95.0 L515.6,12.2 L750.0,12.2 L1000.0,5.0"/></svg><span class="nm">Bass exchange</span><span class="sub">16 bars</span></label><label for="rc-blend"><svg class="mini" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="shared" d="M0.0,95.0 L500.0,95.0 L750.0,53.6 L789.6,61.2 L875.0,80.4 L912.5,87.4 L935.4,90.8 L958.3,93.2 L979.2,94.5 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L250.0,5.0 L500.0,12.2 L760.4,55.4 L872.9,79.9 L912.5,87.4 L935.4,90.8 L958.3,93.2 L979.2,94.5 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L500.0,95.0 L750.0,53.6 L875.0,30.2 L1000.0,5.0"/></svg><span class="nm">Extended blend</span><span class="sub">32 bars</span></label><label for="rc-percussion_first"><svg class="mini" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="shared" d="M0.0,95.0 L750.0,95.0 L758.3,53.1 L765.6,95.0 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L750.0,5.0 L765.6,95.0 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L750.0,95.0 L765.6,5.0 L1000.0,5.0"/></svg><span class="nm">Percussion first</span><span class="sub">16 bars</span></label><label for="rc-filter_out"><svg class="mini" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="shared" d="M0.0,95.0 L500.0,95.0 L687.5,32.9 L762.5,68.5 L789.6,77.9 L816.7,84.5 L847.9,89.4 L885.4,92.5 L933.3,94.3 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.1 L250.0,5.1 L500.0,12.3 L547.9,12.5 L579.2,13.1 L600.0,13.9 L616.7,15.1 L645.8,19.1 L672.9,26.5 L760.4,67.6 L785.4,76.7 L812.5,83.7 L845.8,89.1 L883.3,92.4 L931.2,94.3 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L500.0,95.0 L750.0,12.2 L1000.0,5.0"/></svg><span class="nm">Filter-assisted</span><span class="sub">16 bars</span></label><label for="rc-breakdown"><svg class="mini" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="a-line" d="M0.0,5.0 L331.2,68.6 L418.8,83.4 L500.0,95.0 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L500.0,95.0 L531.2,5.0 L1000.0,5.0"/></svg><span class="nm">Breakdown handover</span><span class="sub">8 bars</span></label><label for="rc-crossfade" class="sep"><svg class="mini" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="shared" d="M0.0,95.0 L164.6,72.0 L287.5,55.7 L397.9,42.3 L500.0,31.4 L602.1,42.3 L712.5,55.7 L835.4,72.0 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L52.1,5.3 L106.2,6.3 L160.4,7.8 L214.6,10.1 L268.8,12.9 L325.0,16.5 L439.6,25.6 L554.2,37.0 L679.2,51.5 L814.6,69.2 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L185.4,69.2 L320.8,51.5 L445.8,37.0 L560.4,25.6 L675.0,16.5 L731.2,12.9 L785.4,10.1 L839.6,7.8 L893.8,6.3 L947.9,5.3 L1000.0,5.0"/></svg><span class="nm">Plain crossfade</span><span class="sub">comparison</span></label></div><div class="ex-stages"><ul class="legend"><li><i class="sw a"></i>Track A, leaving</li><li><i class="sw b"></i>Track B, arriving</li><li><i class="sw x"></i>Both basses at once</li></ul><section class="ex-panel" data-recipe="bass_swap" aria-labelledby="exh-bass_swap"><header><h3 id="exh-bass_swap">Bass exchange</h3><p class="ov">Drawn over 16 bars. The app offers 8, 16 or 32.</p></header><div class="stage" data-bars="16" data-curves="{&quot;A&quot;:{&quot;hi&quot;:[[0.0,1.0],[0.25,1.0],[0.5,0.92],[0.7521,0.92],[0.7771,0.907],[0.8,0.875],[0.825,0.82],[0.85,0.744],[0.875,0.651],[0.9292,0.396],[1.0,0.0]],&quot;mid&quot;:[[0.0,1.0],[0.25,1.0],[0.5,0.92],[0.7521,0.92],[0.7771,0.907],[0.8,0.875],[0.825,0.82],[0.85,0.744],[0.875,0.651],[0.9292,0.396],[1.0,0.0]],&quot;lo&quot;:[[0.0,1.0],[0.25,1.0],[0.5,0.92],[0.5156,0.0],[1.0,0.0]]},&quot;B&quot;:{&quot;hi&quot;:[[0.0,0.0],[0.1271,0.358],[0.2208,0.588],[0.2646,0.68],[0.3063,0.755],[0.3479,0.817],[0.3875,0.863],[0.4313,0.899],[0.475,0.917],[0.4979,0.92],[0.75,0.92],[1.0,1.0]],&quot;mid&quot;:[[0.0,0.0],[0.1271,0.358],[0.2208,0.588],[0.2646,0.68],[0.3063,0.755],[0.3479,0.817],[0.3875,0.863],[0.4313,0.899],[0.475,0.917],[0.4979,0.92],[0.75,0.92],[1.0,1.0]],&quot;lo&quot;:[[0.0,0.0],[0.5,0.0],[0.5156,0.92],[0.75,0.92],[1.0,1.0]]}}" role="img" aria-label="How loud track A and track B are in the low, mid and high bands over 16 bars of Bass exchange. In the low row, A&#x27;s bass leaves in the very beat that B&#x27;s arrives, so the two basses are never together for more than an instant."><div class="labels" aria-hidden="true"><span>High</span><span>Mid</span><span>Low</span></div><div class="plot bars-16"><svg class="band" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="half" x1="0" x2="1000" y1="50.0" y2="50.0"/><path class="a-fill" d="M0.0,5.0 L250.0,5.0 L500.0,12.2 L752.1,12.2 L777.1,13.4 L800.0,16.3 L825.0,21.2 L850.0,28.0 L875.0,36.5 L929.2,59.4 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="b-fill" d="M0.0,95.0 L127.1,62.8 L220.8,42.1 L264.6,33.8 L306.2,27.1 L347.9,21.5 L387.5,17.3 L431.2,14.1 L475.0,12.5 L497.9,12.2 L750.0,12.2 L1000.0,5.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L250.0,5.0 L500.0,12.2 L752.1,12.2 L777.1,13.4 L800.0,16.3 L825.0,21.2 L850.0,28.0 L875.0,36.5 L929.2,59.4 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L127.1,62.8 L220.8,42.1 L264.6,33.8 L306.2,27.1 L347.9,21.5 L387.5,17.3 L431.2,14.1 L475.0,12.5 L497.9,12.2 L750.0,12.2 L1000.0,5.0"/></svg><svg class="band" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="half" x1="0" x2="1000" y1="50.0" y2="50.0"/><path class="a-fill" d="M0.0,5.0 L250.0,5.0 L500.0,12.2 L752.1,12.2 L777.1,13.4 L800.0,16.3 L825.0,21.2 L850.0,28.0 L875.0,36.5 L929.2,59.4 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="b-fill" d="M0.0,95.0 L127.1,62.8 L220.8,42.1 L264.6,33.8 L306.2,27.1 L347.9,21.5 L387.5,17.3 L431.2,14.1 L475.0,12.5 L497.9,12.2 L750.0,12.2 L1000.0,5.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L250.0,5.0 L500.0,12.2 L752.1,12.2 L777.1,13.4 L800.0,16.3 L825.0,21.2 L850.0,28.0 L875.0,36.5 L929.2,59.4 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L127.1,62.8 L220.8,42.1 L264.6,33.8 L306.2,27.1 L347.9,21.5 L387.5,17.3 L431.2,14.1 L475.0,12.5 L497.9,12.2 L750.0,12.2 L1000.0,5.0"/></svg><svg class="band" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="half" x1="0" x2="1000" y1="50.0" y2="50.0"/><path class="a-fill" d="M0.0,5.0 L250.0,5.0 L500.0,12.2 L515.6,95.0 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="b-fill" d="M0.0,95.0 L500.0,95.0 L515.6,12.2 L750.0,12.2 L1000.0,5.0 L1000,95 L0,95 Z"/><path class="shared" d="M0.0,95.0 L500.0,95.0 L508.3,56.4 L515.6,95.0 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L250.0,5.0 L500.0,12.2 L515.6,95.0 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L500.0,95.0 L515.6,12.2 L750.0,12.2 L1000.0,5.0"/></svg><div class="unplayed"></div><div class="playhead"></div></div><div class="axis cols-4" aria-hidden="true"><span>1</span><span>5</span><span>9</span><span>13</span></div></div><p class="what">B comes in with its bass cut. Halfway through, the two basslines trade places within a single beat. A then fades out over the last quarter.</p><p class="notice"><strong>Notice</strong> In the low row, A&#x27;s bass leaves in the very beat that B&#x27;s arrives, so the two basses are never together for more than an instant.</p></section><section class="ex-panel" data-recipe="blend" aria-labelledby="exh-blend"><header><h3 id="exh-blend">Extended blend</h3><p class="ov">Drawn over 32 bars. The app offers 16, 32 or 64.</p></header><div class="stage" data-bars="32" data-curves="{&quot;A&quot;:{&quot;hi&quot;:[[0.0,1.0],[0.25,1.0],[0.5,0.92],[0.7521,0.92],[0.7771,0.907],[0.8,0.875],[0.825,0.82],[0.85,0.744],[0.875,0.651],[0.9292,0.396],[1.0,0.0]],&quot;mid&quot;:[[0.0,1.0],[0.25,1.0],[0.5,0.92],[0.7521,0.92],[0.7771,0.907],[0.8,0.875],[0.825,0.82],[0.85,0.744],[0.875,0.651],[0.9292,0.396],[1.0,0.0]],&quot;lo&quot;:[[0.0,1.0],[0.25,1.0],[0.5,0.92],[0.7604,0.44],[0.8729,0.167],[0.9125,0.084],[0.9354,0.047],[0.9583,0.02],[0.9792,0.005],[1.0,0.0]]},&quot;B&quot;:{&quot;hi&quot;:[[0.0,0.0],[0.1271,0.358],[0.2208,0.588],[0.2646,0.68],[0.3063,0.755],[0.3479,0.817],[0.3875,0.863],[0.4313,0.899],[0.475,0.917],[0.4979,0.92],[0.75,0.92],[1.0,1.0]],&quot;mid&quot;:[[0.0,0.0],[0.1271,0.358],[0.2208,0.588],[0.2646,0.68],[0.3063,0.755],[0.3479,0.817],[0.3875,0.863],[0.4313,0.899],[0.475,0.917],[0.4979,0.92],[0.75,0.92],[1.0,1.0]],&quot;lo&quot;:[[0.0,0.0],[0.5,0.0],[0.75,0.46],[0.875,0.72],[1.0,1.0]]}}" role="img" aria-label="How loud track A and track B are in the low, mid and high bands over 32 bars of Extended blend. Through the second half both basses sound at once, a little each. The red area is that shared low end."><div class="labels" aria-hidden="true"><span>High</span><span>Mid</span><span>Low</span></div><div class="plot bars-32"><svg class="band" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="half" x1="0" x2="1000" y1="50.0" y2="50.0"/><path class="a-fill" d="M0.0,5.0 L250.0,5.0 L500.0,12.2 L752.1,12.2 L777.1,13.4 L800.0,16.3 L825.0,21.2 L850.0,28.0 L875.0,36.5 L929.2,59.4 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="b-fill" d="M0.0,95.0 L127.1,62.8 L220.8,42.1 L264.6,33.8 L306.2,27.1 L347.9,21.5 L387.5,17.3 L431.2,14.1 L475.0,12.5 L497.9,12.2 L750.0,12.2 L1000.0,5.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L250.0,5.0 L500.0,12.2 L752.1,12.2 L777.1,13.4 L800.0,16.3 L825.0,21.2 L850.0,28.0 L875.0,36.5 L929.2,59.4 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L127.1,62.8 L220.8,42.1 L264.6,33.8 L306.2,27.1 L347.9,21.5 L387.5,17.3 L431.2,14.1 L475.0,12.5 L497.9,12.2 L750.0,12.2 L1000.0,5.0"/></svg><svg class="band" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="half" x1="0" x2="1000" y1="50.0" y2="50.0"/><path class="a-fill" d="M0.0,5.0 L250.0,5.0 L500.0,12.2 L752.1,12.2 L777.1,13.4 L800.0,16.3 L825.0,21.2 L850.0,28.0 L875.0,36.5 L929.2,59.4 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="b-fill" d="M0.0,95.0 L127.1,62.8 L220.8,42.1 L264.6,33.8 L306.2,27.1 L347.9,21.5 L387.5,17.3 L431.2,14.1 L475.0,12.5 L497.9,12.2 L750.0,12.2 L1000.0,5.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L250.0,5.0 L500.0,12.2 L752.1,12.2 L777.1,13.4 L800.0,16.3 L825.0,21.2 L850.0,28.0 L875.0,36.5 L929.2,59.4 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L127.1,62.8 L220.8,42.1 L264.6,33.8 L306.2,27.1 L347.9,21.5 L387.5,17.3 L431.2,14.1 L475.0,12.5 L497.9,12.2 L750.0,12.2 L1000.0,5.0"/></svg><svg class="band" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="half" x1="0" x2="1000" y1="50.0" y2="50.0"/><path class="a-fill" d="M0.0,5.0 L250.0,5.0 L500.0,12.2 L760.4,55.4 L872.9,79.9 L912.5,87.4 L935.4,90.8 L958.3,93.2 L979.2,94.5 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="b-fill" d="M0.0,95.0 L500.0,95.0 L750.0,53.6 L875.0,30.2 L1000.0,5.0 L1000,95 L0,95 Z"/><path class="shared" d="M0.0,95.0 L500.0,95.0 L750.0,53.6 L789.6,61.2 L875.0,80.4 L912.5,87.4 L935.4,90.8 L958.3,93.2 L979.2,94.5 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L250.0,5.0 L500.0,12.2 L760.4,55.4 L872.9,79.9 L912.5,87.4 L935.4,90.8 L958.3,93.2 L979.2,94.5 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L500.0,95.0 L750.0,53.6 L875.0,30.2 L1000.0,5.0"/></svg><div class="unplayed"></div><div class="playhead"></div></div><div class="axis cols-8" aria-hidden="true"><span>1</span><span>5</span><span>9</span><span>13</span><span>17</span><span>21</span><span>25</span><span>29</span></div></div><p class="what">The long, gradual one. B fades in with its lows held back, then the low end crossfades slowly over the second half.</p><p class="notice"><strong>Notice</strong> Through the second half both basses sound at once, a little each. The red area is that shared low end.</p></section><section class="ex-panel" data-recipe="percussion_first" aria-labelledby="exh-percussion_first"><header><h3 id="exh-percussion_first">Percussion first</h3><p class="ov">Drawn over 16 bars. The app offers 16 or 32.</p></header><div class="stage" data-bars="16" data-curves="{&quot;A&quot;:{&quot;hi&quot;:[[0.0,1.0],[0.75,1.0],[0.7625,0.997],[0.775,0.988],[0.7979,0.955],[0.8229,0.897],[0.8479,0.817],[0.8729,0.716],[0.9271,0.442],[1.0,0.0]],&quot;mid&quot;:[[0.0,1.0],[0.75,1.0],[0.7625,0.997],[0.775,0.988],[0.7979,0.955],[0.8229,0.897],[0.8479,0.817],[0.8729,0.716],[0.9271,0.442],[1.0,0.0]],&quot;lo&quot;:[[0.0,1.0],[0.75,1.0],[0.7656,0.0],[1.0,0.0]]},&quot;B&quot;:{&quot;hi&quot;:[[0.0,0.0],[0.0729,0.442],[0.1271,0.716],[0.1521,0.817],[0.1771,0.897],[0.2021,0.955],[0.225,0.988],[0.2375,0.997],[0.25,1.0],[1.0,1.0]],&quot;mid&quot;:[[0.0,0.0],[0.0708,0.108],[0.1229,0.175],[0.1708,0.221],[0.2167,0.246],[0.25,0.251],[0.75,0.251],[0.7896,0.313],[0.825,0.38],[0.8583,0.457],[0.8896,0.543],[0.9479,0.75],[1.0,1.0]],&quot;lo&quot;:[[0.0,0.0],[0.75,0.0],[0.7656,1.0],[1.0,1.0]]}}" role="img" aria-label="How loud track A and track B are in the low, mid and high bands over 16 bars of Percussion first. Look at the mid row: B starts quiet there and only opens up after the swap."><div class="labels" aria-hidden="true"><span>High</span><span>Mid</span><span>Low</span></div><div class="plot bars-16"><svg class="band" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="half" x1="0" x2="1000" y1="50.0" y2="50.0"/><path class="a-fill" d="M0.0,5.0 L750.0,5.0 L762.5,5.3 L775.0,6.1 L797.9,9.0 L822.9,14.3 L847.9,21.5 L872.9,30.5 L927.1,55.2 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="b-fill" d="M0.0,95.0 L72.9,55.2 L127.1,30.5 L152.1,21.5 L177.1,14.3 L202.1,9.0 L225.0,6.1 L237.5,5.3 L250.0,5.0 L1000.0,5.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L750.0,5.0 L762.5,5.3 L775.0,6.1 L797.9,9.0 L822.9,14.3 L847.9,21.5 L872.9,30.5 L927.1,55.2 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L72.9,55.2 L127.1,30.5 L152.1,21.5 L177.1,14.3 L202.1,9.0 L225.0,6.1 L237.5,5.3 L250.0,5.0 L1000.0,5.0"/></svg><svg class="band" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="half" x1="0" x2="1000" y1="50.0" y2="50.0"/><path class="a-fill" d="M0.0,5.0 L750.0,5.0 L762.5,5.3 L775.0,6.1 L797.9,9.0 L822.9,14.3 L847.9,21.5 L872.9,30.5 L927.1,55.2 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="b-fill" d="M0.0,95.0 L70.8,85.3 L122.9,79.2 L170.8,75.1 L216.7,72.9 L250.0,72.4 L750.0,72.4 L789.6,66.9 L825.0,60.8 L858.3,53.9 L889.6,46.1 L947.9,27.5 L1000.0,5.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L750.0,5.0 L762.5,5.3 L775.0,6.1 L797.9,9.0 L822.9,14.3 L847.9,21.5 L872.9,30.5 L927.1,55.2 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L70.8,85.3 L122.9,79.2 L170.8,75.1 L216.7,72.9 L250.0,72.4 L750.0,72.4 L789.6,66.9 L825.0,60.8 L858.3,53.9 L889.6,46.1 L947.9,27.5 L1000.0,5.0"/></svg><svg class="band" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="half" x1="0" x2="1000" y1="50.0" y2="50.0"/><path class="a-fill" d="M0.0,5.0 L750.0,5.0 L765.6,95.0 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="b-fill" d="M0.0,95.0 L750.0,95.0 L765.6,5.0 L1000.0,5.0 L1000,95 L0,95 Z"/><path class="shared" d="M0.0,95.0 L750.0,95.0 L758.3,53.1 L765.6,95.0 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L750.0,5.0 L765.6,95.0 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L750.0,95.0 L765.6,5.0 L1000.0,5.0"/></svg><div class="unplayed"></div><div class="playhead"></div></div><div class="axis cols-4" aria-hidden="true"><span>1</span><span>5</span><span>9</span><span>13</span></div></div><p class="what">B enters as a thin rhythmic layer, its bass removed and its mids pulled back. Three quarters of the way through, the bass swaps and B&#x27;s mids return.</p><p class="notice"><strong>Notice</strong> Look at the mid row: B starts quiet there and only opens up after the swap.</p></section><section class="ex-panel" data-recipe="filter_out" aria-labelledby="exh-filter_out"><header><h3 id="exh-filter_out">Filter-assisted</h3><p class="ov">Drawn over 16 bars. The app offers 8, 16 or 32.</p></header><div class="stage" data-bars="16" data-curves="{&quot;A&quot;:{&quot;hi&quot;:[[0.0,1.0],[0.25,1.0],[0.5,0.92],[0.7521,0.92],[0.7771,0.907],[0.8,0.875],[0.825,0.82],[0.85,0.744],[0.875,0.651],[0.9292,0.396],[1.0,0.0]],&quot;mid&quot;:[[0.0,1.0],[0.25,1.0],[0.5,0.92],[0.75,0.919],[0.7625,0.916],[0.775,0.906],[0.7937,0.881],[0.8125,0.842],[0.85,0.722],[0.8833,0.565],[0.9563,0.143],[0.9771,0.059],[1.0,0.0]],&quot;lo&quot;:[[0.0,0.999],[0.25,0.999],[0.5,0.919],[0.5479,0.916],[0.5792,0.91],[0.6,0.901],[0.6167,0.888],[0.6458,0.843],[0.6729,0.761],[0.7604,0.304],[0.7854,0.204],[0.8125,0.126],[0.8458,0.066],[0.8833,0.029],[0.9313,0.008],[1.0,0.0]]},&quot;B&quot;:{&quot;hi&quot;:[[0.0,0.0],[0.1271,0.358],[0.2208,0.588],[0.2646,0.68],[0.3063,0.755],[0.3479,0.817],[0.3875,0.863],[0.4313,0.899],[0.475,0.917],[0.4979,0.92],[0.75,0.92],[1.0,1.0]],&quot;mid&quot;:[[0.0,0.0],[0.1271,0.358],[0.2208,0.588],[0.2646,0.68],[0.3063,0.755],[0.3479,0.817],[0.3875,0.863],[0.4313,0.899],[0.475,0.917],[0.4979,0.92],[0.75,0.92],[1.0,1.0]],&quot;lo&quot;:[[0.0,0.0],[0.5,0.0],[0.75,0.92],[1.0,1.0]]}}" role="img" aria-label="How loud track A and track B are in the low, mid and high bands over 16 bars of Filter-assisted. A&#x27;s low row falls away before its mid row. B&#x27;s bass is already arriving while A&#x27;s is still being filtered, so the two overlap briefly. The filter is drawn as a gentle curve; the app&#x27;s own may differ."><div class="labels" aria-hidden="true"><span>High</span><span>Mid</span><span>Low</span></div><div class="plot bars-16"><svg class="band" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="half" x1="0" x2="1000" y1="50.0" y2="50.0"/><path class="a-fill" d="M0.0,5.0 L250.0,5.0 L500.0,12.2 L752.1,12.2 L777.1,13.4 L800.0,16.3 L825.0,21.2 L850.0,28.0 L875.0,36.5 L929.2,59.4 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="b-fill" d="M0.0,95.0 L127.1,62.8 L220.8,42.1 L264.6,33.8 L306.2,27.1 L347.9,21.5 L387.5,17.3 L431.2,14.1 L475.0,12.5 L497.9,12.2 L750.0,12.2 L1000.0,5.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L250.0,5.0 L500.0,12.2 L752.1,12.2 L777.1,13.4 L800.0,16.3 L825.0,21.2 L850.0,28.0 L875.0,36.5 L929.2,59.4 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L127.1,62.8 L220.8,42.1 L264.6,33.8 L306.2,27.1 L347.9,21.5 L387.5,17.3 L431.2,14.1 L475.0,12.5 L497.9,12.2 L750.0,12.2 L1000.0,5.0"/></svg><svg class="band" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="half" x1="0" x2="1000" y1="50.0" y2="50.0"/><path class="a-fill" d="M0.0,5.0 L250.0,5.0 L500.0,12.2 L750.0,12.3 L762.5,12.6 L775.0,13.4 L793.8,15.7 L812.5,19.2 L850.0,30.0 L883.3,44.2 L956.2,82.2 L977.1,89.7 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="b-fill" d="M0.0,95.0 L127.1,62.8 L220.8,42.1 L264.6,33.8 L306.2,27.1 L347.9,21.5 L387.5,17.3 L431.2,14.1 L475.0,12.5 L497.9,12.2 L750.0,12.2 L1000.0,5.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L250.0,5.0 L500.0,12.2 L750.0,12.3 L762.5,12.6 L775.0,13.4 L793.8,15.7 L812.5,19.2 L850.0,30.0 L883.3,44.2 L956.2,82.2 L977.1,89.7 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L127.1,62.8 L220.8,42.1 L264.6,33.8 L306.2,27.1 L347.9,21.5 L387.5,17.3 L431.2,14.1 L475.0,12.5 L497.9,12.2 L750.0,12.2 L1000.0,5.0"/></svg><svg class="band" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="half" x1="0" x2="1000" y1="50.0" y2="50.0"/><path class="a-fill" d="M0.0,5.1 L250.0,5.1 L500.0,12.3 L547.9,12.5 L579.2,13.1 L600.0,13.9 L616.7,15.1 L645.8,19.1 L672.9,26.5 L760.4,67.6 L785.4,76.7 L812.5,83.7 L845.8,89.1 L883.3,92.4 L931.2,94.3 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="b-fill" d="M0.0,95.0 L500.0,95.0 L750.0,12.2 L1000.0,5.0 L1000,95 L0,95 Z"/><path class="shared" d="M0.0,95.0 L500.0,95.0 L687.5,32.9 L762.5,68.5 L789.6,77.9 L816.7,84.5 L847.9,89.4 L885.4,92.5 L933.3,94.3 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.1 L250.0,5.1 L500.0,12.3 L547.9,12.5 L579.2,13.1 L600.0,13.9 L616.7,15.1 L645.8,19.1 L672.9,26.5 L760.4,67.6 L785.4,76.7 L812.5,83.7 L845.8,89.1 L883.3,92.4 L931.2,94.3 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L500.0,95.0 L750.0,12.2 L1000.0,5.0"/></svg><div class="unplayed"></div><div class="playhead"></div></div><div class="axis cols-4" aria-hidden="true"><span>1</span><span>5</span><span>9</span><span>13</span></div></div><p class="what">A runs through a high-pass filter that rises in the second half, so its lows and then its mids leave while B takes the bass. The filter is reset afterwards.</p><p class="notice"><strong>Notice</strong> A&#x27;s low row falls away before its mid row. B&#x27;s bass is already arriving while A&#x27;s is still being filtered, so the two overlap briefly. The filter is drawn as a gentle curve; the app&#x27;s own may differ.</p></section><section class="ex-panel" data-recipe="breakdown" aria-labelledby="exh-breakdown"><header><h3 id="exh-breakdown">Breakdown handover</h3><p class="ov">Drawn over 8 bars. The app offers 4 or 8.</p></header><div class="stage" data-bars="8" data-curves="{&quot;A&quot;:{&quot;hi&quot;:[[0.0,1.0],[0.0521,0.997],[0.1062,0.986],[0.1604,0.968],[0.2146,0.944],[0.2687,0.912],[0.325,0.872],[0.4396,0.771],[0.5542,0.644],[0.6792,0.483],[0.8146,0.287],[1.0,0.0]],&quot;mid&quot;:[[0.0,1.0],[0.0521,0.997],[0.1062,0.986],[0.1604,0.968],[0.2146,0.944],[0.2687,0.912],[0.325,0.872],[0.4396,0.771],[0.5542,0.644],[0.6792,0.483],[0.8146,0.287],[1.0,0.0]],&quot;lo&quot;:[[0.0,1.0],[0.3312,0.293],[0.4188,0.129],[0.5,0.0],[1.0,0.0]]},&quot;B&quot;:{&quot;hi&quot;:[[0.0,1.0],[1.0,1.0]],&quot;mid&quot;:[[0.0,1.0],[1.0,1.0]],&quot;lo&quot;:[[0.0,0.0],[0.5,0.0],[0.5312,1.0],[1.0,1.0]]}}" role="img" aria-label="How loud track A and track B are in the low, mid and high bands over 8 bars of Breakdown handover. B is at full level from the first bar, with only its bass held back until the middle."><div class="labels" aria-hidden="true"><span>High</span><span>Mid</span><span>Low</span></div><div class="plot bars-8"><svg class="band" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="half" x1="0" x2="1000" y1="50.0" y2="50.0"/><path class="a-fill" d="M0.0,5.0 L52.1,5.3 L106.2,6.3 L160.4,7.8 L214.6,10.1 L268.8,12.9 L325.0,16.5 L439.6,25.6 L554.2,37.0 L679.2,51.5 L814.6,69.2 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="b-fill" d="M0.0,5.0 L1000.0,5.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L52.1,5.3 L106.2,6.3 L160.4,7.8 L214.6,10.1 L268.8,12.9 L325.0,16.5 L439.6,25.6 L554.2,37.0 L679.2,51.5 L814.6,69.2 L1000.0,95.0"/><path class="b-line" d="M0.0,5.0 L1000.0,5.0"/></svg><svg class="band" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="half" x1="0" x2="1000" y1="50.0" y2="50.0"/><path class="a-fill" d="M0.0,5.0 L52.1,5.3 L106.2,6.3 L160.4,7.8 L214.6,10.1 L268.8,12.9 L325.0,16.5 L439.6,25.6 L554.2,37.0 L679.2,51.5 L814.6,69.2 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="b-fill" d="M0.0,5.0 L1000.0,5.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L52.1,5.3 L106.2,6.3 L160.4,7.8 L214.6,10.1 L268.8,12.9 L325.0,16.5 L439.6,25.6 L554.2,37.0 L679.2,51.5 L814.6,69.2 L1000.0,95.0"/><path class="b-line" d="M0.0,5.0 L1000.0,5.0"/></svg><svg class="band" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="half" x1="0" x2="1000" y1="50.0" y2="50.0"/><path class="a-fill" d="M0.0,5.0 L331.2,68.6 L418.8,83.4 L500.0,95.0 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="b-fill" d="M0.0,95.0 L500.0,95.0 L531.2,5.0 L1000.0,5.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L331.2,68.6 L418.8,83.4 L500.0,95.0 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L500.0,95.0 L531.2,5.0 L1000.0,5.0"/></svg><div class="unplayed"></div><div class="playhead"></div></div><div class="axis cols-2" aria-hidden="true"><span>1</span><span>5</span></div></div><p class="what">A short handover. A ends a phrase into its breakdown or outro while B starts from its intro. B&#x27;s bass returns halfway through.</p><p class="notice"><strong>Notice</strong> B is at full level from the first bar, with only its bass held back until the middle.</p></section><section class="ex-panel" data-recipe="crossfade" aria-labelledby="exh-crossfade"><header><h3 id="exh-crossfade">Plain crossfade</h3><p class="ov">Drawn over 16 bars, for comparison only.</p></header><div class="stage" data-bars="16" data-curves="{&quot;A&quot;:{&quot;hi&quot;:[[0.0,1.0],[0.0521,0.997],[0.1062,0.986],[0.1604,0.968],[0.2146,0.944],[0.2687,0.912],[0.325,0.872],[0.4396,0.771],[0.5542,0.644],[0.6792,0.483],[0.8146,0.287],[1.0,0.0]],&quot;mid&quot;:[[0.0,1.0],[0.0521,0.997],[0.1062,0.986],[0.1604,0.968],[0.2146,0.944],[0.2687,0.912],[0.325,0.872],[0.4396,0.771],[0.5542,0.644],[0.6792,0.483],[0.8146,0.287],[1.0,0.0]],&quot;lo&quot;:[[0.0,1.0],[0.0521,0.997],[0.1062,0.986],[0.1604,0.968],[0.2146,0.944],[0.2687,0.912],[0.325,0.872],[0.4396,0.771],[0.5542,0.644],[0.6792,0.483],[0.8146,0.287],[1.0,0.0]]},&quot;B&quot;:{&quot;hi&quot;:[[0.0,0.0],[0.1854,0.287],[0.3208,0.483],[0.4458,0.644],[0.5604,0.771],[0.675,0.872],[0.7312,0.912],[0.7854,0.944],[0.8396,0.968],[0.8938,0.986],[0.9479,0.997],[1.0,1.0]],&quot;mid&quot;:[[0.0,0.0],[0.1854,0.287],[0.3208,0.483],[0.4458,0.644],[0.5604,0.771],[0.675,0.872],[0.7312,0.912],[0.7854,0.944],[0.8396,0.968],[0.8938,0.986],[0.9479,0.997],[1.0,1.0]],&quot;lo&quot;:[[0.0,0.0],[0.1854,0.287],[0.3208,0.483],[0.4458,0.644],[0.5604,0.771],[0.675,0.872],[0.7312,0.912],[0.7854,0.944],[0.8396,0.968],[0.8938,0.986],[0.9479,0.997],[1.0,1.0]]}}" role="img" aria-label="How loud track A and track B are in the low, mid and high bands over 16 bars of Plain crossfade. In the middle both basslines sound at the same level. The red area is the muddy low end the recipes avoid."><div class="labels" aria-hidden="true"><span>High</span><span>Mid</span><span>Low</span></div><div class="plot bars-16"><svg class="band" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="half" x1="0" x2="1000" y1="50.0" y2="50.0"/><path class="a-fill" d="M0.0,5.0 L52.1,5.3 L106.2,6.3 L160.4,7.8 L214.6,10.1 L268.8,12.9 L325.0,16.5 L439.6,25.6 L554.2,37.0 L679.2,51.5 L814.6,69.2 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="b-fill" d="M0.0,95.0 L185.4,69.2 L320.8,51.5 L445.8,37.0 L560.4,25.6 L675.0,16.5 L731.2,12.9 L785.4,10.1 L839.6,7.8 L893.8,6.3 L947.9,5.3 L1000.0,5.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L52.1,5.3 L106.2,6.3 L160.4,7.8 L214.6,10.1 L268.8,12.9 L325.0,16.5 L439.6,25.6 L554.2,37.0 L679.2,51.5 L814.6,69.2 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L185.4,69.2 L320.8,51.5 L445.8,37.0 L560.4,25.6 L675.0,16.5 L731.2,12.9 L785.4,10.1 L839.6,7.8 L893.8,6.3 L947.9,5.3 L1000.0,5.0"/></svg><svg class="band" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="half" x1="0" x2="1000" y1="50.0" y2="50.0"/><path class="a-fill" d="M0.0,5.0 L52.1,5.3 L106.2,6.3 L160.4,7.8 L214.6,10.1 L268.8,12.9 L325.0,16.5 L439.6,25.6 L554.2,37.0 L679.2,51.5 L814.6,69.2 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="b-fill" d="M0.0,95.0 L185.4,69.2 L320.8,51.5 L445.8,37.0 L560.4,25.6 L675.0,16.5 L731.2,12.9 L785.4,10.1 L839.6,7.8 L893.8,6.3 L947.9,5.3 L1000.0,5.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L52.1,5.3 L106.2,6.3 L160.4,7.8 L214.6,10.1 L268.8,12.9 L325.0,16.5 L439.6,25.6 L554.2,37.0 L679.2,51.5 L814.6,69.2 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L185.4,69.2 L320.8,51.5 L445.8,37.0 L560.4,25.6 L675.0,16.5 L731.2,12.9 L785.4,10.1 L839.6,7.8 L893.8,6.3 L947.9,5.3 L1000.0,5.0"/></svg><svg class="band" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="half" x1="0" x2="1000" y1="50.0" y2="50.0"/><path class="a-fill" d="M0.0,5.0 L52.1,5.3 L106.2,6.3 L160.4,7.8 L214.6,10.1 L268.8,12.9 L325.0,16.5 L439.6,25.6 L554.2,37.0 L679.2,51.5 L814.6,69.2 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="b-fill" d="M0.0,95.0 L185.4,69.2 L320.8,51.5 L445.8,37.0 L560.4,25.6 L675.0,16.5 L731.2,12.9 L785.4,10.1 L839.6,7.8 L893.8,6.3 L947.9,5.3 L1000.0,5.0 L1000,95 L0,95 Z"/><path class="shared" d="M0.0,95.0 L164.6,72.0 L287.5,55.7 L397.9,42.3 L500.0,31.4 L602.1,42.3 L712.5,55.7 L835.4,72.0 L1000.0,95.0 L1000,95 L0,95 Z"/><path class="a-line" d="M0.0,5.0 L52.1,5.3 L106.2,6.3 L160.4,7.8 L214.6,10.1 L268.8,12.9 L325.0,16.5 L439.6,25.6 L554.2,37.0 L679.2,51.5 L814.6,69.2 L1000.0,95.0"/><path class="b-line" d="M0.0,95.0 L185.4,69.2 L320.8,51.5 L445.8,37.0 L560.4,25.6 L675.0,16.5 L731.2,12.9 L785.4,10.1 L839.6,7.8 L893.8,6.3 L947.9,5.3 L1000.0,5.0"/></svg><div class="unplayed"></div><div class="playhead"></div></div><div class="axis cols-4" aria-hidden="true"><span>1</span><span>5</span><span>9</span><span>13</span></div></div><p class="what">Not an app recipe, drawn for comparison. Both tracks fade across with every frequency intact.</p><p class="notice"><strong>Notice</strong> In the middle both basslines sound at the same level. The red area is the muddy low end the recipes avoid.</p></section><div class="ex-controls" hidden><button type="button" class="ex-play">Play</button><label class="ex-scrub-l"><span class="sr">Position in the handover</span><input class="ex-scrub" type="range" min="0" max="1000" value="1000"></label><p class="ex-readout" aria-hidden="true"></p></div></div>
+<!-- /gen:explorer -->
+    </div>
+    <p class="fine">Drawn from the recipe definitions in the app, simplified to three bands with one fixed fader headroom. It shows the logic of each recipe. It is not a measurement and it makes no sound. In the app, the Transition lab renders each recipe as real audio for your own tracks.</p>
   </div>
 </section>
 
@@ -57,28 +74,42 @@
           <p>Point SUBMOTIF at a folder of WAV, AIFF, FLAC or MP3 files. It analyses each track in the background for tempo, key, beat grid and structure, shows how sure it is, and lets you correct a grid by hand. Your files stay where they are.</p>
         </div>
         <figure class="shot">
-          <div class="frame"><img src="assets/screens/library.webp" width="1440" height="900" loading="lazy" alt="The Library screen: a table of tracks with tempo, key and analysis status, and an inspector with the waveform and beat grid of the selected track."></div>
-          <figcaption>Library, with generated test tracks.</figcaption>
+          <a class="zoom" href="assets/screens/library.webp" aria-label="Open the Library screenshot full size"><div class="frame"><img src="assets/screens/library.webp" width="1440" height="900" loading="lazy" alt="The Library screen: a table of tracks with tempo, key and analysis status, and an inspector with the waveform and beat grid of the selected track."></div></a>
+          <figcaption>Library, with generated test tracks. Select the image to enlarge it.</figcaption>
         </figure>
       </li>
       <li class="step">
         <div>
           <h3><span class="n">2</span>Ask for a set</h3>
-          <p>Give it a length, pin the tracks you want in, and choose how the set should develop. SUBMOTIF proposes arrangements and checks each one with a separate validator before you see it. Accept a proposal and it becomes a revision you can return to. Lock a chapter and regenerating the rest leaves it exactly as it was.</p>
+          <p>Give it a length, pin the tracks you want in, and choose how the set should develop: warm-up, peak time, waves, hypnotic, or no goal. SUBMOTIF proposes arrangements and checks each one with a separate validator before you see it. Accept a proposal and it becomes a revision you can return to. Lock the tracks you like and regenerate, and only the rest changes. <a href="#control">Try the locking</a>.</p>
+          <p>Choose three or four decks and it also adds percussion or texture layers from unused tracks, with their low end removed so they never fight the bass.</p>
+          <figure class="layers">
+            <div class="lane-grid">
+              <div class="labels" aria-hidden="true"><span>Deck 1</span><span>Deck 2</span><span>Deck 3</span><span>Deck 4</span></div>
+              <svg class="lanes" viewBox="0 0 400 132" preserveAspectRatio="none" role="img" aria-label="Four decks over time: tracks on decks 1 and 2 hand over to each other while layers on decks 3 and 4 run over a solo stretch and across the handover.">
+                <rect class="zone" x="160" y="0" width="40" height="132"/>
+                <rect class="blk a" x="0" y="6" width="200" height="24" rx="4"/>
+                <rect class="blk b" x="160" y="38" width="240" height="24" rx="4"/>
+                <rect class="blk c" x="24" y="70" width="112" height="24" rx="4"/>
+                <rect class="blk d" x="120" y="102" width="200" height="24" rx="4"/>
+              </svg>
+            </div>
+            <figcaption>Layers on decks 3 and 4. Built and tested by rendering; nobody has listened to them critically yet.</figcaption>
+          </figure>
         </div>
         <figure class="shot">
-          <div class="frame"><img src="assets/screens/set.webp" width="1440" height="900" loading="lazy" alt="The Set screen: a timeline of the accepted set with transitions between tracks, lock controls and the set brief."></div>
+          <a class="zoom" href="assets/screens/set.webp" aria-label="Open the Set screenshot full size"><div class="frame"><img src="assets/screens/set.webp" width="1440" height="900" loading="lazy" alt="The Set screen: a timeline of the accepted set with transitions between tracks, lock controls and the set brief."></div></a>
           <figcaption>An accepted set on the timeline.</figcaption>
         </figure>
       </li>
       <li class="step">
         <div>
           <h3><span class="n">3</span>Hear the transition before you accept it</h3>
-          <p>Choose a recipe (bass swap, blend, percussion first, filter or breakdown) and SUBMOTIF renders the real audio for that handover. The preview runs through the same audio engine as the booth and the export, so what you hear is what you get.</p>
+          <p>Choose a recipe (bass exchange, blend, percussion first, filter or breakdown) and SUBMOTIF renders the real audio for that handover. The preview runs through the same audio engine as the booth and the export, so what you hear is what you get.</p>
           <p>Not sure why a transition works? The Learn screen plays short A/B examples built from your own tracks.</p>
         </div>
         <figure class="shot">
-          <div class="frame"><img src="assets/screens/transition-lab.webp" width="1440" height="900" loading="lazy" alt="The Transition lab: two tracks, a choice of transition recipes, and a rendered preview that can be played back."></div>
+          <a class="zoom" href="assets/screens/transition-lab.webp" aria-label="Open the Transition lab screenshot full size"><div class="frame"><img src="assets/screens/transition-lab.webp" width="1440" height="900" loading="lazy" alt="The Transition lab: two tracks, a choice of transition recipes, and a rendered preview that can be played back."></div></a>
           <figcaption>Transition lab, rendering a preview.</figcaption>
         </figure>
       </li>
@@ -92,7 +123,7 @@
           </ul>
         </div>
         <figure class="shot">
-          <div class="frame"><img src="assets/screens/booth.webp" width="1440" height="900" loading="lazy" alt="The Booth: two media players with waveforms and jog wheels either side of a two-channel mixer with filters, EQ and meters."></div>
+          <a class="zoom" href="assets/screens/booth.webp" aria-label="Open the Booth screenshot full size"><div class="frame"><img src="assets/screens/booth.webp" width="1440" height="900" loading="lazy" alt="The Booth: two media players with waveforms and jog wheels either side of a two-channel mixer with filters, EQ and meters."></div></a>
           <figcaption>The booth with two decks. The test machine has no sound card, so output here is silent.</figcaption>
         </figure>
       </li>
@@ -100,33 +131,101 @@
         <div>
           <h3><span class="n">5</span>Export what you made</h3>
           <p>Render the whole set to a WAV file, write a cue sheet and an M3U playlist, or save a portable project that re-renders to an identical file. Back up your library and restore it with an integrity check.</p>
+          <p>On the test machine, a 116-minute set of 62 generated tracks was planned in 15 seconds and rendered in 69.</p>
         </div>
       </li>
     </ol>
   </div>
 </section>
 
+<section class="section" id="checks" aria-labelledby="checks-h">
+  <div class="wrap">
+    <h2 id="checks-h">What it listens for before it proposes a handover</h2>
+    <p class="intro">Every proposal is scored on things a DJ hears: whether the keys agree, whether the beats line up, and whether the low ends fight. Try each check.</p>
+    <div class="checks">
+      <article class="check">
+        <h3>Do the keys agree?</h3>
+        <p>Tracks in neighbouring keys share nearly all their notes, and so do a major key and its relative minor. SUBMOTIF places each track on the key wheel and turns the distance into a tonal risk. Pick a key for track B.</p>
+        <div class="fig" id="fig-key"><noscript><p class="nojs">This demonstration needs JavaScript. The rule: the same key carries no tonal risk, neighbouring numbers or a major/minor pair carry a low one, and the further apart, the higher.</p></noscript></div>
+        <p class="small">If a key estimate is weak, the app records it as unknown instead of guessing.</p>
+      </article>
+      <article class="check">
+        <h3>Do the beats line up?</h3>
+        <p>Two grids that disagree by a hair slide apart over a long overlap. SUBMOTIF predicts how far from both beat grids, and counts 10 ms or more as the worst case. Try a tiny tempo mismatch.</p>
+        <div class="fig" id="fig-timing"><noscript><p class="nojs">This demonstration needs JavaScript. The rule: it predicts how far the two tracks' beats drift apart across the overlap, and treats 10 ms or more as the worst case.</p></noscript></div>
+        <p class="small">Drawn for 16 bars at 128 BPM.</p>
+      </article>
+      <article class="check">
+        <h3>Do the low ends fight?</h3>
+        <p>The sound is split into 24 bands that follow how the ear groups pitch. A band clashes when both tracks are strong there and within 6 dB of each other. Bands under 200 Hz count double. Cut B's bass and watch the score fall.</p>
+        <div class="fig" id="fig-spectrum"><noscript><p class="nojs">This demonstration needs JavaScript. The rule: a band clashes when both tracks are strong in it and within 6 dB of each other; the bands under 200 Hz count double.</p></noscript></div>
+        <p class="small">The spectra are invented. The scoring rule is the app's.</p>
+      </article>
+    </div>
+    <p class="fine">These are computational models of the audio, built from textbook psychoacoustics and music theory. They do not predict how a listener will feel, and their weights have not been tuned against real music yet. The set-level models, for groove, anticipation, tension and novelty, work in the same way.</p>
+  </div>
+</section>
+
+<section class="section" id="control" aria-labelledby="control-h">
+  <div class="wrap">
+    <h2 id="control-h">The planner proposes. You decide.</h2>
+    <p class="intro">Choose how the set should develop. The planner steers each track toward that energy corridor, the shaded band below. Lock the tracks you like, then regenerate. Only the ones you left unlocked change.</p>
+<!-- gen:journey -->
+<div class="journey" data-journeys="{&quot;warm_up&quot;:[[0.0,0.0,0.45],[0.5,0.2,0.65],[1.0,0.4,0.85]],&quot;peak_time&quot;:[[0.0,0.4,0.8],[0.4,0.6,1.0],[0.8,0.7,1.0],[1.0,0.5,0.9]],&quot;wave&quot;:[[0.0,0.2,0.6],[0.33,0.5,1.0],[0.55,0.1,0.5],[0.8,0.6,1.0],[1.0,0.3,0.7]],&quot;hypnotic&quot;:[[0.0,0.3,0.7],[0.5,0.4,0.8],[1.0,0.4,0.8]],&quot;open&quot;:[[0.0,0.0,1.0],[1.0,0.0,1.0]]}" hidden><div class="jr-bar"><div class="jr-pick" role="radiogroup" aria-label="Energy journey"><button type="button" role="radio" aria-checked="true" data-journey="warm_up">Warm-up (rising)</button><button type="button" role="radio" aria-checked="false" data-journey="peak_time">Peak time (high, plateau)</button><button type="button" role="radio" aria-checked="false" data-journey="wave">Waves (rise, release, rise)</button><button type="button" role="radio" aria-checked="false" data-journey="hypnotic">Hypnotic (steady, slow change)</button><button type="button" role="radio" aria-checked="false" data-journey="open">Open (no energy goal)</button></div></div><div class="jr-main"><div class="jr-y" aria-hidden="true"><span>High</span><span>Low</span></div><svg class="jr-plot" viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true" focusable="false"></svg><div class="jr-locks"></div></div><div class="jr-foot"><p class="jr-status" role="status"></p><div class="jr-actions"><button type="button" class="jr-regen">Regenerate after locks</button><button type="button" class="jr-unlock">Unlock all</button></div></div></div>
+<!-- /gen:journey -->
+    <noscript><p class="nojs">This demonstration needs JavaScript. In the app you select tracks, lock them and choose Regenerate after locks: only the unlocked tracks are replaced, and every accepted version is kept.</p></noscript>
+    <p class="fine">An illustration of how it behaves. The track energies are invented. The five corridors are the planner's own presets over each track's relative energy; they are engineering presets, not emotion science. In the app, every accepted version is kept so you can go back.</p>
+  </div>
+</section>
+
 <section class="section" id="trust" aria-labelledby="trust-h">
   <div class="wrap">
     <h2 id="trust-h">Built to stay out of your way</h2>
-    <dl class="trust">
+    <div class="trust">
       <div>
-        <dt>Your files stay where they are.</dt>
-        <dd>SUBMOTIF reads the folders you point it at. There is no account and no telemetry. Online lookups are off until you switch them on.</dd>
+        <div class="tx">
+          <h3>Your files stay where they are.</h3>
+          <p>SUBMOTIF reads the folders you point it at. There is no account and no telemetry. Online lookups are off until you switch them on.</p>
+        </div>
+        <figure class="boundary">
+          <div class="inside">
+            <span class="tag">Your computer</span>
+            <ol class="flow"><li>Your music folders</li><li>Analysis</li><li>Sets and booth</li><li>Exports</li></ol>
+          </div>
+          <div class="outside">
+            <span class="wire">Optional metadata lookup, off until you switch it on</span>
+            <span class="ext">MusicBrainz</span>
+          </div>
+          <figcaption>The only network code is that one lookup. Checked by reading the source, not with a network trace.</figcaption>
+        </figure>
       </div>
       <div>
-        <dt>The planner proposes. You decide.</dt>
-        <dd>Nothing changes your set until you accept it. Locked chapters stay as they are, and every accepted version is kept so you can go back.</dd>
+        <div class="tx">
+          <h3>What you hear is what gets rendered.</h3>
+          <p>Live decks, previews and exports all run through one audio engine. A transition that works in the lab sounds the same in the exported mix.</p>
+        </div>
+        <figure class="engine">
+          <ul class="ins"><li>Live decks</li><li>Transition previews</li><li>Set export</li></ul>
+          <div class="core">One audio engine</div>
+          <div class="out">The same sound</div>
+          <figcaption>One engine for all three, so a preview can't drift from the export.</figcaption>
+        </figure>
       </div>
       <div>
-        <dt>What you hear is what gets rendered.</dt>
-        <dd>Live decks, previews and exports all run through one audio engine. A transition that works in the lab sounds the same in the exported mix.</dd>
+        <div class="tx">
+          <h3>It says when it isn't sure.</h3>
+          <p>Tempo, key and beat-grid proposals come with a confidence value. When the analysis can't tell, you see that and fix the grid yourself instead of getting a guess.</p>
+        </div>
+        <figure class="sure">
+          <ul>
+            <li><span class="k">Tempo</span><span class="meter"><i class="w90"></i></span><span class="v">Confident</span></li>
+            <li><span class="k">Key</span><span class="meter"><i class="w20 low"></i></span><span class="v">Unsure, marked with a ?</span></li>
+            <li><span class="k">Beat grid</span><span class="meter"><i class="w60"></i></span><span class="v">Proposed. Correct it by hand.</span></li>
+          </ul>
+          <figcaption>An illustration. The real confidence values appear in the Library.</figcaption>
+        </figure>
       </div>
-      <div>
-        <dt>It says when it isn't sure.</dt>
-        <dd>Tempo, key and beat-grid proposals come with a confidence value. When the analysis can't tell, you see that and fix the grid yourself instead of getting a guess.</dd>
-      </div>
-    </dl>
+    </div>
   </div>
 </section>
 
@@ -237,6 +336,20 @@
 <!-- /gen:downloads -->
   </div>
 </section>
+<section class="section" id="faq" aria-labelledby="faq-h">
+  <div class="wrap">
+    <h2 id="faq-h">Questions</h2>
+    <div class="faq">
+      <details><summary>Do I need an account or an internet connection?</summary><p>No. There is no account, and nothing is needed online. The one optional lookup, of track details from MusicBrainz, is off until you switch it on.</p></details>
+      <details><summary>Which music files can I use?</summary><p>WAV, AIFF, FLAC and MP3. SUBMOTIF reads the folders you point it at and keeps its analysis in its own library folder.</p></details>
+      <details><summary>Can I use Spotify, Beatport or another streaming service?</summary><p>No. SUBMOTIF doesn't connect to any streaming service, and it doesn't supply or download music. Each service would need its own agreement first.</p></details>
+      <details><summary>Do I need a controller or a sound card?</summary><p>No controller: the booth works from the screen and the keyboard. Planning, rendering and exporting need no audio hardware, which is how it was tested. Hearing it live uses your computer's normal audio output, which has not been tested on real devices yet. MIDI input is built and has not been tried with a real controller.</p></details>
+      <details><summary>Is it only for techno?</summary><p>It is tuned for techno first, and for steady, four-on-the-floor music in general. It has not been tested on other styles.</p></details>
+      <details><summary>What will it cost, and under what licence?</summary><p>That isn't decided yet. This page will say when it is.</p></details>
+      <details><summary>Can I rely on it for a gig yet?</summary><p>Not yet. It is a beta that has been tested on one machine with generated tracks. <a href="#status">Where it stands</a> lists what is proven and what isn't.</p></details>
+    </div>
+  </div>
+</section>
 </main>
 
 <footer class="foot">
@@ -248,5 +361,6 @@
 </footer>
 
 <script src="page.js"></script>
+<script src="graphics.js"></script>
 </body>
 </html>

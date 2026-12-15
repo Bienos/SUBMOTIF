@@ -60,3 +60,24 @@ Driven with Playwright/Chromium against a local static server (stopped afterward
 Running the macOS app on any Mac (WKWebView rendering, Core Audio, MIDI), the Gatekeeper steps as worded on the page, Apple signing and notarisation (no secrets configured), Intel Macs;
 Firefox/Safari rendering; screen-reader pass and formal WCAG audit; public hosting; install on a clean machine or another distribution;
 any audio or MIDI hardware. Pixel screenshots were reviewed by eye only.
+
+## Page redesign: handover explorer, demonstrations, journeys (15 Dec 2026, ADR-070)
+Static page only (`site/index.html` 58 KiB, `graphics.css` 23 KiB, `graphics.js` 24 KiB); nothing deployed. Driven with Playwright/Chromium against a local static server (stopped afterwards).
+- `python3 -I tools/landing_graphics.py --check` → regions agree with `host/src`. `python3 -I tools/make_download_manifest.py --check` → page, manifest and both files agree.
+- Recipe curves were checked numerically against the Rust automation (`host/src/transitions.rs`). Shared-low-end area in the drawing (0 = never together, 1 = full overlap of both basses
+  for the whole handover): bass exchange 0.004, percussion first 0.004, extended blend 0.104, filter-assisted 0.117 (its bass overlap peaks at 0.69, so the notice says the basses overlap
+  briefly), breakdown 0, plain crossfade 0.373. These are properties of the drawn model, not measurements of audio.
+- 37 scripted interaction checks passed, 0 failed: explorer autoplays once when scrolled into view and pauses, scrub drives the readout and `--p` (50% → "8.0 of 16 bars"), exactly one panel
+  visible per tab and under arrow keys; key wheel gives Relative (8A/8B), Distant (8A/3A, high-risk bar), Diagonal (8A/9B), Same, Adjacent (8A/7A), cell click selects the key; beat alignment
+  0 → "0 ms", large mismatch → worst case with the hot meter; clash score 0.97 → 0.27 when B's bass is cut and back to 0.97 when restored; journeys: locked tracks keep their positions on regenerate,
+  unlocked ones move, Regenerate disabled when everything or nothing is locked, switching journey redraws the corridor, ArrowRight moves the radio; lightbox opens, loads the image, closes with Escape
+  and the Close button; nav marks "Where it stands" and nothing for Download and Questions; 0 external requests; 0 console errors.
+- 0 px horizontal overflow at 320, 390, 768, 1024 and 1440 px. Clicking each Download link still delivered the file matching the SHA-256 printed on the page (`.deb` 6 946 152 bytes, `.dmg` 5 612 657 bytes).
+- The CSP is enforced: a test-injected `<style>` was refused by the browser. Reduced motion: no autoplay, Replay and tab switches jump to the end state, regenerate applies at once, no CSS animations or transitions running.
+  JavaScript disabled: recipe tabs still switch (CSS only), demos are hidden and show a no-JavaScript note.
+- Contrast (computed) of the new text and chart colours on the chart background: ink 15.1:1, secondary 8.6:1, muted 5.3:1, clash red 8.0:1, deck blue 9.8:1, deck amber 12.2:1.
+- Reviewed by eye on desktop (1440 and 1280) and a 390 px phone: explorer in rest, mid-sweep and crossfade states, keyboard focus ring on a tab, the three demonstrations, journeys, trust diagrams, FAQ.
+- Found and fixed during review: the timing and clash charts had their words inside the SVG (too small on phones; moved to HTML), the timing graph was too flat to read (rescaled to 0–45 ms), the explorer
+  dropped a drawn value after a percussion-first ramp (generator bug), the nav kept "Where it stands" lit over the Download section.
+NOT RUN: Firefox, Safari and WKWebView rendering; a real phone's touch behaviour; a screen-reader pass; any user test of whether the explanations work for DJs. The demonstrations make no sound by design.
+

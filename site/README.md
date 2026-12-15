@@ -1,6 +1,6 @@
 # SUBMOTIF landing page
 
-A static page: `index.html`, `style.css`, `page.js`, `assets/`, `downloads.json` and `downloads/`. No build step, no
+A static page: `index.html`, `style.css`, `graphics.css`, `page.js`, `graphics.js`, `assets/`, `downloads.json` and `downloads/`. No build step, no
 framework, no web fonts, no analytics, and no request to any other site (the page's Content-Security-Policy forbids
 it). Copy the folder to any static host, or open `index.html` in a browser.
 
@@ -32,6 +32,19 @@ unsigned and not notarised unless the repository holds the Apple secrets named i
 
 To host an installer elsewhere (for example a GitHub release), change the `path` prefix `downloads/` in
 `tools/make_download_manifest.py`; keep the SHA-256 on the page.
+
+## Handover explorer and journeys (generated from the app's sources)
+`tools/landing_graphics.py` owns two `<!-- gen:… -->` regions of `index.html`: `explorer` (six recipe tabs with computed fader/EQ curves) and `journey`
+(the energy-corridor demo's markup and presets). It reads recipe names, overlap options and journey corridors from `host/src/transitions.rs`,
+`host/src/planner.rs` and `apps/desktop/src/screens/SetScreen.tsx`, so change those and re-run it:
+```bash
+python3 -I tools/landing_graphics.py            # regenerate the two regions
+python3 -I tools/landing_graphics.py --check    # exits 1 if the page disagrees with the sources
+```
+`graphics.js` drives the explorer (play, scrub, readout), the key wheel, beat-alignment, low-end-clash and journeys/locks demos, the screenshot lightbox
+and the nav highlight. The key, timing and clash rules in it copy `host/src/features.rs` and `models.rs`; if those rules change, change them there too.
+All demo data (spectra, track energies, confidence) is invented and labelled as such on the page. There is deliberately **no audio demo** (ADR-070).
+The CSP forbids inline script and style: set positions through SVG attributes or the CSSOM (`el.style.setProperty`), never `style=""`.
 
 ## Other generated parts
 - `assets/screens/*.webp`: window screenshots of the installed package from `apps/desktop/e2e/landing_shots.py`

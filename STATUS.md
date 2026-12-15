@@ -19,6 +19,7 @@ Production build in progress on branch `claude/serene-wright-27agbu`. Verified o
 Engine fix this session: denormal flush-to-zero guard in `Engine::process` (offline set render 66 s → 6 s for 8.4 min; also protects live callback from CPU spikes).
 
 Landing page (15 Dec 2026, ADR-068/069): static site in `site/` offering two beta installers listed in `site/downloads.json` with their sha256: the Linux x86_64 `.deb` (rebuilt from current code, 6.62 MiB) and the macOS Apple-silicon `.dmg` (5.35 MiB, built by the `cross-platform` workflow, run 49568694957, unsigned and not notarised).
+Landing page redesign (ADR-070): handover explorer drawn from the app's own recipe definitions (`tools/landing_graphics.py`, `--check` detects drift), key / beat-alignment / low-end-clash demonstrations, journeys-and-locks demo, FAQ. Chromium-tested (37 interaction checks, no overflow 320–1440 px, CSP clean); no audio demo; not deployed. Details in `VALIDATION/RESULTS/landing_page.md`.
 Installed-package smoke 47/47, engine 38/38, `.deb` removes cleanly, release-exclusion guard PASS, no licensed skins in the package (`VALIDATION/RESULTS/landing_page.md`).
 CI `cross-platform` on the work branch: bundle run 49568694957 and test run 49568863885 both green on ubuntu-24.04, macos-latest and windows-2022 (step-level; no per-test counts readable).
 macOS package inspected from the CI artifact: valid UDIF, `SUBMOTIF.app` with arm64 app and analyser executables, bundle id/version correct, no licensed-skin or stem strings.

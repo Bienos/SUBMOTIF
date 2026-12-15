@@ -20,6 +20,12 @@ no Windows host (Wine broken here).
 - Housekeeping found: PHASE09 cites a non-existent `scripts/stage-sidecar.sh` (build.rs does the staging); smoke fixtures had no committed generator
   (parameters recorded in `VALIDATION/RESULTS/landing_page.md`).
 
+## 15 Dec 2026 — landing page redesign
+- `site/` now explains the product with graphics: a six-tab handover explorer (curves computed from `host/src/transitions.rs` by `tools/landing_graphics.py`, which also parses names, overlaps and the five
+  journey corridors from `planner.rs` / `SetScreen.tsx`; `--check` fails on drift), three "what it listens for" demos, a journeys-and-locks demo, trust diagrams, FAQ, lightbox. ADR-070, `site/README.md`.
+- All demo data is invented and labelled; the rules (key relation, 10 ms timing saturation, band collision) copy the app's. No audio demo on purpose; offer one only with an owner listening check.
+- Verified in Chromium only; see `VALIDATION/RESULTS/landing_page.md`. Not deployed; installers still gitignored.
+
 ## 14 Dec 2026 — licensed units
 - 38 licensed replica units (flag-gated, NOT LICENSED; rights holders in COMMERCIAL/LICENSED_SKINS.md). Engine gained beat FX
   (17 types), SPACE/DUB ECHO, send bus, master isolator/EQ, booth bus, COMP, pre-EQ cue, key shift, vinyl start/brake, mute,
