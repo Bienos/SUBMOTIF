@@ -16,6 +16,18 @@
       "sha256": "615881e66f3d705761eaa9be16b11682192be402fe5031c210f44ecab3275b1b",
       "signed": false,
       "notarised": false
+    },
+    {
+      "platform": "macos-aarch64",
+      "kind": "dmg",
+      "version": "0.1.0",
+      "built": "2026-12-15",
+      "name": "SUBMOTIF_0.1.0_aarch64.dmg",
+      "path": "downloads/SUBMOTIF_0.1.0_aarch64.dmg",
+      "bytes": 5612657,
+      "sha256": "c36b35b2e156bc68cd9f1b4fc657ab294dc762eb6e5a393840c08516438b3431",
+      "signed": false,
+      "notarised": false
     }
   ]
 }

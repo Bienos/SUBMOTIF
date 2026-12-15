@@ -3,14 +3,20 @@ Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no au
 no Windows host (Wine broken here).
 
 ## 15 Dec 2026 — landing page and downloadable beta
-- `site/` (index.html, style.css, page.js, assets, downloads.json): honest landing page for the Linux beta. Hero schematic is generated
+- `site/` (index.html, style.css, page.js, assets, downloads.json): honest landing page for the Linux and macOS (Apple silicon) betas. Hero schematic is generated
   (`tools/landing_transition_svg.py`); screenshots come from the installed package (`apps/desktop/e2e/landing_shots.py`, generated test tracks);
   the download card is generated from the real `.deb` by `tools/make_download_manifest.py` (`--check` detects drift). ADR-068, `site/README.md`.
 - The `.deb` did not exist anywhere (never committed, no release/CI artifact), so it was rebuilt: default build, 6.62 MiB (was 4.33), tested as installed
   (smoke 47/47), removed cleanly. Licensed skins/research stems confirmed absent. Installer is gitignored: decide between committing it, a GitHub release,
   or another host, then deploy `site/`.
-- Not verified: Firefox/Safari, screen reader/WCAG audit, public hosting, clean-machine install. Release gates in RELEASE_READINESS (name, icons, counsel, macOS signing) still
-  apply before any public launch; the page says so.
+- macOS (owner: "we also need this for macOS", ADR-069): this container cannot build a Mac app, so `.github/workflows/cross-platform.yml` gained `tests` and `bundle`
+  inputs. Dispatch it on a branch with `bundle=true tests=false`: macOS builds `SUBMOTIF_<ver>_aarch64.dmg`, Linux a `.deb`, each uploaded as artifact
+  `submotif-beta-<OS>` (14 days) with SHA256SUMS. Run 49568694957 succeeded on all three systems; the `.dmg` was downloaded, its checksum matched CI, and it was
+  inspected (UDIF, arm64 Mach-O, plist, no licensed strings). To refresh the page: download both artifacts and run
+  `python3 -I tools/make_download_manifest.py <deb> <dmg> --built YYYY-MM-DD`, then `--check` (`site/README.md`).
+- Unsigned and un-notarised: signing is wired but needs an Apple Developer ID and the six `APPLE_*` secrets (owner, financial). The Mac build was never run on a Mac.
+- Not verified: the app on any Mac, Gatekeeper wording, Intel Macs, Firefox/Safari, screen reader/WCAG audit, public hosting, clean-machine install. Release gates in
+  RELEASE_READINESS (name, icons, counsel, signing) still apply before any public launch; the page says so.
 - Housekeeping found: PHASE09 cites a non-existent `scripts/stage-sidecar.sh` (build.rs does the staging); smoke fixtures had no committed generator
   (parameters recorded in `VALIDATION/RESULTS/landing_page.md`).
 

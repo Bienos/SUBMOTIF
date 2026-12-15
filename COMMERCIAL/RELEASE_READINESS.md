@@ -53,15 +53,16 @@ tested with a 10–20 DJ pilot (willingness to pay, task success, support load) 
 manufacturer and makes no 1:1 hardware or scientific claims; mixer behaviour is labelled a functional
 approximation. App icons are still the framework placeholders and must be replaced before distribution.
 
-## Landing page and beta download (15 Dec 2026, ADR-068)
-`site/` offers the unsigned Linux x86_64 beta with its unproven areas listed on the page. This is a beta for testing, not a release candidate:
+## Landing page and beta download (15 Dec 2026, ADR-068, ADR-069)
+`site/` offers the unsigned Linux x86_64 beta and the unsigned, un-notarised macOS Apple-silicon beta (built in CI, never run on a Mac) with their unproven areas listed on the page. This is a beta for testing, not a release candidate:
 publishing the page or the installer publicly is the owner's decision and the open items below (name, icons, counsel review of MPL/LGPL components,
 signing) still apply. Licence terms and pricing are stated as undecided.
 
 ## Open items before a release candidate
 1. Counsel review: MPL-2.0 components, licence texts for the 19 packages without one, LGPL system
    libraries (WebKitGTK, ALSA), music rights wording, name/trademark.
-2. macOS build, Developer ID signing, notarisation, clean-Mac install/upgrade/uninstall test.
+2. macOS: the unsigned Apple-silicon `.dmg` builds in CI (ADR-069). Still open: Developer ID + six repo secrets for signing/notarisation, a run on a real Mac (audio, MIDI, Gatekeeper),
+   clean-Mac install/upgrade/uninstall test, Intel build if wanted.
 3. Hardware: audio interface latency/routing/hot-plug, MIDI controllers, key lock listening test (AE08).
 4. Accessibility audit (WCAG 2.2 AA) and a small user pilot.
 5. Reconcile vendored Signalsmith Stretch version (recorded 1.4.0 vs header 1.3.2) against upstream.
