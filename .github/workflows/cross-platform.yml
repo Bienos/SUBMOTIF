@@ -111,17 +111,22 @@ jobs:
           if [ "$RUNNER_OS" = "macOS" ]; then npx tauri build --bundles dmg
           elif [ "$RUNNER_OS" = "Windows" ]; then npx tauri build --bundles nsis
           else npx tauri build --bundles deb; fi
-      - name: "macOS app signature (the bundle must be sealed; fail the run before upload if it is not)"
+      - name: "macOS app signature (the .app inside the .dmg must be sealed; fail the run before upload if it is not)"
         if: inputs.bundle && runner.os == 'macOS'
         shell: bash
         run: |
-          APP=apps/desktop/src-tauri/target/release/bundle/macos/SUBMOTIF.app
+          # tauri deletes the intermediate .app once the .dmg exists, so check the one that ships: mount the .dmg.
+          DMG=$(ls apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg)
+          MNT="$RUNNER_TEMP/dmgmnt"; mkdir -p "$MNT"
+          hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$DMG"
+          trap 'hdiutil detach "$MNT" -force || true' EXIT
+          APP="$MNT/SUBMOTIF.app"
           ls "$APP/Contents" "$APP/Contents/MacOS"
           test -f "$APP/Contents/_CodeSignature/CodeResources"
           codesign --verify --deep --strict --verbose=2 "$APP"
-          codesign -dvv "$APP" 2>&1 | tee sig.txt
-          grep -q 'Identifier=app.submotif.desktop' sig.txt
-          grep -q 'Sealed Resources' sig.txt
+          codesign -dvv "$APP" 2>&1 | tee "$RUNNER_TEMP/sig.txt"
+          grep -q 'Identifier=app.submotif.desktop' "$RUNNER_TEMP/sig.txt"
+          grep -q 'Sealed Resources' "$RUNNER_TEMP/sig.txt"
       - name: Checksums
         if: inputs.bundle
         shell: bash
