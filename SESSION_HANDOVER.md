@@ -1,4 +1,4 @@
-# Session handover — 14 Dec 2026
+# Session handover — 15 Dec 2026
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
 no Windows host (Wine broken here).
 
@@ -19,6 +19,18 @@ no Windows host (Wine broken here).
   RELEASE_READINESS (name, icons, counsel, signing) still apply before any public launch; the page says so.
 - Housekeeping found: PHASE09 cites a non-existent `scripts/stage-sidecar.sh` (build.rs does the staging); smoke fixtures had no committed generator
   (parameters recorded in `VALIDATION/RESULTS/landing_page.md`).
+
+## 15 Dec 2026 — Windows installer and Polish page (ADR-071)
+- Owner: "add macos and windows build" and "add PL / Eng switch language". `cross-platform` with `bundle=true` now also builds `SUBMOTIF_<ver>_x64-setup.exe` (NSIS) on
+  `windows-2022` and uploads `submotif-beta-Windows`. Run 49577806511 succeeded on all three systems. The `.exe` was downloaded, its sha256 matched CI, and it was inspected
+  (NSIS, x86-64 app and analyser, no licensed-skin or stem strings). `tools/make_download_manifest.py` takes `<deb> <dmg> <exe>` and renders both language pages.
+- `site/pl/index.html` is the full Polish page; `index.html` and `pl/` are joined by a header switch (plain links, `hreflang`). `graphics.js` / `page.js` choose words from
+  `<html lang>`. `python3 -I tools/landing_graphics.py --check` also checks that the two pages have the same structure. Edit both pages when changing copy (`site/README.md`).
+- Downloads section is now three columns (Linux, macOS, Windows) with aligned buttons, hash in two lines, commands that wrap.
+- Unsigned, never run on Windows. The installer downloads WebView2 when missing (Tauri default). SmartScreen will warn. A code-signing certificate is an owner decision (cost).
+- Polish was written by Claude, not read by a native speaker. The app UI remains English only; the Polish page says so and keeps the app's own names for screens.
+- Verified in Chromium only (EN and PL: 37 interaction checks each, no overflow 320–1440 px, downloads match their hashes, no external requests, switch keeps the section).
+  See `VALIDATION/RESULTS/landing_page.md`. Not deployed; installers gitignored.
 
 ## 15 Dec 2026 — landing page redesign
 - `site/` now explains the product with graphics: a six-tab handover explorer (curves computed from `host/src/transitions.rs` by `tools/landing_graphics.py`, which also parses names, overlaps and the five

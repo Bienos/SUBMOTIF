@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generates the data-driven graphics on the landing page into the `<!-- gen:NAME -->` regions of site/index.html:
+"""Generates the data-driven graphics on the landing page into the `<!-- gen:NAME -->` regions of site/index.html (English)
+and site/pl/index.html (Polish; the app's own names stay English, the explanations are translated):
 
   explorer  the handover explorer: for each transition recipe, how loud track A and track B are in the low, mid
             and high band over the overlap. The curves are drawn from the recipe automation in
@@ -17,7 +18,7 @@ import html, json, math, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PAGE = ROOT / "site" / "index.html"
+PAGES = {"en": ROOT / "site" / "index.html", "pl": ROOT / "site" / "pl" / "index.html"}
 HR = 0.92            # fader headroom the app computes per pair (0.707 to 1.0); one fixed value for the drawing
 LOW_HZ, MID_HZ, HIGH_HZ = 100.0, 700.0, 5000.0   # band centres used only for the filter-assisted drawing
 
@@ -221,36 +222,75 @@ COPY = {
     "Crossfade": ("Not an app recipe, drawn for comparison. Both tracks fade across with every frequency intact.",
                   "In the middle both basslines sound at the same level. The red area is the muddy low end the recipes avoid."),
 }
+COPY_PL = {
+    "BassSwap": ("B wchodzi bez basu. W połowie oba basy zamieniają się miejscami w ciągu jednego beatu. "
+                 "Potem A wycisza się przez ostatnią ćwiartkę.",
+                 "W dolnym rzędzie bas A znika w tym samym beacie, w którym pojawia się bas B, więc oba basy nigdy nie grają razem dłużej niż chwilę."),
+    "Blend": ("Ten długi i płynny. B wchodzi powoli, z przytrzymanym dołem, a potem niskie pasmo przenika się wolno przez drugą połowę.",
+              "W drugiej połowie oba basy brzmią naraz, każdy trochę. Czerwone pole to ten wspólny dół."),
+    "PercussionFirst": ("B wchodzi jako cienka warstwa rytmiczna: bez basu i z wycofanymi środkami. "
+                        "Po trzech czwartych bas się zamienia i środek B wraca.",
+                        "Spójrz na rząd środkowy: B zaczyna tam cicho i otwiera się dopiero po zamianie."),
+    "FilterOut": ("A przechodzi przez filtr górnoprzepustowy, który podnosi się w drugiej połowie, więc jego dół, a potem środek odchodzą, "
+                  "gdy B przejmuje bas. Potem filtr wraca do zera.",
+                  "Dół A opada przed jego środkiem. Bas B już wchodzi, gdy bas A jest jeszcze filtrowany, więc na chwilę się nakładają. "
+                  "Filtr narysowano jako łagodną krzywą; ten w aplikacji może się różnić."),
+    "Breakdown": ("Krótkie przejście. A kończy frazę w breakdownie lub outro, a B startuje od intra. Bas B wraca w połowie.",
+                  "B ma pełny poziom od pierwszego taktu; tylko jego bas czeka do połowy."),
+    "Crossfade": ("To nie jest przepis z aplikacji, narysowany dla porównania. Oba utwory przenikają się ze wszystkimi częstotliwościami.",
+                  "W środku oba basy brzmią z tą samą głośnością. Czerwone pole to ten błotnisty dół, którego przepisy unikają."),
+}
+G = {
+    "en": {"names": {"Crossfade": "Plain crossfade"}, "bars": lambda n: f"{n} bars", "cmp": "comparison", "bands": ("High", "Mid", "Low"), "axis": "Bar",
+           "ov": lambda n, app, offered: f"Drawn over {n} bars. The app offers {offered}.", "ov_cmp": lambda n: f"Drawn over {n} bars, for comparison only.",
+           "or": " or ", "notice": "Notice", "copy": COPY,
+           "aria": lambda n, name, notice: f"How loud track A and track B are in the low, mid and high bands over {n} bars of {name}. {notice}",
+           "legend": ("Track A, leaving", "Track B, arriving", "Both basses at once"), "play": "Play", "pos": "Position in the handover",
+           "jr_aria": "Energy journey", "jr_y": ("High", "Low"), "regen": "Regenerate after locks", "unlock": "Unlock all", "jr_labels": None},
+    "pl": {"names": {"BassSwap": "Wymiana basu", "Blend": "Długi blend", "PercussionFirst": "Najpierw perkusja", "FilterOut": "Z filtrem",
+                     "Breakdown": "Przejście przez breakdown", "Crossfade": "Zwykły crossfade"},
+           "bars": lambda n: f"{n} taktów", "cmp": "porównanie", "bands": ("Wysokie", "Średnie", "Niskie"), "axis": "Takt",
+           "ov": lambda n, app, offered: f"Rysunek na {n} taktów. W aplikacji „{app}”, długość do wyboru: {offered}.",
+           "ov_cmp": lambda n: f"Rysunek na {n} taktów, tylko dla porównania.",
+           "or": " lub ", "notice": "Zwróć uwagę", "copy": COPY_PL,
+           "aria": lambda n, name, notice: f"Jak głośne są utwory A i B w pasmach niskim, średnim i wysokim przez {n} taktów: {name}. {notice}",
+           "legend": ("Utwór A, schodzi", "Utwór B, wchodzi", "Oba basy naraz"), "play": "Odtwórz", "pos": "Położenie w przejściu",
+           "jr_aria": "Przebieg energii", "jr_y": ("Wysoka", "Niska"), "regen": "Wygeneruj ponownie po blokadach", "unlock": "Odblokuj wszystkie",
+           "jr_labels": {"warm_up": "Rozgrzewka (rosnąca)", "peak_time": "Szczyt (wysoka, plateau)", "wave": "Fale (wzrost, spadek, wzrost)",
+                         "hypnotic": "Hipnotyczny (stała, powolna zmiana)", "open": "Otwarty (bez celu energii)"}},
+}
 ORDER = ["BassSwap", "Blend", "PercussionFirst", "FilterOut", "Breakdown", "Crossfade"]
 DRAW_BARS = {"BassSwap": 16, "Blend": 32, "PercussionFirst": 16, "FilterOut": 16, "Breakdown": 8, "Crossfade": 16}
 SLUG = {"BassSwap": "bass_swap", "Blend": "blend", "PercussionFirst": "percussion_first", "FilterOut": "filter_out",
         "Breakdown": "breakdown", "Crossfade": "crossfade"}
 
 
-def r_explorer():
+def r_explorer(loc):
     info = parse_recipes()
+    g = G[loc]
     radios, tabs, panels = [], [], []
     for i, key in enumerate(ORDER):
         slug, n = SLUG[key], DRAW_BARS[key]
-        name = info[key]["name"] if key in info else "Plain crossfade"
+        app = info[key]["name"] if key in info else None
+        name = g["names"].get(key) or app
         if key in info:
             ov = info[key]["overlaps"]
-            offered = ", ".join(map(str, ov[:-1])) + f" or {ov[-1]}" if len(ov) > 1 else str(ov[0])
-            ovtxt = f"Drawn over {n} bars. The app offers {offered}."
-            short = f"{n} bars"
+            offered = ", ".join(map(str, ov[:-1])) + f"{g['or']}{ov[-1]}" if len(ov) > 1 else str(ov[0])
+            ovtxt = g["ov"](n, app, offered)
+            short = g["bars"](n)
         else:
-            ovtxt = f"Drawn over {n} bars, for comparison only."
-            short = "comparison"
+            ovtxt = g["ov_cmp"](n)
+            short = g["cmp"]
         ch, brk = build(key, n)
         pts = {k: sample(f, brk) for k, f in ch.items()}
         shared = sample(lambda t: min(ch[("A", "lo")](t), ch[("B", "lo")](t)), brk)
         has_shared = max(v for _, v in shared) > 0.02
-        rows = [("hi", "High"), ("mid", "Mid"), ("lo", "Low")]
+        rows = list(zip(("hi", "mid", "lo"), g["bands"]))
         bands = "".join(band_svg(lab, pts[("A", b)], pts[("B", b)], shared if (b == "lo" and has_shared) else None) for b, lab in rows)
         data = {d: {b: [[round(t, 4), round(v, 3)] for t, v in pts[(d, b)]] for b, _ in rows} for d in "AB"}
         cols = n // 4
         axis = "".join(f"<span>{1 + 4 * k}</span>" for k in range(cols))
-        what, notice = COPY[key]
+        what, notice = g["copy"][key]
         checked = " checked" if i == 0 else ""
         radios.append(f'<input type="radio" name="recipe" id="rc-{slug}" value="{slug}"{checked}>')
         mini = (f'<svg class="mini" viewBox="0 0 {W} {H}" preserveAspectRatio="none" aria-hidden="true" focusable="false">'
@@ -261,59 +301,89 @@ def r_explorer():
         panels.append(
             f'<section class="ex-panel" data-recipe="{slug}" aria-labelledby="exh-{slug}">'
             f'<header><h3 id="exh-{slug}">{html.escape(name)}</h3><p class="ov">{ovtxt}</p></header>'
-            f'<div class="stage" data-bars="{n}" data-curves="{html.escape(json.dumps(data, separators=(",", ":")))}" '
-            f'role="img" aria-label="How loud track A and track B are in the low, mid and high bands over {n} bars of {html.escape(name)}. '
-            f'{html.escape(notice)}">'
-            f'<div class="labels" aria-hidden="true"><span>High</span><span>Mid</span><span>Low</span></div>'
+            f'<div class="stage" data-bars="{n}" data-axis="{g["axis"]}" data-curves="{html.escape(json.dumps(data, separators=(",", ":")))}" '
+            f'role="img" aria-label="{html.escape(g["aria"](n, name, notice))}">'
+            f'<div class="labels" aria-hidden="true">' + "".join(f"<span>{b}</span>" for b in g["bands"]) + '</div>'
             f'<div class="plot bars-{n}">{bands}<div class="unplayed"></div><div class="playhead"></div></div>'
             f'<div class="axis cols-{cols}" aria-hidden="true">{axis}</div></div>'
-            f'<p class="what">{html.escape(what)}</p><p class="notice"><strong>Notice</strong> {html.escape(notice)}</p></section>')
-    legend = ('<ul class="legend"><li><i class="sw a"></i>Track A, leaving</li><li><i class="sw b"></i>Track B, arriving</li>'
-              '<li><i class="sw x"></i>Both basses at once</li></ul>')
-    controls = ('<div class="ex-controls" hidden><button type="button" class="ex-play">Play</button>'
-                '<label class="ex-scrub-l"><span class="sr">Position in the handover</span><input class="ex-scrub" type="range" min="0" max="1000" value="1000"></label>'
+            f'<p class="what">{html.escape(what)}</p><p class="notice"><strong>{g["notice"]}</strong> {html.escape(notice)}</p></section>')
+    la, lb, lx = g["legend"]
+    legend = f'<ul class="legend"><li><i class="sw a"></i>{la}</li><li><i class="sw b"></i>{lb}</li><li><i class="sw x"></i>{lx}</li></ul>'
+    controls = (f'<div class="ex-controls" hidden><button type="button" class="ex-play">{g["play"]}</button>'
+                f'<label class="ex-scrub-l"><span class="sr">{g["pos"]}</span><input class="ex-scrub" type="range" min="0" max="1000" value="1000"></label>'
                 '<p class="ex-readout" aria-hidden="true"></p></div>')
     return ("".join(radios) + '<div class="ex-tabs">' + "".join(tabs) + "</div>"
             + '<div class="ex-stages">' + legend + "".join(panels) + controls + "</div>")
 
 
 # ---------------------------------------------------------------------------------------------------- the journey demo
-def r_journey():
+def r_journey(loc):
     order, pre = parse_journeys()
+    g = G[loc]
+    if g["jr_labels"]:
+        order = [(k, g["jr_labels"][k]) for k, _ in order]
     data = {k: pre[k] for k, _ in order}
     btns = "".join(f'<button type="button" role="radio" aria-checked="{"true" if i == 0 else "false"}" data-journey="{k}">{html.escape(lab)}</button>'
                    for i, (k, lab) in enumerate(order))
     return (f'<div class="journey" data-journeys="{html.escape(json.dumps(data, separators=(",", ":")))}" hidden>'
-            f'<div class="jr-bar"><div class="jr-pick" role="radiogroup" aria-label="Energy journey">{btns}</div></div>'
-            '<div class="jr-main"><div class="jr-y" aria-hidden="true"><span>High</span><span>Low</span></div>'
+            f'<div class="jr-bar"><div class="jr-pick" role="radiogroup" aria-label="{g["jr_aria"]}">{btns}</div></div>'
+            f'<div class="jr-main"><div class="jr-y" aria-hidden="true"><span>{g["jr_y"][0]}</span><span>{g["jr_y"][1]}</span></div>'
             '<svg class="jr-plot" viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true" focusable="false"></svg>'
             '<div class="jr-locks"></div></div>'
             '<div class="jr-foot"><p class="jr-status" role="status"></p><div class="jr-actions">'
-            '<button type="button" class="jr-regen">Regenerate after locks</button>'
-            '<button type="button" class="jr-unlock">Unlock all</button></div></div></div>')
+            f'<button type="button" class="jr-regen">{g["regen"]}</button>'
+            f'<button type="button" class="jr-unlock">{g["unlock"]}</button></div></div></div>')
 
 
 REGIONS = {"explorer": r_explorer, "journey": r_journey}
 
 
+def parity():
+    """The two pages must have the same structure: same ids, same number of sections, headings, figures, list items and so on."""
+    pages = {loc: p.read_text(encoding="utf-8") for loc, p in PAGES.items()}
+    problems = []
+    ids = {loc: re.findall(r'\sid="([^"]+)"', txt) for loc, txt in pages.items()}
+    if ids["en"] != ids["pl"]:
+        problems.append("ids differ: " + ", ".join(sorted(set(ids["en"]) ^ set(ids["pl"]))) if set(ids["en"]) != set(ids["pl"]) else "ids are in a different order")
+    for tag in ("section", "article", "details", "h1", "h2", "h3", "h4", "figure", "figcaption", "img", "li", "p", "button", "svg", "noscript", "dt", "a"):
+        n = {loc: len(re.findall(rf"<{tag}[\s>]", txt)) for loc, txt in pages.items()}
+        if n["en"] != n["pl"]:
+            problems.append(f"<{tag}>: {n['en']} in English, {n['pl']} in Polish")
+    return problems
+
+
 def main():
     check = "--check" in sys.argv[1:]
-    text = PAGE.read_text(encoding="utf-8")
-    new = text
-    for name, fn in REGIONS.items():
-        pat = re.compile(rf"(<!-- gen:{name} -->).*?(<!-- /gen:{name} -->)", re.S)
-        if not pat.search(new):
-            die(f"region {name} not found in {PAGE}")
-        body = fn()
-        new = pat.sub(lambda m: f"{m.group(1)}\n{body}\n{m.group(2)}", new)
+    stale = []
+    for loc, page in PAGES.items():
+        if not page.exists():
+            die(f"missing page: {page}")
+        text = page.read_text(encoding="utf-8")
+        new = text
+        for name, fn in REGIONS.items():
+            pat = re.compile(rf"(<!-- gen:{name} -->).*?(<!-- /gen:{name} -->)", re.S)
+            if not pat.search(new):
+                die(f"region {name} not found in {page}")
+            body = fn(loc)
+            new = pat.sub(lambda m: f"{m.group(1)}\n{body}\n{m.group(2)}", new)
+        if check:
+            if new != text:
+                stale.append(str(page.relative_to(ROOT)))
+        else:
+            page.write_text(new, encoding="utf-8")
+            print(f"regenerated {', '.join(REGIONS)} in {page} ({len(new) / 1024:.0f} KiB)")
     if check:
-        if new != text:
-            print("CHECK FAILED: index.html graphics are out of step with host/src (run tools/landing_graphics.py)")
+        if stale:
+            print("CHECK FAILED: graphics out of step with host/src (run tools/landing_graphics.py):", ", ".join(stale))
             sys.exit(1)
-        print("graphics regions agree with host/src:", ", ".join(REGIONS))
-        return
-    PAGE.write_text(new, encoding="utf-8")
-    print(f"regenerated {', '.join(REGIONS)} in {PAGE} ({len(new) / 1024:.0f} KiB)")
+        print("graphics regions agree with host/src in", ", ".join(PAGES), ":", ", ".join(REGIONS))
+    bad = parity()
+    if bad:
+        print("PARITY FAILED: the English and Polish pages differ in structure:\n  " + "\n  ".join(bad))
+        if check:
+            sys.exit(1)
+    elif check:
+        print("English and Polish pages have the same structure")
 
 
 main()

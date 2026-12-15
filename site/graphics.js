@@ -7,6 +7,77 @@
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const SVGNS = "http://www.w3.org/2000/svg";
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const LANG = document.documentElement.lang === "pl" ? "pl" : "en";
+  const dec = (v, d) => (LANG === "pl" ? v.toFixed(d).replace(".", ",") : v.toFixed(d));
+  const list = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} ${LANG === "pl" ? "i" : "and"} ${xs[xs.length - 1]}`);
+  // Every word the script adds to the page. The page itself (and the generated regions) carry the rest, per language.
+  const I = {
+    en: {
+      play: "Play", pause: "Pause", replay: "Replay",
+      readout: (x, n, v) => `${x} of ${n} bars. High: A ${v.hi[0]}%, B ${v.hi[1]}%. Mid: A ${v.mid[0]}%, B ${v.mid[1]}%. Low: A ${v.lo[0]}%, B ${v.lo[1]}%.`,
+      names: {
+        "1A": "G♯ minor", "2A": "D♯ minor", "3A": "A♯ minor", "4A": "F minor", "5A": "C minor", "6A": "G minor",
+        "7A": "D minor", "8A": "A minor", "9A": "E minor", "10A": "B minor", "11A": "F♯ minor", "12A": "C♯ minor",
+        "1B": "B major", "2B": "F♯ major", "3B": "D♭ major", "4B": "A♭ major", "5B": "E♭ major", "6B": "B♭ major",
+        "7B": "F major", "8B": "C major", "9B": "G major", "10B": "D major", "11B": "A major", "12B": "E major",
+      },
+      rel: {
+        same: ["Same key", "no tonal risk."],
+        adjacent: ["Adjacent", "one step around the wheel, so almost every note is shared. Low tonal risk."],
+        relative: ["Relative", "a major key and its relative minor use the same notes. Low tonal risk."],
+        diagonal: ["Diagonal", "one step around, in the other mode. Medium tonal risk."],
+        distant: ["Distant", "further apart than that, so many notes differ. High tonal risk."],
+      },
+      keyLabel: "Track B key", keyFixed: (id, name) => `Track A is fixed at ${id}, ${name}.`, keyPair: (a, b) => `${a} and ${b}`,
+      timeCap: "The last four beats of the overlap, zoomed in. The gap is drawn at 1 px per ms so you can see it.",
+      a: "Track A", b: "Track B",
+      driftCap: "How far apart the beats drift over the 16 bars. The dashed line is 10 ms, the point where the check gives its worst score.",
+      bar1: "bar 1", bar16: "bar 16", tempoLabel: "Tempo mismatch between the grids: ",
+      verdictMax: "At 10 ms or more, the timing check scores this as the worst case.", verdictPct: (n) => `That is ${n}% of the way to the worst case.`,
+      timeOut: (bpm, ms, verdict) => [`Track B at ${bpm} BPM. The beats drift apart by up to `, `${ms} ms`, ` (95th percentile over the overlap). ${verdict}`],
+      specCap: "Loudness in each of 24 bands, lowest pitch on the left. The two leftmost bands, under 200 Hz, count double.",
+      clashes: "Band clashes", low: "low", mid: "mid", high: "high", cut: "Cut B's bass", uncut: "Put B's bass back",
+      specOut: (score, n, bands, cut) => ["Band collision ", score, ` on the model's 0 to 1 scale. ${n} of ${bands} bands ${n === 1 ? "clashes" : "clash"}${cut ? ", none of them under 200 Hz" : ""}.`],
+      trackLock: (i, on) => `Track ${i}, ${on ? "locked" : "unlocked"}`,
+      none: "Nothing is locked. Lock the tracks you like, then regenerate.", all: "Everything is locked, so there is nothing to regenerate.",
+      some: (n, rest) => `${n} locked. Regenerating replaces the other ${rest}.`, regen: (rest, n) => `Regenerated: ${rest} replaced, ${n} kept exactly as they were.`,
+      stuck: (xs) => ` Locked ${xs.length === 1 ? "track" : "tracks"} ${list(xs)} ${xs.length === 1 ? "sits" : "sit"} outside this corridor and stay${xs.length === 1 ? "s" : ""} where ${xs.length === 1 ? "it is" : "they are"}.`,
+      close: "Close", shot: "Screenshot, full size",
+    },
+    pl: {
+      play: "Odtwórz", pause: "Pauza", replay: "Jeszcze raz",
+      readout: (x, n, v) => `Takt ${x} z ${n}. Wysokie: A ${v.hi[0]}%, B ${v.hi[1]}%. Średnie: A ${v.mid[0]}%, B ${v.mid[1]}%. Niskie: A ${v.lo[0]}%, B ${v.lo[1]}%.`,
+      names: {
+        "1A": "gis-moll", "2A": "dis-moll", "3A": "ais-moll", "4A": "f-moll", "5A": "c-moll", "6A": "g-moll",
+        "7A": "d-moll", "8A": "a-moll", "9A": "e-moll", "10A": "h-moll", "11A": "fis-moll", "12A": "cis-moll",
+        "1B": "H-dur", "2B": "Fis-dur", "3B": "Des-dur", "4B": "As-dur", "5B": "Es-dur", "6B": "B-dur",
+        "7B": "F-dur", "8B": "C-dur", "9B": "G-dur", "10B": "D-dur", "11B": "A-dur", "12B": "E-dur",
+      },
+      rel: {
+        same: ["Ta sama tonacja", "brak ryzyka tonalnego."],
+        adjacent: ["Sąsiednia", "jeden krok na kole, więc prawie wszystkie dźwięki są wspólne. Niskie ryzyko tonalne."],
+        relative: ["Względna", "tonacja durowa i jej względna molowa używają tych samych dźwięków. Niskie ryzyko tonalne."],
+        diagonal: ["Po przekątnej", "jeden krok na kole, ale w drugiej skali (dur albo moll). Średnie ryzyko tonalne."],
+        distant: ["Odległa", "dalej niż to, więc wiele dźwięków się różni. Wysokie ryzyko tonalne."],
+      },
+      keyLabel: "Tonacja utworu B", keyFixed: (id, name) => `Utwór A ma stałą tonację ${id}, ${name}.`, keyPair: (a, b) => `${a} i ${b}`,
+      timeCap: "Ostatnie cztery beaty nakładania, w powiększeniu. Odstęp jest rysowany w skali 1 px na ms, żeby było go widać.",
+      a: "Utwór A", b: "Utwór B",
+      driftCap: "Jak daleko rozjeżdżają się beaty przez 16 taktów. Linia przerywana to 10 ms, punkt, w którym test daje najgorszą ocenę.",
+      bar1: "takt 1", bar16: "takt 16", tempoLabel: "Różnica tempa między siatkami: ",
+      verdictMax: "Przy 10 ms lub więcej test uznaje to za najgorszy przypadek.", verdictPct: (n) => `To ${n}% drogi do najgorszego przypadku.`,
+      timeOut: (bpm, ms, verdict) => [`Utwór B przy ${bpm} BPM. Beaty rozjeżdżają się nawet o `, `${ms} ms`, ` (95. percentyl w całym nakładaniu). ${verdict}`],
+      specCap: "Głośność w każdym z 24 pasm, od najniższych wysokości z lewej. Dwa skrajne lewe pasma, poniżej 200 Hz, liczą się podwójnie.",
+      clashes: "Pasmo koliduje", low: "niskie", mid: "średnie", high: "wysokie", cut: "Wytnij bas B", uncut: "Przywróć bas B",
+      specOut: (score, n, bands, cut) => ["Kolizja pasm ", score, ` w skali modelu od 0 do 1. ${n} z ${bands} pasm koliduje${cut ? ", żadne poniżej 200 Hz" : ""}.`],
+      trackLock: (i, on) => `Utwór ${i}, ${on ? "zablokowany" : "odblokowany"}`,
+      none: "Nic nie jest zablokowane. Zablokuj utwory, które Ci się podobają, i wygeneruj ponownie.", all: "Wszystko jest zablokowane, więc nie ma czego generować ponownie.",
+      some: (n, rest) => `Zablokowane utwory: ${n}. Ponowne generowanie zastąpi pozostałe (${rest}).`, regen: (rest, n) => `Wygenerowano ponownie: zastąpiono ${rest}, zachowano ${n} bez zmian.`,
+      stuck: (xs) => xs.length === 1 ? ` Zablokowany utwór ${xs[0]} leży poza tym korytarzem i zostaje na swoim miejscu.`
+        : ` Zablokowane utwory ${list(xs)} leżą poza tym korytarzem i zostają na swoich miejscach.`,
+      close: "Zamknij", shot: "Zrzut ekranu w pełnym rozmiarze",
+    },
+  }[LANG];
   const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
   const make = (ns) => (tag, attrs = {}, ...kids) => {
     const e = ns ? document.createElementNS(ns, tag) : document.createElement(tag);
@@ -59,18 +130,18 @@
       for (const st of stages) st.style.setProperty("--p", String(p));
       const i = current(), c = curves[i];
       const q = (d, b) => Math.round(level(c[d][b], p) * 100);
-      const text = `${(p * bars[i]).toFixed(1)} of ${bars[i]} bars. High: A ${q("A", "hi")}%, B ${q("B", "hi")}%. Mid: A ${q("A", "mid")}%, B ${q("B", "mid")}%. Low: A ${q("A", "lo")}%, B ${q("B", "lo")}%.`;
+      const text = I.readout(dec(p * bars[i], 1), bars[i], { hi: [q("A", "hi"), q("B", "hi")], mid: [q("A", "mid"), q("B", "mid")], lo: [q("A", "lo"), q("B", "lo")] });
       readout.textContent = text;
       scrub.value = String(Math.round(p * 1000));
       scrub.setAttribute("aria-valuetext", text);
-      if (!cancel) play.textContent = p >= 1 ? "Replay" : "Play";
+      if (!cancel) play.textContent = p >= 1 ? I.replay : I.play;
     }
     const stop = () => { if (cancel) cancel(); cancel = null; };
     function run(from) {
       stop();
       if (reduce.matches) { show(1); return; }
       const start = from >= 1 ? 0 : from;
-      play.textContent = "Pause";
+      play.textContent = I.pause;
       cancel = tween(6500 * (1 - start), (k) => show(start + (1 - start) * k), () => { cancel = null; show(1); });
     }
     play.addEventListener("click", () => { if (cancel) { stop(); show(p); } else run(p); });
@@ -90,19 +161,7 @@
     const host = $("#fig-key");
     if (!host) return;
     // Same relation rule as host/src/features.rs `key_relation`, on the wheel notation the app shows (8A, 9B ...).
-    const NAMES = {
-      "1A": "G♯ minor", "2A": "D♯ minor", "3A": "A♯ minor", "4A": "F minor", "5A": "C minor", "6A": "G minor",
-      "7A": "D minor", "8A": "A minor", "9A": "E minor", "10A": "B minor", "11A": "F♯ minor", "12A": "C♯ minor",
-      "1B": "B major", "2B": "F♯ major", "3B": "D♭ major", "4B": "A♭ major", "5B": "E♭ major", "6B": "B♭ major",
-      "7B": "F major", "8B": "C major", "9B": "G major", "10B": "D major", "11B": "A major", "12B": "E major",
-    };
-    const TXT = {
-      same: ["Same key", "no tonal risk."],
-      adjacent: ["Adjacent", "one step around the wheel, so almost every note is shared. Low tonal risk."],
-      relative: ["Relative", "a major key and its relative minor use the same notes. Low tonal risk."],
-      diagonal: ["Diagonal", "one step around, in the other mode. Medium tonal risk."],
-      distant: ["Distant", "further apart than that, so many notes differ. High tonal risk."],
-    };
+    const NAMES = I.names, TXT = I.rel;
     const RISK = { same: 0, adjacent: 1, relative: 1, diagonal: 2, distant: 3 };
     const keys = [];
     for (const l of "AB") for (let n = 1; n <= 12; n++) keys.push({ n, l, id: `${n}${l}` });
@@ -142,7 +201,7 @@
     const out = h("p", { class: "out", role: "status" });
     const risk = h("div", { class: "risk", "aria-hidden": "true" }, h("i"), h("i"), h("i"));
     host.append(svg,
-      h("div", { class: "ctl" }, h("label", { for: "key-b" }, "Track B key", select), h("span", {}, `Track A is fixed at 8A, ${NAMES["8A"]}.`)),
+      h("div", { class: "ctl" }, h("label", { for: "key-b" }, I.keyLabel, select), h("span", {}, I.keyFixed("8A", NAMES["8A"]))),
       out, risk);
     function choose(id) {
       const B = keys.find((k) => k.id === id) || keys.find((k) => k.id === "9A");
@@ -150,7 +209,7 @@
       for (const [kid, t] of labels) { t.classList.toggle("is-a", kid === A.id); t.classList.toggle("is-b", kid === B.id); }
       const r = relOf(A, B), [name, why] = TXT[r];
       mid1.textContent = name;
-      mid2.textContent = `${A.id} and ${B.id}`;
+      mid2.textContent = I.keyPair(A.id, B.id);
       out.replaceChildren(h("strong", {}, `${B.id}, ${NAMES[B.id]}: ${name}.`), ` ${why.charAt(0).toUpperCase()}${why.slice(1)}`);
       $$("i", risk).forEach((n, i) => n.classList.toggle("on", i < RISK[r]));
       risk.classList.toggle("high", r === "distant");
@@ -191,17 +250,17 @@
     const out = h("p", { class: "out", role: "status" });
     const meter = h("span", { class: "meter", "aria-hidden": "true" }, h("i"));
     host.append(
-      h("p", { class: "cap" }, "The last four beats of the overlap, zoomed in. The gap is drawn at 1 px per ms so you can see it."),
-      h("p", { class: "key" }, swatch("a", "Track A"), swatch("b", "Track B")),
+      h("p", { class: "cap" }, I.timeCap),
+      h("p", { class: "key" }, swatch("a", I.a), swatch("b", I.b)),
       beats,
-      h("p", { class: "cap" }, "How far apart the beats drift over the 16 bars. The dashed line is 10 ms, the point where the check gives its worst score."),
+      h("p", { class: "cap" }, I.driftCap),
       graph,
-      h("p", { class: "axis" }, h("span", {}, "bar 1"), h("span", {}, "bar 16")),
-      h("div", { class: "ctl" }, h("label", { for: "tm" }, h("span", {}, "Tempo mismatch between the grids: ", val), slider)), out, meter);
+      h("p", { class: "axis" }, h("span", {}, I.bar1), h("span", {}, I.bar16)),
+      h("div", { class: "ctl" }, h("label", { for: "tm" }, h("span", {}, I.tempoLabel, val), slider)), out, meter);
     host.classList.add("timing");
     function set() {
       const m = Number(slider.value) / 100, a = Math.abs(m);
-      val.textContent = `${m >= 0 ? "+" : "−"}${(a * 100).toFixed(2)}%`;
+      val.textContent = `${m >= 0 ? "+" : "−"}${dec(a * 100, 2)}%`;
       bTicks.forEach((b, j) => b.setAttribute("x", String(X0 + STEP * j - (60 + j) * BEAT_MS * m - 2)));
       const ms = (k) => k * BEAT_MS * a;
       const y = (v) => GY - (Math.min(v, GMAX) * GH) / GMAX, x = (k) => GX0 + ((GX1 - GX0) * k) / (BEATS - 1);
@@ -209,8 +268,9 @@
       dot.setAttribute("cx", x(P95).toFixed(1));
       dot.setAttribute("cy", y(ms(P95)).toFixed(1));
       const p95 = ms(P95);
-      const verdict = p95 >= LIMIT_MS ? "At 10 ms or more, the timing check scores this as the worst case." : `That is ${Math.round((p95 / LIMIT_MS) * 100)}% of the way to the worst case.`;
-      out.replaceChildren(`Track B at ${(BPM * (1 + m)).toFixed(2)} BPM. The beats drift apart by up to `, h("strong", {}, `${p95.toFixed(0)} ms`), ` (95th percentile over the overlap). ${verdict}`);
+      const verdict = p95 >= LIMIT_MS ? I.verdictMax : I.verdictPct(Math.round((p95 / LIMIT_MS) * 100));
+      const [pre, strong, post] = I.timeOut(dec(BPM * (1 + m), 2), p95.toFixed(0), verdict);
+      out.replaceChildren(pre, h("strong", {}, strong), post);
       const fill = $("i", meter);
       fill.style.width = `${Math.round(clamp(p95 / LIMIT_MS) * 100)}%`;
       meter.classList.toggle("hot", p95 >= LIMIT_MS);
@@ -252,14 +312,14 @@
     }
     svg.append(...bg, ...colA, ...colB, s("line", { class: "base", x1: 4, x2: 396, y1: BASE, y2: BASE }));
     const swatch = (cls, label) => h("span", {}, h("i", { class: `sw ${cls}` }), label);
-    const toggle = h("button", { type: "button", class: "toggle", "aria-pressed": "false" }, "Cut B's bass");
+    const toggle = h("button", { type: "button", class: "toggle", "aria-pressed": "false" }, I.cut);
     const out = h("p", { class: "out", role: "status" });
     const meter = h("span", { class: "meter", "aria-hidden": "true" }, h("i"));
     host.append(
-      h("p", { class: "cap" }, "Loudness in each of 24 bands, lowest pitch on the left. The two leftmost bands, under 200 Hz, count double."),
-      h("p", { class: "key" }, swatch("a", "Track A"), swatch("b", "Track B"), swatch("x", "Band clashes")),
+      h("p", { class: "cap" }, I.specCap),
+      h("p", { class: "key" }, swatch("a", I.a), swatch("b", I.b), swatch("x", I.clashes)),
       svg,
-      h("p", { class: "axis" }, h("span", {}, "low"), h("span", {}, "mid"), h("span", {}, "high")),
+      h("p", { class: "axis" }, h("span", {}, I.low), h("span", {}, I.mid), h("span", {}, I.high)),
       h("div", { class: "ctl" }, toggle), out, meter);
     host.classList.add("spec");
     function paint() {
@@ -273,10 +333,11 @@
         bg[z].classList.toggle("on", clash[z]);
       }
       const n = clash.filter(Boolean).length;
-      out.replaceChildren("Band collision ", h("strong", {}, score.toFixed(2)), ` on the model's 0 to 1 scale. ${n} of ${BANDS} bands ${n === 1 ? "clashes" : "clash"}${cut ? ", none of them under 200 Hz" : ""}.`);
+      const [pre, strong, post] = I.specOut(dec(score, 2), n, BANDS, cut);
+      out.replaceChildren(pre, h("strong", {}, strong), post);
       $("i", meter).style.width = `${Math.round(clamp(score) * 100)}%`;
       meter.classList.toggle("hot", score > 0.3);
-      toggle.textContent = cut ? "Put B's bass back" : "Cut B's bass";
+      toggle.textContent = cut ? I.uncut : I.cut;
     }
     toggle.addEventListener("click", () => { toggle.setAttribute("aria-pressed", String(toggle.getAttribute("aria-pressed") !== "true")); paint(); });
     paint();
@@ -344,18 +405,16 @@
       const n = locked.size;
       lockBtns.forEach((b, i) => {
         b.setAttribute("aria-pressed", String(locked.has(i)));
-        b.setAttribute("aria-label", `Track ${i + 1}, ${locked.has(i) ? "locked" : "unlocked"}`);
+        b.setAttribute("aria-label", I.trackLock(i + 1, locked.has(i)));
         tracks[i].classList.toggle("is-locked", locked.has(i));
         tracks[i].classList.toggle("is-out", outside(i));
       });
       regen.disabled = n === 0 || n === N;
       unlock.disabled = n === 0;
       const stuck = [...locked].filter(outside).sort((a, b) => a - b).map((i) => i + 1);
-      let msg = n === 0 ? "Nothing is locked. Lock the tracks you like, then regenerate."
-        : n === N ? "Everything is locked, so there is nothing to regenerate."
-        : `${n} locked. Regenerating replaces the other ${N - n}.`;
-      if (why === "regen") msg = `Regenerated: ${N - n} replaced, ${n} kept exactly as they were.`;
-      if (stuck.length) msg += ` Locked ${stuck.length === 1 ? "track" : "tracks"} ${stuck.join(" and ")} ${stuck.length === 1 ? "sits" : "sit"} outside this corridor and stay${stuck.length === 1 ? "s" : ""} where ${stuck.length === 1 ? "it is" : "they are"}.`;
+      let msg = n === 0 ? I.none : n === N ? I.all : I.some(n, N - n);
+      if (why === "regen") msg = I.regen(N - n, n);
+      if (stuck.length) msg += I.stuck(stuck);
       status.textContent = msg;
     }
     const stop = () => { if (cancel) cancel(); cancel = null; };
@@ -397,8 +456,8 @@
     const links = $$("a.zoom");
     if (!links.length || typeof HTMLDialogElement !== "function") return;
     const img = h("img", { alt: "" });
-    const close = h("button", { type: "button", class: "lb-close" }, "Close");
-    const dlg = h("dialog", { class: "lightbox", "aria-label": "Screenshot, full size" }, img, close);
+    const close = h("button", { type: "button", class: "lb-close" }, I.close);
+    const dlg = h("dialog", { class: "lightbox", "aria-label": I.shot }, img, close);
     document.body.append(dlg);
     close.addEventListener("click", () => dlg.close());
     dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
@@ -426,7 +485,21 @@
     for (const id of Object.keys(group)) { const sec = document.getElementById(id); if (sec) io.observe(sec); }
   }
 
-  for (const fn of [explorer, keyWheel, timing, spectrum, journeys, lightbox, navSpy]) {
+  // Switching language keeps the reader's place: the link carries the id of the section in view.
+  function langLinks() {
+    const ids = ["explore", "how", "checks", "control", "trust", "status", "download", "faq"];
+    for (const a of $$(".lang a:not([aria-current])")) {
+      a.addEventListener("click", (e) => {
+        let id = "";
+        for (const i of ids) { const el = document.getElementById(i); if (el && el.getBoundingClientRect().top <= window.innerHeight * 0.4) id = i; }
+        if (!id) return;
+        e.preventDefault();
+        window.location.href = `${a.getAttribute("href")}#${id}`;
+      });
+    }
+  }
+
+  for (const fn of [explorer, keyWheel, timing, spectrum, journeys, lightbox, navSpy, langLinks]) {
     try { fn(); } catch (err) { console.error(`${fn.name} failed`, err); }
   }
 })();

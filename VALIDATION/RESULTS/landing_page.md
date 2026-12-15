@@ -1,6 +1,6 @@
-# Landing page and beta packages (Linux, macOS) — results (15 Dec 2026)
+# Landing page and beta packages (Linux, macOS, Windows; English and Polish) — results (15 Dec 2026)
 Environment: fresh Linux x86_64 container (Ubuntu 24.04-class), no audio/MIDI hardware, no Mac. The macOS package was built by GitHub Actions, not here.
-Decision records: ADR-068 (page, Linux package), ADR-069 (macOS package).
+Decision records: ADR-068 (page, Linux package), ADR-069 (macOS package), ADR-070 (redesign), ADR-071 (Windows package, Polish page).
 Fixtures are generated test signals (`engine/build/sm_fixture`), not music.
 
 ## Package (default build)
@@ -81,3 +81,26 @@ Static page only (`site/index.html` 58 KiB, `graphics.css` 23 KiB, `graphics.js`
   dropped a drawn value after a percussion-first ramp (generator bug), the nav kept "Where it stands" lit over the Download section.
 NOT RUN: Firefox, Safari and WKWebView rendering; a real phone's touch behaviour; a screen-reader pass; any user test of whether the explanations work for DJs. The demonstrations make no sound by design.
 
+## Windows installer and Polish page (15 Dec 2026, ADR-071)
+Driven with Playwright/Chromium against a local static server (stopped afterwards). The Windows installer was built by GitHub Actions and inspected here; it was never run.
+
+| Step | Command / source | Result |
+|---|---|---|
+| Build | `cross-platform` dispatched on `claude/tender-bardeen-69s3mg` with `bundle=true, tests=false` — run 49577806511 | **success** on windows-2022, ubuntu-24.04 and macos-latest. Windows ran `npx tauri build --bundles nsis`, default build (no licensed skins, no `research-stems`); the macOS and Linux jobs of this run also passed |
+| Artifact | `gh api repos/bienos/SUBMOTIF/actions/artifacts/16898408945/zip` (`submotif-beta-Windows`, 4 213 414 bytes) | `SUBMOTIF_0.1.0_x64-setup.exe`, **4 231 130 bytes (4.04 MiB)**, sha256 `f8185545941c9e843159ac2ea01761fa1a87898cb554e93b248bbded2cb52db1` — equal to the `SHA256SUMS.txt` CI wrote and to the hash recomputed here |
+| Container format | `file`, `7z l`, `7z x` into an empty directory | PE32 GUI, "Nullsoft Installer self-extracting archive"; holds `submotif-desktop.exe` (PE32+ GUI x86-64, 11 799 040 bytes), `submotif-analyze.exe` (PE32+ console x86-64, 1 022 464 bytes) and the NSIS plugin DLLs |
+| No licensed skins / stems | same 19-term `grep -a -c -i` as the other packages, plus `research-stems`, `demucs`, `htdemucs` | 0 for every model name and stem term in both executables; "Pioneer" 1 and "Rane" 2 in `submotif-desktop.exe` only (embedded word list), as on Linux and macOS |
+| WebView2 | Tauri default read in `tauri-utils` 2.11.1 `config.rs` | `webviewInstallMode` defaults to `downloadBootstrapper`; the page says the installer downloads WebView2 when it is missing. The bootstrapper strings could not be seen in the installer's compressed data, so this rests on the default, not on inspection |
+| Manifest | `python3 -I tools/make_download_manifest.py <deb> <dmg> <exe> --built 2026-12-15`, then `--check` | "pages, manifest and files agree" for all three installers on both pages. The tool refuses an `.exe` without the `MZ` header and the `Nullsoft` marker, or with another name |
+
+The `.dmg` on the page is still the one from run 49568694957 (sha256 `c36b35b2…`); run 49577806511's macOS job also succeeded and its artifact was not downloaded. All three installers are version 0.1.0.
+
+### Polish page and language switch
+- `python3 -I tools/landing_graphics.py --check` → regions agree with `host/src` in en and pl, and "English and Polish pages have the same structure" (same ids, same tag counts).
+- The same 37 scripted interaction checks pass on both pages (English, then Polish: Polish relation names, decimal comma, "Takt 8,0 z 16", "Pauza"). 0 external requests, 0 console errors on each.
+- 0 px page and header overflow at 320, 390, 768, 1024 and 1440 px on both pages. Each `.deb`, `.dmg` and `.exe` link delivers the file whose SHA-256 equals the value printed on the page, on both pages. 10 requests, all same-origin; 5 images, all loaded, none without alt text, one `h1`, correct `lang` on each page.
+- Language switch: a real mouse click on the other-language link, with the page scrolled to each of the section ids `explore`, `checks`, `status`, `download` and `faq` (and at the top), lands on the same section of the other page in both directions (EN→PL and PL→EN, 12 cases) with `lang` changed. An earlier "wrong section" result came from Playwright's `locator.click()` scrolling the page before the click event; it is a test artefact.
+- No JavaScript: recipe tabs still switch on both pages, demos are replaced by a note in the page's language, copy buttons stay hidden. Reduced motion: nothing runs, the replay button says "Replay" / "Jeszcze raz", scrolling is not smooth. Keyboard: the skip link, brand, nav, both switch links each take focus in order with a 2 px outline.
+- Downloads section changed from a two-column to a three-column layout (one column under 720 px, two from 720 px with the third card full width, three from 1100 px): the three Download buttons line up, the SHA-256 shows in two lines of 32 characters, and the commands wrap at spaces instead of scrolling. Reviewed by eye at 1440, 1024 and 390 px, English and Polish.
+- Reviewed by eye on desktop and a 390 px phone: Polish hero, explorer with the Polish recipe names, the three download cards, Windows card text.
+NOT RUN: the Windows installer on any Windows machine (install, SmartScreen steps as worded, WebView2 download, uninstall, audio, MIDI, per-user data folder `%APPDATA%\app.submotif.desktop`), code signing; Edge/Firefox/Safari rendering; a native-speaker read of the Polish text (written by Claude); screen-reader pass in either language.

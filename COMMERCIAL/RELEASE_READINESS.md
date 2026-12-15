@@ -17,7 +17,7 @@ Evidence: `VALIDATION/RESULTS/PHASE09.md`, `SBOM/`, ADR-050.
 | G3 Set Maker, locks, repair, alternatives | PASS (slice) | set_maker E2E, planner oracle tests, 2 h soak |
 | G4 integrated UI, backup/export, rehearsal | PASS (slice) | E2E smoke 31/31 against the installed package (PHASE09) |
 | G5 four-deck, long soak, device recovery | PARTIAL | 4-deck UI smoke; 2 h soak passed; 6 h soak and device recovery NOT RUN |
-| G6 rights, security, signed clean install, accessibility, supported hardware | PARTIAL / BLOCKED | SEC01/02/05 tests pass, Linux .deb install/uninstall verified; macOS signing/notarisation BLOCKED (no Mac, no Developer ID); WCAG audit NOT RUN; rights/trademark counsel NOT RUN |
+| G6 rights, security, signed clean install, accessibility, supported hardware | PARTIAL / BLOCKED | SEC01/02/05 tests pass, Linux .deb install/uninstall verified; macOS signing/notarisation BLOCKED (no Mac, no Developer ID); Windows signing BLOCKED (no certificate), Windows installer never run; WCAG audit NOT RUN; rights/trademark counsel NOT RUN |
 
 ## Security tests (VALIDATION/TEST_PLAN.md)
 | ID | Status | Evidence |
@@ -39,7 +39,8 @@ saved elsewhere are theirs to delete. GDPR/legal review still required before an
   Engine CPU measured on a 2.1 GHz Xeon VM (PHASE08).
 - **Targeted, not yet verified:** macOS on Apple silicon (primary product target), class-compliant stereo and
   4-channel USB audio interfaces (master 1/2, cue 3/4), class-compliant MIDI controllers.
-- **Not supported/claimed:** any specific manufacturer's controller or mixer profile; Windows.
+- **Built in CI, never run:** Windows 10/11 x64 (unsigned NSIS installer, ADR-071), alongside the macOS build above. No claim of support: audio (WASAPI) and MIDI on Windows are unverified.
+- **Not supported/claimed:** any specific manufacturer's controller or mixer profile; Windows on Arm; Intel Macs.
 - With key lock, prefer ≥ 256-frame audio buffers until measured on real hardware (ADR-046).
 
 ## Price hypothesis (from RESEARCH/R42 — hypotheses, not forecasts)
@@ -53,8 +54,8 @@ tested with a 10–20 DJ pilot (willingness to pay, task success, support load) 
 manufacturer and makes no 1:1 hardware or scientific claims; mixer behaviour is labelled a functional
 approximation. App icons are still the framework placeholders and must be replaced before distribution.
 
-## Landing page and beta download (15 Dec 2026, ADR-068, ADR-069)
-`site/` offers the unsigned Linux x86_64 beta and the unsigned, un-notarised macOS Apple-silicon beta (built in CI, never run on a Mac) with their unproven areas listed on the page. This is a beta for testing, not a release candidate:
+## Landing page and beta download (15 Dec 2026, ADR-068, ADR-069, ADR-071)
+`site/` (English and Polish) offers the unsigned Linux x86_64 beta, the unsigned, un-notarised macOS Apple-silicon beta and the unsigned Windows x64 beta (the last two built in CI, never run on a Mac or a PC) with their unproven areas listed on the page. This is a beta for testing, not a release candidate:
 publishing the page or the installer publicly is the owner's decision and the open items below (name, icons, counsel review of MPL/LGPL components,
 signing) still apply. Licence terms and pricing are stated as undecided.
 
@@ -63,6 +64,8 @@ signing) still apply. Licence terms and pricing are stated as undecided.
    libraries (WebKitGTK, ALSA), music rights wording, name/trademark.
 2. macOS: the unsigned Apple-silicon `.dmg` builds in CI (ADR-069). Still open: Developer ID + six repo secrets for signing/notarisation, a run on a real Mac (audio, MIDI, Gatekeeper),
    clean-Mac install/upgrade/uninstall test, Intel build if wanted.
+   Windows: the unsigned NSIS installer builds in CI (ADR-071). Still open: a code-signing certificate (SmartScreen reputation), a run on a real PC (install, WebView2 download,
+   audio, MIDI, uninstall), clean-machine test, Windows on Arm if wanted. Polish page: a native-speaker read.
 3. Hardware: audio interface latency/routing/hot-plug, MIDI controllers, key lock listening test (AE08).
 4. Accessibility audit (WCAG 2.2 AA) and a small user pilot.
 5. Reconcile vendored Signalsmith Stretch version (recorded 1.4.0 vs header 1.3.2) against upstream.

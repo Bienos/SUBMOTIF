@@ -1,6 +1,6 @@
 # SUBMOTIF landing page
 
-A static page: `index.html`, `style.css`, `graphics.css`, `page.js`, `graphics.js`, `assets/`, `downloads.json` and `downloads/`. No build step, no
+A static page in two languages: `index.html` (English), `pl/index.html` (Polish), `style.css`, `graphics.css`, `page.js`, `graphics.js`, `assets/`, `downloads.json` and `downloads/`. No build step, no
 framework, no web fonts, no analytics, and no request to any other site (the page's Content-Security-Policy forbids
 it). Copy the folder to any static host, or open `index.html` in a browser.
 
@@ -20,12 +20,18 @@ cd apps/desktop && npm ci && npx tauri build --bundles deb      # default build:
 cd ../.. && python3 -I tools/make_download_manifest.py apps/desktop/src-tauri/target/release/bundle/deb/SUBMOTIF_<version>_amd64.deb
 python3 -I tools/make_download_manifest.py --check              # exits 1 if the files, manifest and page disagree
 ```
+**Windows (x64)** cannot be built here either. The same workflow run builds `SUBMOTIF_<version>_x64-setup.exe` (NSIS, `tauri build --bundles nsis`) and uploads it as the
+`submotif-beta-Windows` artifact; add it the same way. The installer downloads Microsoft WebView2 if it is missing (Tauri default) and is unsigned, so SmartScreen warns (ADR-071).
+
 **macOS (Apple silicon)** cannot be built here. Run the `cross-platform` workflow (Actions, or `gh api -X POST
 repos/Bienos/SUBMOTIF/actions/workflows/cross-platform.yml/dispatches -f ref=<branch> -F 'inputs[bundle]=true' -F 'inputs[tests]=false'`),
 download the `submotif-beta-macOS` artifact, and add the `SUBMOTIF_<version>_aarch64.dmg` the same way (`--built YYYY-MM-DD` sets
-the build date to the run's date). The page offers macOS only once such a file is in the manifest; every version must match.
+the build date to the run's date). The page offers a platform only once its file is in the manifest; every version must match.
+```bash
+python3 -I tools/make_download_manifest.py <deb> <dmg> <exe> --built YYYY-MM-DD
+```
 The tool copies the packages to `site/downloads/`, writes `site/downloads.json` and regenerates every platform-dependent part of
-`index.html` (the `gen:` regions: buttons, notes, status lists), so do not edit those by hand. Before publishing a build, run the installed-package smoke
+**both** `index.html` and `pl/index.html` (the `gen:` regions: buttons, notes, status lists), so do not edit those by hand. Run it with no package to re-render the pages from the manifest. Before publishing a build, run the installed-package smoke
 (`apps/desktop/e2e/smoke.py`) and `python3 tools/sbom.py` (release-exclusion guard), and update the "Checked" numbers on the
 page by hand if they changed. Never build with `SUBMOTIF_LICENSED_SKINS=1` or `--features research-stems` for this page. The macOS .dmg is
 unsigned and not notarised unless the repository holds the Apple secrets named in the workflow (ADR-069).
@@ -46,10 +52,18 @@ and the nav highlight. The key, timing and clash rules in it copy `host/src/feat
 All demo data (spectra, track energies, confidence) is invented and labelled as such on the page. There is deliberately **no audio demo** (ADR-070).
 The CSP forbids inline script and style: set positions through SVG attributes or the CSSOM (`el.style.setProperty`), never `style=""`.
 
+## Polish and English
+`index.html` and `pl/index.html` are separate pages joined by a switch in the header (plain links with `hreflang`, so it works without JavaScript). Edit both when you
+change copy. `python3 -I tools/landing_graphics.py --check` also fails if the two pages differ in structure (ids, tag counts); it cannot tell whether a sentence means
+the same thing, so read the other language after a change. `graphics.js` and `page.js` pick their words from `document.documentElement.lang`, and the tools carry the
+Polish text of the generated regions. The words inside the hero picture come from `assets/transition.svg` (`landing_transition_svg.py`) and `assets/transition.pl.svg`
+(`landing_transition_svg.py site/assets/transition.pl.svg pl`). The app is English only, so the Polish page keeps the app's own screen and button names in English. The Polish was written by Claude
+and has not been read by a native speaker.
+
 ## Other generated parts
 - `assets/screens/*.webp`: window screenshots of the installed package from `apps/desktop/e2e/landing_shots.py`
   (generated test tracks, not music). Convert the PNGs it writes with Pillow (`quality=86, method=6`).
-- `assets/transition.svg`: `python3 -I tools/landing_transition_svg.py`. A schematic, not a measurement.
+- `assets/transition.svg` and `assets/transition.pl.svg`: `python3 -I tools/landing_transition_svg.py` and `python3 -I tools/landing_transition_svg.py site/assets/transition.pl.svg pl`. A schematic, not a measurement.
 
 ## What the page must keep saying
 It states the beta status, which builds are offered (and that they are unsigned), that nothing has been tested on real audio hardware or MIDI

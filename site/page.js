@@ -2,6 +2,8 @@
 // HTML and shown here, so without JavaScript (or without clipboard access) nothing on the page is a dead control.
 (() => {
   const canCopy = !!(navigator.clipboard && navigator.clipboard.writeText) && window.isSecureContext;
+  const pl = document.documentElement.lang === "pl";
+  const words = pl ? { ok: "Skopiowano", fail: "Nie udało się skopiować" } : { ok: "Copied", fail: "Copy failed" };
   for (const btn of document.querySelectorAll("button[data-copy]")) {
     const target = document.getElementById(btn.dataset.copy);
     if (!target || !canCopy) continue;
@@ -10,9 +12,9 @@
       const label = btn.textContent;
       try {
         await navigator.clipboard.writeText(target.textContent.trim());
-        btn.textContent = "Copied";
+        btn.textContent = words.ok;
       } catch {
-        btn.textContent = "Copy failed";
+        btn.textContent = words.fail;
       }
       setTimeout(() => { btn.textContent = label; }, 1800);
     });

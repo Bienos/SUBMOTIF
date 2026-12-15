@@ -28,6 +28,18 @@
       "sha256": "c36b35b2e156bc68cd9f1b4fc657ab294dc762eb6e5a393840c08516438b3431",
       "signed": false,
       "notarised": false
+    },
+    {
+      "platform": "windows-x86_64",
+      "kind": "exe",
+      "version": "0.1.0",
+      "built": "2026-12-15",
+      "name": "SUBMOTIF_0.1.0_x64-setup.exe",
+      "path": "downloads/SUBMOTIF_0.1.0_x64-setup.exe",
+      "bytes": 4231130,
+      "sha256": "f8185545941c9e843159ac2ea01761fa1a87898cb554e93b248bbded2cb52db1",
+      "signed": false,
+      "notarised": false
     }
   ]
 }

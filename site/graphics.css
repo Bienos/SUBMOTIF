@@ -69,7 +69,7 @@ select { font: inherit; font-size: 0.95rem; color: var(--ink); background: var(-
 .stage .plot.bars-32 { background-image: linear-gradient(to right, rgba(233,235,228,.14) 1px, transparent 1px), linear-gradient(to right, rgba(233,235,228,.05) 1px, transparent 1px); background-size: 12.5% 100%, 3.125% 100%; }
 .stage .axis { grid-area: 2 / 2; display: grid; margin-top: 0.45rem; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .stage .axis.cols-2 { grid-template-columns: repeat(2, 1fr); } .stage .axis.cols-4 { grid-template-columns: repeat(4, 1fr); } .stage .axis.cols-8 { grid-template-columns: repeat(8, 1fr); }
-.stage::after { content: "Bar"; grid-area: 2 / 1; margin-top: 0.45rem; font-size: 0.8rem; color: var(--muted); }
+.stage::after { content: attr(data-axis); grid-area: 2 / 1; margin-top: 0.45rem; font-size: 0.8rem; color: var(--muted); }
 .band { display: block; width: 100%; height: var(--row); }
 .band .half { stroke: rgba(233,235,228,.14); stroke-dasharray: 3 5; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .band .a-fill, .mini .a-fill { fill: var(--deck-a); fill-opacity: 0.2; } .band .b-fill { fill: var(--deck-b); fill-opacity: 0.2; }
