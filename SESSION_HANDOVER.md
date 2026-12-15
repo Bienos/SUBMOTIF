@@ -1,3 +1,11 @@
+# Session handover — 15 Dec 2026 (macOS app delivery)
+- Owner has a Mac (Apple silicon) and tried `xattr -cr /Applications/SUBMOTIF.app`: no `.app` exists anywhere because CI only
+  runs `tauri build --no-bundle`. Added `.github/workflows/macos-app.yml` (manual dispatch): `tauri build --bundles app`,
+  ad-hoc `codesign`, `.dmg` via `hdiutil`, uploaded as artifact `SUBMOTIF-macos-arm64`. **Implemented, not run, not verified.**
+  Dispatch via API returned 404 because the workflow file is not on the default branch (`claude/serene-wright-27agbu`);
+  it can be run after that file is merged/cherry-picked there. Local alternative on the Mac: `cd apps/desktop && npm ci &&
+  npx tauri build --bundles app` (Xcode CLT, cmake, Node 22, Rust 1.97.0). Developer ID signing/notarisation still not done.
+
 # Session handover — 14 Dec 2026
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
 no Windows host (Wine broken here).
