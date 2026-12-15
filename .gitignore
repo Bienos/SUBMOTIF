@@ -16,3 +16,4 @@ apps/desktop/src-tauri/binaries/
 
 # landing page: the installer is a build output (see site/README.md), the manifest and page reference its hash
 site/downloads/*.deb
+site/downloads/*.dmg
