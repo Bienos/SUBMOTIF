@@ -51,12 +51,14 @@ export interface LessonExample { label: string; from_id: string; to_id: string; 
 export interface LessonMeasure { name: string; a: number | null; b: number | null; better: "lower" | "higher"; explain: string }
 export interface Lesson { id: string; title: string; idea: string; examples: LessonExample[]; measures: LessonMeasure[]; unavailable: string | null }
 export interface Metrics { peak_dbfs: number; clipped_samples: number; nonfinite_samples: number; bar_rms_db: number[]; bar_low_db: number[]; overlap_bars: [number, number]; max_bar_step_db: number; loudness_change_db: number; low_excess_db: number; dip_db: number; stereo_correlation: number; alignment_p95_ms: number | null; gates: Issue[]; status: string }
-export interface DeckSegment { id: string; deck: number; asset_id: string; source_start: number; source_end: number; source_rate: number; out_start: number; out_end: number; rate: number }
+export interface DeckSegment { /** the source span is played this many times back to back (looped layer); absent = 1 */ repeats?: number; id: string; deck: number; asset_id: string; source_start: number; source_end: number; source_rate: number; out_start: number; out_end: number; rate: number }
 export interface Automation { frame: number; target: number; control: string; value: number; owner: string }
 export interface Schedule { rate_hz: number; total_frames: number; segments: DeckSegment[]; automation: Automation[] }
 export interface Preview { path: string; schedule: Schedule; overlap: [number, number]; metrics: Metrics; cache_key: string; cached: boolean }
 
-export interface Layer { kind: string; bridge_to: string | null; segment_id: string; deck: number; asset_id: string; sha256: string; title: string; over_asset_id: string; source_bar: number; bars: number; out_start: number; out_end: number; gain_db: number; mid_cut_db: number; complement: number; risk: number; reasons: string[] }
+/** what a layer is: percussion prefers deck 3, texture and vocal/lead deck 4 */
+export type LayerRole = "percussion" | "texture" | "vocal";
+export interface Layer { role?: LayerRole; /** 0 = played through; otherwise this many bars repeated across `bars` */ loop_bars?: number; kind: string; bridge_to: string | null; segment_id: string; deck: number; asset_id: string; sha256: string; title: string; over_asset_id: string; source_bar: number; bars: number; out_start: number; out_end: number; gain_db: number; mid_cut_db: number; complement: number; risk: number; reasons: string[] }
 export interface Brief {
   duration_s: number; tolerance_s: number; pool?: string[] | null; start?: string | null; end?: string | null; exclude: string[];
   master_bpm?: number | null; max_rate_change: number; recipes?: Recipe[] | null; energy_corridor: [number, number, number][]; seed: number;
@@ -71,6 +73,8 @@ export interface Brief {
   tempo_ride?: number;
   /** vocal/lead veto: seconds of lead/vocal-like lines sounding on both tracks above which a transition or layer is dropped (absent = 2 s default, null = no veto) */
   lead_overlap_max_s?: number | null;
+  /** with 3–4 decks: offer short loops (1–8 bars repeated) besides played-through passages (absent = true) */
+  layer_loops?: boolean;
 }
 export interface Gap { kind: "pool" | "bridge"; before_step: number | null; tracks_needed: number | null; bpm_min: number; bpm_max: number; keys: string[]; wants: string[]; reason: string; library_fits: [string, string][] }
 export type Ending = { kind: "play_out" } | { kind: "fade_out"; bar: number; bars: number };

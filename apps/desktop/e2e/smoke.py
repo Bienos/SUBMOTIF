@@ -145,6 +145,13 @@ try:
     set_value("//label[contains(.,'± tolerance (min)')]//input", 2)
     find(f"//label[contains(.,'Opening track')]//select/option[@value='{ids['Alpha']}']")
     set_value("//label[contains(.,'Opening track')]//select", ids["Alpha"])
+    # the layer-loop option belongs to 3–4 decks only (ADR-074)
+    loops_shown = lambda: js("return Array.from(document.querySelectorAll('label.field')).some(l => l.textContent.startsWith('Layer loops'))")
+    set_value("//label[contains(.,'Decks')]//select", 4)
+    shown = wait(loops_shown, 5, 0.2)
+    set_value("//label[contains(.,'Decks')]//select", 2)
+    hidden = wait(lambda: not loops_shown(), 5, 0.2)
+    check("Set screen: the layer-loop option appears with 3–4 decks and hides with 2", shown and hidden)
     click("//button[normalize-space()='Generate']")
     find("//h2[normalize-space()='Proposals']", 60)
     shot("05-proposals")
@@ -332,6 +339,12 @@ try:
     c3 = pv3["result"]["candidates"][0] if pv3["result"]["candidates"] else None
     check("three-deck brief plans validly (layers where they complement, never avoided tracks)", c3 is not None and not c3["issues"] and all(l["asset_id"] != ids["Zeta"] for l in c3["layers"]),
           c3 and f"{len(c3['layers'])} layer(s): " + "; ".join(f"{l['title']} deck {l['deck'] + 1}" for l in c3["layers"]))
+    pv4 = invoke("generate_set", {"project_id": pid, "base_rev": invoke("get_project", {"project_id": pid})["revision_id"],
+                                  "brief": dict(brief, max_decks=4, layer_loops=False), "journey": "hypnotic"})
+    c4 = pv4["result"]["candidates"][0] if pv4["result"]["candidates"] else None
+    check("four-deck brief with loops off plans validly; every layer names its role, sits on deck 3 or 4 and is played through",
+          c4 is not None and not c4["issues"] and all(l["role"] in ("percussion", "texture", "vocal") and l["deck"] in (2, 3) and l["loop_bars"] == 0 for l in c4["layers"]),
+          c4 and f"{len(c4['layers'])} layer(s): " + "; ".join(f"{l['title']} ({l['role']}) deck {l['deck'] + 1}" for l in c4["layers"]))
     shot("10-taste-profile")
     click("//section[@aria-label='Taste profile']//button[normalize-space()='Reset…']")
     click("//section[@aria-label='Taste profile']//button[normalize-space()='Delete']")

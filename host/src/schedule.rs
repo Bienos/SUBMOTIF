@@ -33,7 +33,18 @@ pub struct DeckSegment {
     /// Empty = constant `rate` and not serialised, so earlier snapshots keep their hashes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rate_steps: Vec<RateStep>,
+    /// The source span is played this many times back to back: an engine loop is armed over it, so the segment lasts
+    /// `repeats` × span (layer loops, ADR-074). 1 = played through; not serialised, so earlier snapshots keep their hashes.
+    #[serde(default = "one_repeat", skip_serializing_if = "is_one_repeat")]
+    pub repeats: u32,
 }
+fn one_repeat() -> u32 { 1 }
+fn is_one_repeat(r: &u32) -> bool { *r == 1 }
+
+/// Limits on looped segments (untrusted project files are validated against them).
+pub const MAX_REPEATS: u32 = 256;
+/// A loop span shorter than this many source frames is refused (the engine needs more than 16; a beat is ≥ 10 000).
+pub const MIN_LOOP_SOURCE_FRAMES: f64 = 4096.0;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct RateStep { pub frame: i64, pub rate: f64 }
@@ -186,9 +197,15 @@ pub fn validate(s: &Schedule, asset_frames: &HashMap<String, f64>, max_rate_chan
                 prev = Some(st.rate); last_frame = st.frame;
             }
         }
-        if steps_ok {
+        if g.repeats == 0 || g.repeats > MAX_REPEATS {
+            v.push(err("repeats", format!("segment {} repeats its source {} times (allowed 1..={MAX_REPEATS})", g.id, g.repeats)));
+        } else if g.repeats > 1 {
+            if !g.rate_steps.is_empty() { v.push(err("repeats", format!("segment {} loops its source and also rides the tempo; a loop keeps one constant rate", g.id))); steps_ok = false; }
+            if g.source_end - g.source_start < MIN_LOOP_SOURCE_FRAMES { v.push(err("repeats", format!("segment {} loops a span of only {:.0} source frames (minimum {MIN_LOOP_SOURCE_FRAMES:.0})", g.id, g.source_end - g.source_start))); }
+        }
+        if steps_ok && g.repeats >= 1 && g.repeats <= MAX_REPEATS {
             // exact clock: the source span must equal what the (piecewise) rate consumes over the output length
-            let expect = if g.rate_steps.is_empty() { (g.source_end - g.source_start) / g.rate * fs / g.source_rate }
+            let expect = if g.rate_steps.is_empty() { (g.source_end - g.source_start) * g.repeats as f64 / g.rate * fs / g.source_rate }
                 else { (g.out_end - g.out_start) as f64 + (g.source_end - g.source_start - g.source_consumed(fs)) * fs / (g.source_rate * g.rate) };
             if ((g.out_end - g.out_start) as f64 - expect).abs() > 2.0 { v.push(err("clock", format!("segment {} output length {} != source/rate {:.1}", g.id, g.out_end - g.out_start, expect))); }
         }
@@ -243,6 +260,9 @@ pub fn commands(s: &Schedule) -> Vec<(i64, Command, Option<String>)> {
         out.push((g.out_start, Command::new(cmd::LOAD, g.deck, g.source_start), Some(g.asset_id.clone())));
         out.push((g.out_start, Command::new(cmd::SET_RATE, g.deck, g.rate_at(g.out_start)), None));
         out.push((g.out_start, Command::new(cmd::PLAY, g.deck, 0.0), None));
+        // a looped layer: arm the engine loop over the source span; it engages as soon as playback is inside it, so every repeat
+        // is the same bars and the segment ends at the planned frame
+        if g.repeats > 1 { let mut c = Command::new(cmd::LOOP_ARM, g.deck, g.source_start); c.value2 = g.source_end; out.push((g.out_start, c, None)); }
         // tempo ride: one sample-exact rate change per step (the engine applies commands at their frame)
         for st in g.rate_steps.iter().filter(|st| st.frame > g.out_start) { out.push((st.frame, Command::new(cmd::SET_RATE, g.deck, st.rate), None)); }
         out.push((g.out_end, Command::new(cmd::PAUSE, g.deck, 0.0), None));
@@ -350,7 +370,7 @@ mod ride_tests {
 
     fn seg(steps: Vec<RateStep>) -> Schedule {
         let (fs, sr) = (48000.0, 44100.0);
-        let mut g = DeckSegment { id: "p0".into(), deck: 0, asset_id: "a".into(), source_start: 1000.0, source_end: 0.0, source_rate: sr, out_start: 0, out_end: 0, rate: 1.02, rate_steps: steps };
+        let mut g = DeckSegment { id: "p0".into(), deck: 0, asset_id: "a".into(), source_start: 1000.0, source_end: 0.0, source_rate: sr, out_start: 0, out_end: 0, rate: 1.02, rate_steps: steps, repeats: 1 };
         // 10 s of output; the source span is whatever the piecewise rate consumes
         g.out_end = 480_000;
         g.source_end = g.source_start + g.source_consumed(fs);
@@ -394,6 +414,56 @@ mod ride_tests {
             let mut s = seg(vec![]);
             s.segments[0].rate_steps = steps;
             assert!(validate(&s, &frames(), 0.06, 2).iter().any(|i| i.code == "rate_steps"), "{name} must be refused");
+        }
+    }
+}
+
+#[cfg(test)]
+mod loop_tests {
+    use super::*;
+
+    fn frames() -> HashMap<String, f64> { HashMap::from([("a".to_string(), 1.0e7)]) }
+    /// A two-bar (120 BPM at 44.1 kHz) source span played `repeats` times on deck 3 at +2 %.
+    fn looped(repeats: u32) -> Schedule {
+        let (fs, sr, rate, span) = (48000.0, 44100.0, 1.02, 2.0 * 4.0 * 22050.0);
+        let out_len = (span * repeats as f64 / rate * fs / sr).round() as i64;
+        let g = DeckSegment { id: "l0".into(), deck: 2, asset_id: "a".into(), source_start: 10_000.0, source_end: 10_000.0 + span, source_rate: sr, out_start: 5000, out_end: 5000 + out_len, rate, rate_steps: vec![], repeats };
+        Schedule { rate_hz: 48000, total_frames: g.out_end, segments: vec![g], automation: vec![] }
+    }
+
+    #[test]
+    fn a_looped_segment_keeps_an_exact_clock_and_arms_the_engine_loop() {
+        let s = looped(8);
+        assert!(!has_errors(&validate(&s, &frames(), 0.06, 3)), "{:?}", validate(&s, &frames(), 0.06, 3));
+        // the loop is armed over exactly the source span, at the segment start and after load / rate / play
+        let cmds = commands(&s);
+        let order: Vec<u16> = cmds.iter().filter(|c| c.0 == 5000).map(|c| c.1.kind).collect();
+        assert_eq!(order, vec![cmd::LOAD, cmd::SET_RATE, cmd::PLAY, cmd::LOOP_ARM]);
+        let arm = cmds.iter().find(|c| c.1.kind == cmd::LOOP_ARM).unwrap();
+        assert_eq!((arm.1.value, arm.1.value2), (10_000.0, 10_000.0 + 2.0 * 4.0 * 22050.0));
+        // a through-played segment has no arm command, and its JSON is the one earlier snapshots hold
+        let plain = looped(1);
+        assert!(commands(&plain).iter().all(|c| c.1.kind != cmd::LOOP_ARM));
+        assert!(!serde_json::to_string(&plain.segments[0]).unwrap().contains("repeats"));
+        let old: DeckSegment = serde_json::from_str(&serde_json::to_string(&plain.segments[0]).unwrap()).unwrap();
+        assert_eq!(old.repeats, 1);
+        // the output length must be repeats × span / rate: a wrong count is a clock error
+        let mut bad = s.clone();
+        bad.segments[0].repeats = 7;
+        assert!(validate(&bad, &frames(), 0.06, 3).iter().any(|i| i.code == "clock"));
+    }
+
+    #[test]
+    fn loop_counts_from_untrusted_projects_are_bounded() {
+        for (name, edit) in [
+            ("zero repeats", Box::new(|g: &mut DeckSegment| g.repeats = 0) as Box<dyn Fn(&mut DeckSegment)>),
+            ("too many repeats", Box::new(|g: &mut DeckSegment| g.repeats = MAX_REPEATS + 1)),
+            ("a loop that also rides the tempo", Box::new(|g: &mut DeckSegment| g.rate_steps = vec![RateStep { frame: 6000, rate: 1.02 }])),
+            ("a loop of a few frames", Box::new(|g: &mut DeckSegment| g.source_end = g.source_start + 100.0)),
+        ] {
+            let mut s = looped(8);
+            edit(&mut s.segments[0]);
+            assert!(validate(&s, &frames(), 0.06, 3).iter().any(|i| i.code == "repeats"), "{name} must be refused");
         }
     }
 }

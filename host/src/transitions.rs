@@ -466,7 +466,7 @@ pub fn apply(o: &Outgoing, a: &TrackModel, b: &TrackModel, j: &Junction, rate_in
             ramp(auto, owner, da, Control::Fader, t0, t1, 1.0, 0.0, Curve::EqualPowerOut);
         }
     }
-    let mut seg = DeckSegment { id: String::new(), deck: db, asset_id: b.id.clone(), source_start: src_b, source_end: src_b, source_rate: b.sample_rate, out_start: t0, out_end: t0, rate: rate_in, rate_steps: vec![] };
+    let mut seg = DeckSegment { id: String::new(), deck: db, asset_id: b.id.clone(), source_start: src_b, source_end: src_b, source_rate: b.sample_rate, out_start: t0, out_end: t0, rate: rate_in, rate_steps: vec![], repeats: 1 };
     let mut a_steps = Vec::new();
     if let Some(bd) = &bounds {
         a_steps = lock_steps(a, xa, Some(xa_end), t0, bd, fs);
@@ -625,7 +625,7 @@ pub fn preview_schedule(a: &TrackModel, b: &TrackModel, p: &Proposal, fs: u32, c
     let j = p.junction;
     let ctx = context_bars.min(j.exit_bar);
     let src_a0 = a.bar_frame(j.exit_bar - ctx).ok_or_else(|| HostError::invalid("exit"))?.max(0.0);
-    let o = schedule::DeckSegment { id: "a".into(), deck: 0, asset_id: a.id.clone(), source_start: src_a0, source_end: src_a0, source_rate: a.sample_rate, out_start: 0, out_end: 0, rate: p.rate_out, rate_steps: vec![] };
+    let o = schedule::DeckSegment { id: "a".into(), deck: 0, asset_id: a.id.clone(), source_start: src_a0, source_end: src_a0, source_rate: a.sample_rate, out_start: 0, out_end: 0, rate: p.rate_out, rate_steps: vec![], repeats: 1 };
     let og = Outgoing { deck: 0, source_start: src_a0, out_start: 0, rate: p.rate_out, steps: vec![] };
     let mut auto = Vec::new();
     for d in 0..2u16 { set(&mut auto, "init", d, Control::Fader, 0, if d == 0 { 1.0 } else { 0.0 }); }

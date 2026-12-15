@@ -39,11 +39,11 @@ Done: ADR-068 (pace, fade endings, distinct alternatives), ADR-069 (evidence-bas
 gaps, corrected provider registry), ADR-070 (main-pool role filter: tools stay on decks 3–4), ADR-071 (opt-in tempo ride: per-beat ramps
 inside overlaps, both decks locked; rides in solo spans not built), ADR-072 (key judged on the overlapping bars: per-bar chroma,
 pitch-class consonance, abstains when weakly tonal), ADR-073 (lead/vocal-like activity per bar → 2-s overlap veto for transitions and
-layers; heuristic). Next, in dependency order (R44 §5.2):
-1. Deck roles for 4 decks (3 = percussion loops, 4 = texture/vocal) and short looped layers.
-2. Staggered per-band handover recipe + rendered flat-loudness check.
-3. Open-licence catalogue import (Internet Archive netlabels, ccMixter) with licence lineage and attribution.
-4. Tier-2 catalogue adapters (Beatport first) only after a partner agreement: plan with streams, render after purchase.
+layers; heuristic), ADR-074 (deck roles for 4 decks: percussion deck 3, texture/vocal deck 4; short 1–8-bar looped layers via the
+engine's armed loop). Next, in dependency order (R44 §5.2):
+1. Staggered per-band handover recipe + rendered flat-loudness check.
+2. Open-licence catalogue import (Internet Archive netlabels, ccMixter) with licence lineage and attribution.
+3. Tier-2 catalogue adapters (Beatport first) only after a partner agreement: plan with streams, render after purchase.
 
 Commercial release gates (signing, hardware, legal, WCAG) stay in COMMERCIAL/RELEASE_READINESS.md and do not
 block this work.

@@ -151,3 +151,37 @@ Not covered: no listening; no real vocals (the detector was set on a synthetic s
   seconds; the 2 s limit is a heuristic from the cited work, not calibrated; no soft risk term for overlaps below the limit; the key/tonal families do
   not use the lead mask.
 App smoke (UI changed: Set screen "Vocals and leads" select, Lab "Leads" column; analyser 0.4.0 packaged binary; rebuilt release binary, fresh XDG_DATA_HOME, SUBMOTIF_ANALYZER=engine/build/submotif-analyze): 46 passed, 0 failed.
+
+## Item 4 — deck roles for four decks and short looped layers (ADR-074)
+Design: Layer gains role (percussion/texture/vocal) and loop_bars; DeckSegment gains repeats (not serialised at 1). commands() arms the engine loop (LOOP_ARM,
+source start/end) right after PLAY; validate() checks the clock as repeats x span / rate and refuses repeats 0 / > 256, a loop with rate steps, a loop under 4096
+source frames. layering.rs: role from the passage (vocal = no drums and >= 35 % lead-like sixteenths; else larger of percussion/texture >= 0.5); role -> deck
+(percussion 3, texture/vocal 4, other extra deck as fallback; three decks: deck 3); tonal roles need an assessable key with position <= 0.35 (vocal abstains
+otherwise, texture is accepted unjudged); loops of 1/2/4/8 bars from the first bars of each percussion/texture passage, seam cosine >= 0.7, must beat the best
+played-through passage by 0.05, vocal never looped, bridges played through. Brief.layer_loops (default true).
+cargo test -q --lib: 44 passed (41 after the schedule work, +3 layering tests; before this item 39). The layering tests were mutation-checked:
+  LOOP_SEAM_MIN 0.7 -> 0.0 makes the loop test fail (a 4-bar loop ending on the fill is chosen instead of the 2-bar one);
+  TONAL_ROLE_MAX_RISK 0.35 -> 2.0 makes the vocal/texture key test fail. Both restored.
+Loop through the real engine (tests/looped_layer.rs; synthetic 8-bar source, every bar different; loop = bars 2-3 x 4; reference = the same bars pre-tiled and
+  played straight through the same engine, same out_start 5000, same out_end):
+  rate 1.00 at 44.1 kHz: period 176400.000 frames, wraps 181400/357800/534200; max |loop - tiled| outside the wrap windows 2.98e-8, inside 3.40e-1 (rms 0.178)
+  rate 1.02 at 48 kHz (source 44.1 kHz): period 188235.294 frames, wraps 193235/381471/569706; outside 3.47e-5, inside 3.73e-1
+  The windows were widened after the first run: the differences after a wrap last ~336 frames (7.6 ms; the crossfade itself is 88 frames, the channel filters
+  ring on the step between bars) and fall under 1e-4 after ~1000 frames; the last 64 frames before out_end are excluded because the reference's interpolation
+  kernel runs off the end of its own audio. Nothing is audible before out_start or after out_end + 600 frames. 1 passed in 0.75 s.
+Real analyser (tests/multideck.rs, 3 passed in 64.0 s):
+  four-deck plan of the existing fixture library: same main sequence; one layer, Shaker, percussion, deck 3, played through (32 bars) — with loops on and off the same.
+  new test: "Tool - Loopbox" (kick-less percussion, 24 bars): analysed as 25 bars, grid estimated 0.68, role LayerTool, one passage (0-25, percussion 1.0, texture 0.984).
+  It is too short to play through for a 32-bar layer; the planner (4 decks) lays it as a 4-bar loop from bar 13, repeated 8x, on deck 3, 15.0-75.6 s; with
+  layer_loops=false it is not used. Both sets render full_render_verified; peak with the loop -0.18 dBFS, without -1.30 dBFS (the render's loudest sample moves
+  to 65.67 s, inside the layer window and 113210 frames from the nearest wrap, so it is added level, not a wrap click); layer window level -15.34 -> -14.75 dB (+0.59).
+  The cue sheet reads "(percussion) on deck 3 (bars 13-16 looped 8x for 32 bars, ...)".
+Other suites: library_analysis 1 (6.75 s), live 1, security 4, tonal_overlap 1 (22.9 s), lead_overlap 1 (53.7 s), set_maker 1 (141.1 s), engine_tests 38, analyzer fixtures 8/8 — passed.
+Probe (same command as items 0-3, decks 2): unchanged vs item 3 — 30 min: 14 tracks, 74.0 bars, expanded 118696, shared 0.0, issues [] (5.2 s); 60 min: 23 tracks, 89 bars,
+  expanded 157008, shared 0.1905, issues [] (6.1 s); soak render 4.8 min full_render_verified, peak -1.67 dBFS, 94.3x realtime. (Layering does not run with 2 decks.)
+Not covered: no listening; no real vocals/acapellas/stems (the vocal role is only unit-tested on synthetic masks; a drum-less vocal file may fail grid qualification, see item 3);
+  role boundaries, key limit 0.35, seam test, loop penalty and loop lengths are engineering choices; nothing models how repetitive a held loop sounds; bridge layers are not looped;
+  no fader/EQ movement inside a loop beyond the shared fades; the fixture library has no texture-role tool, so the texture path is covered by unit tests only.
+App smoke (UI/IPC changed: Set screen "Layer loops" select with 3-4 decks, role and loop in the layer list; two checks added to e2e/smoke.py — the option appears with 4 decks and
+  hides with 2; a four-deck brief with loops off plans validly with every layer naming its role, on deck 3 or 4, played through; rebuilt release binary, fresh XDG_DATA_HOME,
+  SUBMOTIF_ANALYZER=engine/build/submotif-analyze): 48 passed, 0 failed (46 earlier + 2 new). Four-deck brief on the smoke library: 1 layer, Shaker (percussion) deck 3.

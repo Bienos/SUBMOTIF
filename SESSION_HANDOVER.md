@@ -41,6 +41,19 @@ music**. Numbers and exact commands: `VALIDATION/RESULTS/r44_followups.txt`. Env
   all other suites, probe unchanged except 32 expanded states at 60 min (not isolated). Findings: a melody on a kick-less tool stops the analyser
   qualifying its grid; layer material is any analysed track the brief does not exclude. Not verified: real vocals, listening.
 
+- **4 Deck roles for four decks and short looped layers (ADR-074)** — a layer now has a `role` (percussion → deck 3, texture/vocal → deck 4, other
+  extra deck as fallback; three decks: all on deck 3): percussion/texture from the analyser's passage scores, `vocal` from drum-less passages with ≥ 35 %
+  lead-like sixteenths (ADR-073 masks). Tonal roles must have an assessable, fitting key (≤ 0.35) or they abstain (texture is accepted unjudged
+  where nothing pitched can be assessed; percussion is not held to the key). A layer is a 16/32-bar passage played through **or a 1/2/4/8-bar loop**
+  repeated over the same span: `DeckSegment.repeats` (not serialised at 1) + engine `LOOP_ARM` armed right after `PLAY`, so the loop is the
+  existing DSP core (no new audio path). Loop rules: last bar must resemble the first, a loop must beat the best passage by 0.05, vocal is never
+  looped, bridges stay played through. `Brief.layer_loops` (default true; Set screen "Layer loops" with 3–4 decks). Cue sheet and Set screen show role and loop.
+  Verified on fixtures: lib 44/44 (+ roles→decks, loop selection with seam test, tonal gate; mutation-checked), `looped_layer` (real engine: looped
+  render equals the tiled bars to 3e-8 at rate 1.0 and 3.5e-5 at 1.02/48 kHz outside ≈ 1000 frames after each wrap; fractional period 188235.294, no drift),
+  `multideck` 3/3 (a 24-bar percussion loop file is layered as a 4-bar loop ×8 on deck 3 from real analyser output, set renders full_render_verified,
+  layer window +0.59 dB), probe unchanged, other suites pass. Not verified: listening; real vocals/acapellas/stems (the vocal role is only
+  unit-tested on synthetic masks); how repetitive a held loop sounds; bridge loops; fader/EQ movement inside a loop.
+
 ## 14 Dec 2026 — Set Maker research (R44) and planner work (ADR-068, ADR-069)
 Owner asked: can the Set Maker use SoundCloud/Spotify/Beatport catalogues for ~1 h and shorter sets, how does the
 algorithm connect tracks on 2/3/4 decks, research and apply.

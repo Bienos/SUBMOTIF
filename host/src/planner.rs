@@ -77,6 +77,9 @@ pub struct Brief {
     /// Default 2 s (models::LEAD_OVERLAP_MAX_S); null = no veto. Tracks analysed before analyser 0.4 are not judged.
     #[serde(default = "d_lead")]
     pub lead_overlap_max_s: Option<f64>,
+    /// With 3–4 decks: besides played-through passages, offer short loops (1–8 bars repeated across the held bars) as layers (ADR-074).
+    #[serde(default = "d_true")]
+    pub layer_loops: bool,
 }
 
 /// Largest distance between the two decks' beats over a tempo-ride overlap (output frames; ≈ 0.04 ms at 48 kHz).
@@ -683,7 +686,7 @@ fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidat
     // excluded tracks (explicit avoid, user exclusions) are never layer material either
     let blocked: Vec<String> = used.iter().chain(brief.exclude.iter()).cloned().collect();
     let layers = crate::layering::add_layers(m, &mut sched, &blocked, crate::layering::LayerOptions {
-        max_decks: decks, max_layers: brief.max_layers, max_rate_change: brief.max_rate_change, master_bpm: cx.master, lead_max_s: brief.lead_overlap_max_s });
+        max_decks: decks, max_layers: brief.max_layers, max_rate_change: brief.max_rate_change, master_bpm: cx.master, lead_max_s: brief.lead_overlap_max_s, loops: brief.layer_loops });
     let frames: HashMap<String, f64> = m.iter().map(|t| (t.id.clone(), t.frames)).collect();
     let mut issues = schedule::validate(&sched, &frames, brief.max_rate_change, decks as usize);
     // tempo ride: the validator checks each deck's clock; this checks that the two decks' beats coincide over every overlap
@@ -730,7 +733,7 @@ pub fn build_schedule(m: &[TrackModel], steps: &[Step], fs: u32, ending: Ending)
     set(&mut auto, "init", 1, Control::Fader, 0, 0.0);
     let first = find(&steps[0].asset_id)?;
     let src0 = first.bar_frame(steps[0].entry_bar).unwrap_or(0.0).max(0.0);
-    let mut cur = DeckSegment { id: "p0".into(), deck: 0, asset_id: first.id.clone(), source_start: src0, source_end: src0, source_rate: first.sample_rate, out_start: 0, out_end: 0, rate: steps[0].rate, rate_steps: vec![] };
+    let mut cur = DeckSegment { id: "p0".into(), deck: 0, asset_id: first.id.clone(), source_start: src0, source_end: src0, source_rate: first.sample_rate, out_start: 0, out_end: 0, rate: steps[0].rate, rate_steps: vec![], repeats: 1 };
     let mut segs = Vec::new();
     for (i, st) in steps.iter().enumerate().skip(1) {
         let a = find(&steps[i - 1].asset_id)?;
@@ -805,7 +808,7 @@ pub(crate) mod tests {
             max_rate_change: 0.06, recipes: Some(vec![Recipe::BassSwap, Recipe::Blend]), energy_corridor: vec![], seed: 7, beam_width: 1,
             alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8,
             // the SET_MAKER.md counterexample assumes tracks play out (a fade ending would rescue the dead end)
-            target_play_bars: None, fade_end: false, tools_in_main: false, tempo_ride: 0.0, lead_overlap_max_s: Some(crate::models::LEAD_OVERLAP_MAX_S),
+            target_play_bars: None, fade_end: false, tools_in_main: false, tempo_ride: 0.0, lead_overlap_max_s: Some(crate::models::LEAD_OVERLAP_MAX_S), layer_loops: true,
         };
         (vec![a, b, z], brief)
     }

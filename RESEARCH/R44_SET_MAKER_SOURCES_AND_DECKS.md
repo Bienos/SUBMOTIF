@@ -62,7 +62,7 @@ build-into-kick). Score `1 − (0.8 · mean + 0.2 · worst)`.
 |---|---|---|
 | 2 | Main sequence alternates deck 1 / deck 2; each transition is one recipe's automation (faders, 4-band EQ, shared filter 1 for the filter recipe) | Constant master tempo; at most one full low end except during a blend's gradual low crossfade; overlap headroom keeps the sum near the louder track |
 | 3 | + deck 3 for *layers*: a percussion/texture passage of an unused track, low EQ killed, −6 dB, 4-bar fades, 16 or 32 bars | **Solo layer**: inside a stretch where one main track plays alone, ≥ 8 bars after the previous transition, on an 8-bar phrase, ends ≥ 4 bars before the next. **Bridge layer**: 8 bars before a transition to 8 after it, only where the two tracks' upper-percussion patterns differ (cosine < 0.7), must complement both sides. Admission: complement ≥ 0.35 and risk ≤ 0.45, else nothing. Never into the closing fade (new) |
-| 4 | Same as 3 with a second layer deck: a bridge and a solo layer may overlap by their fade bars | Layers never change the main sequence; the validator checks deck overlap, deck count, control ranges, shared-filter ownership |
+| 4 | Same as 3 with a second layer deck: a bridge and a solo layer may overlap by their fade bars. **Roles (ADR-074)**: percussion layers prefer deck 3, texture and vocal/lead layers deck 4 (other extra deck as fallback); a layer is a played-through passage or a 1/2/4/8-bar loop repeated over the held 16/32 bars | Layers never change the main sequence; the validator checks deck overlap, deck count, control ranges, shared-filter ownership |
 
 ## 2. Measured behaviour before and after ADR-068/069 [here]
 Probe: `SUBMOTIF_SOAK_PROBE=1 … cargo test --release --test soak -- --ignored` (env `SUBMOTIF_SOAK_PACE`,
@@ -225,11 +225,13 @@ label in the tonal family (the label remains the fallback for analyses made befo
 Applied afterwards (ADR-073): **lead/vocal-like activity per bar and a veto** — analyser 0.4 writes a per-bar 16th mask of "one dominant harmonic line above the bass range"
 (heuristic; not a singing-voice detector); `models::lead_overlap` counts the 16ths where both tracks have one over the overlap; `Brief.lead_overlap_max_s` (default 2 s,
 null = off) drops such junctions in the planner and such layers in layering.rs (locked prefixes never vetoed, manual proposals warn). Fixtures only; no real vocals.
+Applied afterwards (ADR-074): **deck roles and looped layers** — a layer has a role (percussion → deck 3; texture, vocal/lead → deck 4; with three decks all use deck 3); tonal roles need the key
+assessable on the overlapping bars and fitting (≤ 0.35 of the 12-alignment ranking) or they abstain; a layer is either a 16/32-bar passage played through or a 1/2/4/8-bar loop repeated over the
+same held span (`DeckSegment.repeats`, engine `LOOP_ARM`; loop seam must not carry a fill; a loop must beat a played-through passage by 0.05; vocal material is never looped; bridges stay played through).
+`Brief.layer_loops` (default true) turns loops off. Thresholds are engineering choices; fixtures only; nothing listened to.
 
 Next, in dependency order (not done here):
-1. **Deck roles for 4 decks**: deck 3 percussion loops, deck 4 texture/vocal; short looped layers (1–8 bars repeated)
-   besides through-played passages (Pioneer DJ guide).
-2. **Staggered per-band handover recipe** (mids in over ≈16 bars, highs ≈6, lows ≈3; We Are Crossfader) and a
+1. **Staggered per-band handover recipe** (mids in over ≈16 bars, highs ≈6, lows ≈3; We Are Crossfader) and a
    rendered flat-loudness check across the overlap (Kim DAFx 2022).
-3. Tier-1 open-licence import with licence lineage and attribution.
-4. Listening comparison against greedy, BPM/key-only and human orderings (R41) before any weight is called calibrated.
+2. Tier-1 open-licence import with licence lineage and attribution.
+3. Listening comparison against greedy, BPM/key-only and human orderings (R41) before any weight is called calibrated.

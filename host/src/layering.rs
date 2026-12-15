@@ -1,13 +1,18 @@
 //! Multideck composition: intelligent layering of a third (and fourth) deck over solo spans of a set
 //! (SPECIFICATIONS/JOURNEY_ENGINE.md three-deck example, GROOVE_INTELLIGENCE.md complementarity).
 //!
-//! A layer is a percussion/texture passage from another track, beat-aligned on a phrase boundary of
+//! A layer is a percussion/texture/vocal passage from another track, beat-aligned on a phrase boundary of
 //! the playing track, low end removed, optionally mid-cut, faded in/out over 4 bars. It is only added
 //! when the computational models say it *adds* something — activity on steps the main track leaves
 //! empty and energy in critical bands it leaves under-occupied — without frequency collision, density
 //! overload or a key clash. Otherwise no layer (the spec: remove the layer if it adds no value).
-use crate::features::{effective_key, key_relation, TrackModel};
-use crate::models::{collision, BANDS};
+//!
+//! Deck roles (ADR-074): percussion layers prefer deck 3, texture and vocal/lead layers deck 4 (with three decks every
+//! role uses deck 3). A layer is either played through (16 or 32 bars of the source passage) or a short loop of 1–8 bars
+//! repeated across the held bars (an engine loop, `DeckSegment::repeats`). Texture and vocal layers are tonal material: the
+//! key must be assessable on the bars that sound together and fit, otherwise they abstain.
+use crate::features::{effective_key, key_relation, Passage, TrackModel};
+use crate::models::{collision, Tonal, BANDS};
 use crate::schedule::{ramp, set, Automation, Control, Curve, DeckSegment, Schedule};
 use serde::{Deserialize, Serialize};
 
@@ -38,8 +43,32 @@ pub struct Layer {
     /// bridge only: the incoming main track the layer carries into
     #[serde(default)]
     pub bridge_to: Option<String>,
+    /// what the layer is; it decides the deck it prefers (earlier snapshots read as percussion)
+    #[serde(default)]
+    pub role: Role,
+    /// 0 = the source passage is played through for `bars`; otherwise this many bars of it are repeated across the `bars`
+    /// held (a loop; earlier snapshots read as played through)
+    #[serde(default)]
+    pub loop_bars: i64,
 }
 fn solo_kind() -> String { "solo".into() }
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// hats/percussion with no low-end foundation: the low-risk class (deck 3)
+    #[default]
+    Percussion,
+    /// wide, sustained, non-percussive material (deck 4)
+    Texture,
+    /// a passage dominated by a lead/vocal-like line without drums (deck 4)
+    Vocal,
+}
+impl Role {
+    pub fn label(self) -> &'static str { match self { Role::Percussion => "percussion", Role::Texture => "texture", Role::Vocal => "vocal/lead" } }
+    /// Extra decks in order of preference (zero-based): percussion loops on deck 3, texture/vocal on deck 4.
+    fn decks(self) -> [u16; 2] { match self { Role::Percussion => [2, 3], Role::Texture | Role::Vocal => [3, 2] } }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct LayerOptions {
@@ -47,11 +76,23 @@ pub struct LayerOptions {
     /// vocal/lead veto (ADR-073): a layer whose lead/vocal-like activity sounds together with the track it sits on for more
     /// than this many seconds is not placed (None = no veto)
     pub lead_max_s: Option<f64>,
+    /// offer short loops (1–8 bars repeated) besides played-through passages (ADR-074)
+    pub loops: bool,
 }
 
 const LAYER_GAIN_DB: f64 = -6.0;
 const FADE_BARS: i64 = 4;
 const MARGIN_BARS: i64 = 8;
+/// Loop lengths offered (bars). A loop of one beat is a stutter, not a layer; 8 bars is the longest a practitioner loops.
+const LOOP_BARS: [i64; 4] = [1, 2, 4, 8];
+/// A loop must beat the best played-through passage by this much value (complement − risk): it repeats, a passage develops.
+const LOOP_PENALTY: f64 = 0.05;
+/// A loop's last bar must resemble its first (cosine of the upper accent patterns): a fill at the seam would repeat every pass.
+const LOOP_SEAM_MIN: f64 = 0.7;
+/// A passage is vocal/lead material when at least this share of its sixteenths carry a lead-like line and it has no drums.
+const VOCAL_MIN_SHARE: f64 = 0.35;
+/// Texture and vocal layers are tonal: the key position on the overlapping bars (0 = best of the 12 alignments) must be at most this.
+const TONAL_ROLE_MAX_RISK: f64 = 0.35;
 
 fn out_frame(g: &DeckSegment, src: f64, fs: f64) -> f64 {
     // a tempo-ride segment (ADR-071) has a piecewise clock; everything else keeps the constant-rate expression
@@ -79,8 +120,25 @@ fn lead_clash(base: &TrackModel, bb: (i64, i64), lay: &TrackModel, lb: (i64, i64
     crate::models::lead_over(base, bb, lay, lb, crate::models::bar_seconds(base, rate_base)?).map(|l| l.seconds_both)
 }
 
+/// The same for a loop of `span` bars from `sb` repeated across the base bars `bb` (bar k of the base sounds with loop bar k mod span).
+fn lead_clash_looped(base: &TrackModel, bb: (i64, i64), lay: &TrackModel, sb: i64, span: i64, rate_base: f64) -> Option<f64> {
+    let (mut total, mut k) = (0.0, bb.0);
+    while k < bb.1 {
+        let end = (k + span).min(bb.1);
+        total += lead_clash(base, (k, end), lay, (sb, sb + (end - k)), rate_base)?;
+        k = end;
+    }
+    Some(total)
+}
+
 /// What a candidate layer adds and risks over `base_bars` of the base track.
-fn assess(base: &TrackModel, bb: (i64, i64), lay: &TrackModel, lb: (i64, i64), rate_base: f64, rate_lay: f64) -> Option<(f64, f64, f64, Vec<String>)> {
+struct Assessment {
+    complement: f64, risk: f64, col: f64, why: Vec<String>,
+    /// key position on the overlapping bars (0 = best alignment) when it could be judged; None = abstained (weak or missing pitch evidence)
+    tonal: Option<f64>,
+}
+
+fn assess(base: &TrackModel, bb: (i64, i64), lay: &TrackModel, lb: (i64, i64), rate_base: f64, rate_lay: f64) -> Option<Assessment> {
     let bh = mean_rows(&base.bars.accent_high, bb.0, bb.1)?;
     let lh = mean_rows(&lay.bars.accent_high, lb.0, lb.1)?;
     let bs = mean_bark_db(base, bb.0, bb.1)?;
@@ -100,18 +158,92 @@ fn assess(base: &TrackModel, bb: (i64, i64), lay: &TrackModel, lb: (i64, i64), r
     let overload = ((dens - 3.5) / 1.5).clamp(0.0, 1.0);
     // key on the bars that sound together (models::tonal_over); weakly tonal material abstains — the other terms are
     // re-weighted, nothing is imputed; analyses without per-bar chroma keep the whole-track label (unknown = 0.3)
-    let risk = match crate::models::tonal_over(base, bb, lay, lb, rate_base, rate_lay) {
-        crate::models::Tonal::Assessed(t) => 0.5 * col + 0.3 * overload + 0.2 * t.risk,
-        crate::models::Tonal::Weak(_) => (0.5 * col + 0.3 * overload) / 0.8,
-        crate::models::Tonal::Unavailable => {
+    let (risk, tonal) = match crate::models::tonal_over(base, bb, lay, lb, rate_base, rate_lay) {
+        Tonal::Assessed(t) => (0.5 * col + 0.3 * overload + 0.2 * t.risk, Some(t.risk)),
+        Tonal::Weak(_) => ((0.5 * col + 0.3 * overload) / 0.8, None),
+        Tonal::Unavailable => {
             let rel = key_relation(effective_key(base, rate_base, 0.15), effective_key(lay, rate_lay, 0.15));
-            0.5 * col + 0.3 * overload + 0.2 * rel.risk().unwrap_or(0.3)
+            (0.5 * col + 0.3 * overload + 0.2 * rel.risk().unwrap_or(0.3), None)
         }
-    }.clamp(0.0, 1.0);
+    };
+    let risk = risk.clamp(0.0, 1.0);
     let mut why = vec![format!("{:.0}% of its accents fall on steps the main track leaves empty", interlock * 100.0)];
     why.push(format!("{:.0}% of it stays audible above the main track (not masked)", spectral * 100.0));
     if col > 0.2 { why.push(format!("some frequency overlap ({:.0}%)", col * 100.0)); }
-    Some((complement, risk, col, why))
+    Some(Assessment { complement, risk, col, why, tonal })
+}
+
+/// Texture and vocal layers are tonal material: they need a key judged on the overlapping bars and a fitting one. Texture is
+/// defined by stereo width, not pitch, so where nothing pitched can be judged it is accepted on masking and rhythm alone (as
+/// before); a vocal/lead layer is pitched by definition and abstains instead.
+fn tonal_ok(role: Role, a: &Assessment) -> bool {
+    match (role, a.tonal) {
+        (Role::Percussion, _) | (Role::Texture, None) => true,
+        (_, Some(risk)) => risk <= TONAL_ROLE_MAX_RISK,
+        (Role::Vocal, None) => false,
+    }
+}
+
+// ------------------------------------------------------------------ source windows: what a layer can play
+
+/// A way to play part of a source track as a layer: its role, first bar and (for a loop) the bars repeated; 0 = played through.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Window { role: Role, sb: i64, loop_bars: i64 }
+
+/// Mean share of 16ths with a lead/vocal-like line over bars [a, b) (None without the analyser-0.4 masks).
+fn lead_share(t: &TrackModel, a: i64, b: i64) -> Option<f64> {
+    let m = &t.bars.lead_mask;
+    if m.is_empty() || m.len() != t.bars.start_frame.len() { return None; }
+    let (a, b) = (a.max(0) as usize, (b.max(0) as usize).min(m.len()));
+    (a < b).then(|| m[a..b].iter().map(|x| x.count_ones() as f64).sum::<f64>() / (16 * (b - a)) as f64)
+}
+
+/// The role a passage can play as a layer, if any: drum-less lead-dominated material is vocal/lead, otherwise the larger of the
+/// analyser's percussion and texture scores when it reaches 0.5.
+fn passage_role(t: &TrackModel, p: &Passage) -> Option<Role> {
+    if p.percussion < 0.5 && lead_share(t, p.start_bar, p.end_bar).is_some_and(|s| s >= VOCAL_MIN_SHARE) { return Some(Role::Vocal); }
+    let (pc, tx) = (p.percussion, p.texture);
+    if !(pc.max(tx) >= 0.5) { return None; }
+    Some(if pc.is_finite() && (!tx.is_finite() || pc >= tx) { Role::Percussion } else { Role::Texture })
+}
+
+/// Played-through windows: the passage starts (+ `offsets` bars), as before.
+fn through_windows(lay: &TrackModel, len: i64, offsets: &[i64]) -> Vec<Window> {
+    let mut v: Vec<(i64, Role)> = lay.passages.iter().filter_map(|p| passage_role(lay, p).map(|r| (p, r)))
+        .flat_map(|(p, r)| offsets.iter().map(move |&o| (p.start_bar + o, r))).collect();
+    v.sort_by_key(|x| x.0);
+    v.dedup_by_key(|x| x.0);
+    v.into_iter().filter(|&(b, _)| b >= 0 && b + len <= lay.bar_count()).take(6).map(|(sb, role)| Window { role, sb, loop_bars: 0 }).collect()
+}
+
+/// Loop windows: 1/2/4/8 bars from the first bars of each percussion/texture passage, aligned to their own length, whose last bar
+/// resembles the first (no fill at the seam). Vocal/lead material is not looped (a sung phrase repeated mechanically reads as a glitch).
+fn loop_windows(lay: &TrackModel) -> Vec<Window> {
+    let mut v: Vec<Window> = Vec::new();
+    for p in &lay.passages {
+        let Some(role) = passage_role(lay, p) else { continue };
+        if role == Role::Vocal { continue; }
+        for &l in &LOOP_BARS {
+            for off in [0i64, 4, 8, 12] {
+                let sb = p.start_bar + off;
+                if off % l != 0 || sb < 0 || sb + l > p.end_bar || sb + l > lay.bar_count() { continue; }
+                if l >= 2 {
+                    let rows = &lay.bars.accent_high;
+                    let (Some(first), Some(last)) = (rows.get(sb as usize), rows.get((sb + l - 1) as usize)) else { continue };
+                    let (f, g) = (first.map(f64::from), last.map(f64::from));
+                    if cosine16(&f, &g) < LOOP_SEAM_MIN { continue; }
+                }
+                v.push(Window { role, sb, loop_bars: l });
+            }
+        }
+    }
+    // longest loop first: of equally good loops the one with the most variety wins the tie
+    v.sort_by_key(|w| (std::cmp::Reverse(w.loop_bars), w.sb));
+    v.dedup_by_key(|w| (w.loop_bars, w.sb));
+    // a handful per loop length keeps the search small
+    let mut seen = [0usize; 9];
+    v.retain(|w| { let n = &mut seen[w.loop_bars as usize]; *n += 1; *n <= 4 });
+    v
 }
 
 /// Adds layers on decks 3..max_decks over solo spans of `sched` (built by the planner). `used` are ids
@@ -153,7 +285,8 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
         let len = if fits(32) { 32 } else if fits(16) { 16 } else { continue };
         let rate_base = g.rate;
         let o = if ride { LayerOptions { master_bpm: g.rate * base.bpm.unwrap_or(o.master_bpm), ..o } } else { o };
-        // candidate sources: unused, tempo-reachable, analysed; starts at passage boundaries with percussion/texture roles
+        // candidate sources: unused, tempo-reachable, analysed; played-through passages (and, if allowed, short loops) from the
+        // percussion/texture/vocal passages of each source; a loop must beat the best passage by LOOP_PENALTY
         let mut best: Option<(f64, Layer)> = None;
         for lay in models {
             if taken.contains(&lay.id) || !lay.grid_qualified() || lay.groove.is_none() { continue; }
@@ -161,22 +294,29 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
             let Some(bpm) = lay.bpm else { continue };
             let rate = o.master_bpm / bpm;
             if (rate - 1.0).abs() > o.max_rate_change + 1e-9 { continue; }
-            let mut starts: Vec<i64> = lay.passages.iter().filter(|p| p.percussion.max(p.texture) >= 0.5).flat_map(|p| [p.start_bar, p.start_bar + 8, p.start_bar + 16]).collect();
-            starts.sort(); starts.dedup();
-            for sb in starts.into_iter().filter(|&b| b >= 0 && b + len <= lay.bar_count()).take(6) {
-                let Some((complement, risk, col, reasons)) = assess(base, (kb0, kb0 + len), lay, (sb, sb + len), rate_base, rate) else { continue };
-                if complement < 0.35 || risk > 0.45 { continue; }
-                if let (Some(max), Some(s)) = (o.lead_max_s, lead_clash(base, (kb0, kb0 + len), lay, (sb, sb + len), rate_base)) { if s > max + 1e-9 { continue; } }
-                let value = complement - risk;
+            let mut windows = through_windows(lay, len, &[0, 8, 16]);
+            if o.loops { windows.extend(loop_windows(lay)); }
+            for w in windows {
+                let span = if w.loop_bars > 0 { w.loop_bars } else { len };
+                if len % span != 0 { continue; }
+                let (bb, lb) = ((kb0, kb0 + len), (w.sb, w.sb + span));
+                let Some(a) = assess(base, bb, lay, lb, rate_base, rate) else { continue };
+                if a.complement < 0.35 || a.risk > 0.45 || !tonal_ok(w.role, &a) { continue; }
+                let clash = lead_clash_looped(base, bb, lay, w.sb, span, rate_base);
+                if let (Some(max), Some(s)) = (o.lead_max_s, clash) { if s > max + 1e-9 { continue; } }
+                let value = a.complement - a.risk - if w.loop_bars > 0 { LOOP_PENALTY } else { 0.0 };
                 if best.as_ref().is_some_and(|b| b.0 >= value) { continue; }
-                let (Some(src0), Some(src1), Some(o0)) = (lay.bar_frame(sb), lay.bar_frame(sb + len), bar_out(kb0)) else { continue };
+                let (Some(src0), Some(src1), Some(o0)) = (lay.bar_frame(w.sb), lay.bar_frame(w.sb + span), bar_out(kb0)) else { continue };
                 let out_start = o0.round() as i64;
-                let out_end = out_start + ((src1 - src0) * fs / lay.sample_rate / rate).round() as i64;
-                let mid_cut_db = if col > 0.25 { -6.0 } else { 0.0 };
+                let out_end = out_start + ((len / span) as f64 * (src1 - src0) * fs / lay.sample_rate / rate).round() as i64;
+                let mid_cut_db = if a.col > 0.25 { -6.0 } else { 0.0 };
+                let mut reasons = a.why.clone();
+                if w.loop_bars > 0 { reasons.push(format!("loops bars {}–{} of its own groove {} times to hold {} bars", w.sb + 1, w.sb + span, len / span, len)); }
+                if w.role == Role::Vocal { reasons.push(format!("vocal/lead line over a main track with {:.1} s of its own at the same time; key position {:.0}% (0 = best alignment)", clash.unwrap_or(0.0), a.tonal.unwrap_or(0.0) * 100.0)); }
                 best = Some((value, Layer {
                     segment_id: String::new(), deck: 0, asset_id: lay.id.clone(), sha256: lay.sha256.clone(), title: lay.title.clone(), over_asset_id: base.id.clone(),
-                    source_bar: sb, bars: len, out_start, out_end, gain_db: LAYER_GAIN_DB, mid_cut_db, complement, risk, reasons,
-                    kind: solo_kind(), bridge_to: None,
+                    source_bar: w.sb, bars: len, out_start, out_end, gain_db: LAYER_GAIN_DB, mid_cut_db, complement: a.complement, risk: a.risk, reasons,
+                    kind: solo_kind(), bridge_to: None, role: w.role, loop_bars: w.loop_bars,
                 }));
             }
         }
@@ -192,7 +332,8 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
 /// Puts a chosen layer on the first free extra deck (if any) and writes its segment and automation.
 fn place(models: &[TrackModel], sched: &mut Schedule, out: &mut Vec<Layer>, busy: &mut [Vec<(i64, i64)>; 4], taken: &mut Vec<String>, mut l: Layer, o: LayerOptions, fs: f64) {
     let free = |d: u16| busy[d as usize].iter().all(|&(a, b)| l.out_end <= a || l.out_start >= b);
-    let Some(deck) = (2..o.max_decks.min(4)).find(|&d| free(d)) else { return };
+    // the role's own deck first (percussion deck 3, texture/vocal deck 4), the other extra deck if that one is busy
+    let Some(deck) = l.role.decks().into_iter().filter(|&d| d < o.max_decks.min(4)).find(|&d| free(d)) else { return };
     let Some(lay) = models.iter().find(|m| m.id == l.asset_id) else { return };
     // a stem never doubles its own source, and only one stem per source track per set
     if let Some(src) = &lay.stem_of {
@@ -201,10 +342,12 @@ fn place(models: &[TrackModel], sched: &mut Schedule, out: &mut Vec<Layer>, busy
     }
     l.deck = deck;
     l.segment_id = format!("l{}", out.len());
-    let (Some(src0), Some(src1)) = (lay.bar_frame(l.source_bar), lay.bar_frame(l.source_bar + l.bars)) else { return };
+    // a loop plays its few bars `repeats` times; a played-through layer plays all `bars` once
+    let span = if l.loop_bars > 0 { l.loop_bars } else { l.bars };
+    let (Some(src0), Some(src1)) = (lay.bar_frame(l.source_bar), lay.bar_frame(l.source_bar + span)) else { return };
     sched.segments.push(DeckSegment {
         id: l.segment_id.clone(), deck, asset_id: lay.id.clone(), source_start: src0, source_end: src1, source_rate: lay.sample_rate,
-        out_start: l.out_start, out_end: l.out_end, rate: o.master_bpm / lay.bpm.unwrap(), rate_steps: vec![],
+        out_start: l.out_start, out_end: l.out_end, rate: o.master_bpm / lay.bpm.unwrap(), rate_steps: vec![], repeats: (l.bars / span).max(1) as u32,
     });
     apply_automation(&mut sched.automation, &l, lay, fs);
     busy[deck as usize].push((l.out_start, l.out_end));
@@ -252,13 +395,12 @@ fn bridges(models: &[TrackModel], main: &[DeckSegment], taken: &[String], o: Lay
             let Some(bpm) = lay.bpm else { continue };
             let rate = o.master_bpm / bpm;
             if (rate - 1.0).abs() > o.max_rate_change + 1e-9 { continue; }
-            let mut starts: Vec<i64> = lay.passages.iter().filter(|p| p.percussion.max(p.texture) >= 0.5).flat_map(|p| [p.start_bar, p.start_bar + 8]).collect();
-            starts.sort(); starts.dedup();
-            for sb in starts.into_iter().filter(|&x| x >= 0 && x + len <= lay.bar_count()).take(6) {
-                let Some((ca, ra, cola, _)) = assess(a, (ka0 - BRIDGE_PAD_BARS, ka0 + n), lay, (sb, sb + BRIDGE_PAD_BARS + n), g.rate, rate) else { continue };
-                let Some((cb, rb, colb, _)) = assess(b, (kb0, kb0 + n + BRIDGE_PAD_BARS), lay, (sb + BRIDGE_PAD_BARS, sb + len), h.rate, rate) else { continue };
-                let (complement, risk) = (ca.min(cb), ra.max(rb));
-                if complement < 0.35 || risk > 0.45 { continue; }
+            for w in through_windows(lay, len, &[0, 8]) {
+                let sb = w.sb;
+                let Some(x) = assess(a, (ka0 - BRIDGE_PAD_BARS, ka0 + n), lay, (sb, sb + BRIDGE_PAD_BARS + n), g.rate, rate) else { continue };
+                let Some(y) = assess(b, (kb0, kb0 + n + BRIDGE_PAD_BARS), lay, (sb + BRIDGE_PAD_BARS, sb + len), h.rate, rate) else { continue };
+                let (complement, risk) = (x.complement.min(y.complement), x.risk.max(y.risk));
+                if complement < 0.35 || risk > 0.45 || !tonal_ok(w.role, &x) || !tonal_ok(w.role, &y) { continue; }
                 if let Some(max) = o.lead_max_s {
                     let clash = lead_clash(a, (ka0 - BRIDGE_PAD_BARS, ka0 + n), lay, (sb, sb + BRIDGE_PAD_BARS + n), g.rate).unwrap_or(0.0)
                         .max(lead_clash(b, (kb0, kb0 + n + BRIDGE_PAD_BARS), lay, (sb + BRIDGE_PAD_BARS, sb + len), h.rate).unwrap_or(0.0));
@@ -271,12 +413,12 @@ fn bridges(models: &[TrackModel], main: &[DeckSegment], taken: &[String], o: Lay
                 let out_end = out_start + ((s1 - s0) * fs / lay.sample_rate / rate).round() as i64;
                 let reasons = vec![
                     format!("carries the upper groove across the handover (patterns of the two tracks agree only {:.0}%)", change.max(0.0) * 100.0),
-                    format!("complements both: {:.0}% with '{}', {:.0}% with '{}'", ca * 100.0, a.title, cb * 100.0, b.title),
+                    format!("complements both: {:.0}% with '{}', {:.0}% with '{}'", x.complement * 100.0, a.title, y.complement * 100.0, b.title),
                 ];
                 best = Some((value, Layer {
                     segment_id: String::new(), deck: 0, asset_id: lay.id.clone(), sha256: lay.sha256.clone(), title: lay.title.clone(), over_asset_id: a.id.clone(),
-                    source_bar: sb, bars: len, out_start, out_end, gain_db: LAYER_GAIN_DB, mid_cut_db: if cola.max(colb) > 0.25 { -6.0 } else { 0.0 },
-                    complement, risk, reasons, kind: "bridge".into(), bridge_to: Some(b.id.clone()),
+                    source_bar: sb, bars: len, out_start, out_end, gain_db: LAYER_GAIN_DB, mid_cut_db: if x.col.max(y.col) > 0.25 { -6.0 } else { 0.0 },
+                    complement, risk, reasons, kind: "bridge".into(), bridge_to: Some(b.id.clone()), role: w.role, loop_bars: 0,
                 }));
             }
         }
@@ -299,4 +441,130 @@ fn apply_automation(auto: &mut Vec<Automation>, l: &Layer, lay: &TrackModel, fs:
     let g = 10f64.powf(l.gain_db / 20.0);
     ramp(auto, owner, d, Control::Fader, l.out_start, at(FADE_BARS), 0.0, g, Curve::EqualPowerIn);
     ramp(auto, owner, d, Control::Fader, at(l.bars - FADE_BARS), l.out_end, g, 0.0, Curve::EqualPowerOut);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::Passage;
+    use crate::planner::tests::{synth, with_groove};
+    use crate::schedule::{has_errors, validate};
+    use std::collections::HashMap;
+
+    const BASE_STEPS: &[usize] = &[0, 4, 8, 12];
+    const OFF_STEPS: &[usize] = &[2, 6, 10, 14];
+    fn pat(steps: &[usize]) -> [f32; 16] { let mut r = [0.0; 16]; for &s in steps { r[s] = 1.0; } r }
+    fn triad(root: usize) -> [f32; 12] { let mut c = [0.0; 12]; for i in [0, 4, 7] { c[(root + i) % 12] = 1.0 / 3.0; } c }
+
+    /// 120 BPM track (one bar = 2 s) with an upper-accent pattern per bar, a flat spectrum, a triad chroma and passages
+    /// `(start, end, percussion, texture)`.
+    fn track(id: &str, n: i64, db: f32, accents: impl Fn(usize) -> [f32; 16], chroma: [f32; 12], share: f64, passages: &[(i64, i64, f64, f64)]) -> TrackModel {
+        let mut t = with_groove(synth(id, n, &[(0, n, "core")], &[]), BASE_STEPS);
+        let nb = n as usize;
+        t.bars.accent_high = (0..nb).map(accents).collect();
+        t.bars.bark_db = vec![[db; 24]; nb];
+        t.bars.chroma = vec![chroma; nb];
+        t.bars.tonal_share = vec![share; nb];
+        t.bars.lead_mask = vec![0; nb];
+        t.passages = passages.iter().map(|&(a, b, pc, tx)| Passage { start_bar: a, end_bar: b, energy_db: 40.0, start_energy_db: 40.0, end_energy_db: 40.0, kick_ratio: 0.0, foundation: 0.0, percussion: pc, texture: tx }).collect();
+        t
+    }
+    fn base() -> TrackModel { track("BASE", 96, 40.0, |_| pat(BASE_STEPS), triad(0), 0.8, &[]) }
+    fn main_schedule(b: &TrackModel) -> Schedule {
+        let (s0, s1) = (b.bar_frame(0).unwrap(), b.bar_frame(b.bar_count()).unwrap());
+        let g = DeckSegment { id: "p0".into(), deck: 0, asset_id: b.id.clone(), source_start: s0, source_end: s1, source_rate: b.sample_rate, out_start: 0, out_end: (s1 - s0).round() as i64, rate: 1.0, rate_steps: vec![], repeats: 1 };
+        Schedule { rate_hz: 44100, total_frames: g.out_end, segments: vec![g], automation: vec![] }
+    }
+    fn opts(decks: u16, loops: bool) -> LayerOptions { LayerOptions { max_decks: decks, max_layers: 4, max_rate_change: 0.06, master_bpm: 120.0, lead_max_s: Some(2.0), loops } }
+    fn run(layer_src: TrackModel, decks: u16, loops: bool) -> (Vec<Layer>, Schedule, Vec<TrackModel>) {
+        let b = base();
+        let mut sched = main_schedule(&b);
+        let models = vec![b.clone(), layer_src];
+        let layers = add_layers(&models, &mut sched, &[b.id.clone()], opts(decks, loops));
+        (layers, sched, models)
+    }
+    fn valid(sched: &Schedule, models: &[TrackModel]) -> bool {
+        let frames: HashMap<String, f64> = models.iter().map(|m| (m.id.clone(), m.frames)).collect();
+        !has_errors(&validate(sched, &frames, 0.06, 4))
+    }
+
+    fn placed_deck(role: Role, window: (i64, i64), max_decks: u16, busy: &mut [Vec<(i64, i64)>; 4], out: &mut Vec<Layer>, sched: &mut Schedule, models: &[TrackModel]) -> Option<u16> {
+        let l = Layer { segment_id: String::new(), deck: 0, asset_id: "SRC".into(), sha256: String::new(), title: "SRC".into(), over_asset_id: "BASE".into(), source_bar: 0, bars: 16,
+            out_start: window.0, out_end: window.1, gain_db: LAYER_GAIN_DB, mid_cut_db: 0.0, complement: 0.5, risk: 0.1, reasons: vec![], kind: "solo".into(), bridge_to: None, role, loop_bars: 0 };
+        let before = out.len();
+        place(models, sched, out, busy, &mut vec![], l, opts(max_decks, true), 44100.0);
+        (out.len() > before).then(|| out.last().unwrap().deck)
+    }
+
+    #[test]
+    fn roles_choose_their_deck_and_fall_back_to_the_other_extra_deck() {
+        let models = vec![base(), track("SRC", 64, 20.0, |_| pat(OFF_STEPS), triad(0), 0.8, &[(0, 64, 0.8, 0.1)])];
+        let fresh = || (Default::default(), Vec::new(), main_schedule(&models[0]));
+        // four decks: percussion on deck 3 (index 2), texture and vocal/lead on deck 4 (index 3)
+        let (mut busy, mut out, mut sched): ([Vec<(i64, i64)>; 4], Vec<Layer>, Schedule) = fresh();
+        assert_eq!(placed_deck(Role::Percussion, (0, 1000), 4, &mut busy, &mut out, &mut sched, &models), Some(2));
+        assert_eq!(placed_deck(Role::Texture, (2000, 3000), 4, &mut busy, &mut out, &mut sched, &models), Some(3));
+        assert_eq!(placed_deck(Role::Vocal, (4000, 5000), 4, &mut busy, &mut out, &mut sched, &models), Some(3));
+        // with three decks there is one extra deck: every role uses it
+        let (mut busy, mut out, mut sched) = fresh();
+        assert_eq!(placed_deck(Role::Texture, (0, 1000), 3, &mut busy, &mut out, &mut sched, &models), Some(2));
+        // a role whose deck is busy takes the other extra deck; with both busy the layer is not placed
+        let (mut busy, mut out, mut sched) = fresh();
+        assert_eq!(placed_deck(Role::Percussion, (0, 1000), 4, &mut busy, &mut out, &mut sched, &models), Some(2));
+        assert_eq!(placed_deck(Role::Percussion, (500, 1500), 4, &mut busy, &mut out, &mut sched, &models), Some(3));
+        assert_eq!(placed_deck(Role::Percussion, (600, 900), 4, &mut busy, &mut out, &mut sched, &models), None);
+        let (mut busy, mut out, mut sched) = fresh();
+        assert_eq!(placed_deck(Role::Vocal, (0, 1000), 4, &mut busy, &mut out, &mut sched, &models), Some(3));
+        assert_eq!(placed_deck(Role::Texture, (500, 1500), 4, &mut busy, &mut out, &mut sched, &models), Some(2));
+    }
+
+    #[test]
+    fn a_short_loop_is_offered_where_no_passage_fits_and_a_fill_at_the_seam_shortens_it() {
+        // bars 0–2 interlock with the base, bar 3 is a fill, the rest of the passage collides with it: no 16/32-bar passage
+        // complements the base, but a loop of the first bars does. The 4-bar loop ends on the fill and is refused; 2 bars is used.
+        let accents = |b: usize| if b < 3 { pat(OFF_STEPS) } else if b == 3 { pat(&[1, 3, 5]) } else { pat(BASE_STEPS) };
+        let src = || track("LOOPY", 64, 20.0, accents, triad(0), 0.8, &[(0, 64, 0.8, 0.1)]);
+        let (none, ..) = run(src(), 4, false);
+        assert!(none.is_empty(), "played through, nothing complements: {none:?}");
+        let (layers, sched, models) = run(src(), 4, true);
+        assert_eq!(layers.len(), 1, "{layers:?}");
+        let l = &layers[0];
+        assert_eq!((l.role, l.loop_bars, l.source_bar, l.deck), (Role::Percussion, 2, 0, 2), "{l:?}");
+        // the segment plays the two source bars `repeats` times and the output length is exactly that
+        let g = sched.segments.iter().find(|g| g.id == l.segment_id).unwrap();
+        assert_eq!(g.repeats as i64 * l.loop_bars, l.bars);
+        let src_bar = models[1].bar_frame(2).unwrap() - models[1].bar_frame(0).unwrap();
+        assert_eq!(g.source_end - g.source_start, src_bar);
+        assert_eq!(l.out_end - l.out_start, (g.repeats as f64 * src_bar).round() as i64);
+        assert!(valid(&sched, &models));
+        assert!(l.reasons.iter().any(|r| r.contains("loops bars 1–2")), "{:?}", l.reasons);
+        // a passage that works played through is played through (a loop must beat it by LOOP_PENALTY)
+        let good = track("GOOD", 64, 20.0, |_| pat(OFF_STEPS), triad(0), 0.8, &[(0, 64, 0.8, 0.1)]);
+        let (layers, sched, models) = run(good, 4, true);
+        assert_eq!((layers.len(), layers[0].loop_bars), (1, 0), "{layers:?}");
+        assert_eq!(sched.segments.iter().find(|g| g.id == layers[0].segment_id).unwrap().repeats, 1);
+        assert!(valid(&sched, &models));
+    }
+
+    #[test]
+    fn vocal_layers_need_a_fitting_key_and_texture_layers_only_where_it_can_be_judged() {
+        let vocal = |chroma: [f32; 12], share: f64| { let mut t = track("VOC", 64, 20.0, |_| pat(OFF_STEPS), chroma, share, &[(0, 64, 0.1, 0.1)]); t.bars.lead_mask = vec![0x0FFF; 64]; t };
+        let texture = |chroma: [f32; 12], share: f64| track("TEX", 64, 20.0, |_| pat(OFF_STEPS), chroma, share, &[(0, 64, 0.1, 0.8)]);
+        // fitting key: a vocal/lead layer sits on deck 4 and is not looped
+        let (l, sched, models) = run(vocal(triad(0), 0.8), 4, true);
+        assert_eq!(l.len(), 1, "{l:?}");
+        assert_eq!((l[0].role, l[0].deck, l[0].loop_bars), (Role::Vocal, 3, 0));
+        assert!(l[0].reasons.iter().any(|r| r.contains("vocal/lead")), "{:?}", l[0].reasons);
+        assert!(valid(&sched, &models));
+        // a semitone away is the harshest alignment: refused for both tonal roles
+        assert!(run(vocal(triad(1), 0.8), 4, true).0.is_empty(), "clashing key");
+        assert!(run(texture(triad(1), 0.8), 4, true).0.is_empty(), "clashing key");
+        // too little pitched material to judge: the vocal layer abstains, the texture (defined by width, not pitch) does not
+        assert!(run(vocal(triad(0), 0.1), 4, true).0.is_empty(), "key not assessable");
+        let (t, _, _) = run(texture(triad(0), 0.1), 4, true);
+        assert_eq!((t.len(), t[0].role, t[0].deck), (1, Role::Texture, 3), "{t:?}");
+        // percussion is not held to the key at all
+        let perc = track("PERC", 64, 20.0, |_| pat(OFF_STEPS), triad(1), 0.8, &[(0, 64, 0.8, 0.1)]);
+        assert_eq!(run(perc, 4, true).0.len(), 1);
+    }
 }
