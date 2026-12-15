@@ -76,13 +76,13 @@ pub fn registry() -> Vec<Provider> {
         Provider { id: "deezer", name: "Deezer", outstanding: "API access only for developers Deezer selects; private non-commercial; no local copies; no AI use",
             capabilities: vec![c("metadata_search", NeedsAgreement, "approval required; its bpm field is often empty or double-time"),
                                c("audio_processing", NotPermitted, "30-s extracts in Deezer's widget only")] },
-        // Open-licence catalogues: permitted for CC0 / public domain / CC BY / CC BY-SA items with attribution
-        // (exclude ND; NC only for non-commercial use). Not built yet: needs download, licence lineage on the asset
-        // and attribution in exports (R44 §5).
-        Provider { id: "internet_archive", name: "Internet Archive netlabels", outstanding: "none for CC0/PD/BY/BY-SA items; descriptive User-Agent; attribution in every export",
-            capabilities: vec![c("open_licence_download", NotBuilt, "search by collection/subject/licence, download, analyse locally (no BPM/key in metadata)")] },
-        Provider { id: "ccmixter", name: "ccMixter", outstanding: "site terms not yet reviewed; attribution per CC licence",
-            capabilities: vec![c("open_licence_download", NotBuilt, "query API with bpm field and licence filter")] },
+        // Open-licence catalogues (ADR-076): CC0 / public domain / CC BY / CC BY-SA items only (ND and NC are never used),
+        // downloaded for local analysis, licence lineage stored on the asset, credits in the cue sheet and exports.
+        // Opt-in like every online lookup: nothing is requested until the user turns online services on.
+        Provider { id: "internet_archive", name: "Internet Archive netlabels", outstanding: "none for CC0/PD/BY/BY-SA items; descriptive User-Agent (no contact address configured in development builds); credits in every export",
+            capabilities: vec![c("open_licence_download", OptIn, "search the netlabels collection by licence, download an audio file, analyse locally (no BPM/key in metadata); each item's own licence is re-read before download")] },
+        Provider { id: "ccmixter", name: "ccMixter", outstanding: "site terms not yet reviewed; credits per CC licence; adapter written against the documented query API and not run against the live service",
+            capabilities: vec![c("open_licence_download", OptIn, "query API; every record's licence address is read, nothing relies on the service's own licence filter")] },
         Provider { id: "mixcloud", name: "Mixcloud", outstanding: "publishing integration not built; you clear rights for what you publish",
             capabilities: vec![c("publish_mix", NotBuilt, "upload a user-cleared mix")] },
     ]
@@ -117,6 +117,8 @@ mod tests {
         assert!(!allowed("beatport", "metadata_search", true), "needs agreement");
         assert!(!allowed("spotify", "dj_streaming", true) && !allowed("soundcloud", "dj_streaming", true));
         assert!(!allowed("beatport", "render_export", true), "no provider permits rendering streamed tracks");
+        assert!(!allowed("internet_archive", "open_licence_download", false) && allowed("internet_archive", "open_licence_download", true), "opt-in");
+        assert!(!allowed("ccmixter", "open_licence_download", false) && allowed("ccmixter", "open_licence_download", true));
         assert!(!allowed("unknown", "anything", true));
         assert!(!allowed("musicbrainz", "unknown_capability", true));
         assert!(store_links(Some("A & B"), "Track 1")[0].1.contains("A+%26+B+Track+1"));

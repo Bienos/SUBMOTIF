@@ -41,9 +41,12 @@ inside overlaps, both decks locked; rides in solo spans not built), ADR-072 (key
 pitch-class consonance, abstains when weakly tonal), ADR-073 (lead/vocal-like activity per bar → 2-s overlap veto for transitions and
 layers; heuristic), ADR-074 (deck roles for 4 decks: percussion deck 3, texture/vocal deck 4; short 1–8-bar looped layers via the
 engine's armed loop), ADR-075 (staggered per-band handover recipe, highs 6 / mids 16 / lows 3 bars at 16-bar overlaps; rendered
-flat-loudness figure and 3 dB warning on every preview). Next, in dependency order (R44 §5.2):
-1. Open-licence catalogue import (Internet Archive netlabels, ccMixter) with licence lineage and attribution.
-2. Tier-2 catalogue adapters (Beatport first) only after a partner agreement: plan with streams, render after purchase.
+flat-loudness figure and 3 dB warning on every preview), ADR-076 (open-licence catalogue import: Internet Archive netlabels and
+ccMixter, CC0 / PD / BY / BY-SA only, licence lineage on the asset, credits in cue sheet / M3U / project file / render sidecar).
+Next, in dependency order (R44 §5.2):
+1. Tier-2 catalogue adapters (Beatport first) only after a partner agreement: plan with streams, render after purchase.
+2. Owner items for the open catalogues: review ccMixter's site terms, give the User-Agent a real contact address, and run the ccMixter
+   adapter once against the live service (not reachable from the build environment).
 
 Commercial release gates (signing, hardware, legal, WCAG) stay in COMMERCIAL/RELEASE_READINESS.md and do not
 block this work.

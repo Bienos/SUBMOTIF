@@ -228,12 +228,28 @@ pub fn cue_sheet(s: &Snapshot) -> String {
     o
 }
 
+/// Credits of the openly licensed material (ADR-076) in a set: its tracks and layers, one entry per source item.
+pub fn credits(db: &Db, s: &Snapshot) -> Result<Vec<crate::opencatalog::Credit>> {
+    let ids: Vec<&str> = s.placements.iter().map(|p| p.asset_id.as_str()).chain(s.layers.iter().map(|l| l.asset_id.as_str())).collect();
+    crate::opencatalog::credits_for(db, &ids)
+}
+
+/// The cue sheet followed by the credits block when the set uses openly licensed tracks.
+pub fn cue_sheet_with_credits(db: &Db, s: &Snapshot) -> Result<String> {
+    let mut o = cue_sheet(s);
+    let c = crate::opencatalog::credits_text(&credits(db, s)?);
+    if !c.is_empty() { o.push('\n'); o.push_str(&c); }
+    Ok(o)
+}
+
 pub fn m3u(db: &Db, s: &Snapshot) -> Result<String> {
     let mut o = String::from("#EXTM3U\n");
     for p in &s.placements {
         let path = crate::library::verified_path(db, &p.asset_id)?;
         o.push_str(&format!("#EXTINF:-1,{}\n{}\n", p.title.replace('\n', " "), path.to_string_lossy()));
     }
+    // players ignore unknown # lines; the credits stay with the list
+    for line in crate::opencatalog::credits_text(&credits(db, s)?).lines() { o.push_str(&format!("# {}\n", line.trim_start())); }
     Ok(o)
 }
 
@@ -241,6 +257,9 @@ pub fn m3u(db: &Db, s: &Snapshot) -> Result<String> {
 pub struct RenderReport { pub path: String, pub frames: u64, pub peak_dbfs: f64, pub clipped_samples: u64, pub nonfinite_samples: u64, pub status: &'static str, pub issues: Vec<schedule::Issue> }
 
 /// Full offline render of a snapshot to 24-bit WAV through the shared engine core.
+/// `set.wav` → `set.credits.txt`
+pub fn credits_path(dest: &std::path::Path) -> std::path::PathBuf { dest.with_extension("credits.txt") }
+
 pub fn render_wav(db: &Mutex<Db>, s: &Snapshot, models: &[TrackModel], dest: &std::path::Path, progress: &dyn Fn(f64), cancel: &dyn Fn() -> bool) -> Result<RenderReport> {
     let frames: HashMap<String, f64> = models.iter().map(|t| (t.id.clone(), t.frames)).collect();
     let idents = s.placements.iter().map(|p| (&p.asset_id, &p.sha256, &p.title)).chain(s.layers.iter().map(|l| (&l.asset_id, &l.sha256, &l.title)));
@@ -283,6 +302,9 @@ pub fn render_wav(db: &Mutex<Db>, s: &Snapshot, models: &[TrackModel], dest: &st
             message: format!("{clipped} samples at full scale, first at {}{at}; lower channel trims — no limiter is applied", crate::util::fmt_mmss(t)) });
     }
     let status = if schedule::has_errors(&gates) { "failed_gate" } else { "full_render_verified" };
+    // openly licensed material: the credits go next to the WAV (a WAV carries no readable credits itself)
+    let credit_text = { let d = db.lock().unwrap(); crate::opencatalog::credits_text(&credits(&d, s)?) };
+    if !credit_text.is_empty() { std::fs::write(credits_path(dest), credit_text)?; }
     Ok(RenderReport { path: dest.to_string_lossy().into_owned(), frames: n, peak_dbfs: 20.0 * (peak.max(1e-9) as f64).log10(), clipped_samples: clipped, nonfinite_samples: nonfinite, status, issues: gates })
 }
 
@@ -299,6 +321,9 @@ pub struct PortableAsset { pub sha256: String, pub title: String, pub artist: Op
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Portable {
+    /// credits of openly licensed tracks (ADR-076); absent in projects without any
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub credits: Vec<crate::opencatalog::Credit>,
     pub format: String,
     pub schema: u32,
     pub exported_at: String,
@@ -319,7 +344,8 @@ pub fn export_portable(db: &Db, project_id: &str) -> Result<String> {
         let artist: Option<String> = db.conn.query_row("SELECT artist FROM assets WHERE id=?1", [&id], |r| r.get(0)).optional()?.flatten();
         assets.push(PortableAsset { sha256: sha, title, artist });
     }
-    let doc = Portable { format: PORTABLE_FORMAT.into(), schema: PORTABLE_SCHEMA, exported_at: now_utc(), engine: crate::engine::engine_version(), snapshot: snap, assets };
+    let credits = credits(db, &snap)?;
+    let doc = Portable { credits, format: PORTABLE_FORMAT.into(), schema: PORTABLE_SCHEMA, exported_at: now_utc(), engine: crate::engine::engine_version(), snapshot: snap, assets };
     serde_json::to_string_pretty(&doc).map_err(|e| HostError::new("internal", e.to_string()))
 }
 

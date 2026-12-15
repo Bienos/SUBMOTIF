@@ -122,6 +122,13 @@ export interface ProviderCap { id: string; status: "available" | "opt_in" | "nee
 export interface Provider { id: string; name: string; capabilities: ProviderCap[]; outstanding: string }
 export interface ExternalMatch { id: string; provider: string; external_id: string; status: "hypothesis" | "confirmed" | "rejected"; confidence: number; licence: string; fetched_at: string;
   data: { title: string; artist: string; length_s: number | null; isrcs: string[]; releases: [string, string][]; disambiguation: string | null } }
+export interface OpenLicence { id: "cc0" | "pd" | "cc-by" | "cc-by-sa"; url: string; label: string }
+export interface OpenHit { provider: string; item_id: string; title: string; creator: string; licence: OpenLicence; page_url: string; size_bytes: number | null }
+export interface OpenFile { name: string; format: string; size_bytes: number | null; title: string | null }
+export interface OpenItem { hit: OpenHit; files: OpenFile[] }
+export interface OpenSearch { hits: OpenHit[]; refused: [string, number][] }
+export interface OpenImported { asset_id: string; path: string; licence: OpenLicence; title: string; creator: string; duplicate: boolean }
+export interface OpenCredit { title: string; creator: string; provider: string; licence_id: string; licence_label: string; licence_url: string; page_url: string }
 export interface Discovery { id: string; title: string; artist: string | null; score: number; similarity: number; rate: number; key_relation: string; reasons: string[] }
 
 export const api = {
@@ -175,6 +182,10 @@ export const api = {
   getProfile: () => invoke<ProfileView>("get_profile"),
   providers: () => invoke<{ online: boolean; providers: Provider[] }>("providers"),
   setOnline: (enabled: boolean) => invoke<{ online: boolean; providers: Provider[] }>("set_online", { enabled }),
+  openCatalogSearch: (provider: string, query: string, limit: number) => invoke<OpenSearch>("open_catalog_search", { provider, query, limit }),
+  openCatalogItem: (provider: string, item_id: string) => invoke<OpenItem>("open_catalog_item", { provider, item_id }),
+  openCatalogImport: (provider: string, item_id: string, file_name: string) => invoke<OpenImported>("open_catalog_import", { provider, item_id, file_name }),
+  assetCredits: (id: string) => invoke<OpenCredit[]>("asset_credits", { id }),
   identifyTrack: (id: string) => invoke<ExternalMatch[]>("identify_track", { id }),
   externalMetadata: (id: string) => invoke<ExternalMatch[]>("external_metadata", { id }),
   decideMatch: (match_id: string, confirm: boolean) => invoke<void>("decide_match", { match_id, confirm }),

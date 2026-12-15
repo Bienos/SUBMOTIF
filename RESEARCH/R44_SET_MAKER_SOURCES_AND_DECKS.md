@@ -109,8 +109,8 @@ render, whatever it plans with.
 | TIDAL | developer platform non-commercial | DJ Extension add-on; offline 30 days in partner apps | stems in Serato/djay | no | "express written approval" to mix or analyse |
 | Deezer | API only for selected developers; `bpm` field often 0 or double-time | VirtualDJ | no local copies, no AI use | — | written agreement |
 | Bandcamp | no catalogue API | — | purchases are local files (fan licence personal, non-commercial) | as local files | — |
-| Internet Archive netlabels | open search (collection, subject, licence); no BPM/key | download | local analysis allowed by item licence | CC0 / PD / BY / BY-SA with attribution (≈176 techno CC BY items) | none; descriptive User-Agent |
-| ccMixter | open query API with `bpm` and licence filter | download | per CC licence | per CC licence | none (site terms not yet reviewed) |
+| Internet Archive netlabels | open search (collection, subject, licence); no BPM/key | download | local analysis allowed by item licence | CC0 / PD / BY / BY-SA with attribution (≈176 techno CC BY items) | none; descriptive User-Agent (built) |
+| ccMixter | open query API with `bpm` and licence filter | download | per CC licence | per CC licence | none (site terms not yet reviewed; adapter built, not run against the live service) |
 | AcousticBrainz | CC0 dumps (frozen 2022) with BPM/key by MusicBrainz id | — | — | — | none |
 
 Sources: developer.spotify.com/policy, /terms, /blog/2024-11-27-changes-to-the-web-api, /partner;
@@ -188,7 +188,7 @@ real DJ-mix adjacency; empirical deck-3/4 usage; conventions for 10–30-min set
 |---|---|---|---|
 | 0 | Local files, incl. purchases (Beatport, Bandcamp downloads) | analyse, plan, audition, render, export | built |
 | 0 | **Crate gaps** (`host/src/gaps.rs`) | after planning: "about N more tracks at X–Y BPM", and per weak transition the missing piece (tempo window, Camelot keys suiting both neighbours, what it must do) + library tracks that already fit; a shopping list the user searches stores with | built (ADR-069) |
-| 1 | Open-licence catalogues: Internet Archive netlabels, ccMixter (CC0 / PD / BY / BY-SA only) | download → licence lineage on the asset → analyse → plan → render with attribution in cue sheet and export | permitted, not built |
+| 1 | Open-licence catalogues: Internet Archive netlabels, ccMixter (CC0 / PD / BY / BY-SA only) | download → licence lineage on the asset → analyse → plan → render with attribution in cue sheet and export | built (ADR-076): Internet Archive exercised live; ccMixter loopback-tested only |
 | 1 | AcousticBrainz CC0 dump | BPM/key prior for metadata-only leads | permitted, not built |
 | 2 | **Beatport partner** (first choice: techno/house catalogue, BPM/key/genre in API, offline locker, 17 DJ integrations, buy-then-export precedent) | catalogue search → leads matched to gaps; stream to audition and, if the contract allows, analyse; plan with streamed tracks marked "plan only"; **render/export only after purchase** | needs Partner Portal agreement |
 | 2 | SoundCloud, TIDAL | same pattern; SoundCloud API bans AI input incl. source separation | needs written agreement |
@@ -230,7 +230,8 @@ assessable on the overlapping bars and fitting (≤ 0.35 of the 12-alignment ran
 same held span (`DeckSegment.repeats`, engine `LOOP_ARM`; loop seam must not carry a fill; a loop must beat a played-through passage by 0.05; vocal material is never looped; bridges stay played through).
 `Brief.layer_loops` (default true) turns loops off. Thresholds are engineering choices; fixtures only; nothing listened to.
 Applied afterwards (ADR-075): **staggered per-band handover** — a sixth recipe where the incoming's highs take over in the first 6 bars, its mids over the first 16 and its lows in the last 3 (equal-power curves for mids/highs, linear for lows, no headroom factor); and a **rendered flatness figure** (largest deviation of the overlap's bar power from a straight line in power between the 2 bars before and after; full band and <220 Hz / 220–1760 Hz / >1760 Hz; warning above 3 dB) on every transition preview. Offered at 16 bars only: at 32 the render sags 3.6–3.9 dB. On two fixture pairs it is flatter than blend, bass exchange and filter-assisted, not flatter than percussion-first or plain linear faders (the fixtures sum almost coherently). Fixtures only; nothing listened to.
+Applied afterwards (ADR-076): **open-licence import** — `host/src/opencatalog.rs`: search, item listing and download for Internet Archive netlabels and ccMixter; only CC0, public domain, CC BY and CC BY-SA addresses are accepted (the licence is re-read from the item at import time), https and the provider's own hosts only (redirects checked per hop), one request per 1.1 s, `Retry-After` honoured, descriptive generic User-Agent, 512 MiB cap with an exact size check; opt-in with the online switch (default deny). The licence is stored on the asset (migration 6) and credited in the cue sheet, M3U, portable project file and a `.credits.txt` beside rendered WAVs. Internet Archive was exercised live (search, metadata, one real 8.2 MB import); ccMixter was unreachable from the build environment and is tested only against a loopback server. No Beatport / SoundCloud / Spotify / TIDAL adapter (partner agreements).
 
 Next, in dependency order (not done here):
-1. Tier-1 open-licence import with licence lineage and attribution.
+1. Tier-2 adapters (Beatport first) only after a partner agreement.
 2. Listening comparison against greedy, BPM/key-only and human orderings (R41) before any weight is called calibrated.

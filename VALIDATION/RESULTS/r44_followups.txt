@@ -221,3 +221,39 @@ Not covered: no listening; fixtures only (two pairs, one junction each); the 6/1
 App smoke (UI/IPC changed: sixth recipe in the Lab, "Level flatness" row in the preview metrics, flatness fields in the IPC metrics; two checks added to e2e/smoke.py — the Lab shows the
   level-flatness figure of a rendered preview; `propose_transitions` with recipes ["staggered"] returns only 16-bar staggered proposals and app_info lists the recipe with overlaps [16];
   rebuilt release binary, fresh XDG_DATA_HOME, SUBMOTIF_ANALYZER=engine/build/submotif-analyze): 50 passed, 0 failed (48 earlier + 2 new).
+
+## Item 6 — open-licence catalogue import: Internet Archive netlabels, ccMixter (ADR-076)
+Built: host/src/opencatalog.rs (licence-address parser, IA + ccMixter listing/item parsers, `Client` with host allowlist, manual redirects, 1.1 s pacing, Retry-After,
+size cap/exact size check, `fetch` (network) + `store` (database) + `import`), db migration 6 `asset_licences`, providers.rs (both open_licence_download capabilities NotBuilt -> OptIn),
+project.rs (credits in cue sheet / M3U / portable project / `<render>.credits.txt`), Tauri commands open_catalog_search / open_catalog_item / open_catalog_import / asset_credits
+(gated on the online switch; db lock not held while downloading), Library "Free music (open licences)" panel, inspector licence row, opener scope for archive.org/details, ccmixter.org, creativecommons.org.
+No new dependency (ureq, sha2, serde_json already pinned): no SBOM change. No Beatport / SoundCloud / Spotify / TIDAL adapter (partner agreements, R44 §3).
+cargo test -q --lib: 53 passed (47 + 6 opencatalog: licence acceptance/refusal incl. NC/ND/sampling/foreign host/malformed; search listing drops unusable licences and unsafe
+  identifiers and counts why; item lists only readable audio files and refuses an unusable item licence; ccMixter tolerance; query/filename safety; credits text) plus the
+  providers assertions (both capabilities opt-in, default deny).
+cargo test -q --test security: 4 passed (older-schema migration test now drops asset_licences and asserts migration 6).
+Loopback end to end (tests/open_catalog.rs, one test, std TcpListener serving both providers; 22.1-22.7 s debug profile): online off -> zero requests; 429 with Retry-After: 1 waited out;
+  Retry-After: 120 reported at once; User-Agent on every request; item-level licence refusal (NC) after a listing that looked fine; bad identifier refused; download one byte short refused and
+  removed ("short.wav: download is 52267916 bytes, expected 52267917"); redirect to another host refused ("address outside Internet Archive's own hosts refused"), relative redirect followed;
+  import stores lineage, title and artist; same bytes again recognised as a duplicate; ccMixter search/item/download through the same client; credits present in the cue sheet, M3U `# ` lines,
+  portable project and `.credits.txt`; a set without open-licence tracks unchanged. Mutations: host check disabled -> test fails (redirect refusal); Retry-After wait removed -> fails
+  ("Retry-After honoured"); both restored and re-run green.
+Live Internet Archive (tests/open_catalog_live.rs, #[ignore], `cargo test --release --test open_catalog_live -- --ignored --nocapture`, 5.5 s): search "ambient" in the netlabels collection
+  returned 20 usable hits, none refused; the test asserts every hit is CC0 / PD / CC BY / CC BY-SA (the first five printed: four CC BY-SA, one CC0 1.0, "gt458SteamFlow-WithTrainsAndBones"); item TAM033-Ronan_Dec read (4 audio files, CC BY-SA 2.0 DE); imported
+  TAM033-Ronan_Dec-3-Para.mp3 (8,248,258 bytes) into a throw-away library; lineage row stored; credit text printed with the CC BY-SA share-alike note; library removed afterwards.
+  Nothing from this download was analysed or listened to.
+ccMixter: ccmixter.org was NOT reachable from this container (agent proxy: connection closed mid-exchange; not a policy refusal). The adapter follows the documented query API
+  (`api/query?f=json`: upload_id, upload_name, user_name/user_real_name, license_url, file_page_url, files[download_url, file_rawsize]) and is verified only against the loopback server.
+  Not run against the live service; the field names are from documentation and could differ. Site terms not reviewed (owner item).
+App smoke (UI/IPC changed; two checks added to e2e/smoke.py: the four open_catalog commands refuse while online services are off and for an unknown provider, no `open_catalog` folder is created,
+  asset_credits is empty for an own file; the Library panel is present with the "Online services are off" notice and a disabled Search; rebuilt release binary, fresh XDG_DATA_HOME,
+  SUBMOTIF_ANALYZER=engine/build/submotif-analyze): 52 passed, 0 failed (50 earlier + 2 new). The first attempt (a restarted worker had killed the background build) ran a stale binary and failed
+  those two checks; it was rebuilt and re-run. The smoke does not go online: searching and importing from the UI were not exercised end to end in the app.
+npx tsc --noEmit: exit 0.
+Not covered: licence-address truthfulness (the app checks the address, not the uploader's right); BPM/key of downloaded material (no netlabel metadata; analysis is the normal local analyser's job,
+  not run on a downloaded file here); ccMixter live behaviour; an in-app online import; whether the credit text satisfies each licence in every publishing context (it states, it does not advise).
+Full suite re-run after item 6 (cargo test -q, debug profile unless noted; synthetic fixtures; nothing listened to): lib 53; open_catalog 1 (25.0 s); flat_handover 1 (66.5 s); looped_layer 1;
+  library_analysis 1 (7.0 s); live 1; security 4; multideck 3 (63.4 s); tonal_overlap 1 (21.7 s); lead_overlap 1 (53.1 s); set_maker 1 (146.7 s); engine_tests 38 passed; analyzer fixtures 8/8 — all passed.
+Probe (same command as items 0-5, decks 2; item 6 does not touch the planner): 30 min: 14 tracks, 74.0 bars, expanded 114702 (unchanged), shared 0.0, issues [] (4.8-4.9 s);
+  60 min: 23 tracks, 89 bars, shared 0.1905, issues [] (6.4 s), expanded 156816 in the suite run and 156890 on an immediate re-run of the identical build: the 60-minute count is not
+  stable to the last digit from run to run (cause not investigated; the 30-minute count was identical both times). Soak render 4.8 min, full_render_verified, peak -1.67 dBFS, 0 clipped, ~92x realtime.

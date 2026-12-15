@@ -324,6 +324,47 @@ fn set_online(app: State<'_, App>, enabled: bool) -> R<ProvidersView> {
     Ok(ProvidersView { online: enabled, providers: submotif_host::providers::registry() })
 }
 
+// ------------------------------------------------------------------ open-licence catalogue import (ADR-076)
+
+/// Free music under open licences (Internet Archive netlabels, ccMixter; CC0, public domain, CC BY, CC BY-SA only). Every
+/// command is refused unless the user has switched online services on; the shared database lock is never held while the
+/// network is in use.
+fn open_catalog_gate(app: &App, provider: &str) -> R<()> {
+    if !matches!(provider, submotif_host::opencatalog::INTERNET_ARCHIVE | submotif_host::opencatalog::CCMIXTER) { return Err(HostError::invalid("provider")); }
+    let on = online(&app.db.lock().unwrap());
+    if !submotif_host::providers::allowed(provider, submotif_host::opencatalog::CAPABILITY, on) { return Err(HostError::invalid("online services are off (Settings → Online services)")); }
+    Ok(())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn open_catalog_search(app: State<'_, App>, provider: String, query: String, limit: usize) -> R<submotif_host::opencatalog::SearchResult> {
+    open_catalog_gate(&app, &provider)?;
+    if query.trim().is_empty() || query.len() > 200 { return Err(HostError::invalid("search text")); }
+    blocking(move || submotif_host::opencatalog::Client::default().search(&provider, &query, limit.clamp(1, submotif_host::opencatalog::MAX_RESULTS))).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn open_catalog_item(app: State<'_, App>, provider: String, item_id: String) -> R<submotif_host::opencatalog::Item> {
+    open_catalog_gate(&app, &provider)?;
+    blocking(move || submotif_host::opencatalog::Client::default().item(&provider, &item_id)).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn open_catalog_import(app: State<'_, App>, provider: String, item_id: String, file_name: String) -> R<submotif_host::opencatalog::Imported> {
+    open_catalog_gate(&app, &provider)?;
+    let (db, root) = (app.db.clone(), app.data_dir.clone());
+    let imp = blocking(move || {
+        let fetched = submotif_host::opencatalog::fetch(&submotif_host::opencatalog::Client::default(), &root, true, &provider, &item_id, &file_name)?;
+        submotif_host::opencatalog::store(&db.lock().unwrap(), fetched)
+    }).await?;
+    if !imp.duplicate { app.queue.enqueue(&imp.asset_id); }
+    Ok(imp)
+}
+
+/// Licence lineage of one track (empty for the user's own files).
+#[tauri::command(rename_all = "snake_case")]
+fn asset_credits(app: State<'_, App>, id: String) -> R<Vec<submotif_host::opencatalog::Credit>> { submotif_host::opencatalog::credits_for(&app.db.lock().unwrap(), &[id.as_str()]) }
+
 #[tauri::command(rename_all = "snake_case")]
 async fn identify_track(app: State<'_, App>, id: String) -> R<Vec<submotif_host::musicbrainz::Stored>> {
     let db = app.db.clone();
@@ -477,7 +518,7 @@ fn export_text(app: State<'_, App>, project_id: String, kind: String, dest: Stri
     let d = app.db.lock().unwrap();
     let (_, snap) = project::head(&d, &project_id)?;
     let (text, exts): (String, &[&str]) = match kind.as_str() {
-        "cue_sheet" => (project::cue_sheet(&snap), &["txt"]),
+        "cue_sheet" => (project::cue_sheet_with_credits(&d, &snap)?, &["txt"]),
         "m3u" => (project::m3u(&d, &snap)?, &["m3u", "m3u8"]),
         "project" => (project::export_portable(&d, &project_id)?, &["submotif"]),
         _ => return Err(HostError::invalid("export kind")),
@@ -707,7 +748,8 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, plan_gaps, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding,
+            open_catalog_search, open_catalog_item, open_catalog_import, asset_credits
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

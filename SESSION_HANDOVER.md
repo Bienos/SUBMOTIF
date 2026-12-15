@@ -68,6 +68,17 @@ music**. Numbers and exact commands: `VALIDATION/RESULTS/r44_followups.txt`. Env
   suites pass; app smoke 50/50 (two new checks: Lab flatness row, staggered offered at 16 bars only); probe: planner never picked Staggered (expanded 114702 at 30 min, 156890 at 60 min). Not verified: listening; real tracks; other EQ
   profiles; the 6/16/3 windows and 3 dB limit are engineering choices.
 
+- **6 Open-licence catalogue import (ADR-076)** — Library has a collapsible "Free music (open licences)" panel: search Internet Archive netlabels or ccMixter, see each
+  item's audio files, Import. Only CC0 / public domain / CC BY / CC BY-SA licence addresses are accepted, re-read from the item at import time; https and the provider's own hosts only
+  (redirects checked per hop); 1 request per 1.1 s; `Retry-After` honoured; generic User-Agent (no contact address in dev builds); 512 MiB cap + exact size check; off until the
+  Settings → Online services switch is on (default deny). The file lands in `<data dir>/open_catalog/<provider>/<item>/` and goes through the normal import; migration 6 stores the licence
+  lineage on the asset; credits appear in the cue sheet, M3U, portable project and a `.credits.txt` beside rendered WAVs (CC BY-SA adds a share-alike note; "not legal advice").
+  The shared db lock is not held during downloads (`fetch` / `store` split). Verified: lib 53/53, security 4/4, loopback `open_catalog` (default-deny, 429 + Retry-After, UA, NC refusal,
+  size mismatch, off-host redirect, lineage, credits everywhere; two mutations bite), **Internet Archive live** (search, item metadata, one real 8.2 MB MP3 import into a throw-away
+  library), app smoke 52/52 (two new checks: refusal while offline / unknown provider, Library panel and notice). **Not verified:** ccMixter against the live service (unreachable from this
+  container; adapter written from its documented query API, loopback-tested only); an online import from inside the app; analysis or listening of any downloaded file; ccMixter site terms
+  (owner item); whether the credit text satisfies each licence in each publishing context. No new dependency. No Beatport / SoundCloud / Spotify / TIDAL adapter (partner agreements).
+
 ## 14 Dec 2026 — Set Maker research (R44) and planner work (ADR-068, ADR-069)
 Owner asked: can the Set Maker use SoundCloud/Spotify/Beatport catalogues for ~1 h and shorter sets, how does the
 algorithm connect tracks on 2/3/4 decks, research and apply.

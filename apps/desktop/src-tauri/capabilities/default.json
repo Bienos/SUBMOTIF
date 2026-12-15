@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: core IPC, native open/save dialogs, and opening store/catalogue search links only (no shell, no fs plugin).",
+  "description": "Main window: core IPC, native open/save dialogs, and opening store/catalogue search links and the item and licence pages of open-licence downloads only (no shell, no fs plugin).",
   "windows": [
     "main"
   ],
@@ -23,6 +23,15 @@
         },
         {
           "url": "https://musicbrainz.org/*"
+        },
+        {
+          "url": "https://archive.org/details/*"
+        },
+        {
+          "url": "https://ccmixter.org/*"
+        },
+        {
+          "url": "https://creativecommons.org/*"
         }
       ]
     }
