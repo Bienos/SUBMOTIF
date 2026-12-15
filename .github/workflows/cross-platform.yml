@@ -2,8 +2,9 @@
 # so it never consumes CI minutes unasked. Builds the C++ engine + analyser, runs the engine and analyser
 # fixture tests, the host unit and integration tests, and builds the desktop app (no bundle, unsigned).
 # With `bundle` it also builds the beta installer for the landing page (ADR-077, ADR-078, ADR-080): Linux .deb,
-# macOS (Apple silicon) .dmg and Windows x64 NSIS setup .exe, uploaded as workflow artifacts with their SHA-256. Installers are UNSIGNED
-# unless the repository has the Apple secrets (see the signing step); Windows code signing is not wired (needs a certificate);
+# macOS (Apple silicon) .dmg and Windows x64 NSIS setup .exe, uploaded as workflow artifacts with their SHA-256. The macOS app is AD-HOC signed
+# (sealed bundle, no Apple account) unless the repository has the Apple secrets, in which case it is signed and notarised (see the signing step;
+# ADR-082); the Windows installer is unsigned (code signing needs a certificate);
 # notarisation and clean-machine tests are not done here.
 name: cross-platform
 on:
@@ -80,7 +81,7 @@ jobs:
         run: |
           npm ci
           npx tauri build --no-bundle
-      - name: "macOS signing (only when the repository holds all Apple secrets, otherwise the .dmg stays unsigned)"
+      - name: "macOS signing (Apple secrets: signed and notarised; otherwise the whole .app is ad-hoc signed)"
         if: inputs.bundle && runner.os == 'macOS'
         shell: bash
         env:
@@ -96,7 +97,10 @@ jobs:
               echo "APPLE_ID=$S_ID"; echo "APPLE_PASSWORD=$S_PW"; echo "APPLE_TEAM_ID=$S_TEAM"; } >> "$GITHUB_ENV"
             echo "Apple signing secrets present: the build will be signed and notarised by tauri."
           else
-            echo "Apple signing secrets not set: building an UNSIGNED, not notarised .dmg."
+            # "-" = ad-hoc: tauri seals the whole bundle (Contents/_CodeSignature) and signs the sidecar. Without it the .app carries only the
+            # linker's placeholder signature and macOS on Apple silicon reports a downloaded copy as "damaged" instead of "unidentified developer".
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+            echo "Apple signing secrets not set: the .app will be AD-HOC signed, not notarised."
           fi
       - name: "Beta installer (default build, no licensed skins, no research stems)"
         if: inputs.bundle
@@ -107,6 +111,17 @@ jobs:
           if [ "$RUNNER_OS" = "macOS" ]; then npx tauri build --bundles dmg
           elif [ "$RUNNER_OS" = "Windows" ]; then npx tauri build --bundles nsis
           else npx tauri build --bundles deb; fi
+      - name: "macOS app signature (the bundle must be sealed; fail the run before upload if it is not)"
+        if: inputs.bundle && runner.os == 'macOS'
+        shell: bash
+        run: |
+          APP=apps/desktop/src-tauri/target/release/bundle/macos/SUBMOTIF.app
+          ls "$APP/Contents" "$APP/Contents/MacOS"
+          test -f "$APP/Contents/_CodeSignature/CodeResources"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dvv "$APP" 2>&1 | tee sig.txt
+          grep -q 'Identifier=app.submotif.desktop' sig.txt
+          grep -q 'Sealed Resources' sig.txt
       - name: Checksums
         if: inputs.bundle
         shell: bash
