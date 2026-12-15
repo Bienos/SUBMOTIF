@@ -33,7 +33,7 @@
       <div class="cta">
         <!-- gen:hero-cta -->
 <a class="btn" href="#download">Download the beta</a>
-        <p class="note">Beta for Ubuntu and Debian, and for Macs with Apple silicon. Windows is not ready yet.</p>
+        <p class="note">Beta for Ubuntu and Debian, for Macs with Apple silicon, and for 64-bit Windows.</p>
 <!-- /gen:hero-cta -->
       </div>
     </div>
@@ -156,6 +156,7 @@
           <li><strong>Learning features.</strong> The A/B lessons and preference learning have not been tried by DJs.</li>
           <!-- gen:ledger-unproven-extra -->
 <li><strong>The macOS build.</strong> It is compiled on a macOS build server, which also runs the engine and library tests. Nobody here has opened the app on a Mac, and Core Audio output is untested.</li>
+          <li><strong>The Windows build.</strong> It is compiled and packaged on a Windows build server, which also runs the engine and library tests. Nobody here has installed or opened it on Windows, and Windows audio output is untested.</li>
 <!-- /gen:ledger-unproven-extra -->
         </ul>
       </section>
@@ -164,8 +165,7 @@
         <p class="scope">Not in this download.</p>
         <ul>
           <!-- gen:ledger-missing -->
-<li><strong>Windows.</strong> The code builds and passes its build tests. There is no installer yet, and nothing has run on Windows hardware.</li>
-          <li><strong>Signed packages.</strong> The .deb has no signature. The .dmg is not signed or notarised, so macOS warns before it opens.</li>
+<li><strong>Signed packages.</strong> The .deb has no signature. The .dmg is not signed or notarised, so macOS warns before it opens. The Windows installer is not signed, so SmartScreen may warn.</li>
           <li><strong>A final icon and name.</strong> The app icon is a placeholder, and SUBMOTIF is a provisional name.</li>
           <li><strong>Streaming services.</strong> SUBMOTIF does not connect to any. Each one needs the provider's agreement first.</li>
 <!-- /gen:ledger-missing -->
@@ -179,7 +179,7 @@
   <div class="wrap">
     <h2 id="dl-h">Try the beta</h2>
     <!-- gen:dl-intro -->
-<p class="intro">The Linux build installs cleanly and passes its end-to-end test. Neither build has been tried with a real sound card, and we have not run the macOS build on a Mac. Read <a href="#status">where it stands</a> before you rely on either for a gig.</p>
+<p class="intro">The Linux build installs cleanly and passes its end-to-end test. None of the builds has been tried with a real sound card, and we have not run the macOS or Windows builds on a real Mac or Windows PC. Read <a href="#status">where it stands</a> before you rely on any of them for a gig.</p>
 <!-- /gen:dl-intro -->
     <!-- gen:downloads -->
 <div class="dl">
@@ -224,11 +224,33 @@
             <p class="step-note">Drag SUBMOTIF to the Bin. Your library stays in <code>~/Library/Application Support/app.submotif.desktop</code> until you delete that folder.</p>
           </div>
         </div>
+        <div class="card">
+          <h3>SUBMOTIF 0.1.0 beta for Windows</h3>
+          <p class="sub">For 64-bit Windows 10 and 11. Not signed.</p>
+          <a class="btn" href="downloads/SUBMOTIF_0.1.0_x64-setup.exe" download>Download the installer (4.2 MB)</a>
+          <dl class="facts">
+            <div><dt>File</dt><dd><code>SUBMOTIF_0.1.0_x64-setup.exe</code></dd></div>
+            <div><dt>Version</dt><dd>0.1.0, built 15 December 2026</dd></div>
+            <div><dt>SHA-256</dt><dd class="hash"><code id="sha-exe">85838e7b0dca86fa3d9efc9f3b7f10d258c0a845f245b05921bea6a2f82871dd</code><button class="copy" type="button" data-copy="sha-exe" hidden>Copy</button></dd></div>
+            <div><dt>Needs</dt><dd>64-bit Windows 10 or 11 (Intel or AMD). Windows on ARM is not supported by this build. The installer fetches Microsoft's WebView2 runtime if it is missing.</dd></div>
+          </dl>
+          <div class="cmds">
+            <h4>Check the download</h4>
+            <div class="cmd"><code id="c-sum-exe">Get-FileHash SUBMOTIF_0.1.0_x64-setup.exe</code><button class="copy" type="button" data-copy="c-sum-exe" hidden>Copy</button></div>
+            <p class="step-note">Run that in PowerShell from the folder you downloaded to (it prints a SHA-256 by default) and compare it with the hash above.</p>
+            <h4>Install</h4>
+            <p class="step-note">Run the installer and follow the steps. It installs for your user and should not ask for administrator rights.</p>
+            <h4>First launch</h4>
+            <p class="step-note">Because the installer is not signed, Windows SmartScreen may show &ldquo;Windows protected your PC&rdquo;. Choose More info, then Run anyway. Do this only for software you trust. We have not run this build on Windows, so tell us if these steps differ on your version of Windows.</p>
+            <h4>Remove</h4>
+            <p class="step-note">Open Settings, Apps, Installed apps, find SUBMOTIF and choose Uninstall. Your library stays in <code>%APPDATA%\app.submotif.desktop</code> until you delete that folder.</p>
+          </div>
+        </div>
         </div>
         <aside class="others" aria-labelledby="oth-h">
           <h3 id="oth-h">Other systems</h3>
           <ul>
-          <li><strong>Windows</strong>No installer yet. The code compiles, but nothing has run on Windows audio hardware.</li>
+          <li><strong>Intel Macs, Windows on ARM</strong>Not built in this beta. Build from source if you need them.</li>
           <li><strong>From source</strong>The code is on <a href="https://github.com/Bienos/SUBMOTIF">GitHub</a>. Build steps for the desktop app are in <code>apps/desktop/README.md</code>.</li>
           </ul>
           <p class="fine">Your library lives in the folder shown in Settings, under Data. Removing SUBMOTIF keeps it. Delete that folder to remove all SUBMOTIF data.</p>

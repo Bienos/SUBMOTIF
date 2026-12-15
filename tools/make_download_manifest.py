@@ -155,8 +155,8 @@ def win_card(f):
           {facts(f, "64-bit Windows 10 or 11 (Intel or AMD). Windows on ARM is not supported by this build. The installer fetches Microsoft's WebView2 runtime if it is missing.")}
           <div class="cmds">
             <h4>Check the download</h4>
-            {cmd("c-sum-exe", "Get-FileHash " + f["name"] + " -Algorithm SHA256")}
-            <p class="step-note">Run that in PowerShell from the folder you downloaded to, and compare it with the SHA-256 above.</p>
+            {cmd("c-sum-exe", "Get-FileHash " + f["name"])}
+            <p class="step-note">Run that in PowerShell from the folder you downloaded to (it prints a SHA-256 by default) and compare it with the hash above.</p>
             <h4>Install</h4>
             <p class="step-note">Run the installer and follow the steps. It installs for your user and should not ask for administrator rights.</p>
             <h4>First launch</h4>

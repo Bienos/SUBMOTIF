@@ -39,6 +39,23 @@ The installers are gitignored. The `.dmg` is in this session's `site/downloads/`
   Epsilon 129 C-major, Far 150 F-minor, Zeta 127 A-minor, Eta 127 B-minor; seeds 1–8.
 - `apt-get remove submotif` → `/usr/bin/submotif-*`, `/usr/lib/SUBMOTIF` and the desktop entry gone; package deregistered.
 
+## Windows package (built in CI, inspected here; ADR-070)
+| Step | Command / source | Result |
+|---|---|---|
+| Build | `cross-platform` workflow dispatched on `claude/serene-goldberg-hn8xqf` with `bundle=true, tests=false, only=windows-2022` — run 49572055234 | **success**: `tauri build --bundles nsis` (default build, no licensed skins, no `research-stems`), checksums, upload and the 7z content step all passed |
+| Artifact | `gh api repos/Bienos/SUBMOTIF/actions/artifacts/16895459947/zip` | `SUBMOTIF_0.1.0_x64-setup.exe`, **4 230 564 bytes (4.03 MiB)**, sha256 `85838e7b0dca86fa3d9efc9f3b7f10d258c0a845f245b05921bea6a2f82871dd`, equal to the CI's `SHA256SUMS.txt` |
+| Contents | `7z l` | NSIS-3 Unicode installer; `submotif-desktop.exe` 11 799 040 bytes and `submotif-analyze.exe` 1 022 464 bytes |
+| Architecture | PE header read of both executables | machine `0x8664` (x86-64) |
+| Signature | certificate-table size in the installer's PE header | 0 — not signed |
+| No licensed skins / stems | same `grep -a -c -i` terms as the other packages | 0 for every model name and stem term in both executables; "Pioneer" 1 and "Rane" 2 in `submotif-desktop.exe` only (embedded word list) |
+| Tests on Windows | `cross-platform` run 49568863885, `tests=true` | engine, analyser fixture and host tests green on windows-2022 and macos-latest (and Linux) |
+| Page | `python3 -I tools/make_download_manifest.py <exe> --built 2026-12-15`; Chromium at 1440 and 390 px | three cards; no horizontal overflow; 0 external requests; 0 console errors; clicking the Windows download delivers a file with the printed SHA-256. `--check` reports only the Linux `.deb` as absent from this container (gitignored build output) |
+| Generator refusals | stand-in files in a scratch copy | a wrongly named `.exe` and a PE without the NSIS signature are refused |
+
+Defect found and fixed: the PowerShell check command was clipped in its box at desktop width; `Get-FileHash` prints SHA-256 by default, so `-Algorithm SHA256` was dropped.
+Not run: installing, running, uninstalling on any Windows machine; SmartScreen wording; the WebView2 bootstrapper; the `%APPDATA%\app.submotif.desktop` data folder; Windows audio and MIDI; Windows on ARM; signing.
+The `.exe` is gitignored; it is in this session's `site/downloads/` and in the Actions artifact (14 days).
+
 ## Screenshots
 `apps/desktop/e2e/landing_shots.py` against `/usr/bin/submotif-desktop`: library, transition lab (Alpha→Beta, Bass exchange rendered), set (10 ± 2 min,
 accepted, 5 tracks), booth (Gamma and Beta loaded). Captured after transient notices expired; converted to WebP (1440×900).

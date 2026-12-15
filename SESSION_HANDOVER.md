@@ -14,6 +14,11 @@ no Windows host (Wine broken here).
   `submotif-beta-<OS>` (14 days) with SHA256SUMS. Run 49568694957 succeeded on all three systems; the `.dmg` was downloaded, its checksum matched CI, and it was
   inspected (UDIF, arm64 Mach-O, plist, no licensed strings). To refresh the page: download both artifacts and run
   `python3 -I tools/make_download_manifest.py <deb> <dmg> --built YYYY-MM-DD`, then `--check` (`site/README.md`).
+- Windows (owner: "do it then and add to that landing page", ADR-070): the same workflow now builds `SUBMOTIF_<ver>_x64-setup.exe` (NSIS) on `windows-2022` and uploads `submotif-beta-Windows`;
+  new input `only` runs one runner (`-f 'inputs[only]=windows-2022'`, macOS minutes cost 10x). Run 49572055234 succeeded, including a 7z check that the analyser sidecar is inside. The `.exe` was downloaded, checksum
+  matched CI, and inspected here (PE x86-64, no signature, no licensed strings). `tools/make_download_manifest.py` now renders a Windows card and works for any mix of the three platforms; the page was
+  regenerated from the real file and driven in Chromium (3 cards, no overflow, 0 external requests, download hash matches). Never installed or run on Windows; unsigned (needs a certificate, owner).
+  The full-test run 49568863885 (engine, analyser, host tests on all three systems) also finished green.
 - Unsigned and un-notarised: signing is wired but needs an Apple Developer ID and the six `APPLE_*` secrets (owner, financial). The Mac build was never run on a Mac.
 - Not verified: the app on any Mac, Gatekeeper wording, Intel Macs, Firefox/Safari, screen reader/WCAG audit, public hosting, clean-machine install. Release gates in
   RELEASE_READINESS (name, icons, counsel, signing) still apply before any public launch; the page says so.
