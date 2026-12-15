@@ -109,6 +109,8 @@ export interface PlaylistRow { wanted: Wanted; track_id: string | null; local_ti
 export interface SpotifyStatus { client_id: string | null; connected: boolean; pending: boolean; error: string | null; redirect_uri: string }
 export interface SpotifyPlaylist { id: string; name: string; tracks: number }
 
+export interface JamendoTrack { id: string; name: string; artist: string; album: string | null; duration_s: number; license_url: string | null; tags: string[]; share_url: string | null }
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   importFolder: (path: string) => invoke<ImportReport>("import_folder", { path }),
@@ -169,6 +171,10 @@ export const api = {
   spotifyPlaylists: () => invoke<SpotifyPlaylist[]>("spotify_playlists"),
   spotifyImport: (id: string) => invoke<PlaylistRow[]>("spotify_import", { id }),
   soundcloudImport: (client_id: string, client_secret: string, url: string) => invoke<PlaylistRow[]>("soundcloud_import", { client_id, client_secret, url }),
+  jamendoStatus: () => invoke<string | null>("jamendo_status"),
+  jamendoSetClient: (client_id: string) => invoke<void>("jamendo_set_client", { client_id }),
+  jamendoSearch: (query: string, limit?: number) => invoke<JamendoTrack[]>("jamendo_search", { query, limit }),
+  jamendoAdd: (id: string) => invoke<{ title: string; artist: string; added: number; already_had: boolean }>("jamendo_add", { id }),
   storeLinks: (id: string) => invoke<[string, string][]>("store_links", { id }),
   discoverMode: (seed_id: string, mode: "familiar" | "complement" | "fresh", max_rate_change: number, limit?: number) => invoke<Discovery[]>("discover_mode", { seed_id, mode, max_rate_change, limit }),
   saveProfile: (base_version: number, profile: Profile) => invoke<ProfileView>("save_profile", { base_version, profile }),

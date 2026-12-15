@@ -38,6 +38,9 @@ pub fn registry() -> Vec<Provider> {
             capabilities: vec![c("metadata_lookup", OptIn, "recording/artist/release/ISRC identity (core data CC0), stored as a match hypothesis you confirm"),
                                c("cache", Available, "core data is CC0; supplementary data is not used"),
                                c("cover_art", NotBuilt, "Cover Art Archive images carry their own licences")] },
+        Provider { id: "jamendo", name: "Jamendo", outstanding: "your own free Client ID (developer portal); licence terms of each track (mostly Creative Commons, often non-commercial) stay with the file in LICENSES.txt",
+            capabilities: vec![c("search", NeedsUserCredential, "search artist-released, download-enabled tracks"),
+                               c("download", NeedsUserCredential, "fetch only tracks whose artist allows downloads; imported like local files")] },
         Provider { id: "acoustid", name: "AcoustID", outstanding: "application API key; fingerprinting needs Chromaprint (LGPL) or a reviewed reimplementation",
             capabilities: vec![c("fingerprint_lookup", NeedsUserCredential, "audio fingerprint → MusicBrainz recording id")] },
         Provider { id: "discogs", name: "Discogs", outstanding: "user personal access token; attribution; cache/use restrictions in the API terms",
@@ -100,6 +103,7 @@ mod tests {
         assert!(!allowed("unknown", "anything", true));
         assert!(allowed_with_credential("spotify", "library_import", true) && !allowed_with_credential("spotify", "library_import", false));
         assert!(!allowed_with_credential("spotify", "audio_processing", true), "streamed audio is never processed");
+        assert!(allowed_with_credential("jamendo", "download", true) && !allowed_with_credential("jamendo", "download", false));
         assert!(!allowed("musicbrainz", "unknown_capability", true));
         assert!(store_links(Some("A & B"), "Track 1")[0].1.contains("A+%26+B+Track+1"));
     }

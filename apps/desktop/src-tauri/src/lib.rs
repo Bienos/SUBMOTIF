@@ -424,6 +424,50 @@ async fn soundcloud_import(app: State<'_, App>, client_id: String, client_secret
     blocking(move || { let w = submotif_host::playlists::soundcloud_playlist(client_id.trim(), client_secret.trim(), url.trim())?; match_rows(&db, w) }).await
 }
 
+// ------------------------------------------------------------------ free music search (Jamendo, ADR-069)
+
+fn jamendo_client(d: &Db) -> Result<String> {
+    d.setting("jamendo_client_id").and_then(|v| v.as_str().map(String::from)).filter(|c| submotif_host::jamendo::valid_client_id(c))
+        .ok_or_else(|| HostError::invalid("set your Jamendo Client ID first"))
+}
+
+#[tauri::command]
+fn jamendo_status(app: State<'_, App>) -> Option<String> { jamendo_client(&app.db.lock().unwrap()).ok() }
+
+#[tauri::command(rename_all = "snake_case")]
+fn jamendo_set_client(app: State<'_, App>, client_id: String) -> R<()> {
+    let c = client_id.trim();
+    if !submotif_host::jamendo::valid_client_id(c) { return Err(HostError::invalid("a Jamendo Client ID is 6–40 letters and digits")); }
+    app.db.lock().unwrap().set_setting("jamendo_client_id", &serde_json::json!(c))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn jamendo_search(app: State<'_, App>, query: String, limit: Option<usize>) -> R<Vec<submotif_host::jamendo::Track>> {
+    let c = jamendo_client(&app.db.lock().unwrap())?;
+    if !submotif_host::providers::allowed_with_credential("jamendo", "search", true) { return Err(HostError::invalid("not permitted")); }
+    blocking(move || submotif_host::jamendo::search(&c, &query, limit.unwrap_or(24))).await
+}
+
+#[derive(Serialize)]
+struct JamendoAdded { title: String, artist: String, added: usize, already_had: bool }
+
+/// Downloads one download-enabled track (looked up again by id), imports it and queues analysis.
+#[tauri::command(rename_all = "snake_case")]
+async fn jamendo_add(app: State<'_, App>, id: String) -> R<JamendoAdded> {
+    let c = jamendo_client(&app.db.lock().unwrap())?;
+    if !submotif_host::providers::allowed_with_credential("jamendo", "download", true) { return Err(HostError::invalid("not permitted")); }
+    let (db, dir) = (app.db.clone(), app.data_dir.join("jamendo"));
+    let (t, rep) = blocking(move || {
+        let t = submotif_host::jamendo::by_id(&c, &id)?;
+        let path = submotif_host::jamendo::download(&t, &dir)?;
+        let rep = library::import_path(&db.lock().unwrap(), &path)?;
+        Ok((t, rep))
+    }).await?;
+    for id in &rep.added { app.queue.enqueue(id); }
+    if let Some(e) = rep.errors.first() { return Err(HostError::unavailable(e.clone())); }
+    Ok(JamendoAdded { title: t.name, artist: t.artist, added: rep.added.len(), already_had: rep.added.is_empty() })
+}
+
 #[tauri::command(rename_all = "snake_case")]
 async fn discover_mode(app: State<'_, App>, seed_id: String, mode: retrieval::Mode, max_rate_change: f64, limit: Option<usize>) -> R<Vec<retrieval::Discovery>> {
     if !(0.0..=0.16).contains(&max_rate_change) { return Err(HostError::invalid("tempo range")); }
@@ -776,7 +820,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, playlist_match_text, spotify_status, spotify_begin, spotify_disconnect, spotify_playlists, spotify_import, soundcloud_import, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, playlist_match_text, spotify_status, spotify_begin, spotify_disconnect, spotify_playlists, spotify_import, soundcloud_import, jamendo_status, jamendo_set_client, jamendo_search, jamendo_add, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");
