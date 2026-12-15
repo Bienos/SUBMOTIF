@@ -1,6 +1,6 @@
 # Landing page and beta packages (Linux, macOS, Windows; English and Polish) — results (15 Dec 2026)
 Environment: fresh Linux x86_64 container (Ubuntu 24.04-class), no audio/MIDI hardware, no Mac. The macOS package was built by GitHub Actions, not here.
-Decision records: ADR-068 (page, Linux package), ADR-069 (macOS package), ADR-070 (redesign), ADR-071 (Windows package, Polish page).
+Decision records: ADR-077 (page, Linux package), ADR-078 (macOS package), ADR-079 (redesign), ADR-080 (Windows package, Polish page).
 Fixtures are generated test signals (`engine/build/sm_fixture`), not music.
 
 ## Package (default build)
@@ -61,7 +61,7 @@ Running the macOS app on any Mac (WKWebView rendering, Core Audio, MIDI), the Ga
 Firefox/Safari rendering; screen-reader pass and formal WCAG audit; public hosting; install on a clean machine or another distribution;
 any audio or MIDI hardware. Pixel screenshots were reviewed by eye only.
 
-## Page redesign: handover explorer, demonstrations, journeys (15 Dec 2026, ADR-070)
+## Page redesign: handover explorer, demonstrations, journeys (15 Dec 2026, ADR-079)
 Static page only (`site/index.html` 58 KiB, `graphics.css` 23 KiB, `graphics.js` 24 KiB); nothing deployed. Driven with Playwright/Chromium against a local static server (stopped afterwards).
 - `python3 -I tools/landing_graphics.py --check` → regions agree with `host/src`. `python3 -I tools/make_download_manifest.py --check` → page, manifest and both files agree.
 - Recipe curves were checked numerically against the Rust automation (`host/src/transitions.rs`). Shared-low-end area in the drawing (0 = never together, 1 = full overlap of both basses
@@ -81,7 +81,7 @@ Static page only (`site/index.html` 58 KiB, `graphics.css` 23 KiB, `graphics.js`
   dropped a drawn value after a percussion-first ramp (generator bug), the nav kept "Where it stands" lit over the Download section.
 NOT RUN: Firefox, Safari and WKWebView rendering; a real phone's touch behaviour; a screen-reader pass; any user test of whether the explanations work for DJs. The demonstrations make no sound by design.
 
-## Windows installer and Polish page (15 Dec 2026, ADR-071)
+## Windows installer and Polish page (15 Dec 2026, ADR-080)
 Driven with Playwright/Chromium against a local static server (stopped afterwards). The Windows installer was built by GitHub Actions and inspected here; it was never run.
 
 | Step | Command / source | Result |

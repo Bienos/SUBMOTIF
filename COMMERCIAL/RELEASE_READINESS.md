@@ -39,7 +39,7 @@ saved elsewhere are theirs to delete. GDPR/legal review still required before an
   Engine CPU measured on a 2.1 GHz Xeon VM (PHASE08).
 - **Targeted, not yet verified:** macOS on Apple silicon (primary product target), class-compliant stereo and
   4-channel USB audio interfaces (master 1/2, cue 3/4), class-compliant MIDI controllers.
-- **Built in CI, never run:** Windows 10/11 x64 (unsigned NSIS installer, ADR-071), alongside the macOS build above. No claim of support: audio (WASAPI) and MIDI on Windows are unverified.
+- **Built in CI, never run:** Windows 10/11 x64 (unsigned NSIS installer, ADR-080), alongside the macOS build above. No claim of support: audio (WASAPI) and MIDI on Windows are unverified.
 - **Not supported/claimed:** any specific manufacturer's controller or mixer profile; Windows on Arm; Intel Macs.
 - With key lock, prefer ≥ 256-frame audio buffers until measured on real hardware (ADR-046).
 
@@ -54,7 +54,7 @@ tested with a 10–20 DJ pilot (willingness to pay, task success, support load) 
 manufacturer and makes no 1:1 hardware or scientific claims; mixer behaviour is labelled a functional
 approximation. App icons are still the framework placeholders and must be replaced before distribution.
 
-## Landing page and beta download (15 Dec 2026, ADR-068, ADR-069, ADR-071)
+## Landing page and beta download (15 Dec 2026, ADR-077, ADR-078, ADR-080)
 `site/` (English and Polish) offers the unsigned Linux x86_64 beta, the unsigned, un-notarised macOS Apple-silicon beta and the unsigned Windows x64 beta (the last two built in CI, never run on a Mac or a PC) with their unproven areas listed on the page. This is a beta for testing, not a release candidate:
 publishing the page or the installer publicly is the owner's decision and the open items below (name, icons, counsel review of MPL/LGPL components,
 signing) still apply. Licence terms and pricing are stated as undecided.
@@ -62,9 +62,9 @@ signing) still apply. Licence terms and pricing are stated as undecided.
 ## Open items before a release candidate
 1. Counsel review: MPL-2.0 components, licence texts for the 19 packages without one, LGPL system
    libraries (WebKitGTK, ALSA), music rights wording, name/trademark.
-2. macOS: the unsigned Apple-silicon `.dmg` builds in CI (ADR-069). Still open: Developer ID + six repo secrets for signing/notarisation, a run on a real Mac (audio, MIDI, Gatekeeper),
+2. macOS: the unsigned Apple-silicon `.dmg` builds in CI (ADR-078). Still open: Developer ID + six repo secrets for signing/notarisation, a run on a real Mac (audio, MIDI, Gatekeeper),
    clean-Mac install/upgrade/uninstall test, Intel build if wanted.
-   Windows: the unsigned NSIS installer builds in CI (ADR-071). Still open: a code-signing certificate (SmartScreen reputation), a run on a real PC (install, WebView2 download,
+   Windows: the unsigned NSIS installer builds in CI (ADR-080). Still open: a code-signing certificate (SmartScreen reputation), a run on a real PC (install, WebView2 download,
    audio, MIDI, uninstall), clean-machine test, Windows on Arm if wanted. Polish page: a native-speaker read.
 3. Hardware: audio interface latency/routing/hot-plug, MIDI controllers, key lock listening test (AE08).
 4. Accessibility audit (WCAG 2.2 AA) and a small user pilot.

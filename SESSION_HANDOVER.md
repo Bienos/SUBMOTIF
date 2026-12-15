@@ -2,14 +2,26 @@
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
 no Windows host (Wine broken here).
 
+## 16 Dec 2026 — branch consolidation (landing page)
+- Seven `claude/*` branches existed with no `main`; the default branch is `claude/serene-wright-27agbu` (ADR-067 head). The two landing-page branches
+  (`tender-bardeen-69s3mg`, `serene-goldberg-hn8xqf`) built the Windows installer twice. This branch = `tender-bardeen` (fast-forward; it has the Polish page,
+  handover explorer and journeys) + two workflow additions from `serene-goldberg` (`only` runner input, Windows installer content check; see ADR-080).
+- Landing-page ADRs renumbered 068-071 -> **077-080** because Beat FX (`beat-fx-types-32-plus-0pbw02`, ADR-068) and Set Maker (`adoring-ritchie-g91c1g`,
+  ADR-068..076) use the same numbers for other decisions. Still to resolve when those merge: 068 is claimed by both of them, and `optimistic-pascal-eyrkqt`
+  adds ADR-065/066 that already exist here with other content.
+- Checked: `tools/landing_graphics.py --check` passes (en, pl). `tools/make_download_manifest.py --check` fails only because the three installers are not
+  committed (gitignored, ADR-077). The Windows CI artifact of run 49572055234 was downloaded and its SHA-256 matches CI's. The merged workflow file itself
+  has not been run. Not deployed anywhere: a static host needs the installers hosted somewhere (e.g. a GitHub release; change the `downloads/` prefix in
+  `tools/make_download_manifest.py`) or the download buttons 404.
+
 ## 15 Dec 2026 — landing page and downloadable beta
 - `site/` (index.html, style.css, page.js, assets, downloads.json): honest landing page for the Linux and macOS (Apple silicon) betas. Hero schematic is generated
   (`tools/landing_transition_svg.py`); screenshots come from the installed package (`apps/desktop/e2e/landing_shots.py`, generated test tracks);
-  the download card is generated from the real `.deb` by `tools/make_download_manifest.py` (`--check` detects drift). ADR-068, `site/README.md`.
+  the download card is generated from the real `.deb` by `tools/make_download_manifest.py` (`--check` detects drift). ADR-077, `site/README.md`.
 - The `.deb` did not exist anywhere (never committed, no release/CI artifact), so it was rebuilt: default build, 6.62 MiB (was 4.33), tested as installed
   (smoke 47/47), removed cleanly. Licensed skins/research stems confirmed absent. Installer is gitignored: decide between committing it, a GitHub release,
   or another host, then deploy `site/`.
-- macOS (owner: "we also need this for macOS", ADR-069): this container cannot build a Mac app, so `.github/workflows/cross-platform.yml` gained `tests` and `bundle`
+- macOS (owner: "we also need this for macOS", ADR-078): this container cannot build a Mac app, so `.github/workflows/cross-platform.yml` gained `tests` and `bundle`
   inputs. Dispatch it on a branch with `bundle=true tests=false`: macOS builds `SUBMOTIF_<ver>_aarch64.dmg`, Linux a `.deb`, each uploaded as artifact
   `submotif-beta-<OS>` (14 days) with SHA256SUMS. Run 49568694957 succeeded on all three systems; the `.dmg` was downloaded, its checksum matched CI, and it was
   inspected (UDIF, arm64 Mach-O, plist, no licensed strings). To refresh the page: download both artifacts and run
@@ -20,7 +32,7 @@ no Windows host (Wine broken here).
 - Housekeeping found: PHASE09 cites a non-existent `scripts/stage-sidecar.sh` (build.rs does the staging); smoke fixtures had no committed generator
   (parameters recorded in `VALIDATION/RESULTS/landing_page.md`).
 
-## 15 Dec 2026 — Windows installer and Polish page (ADR-071)
+## 15 Dec 2026 — Windows installer and Polish page (ADR-080)
 - Owner: "add macos and windows build" and "add PL / Eng switch language". `cross-platform` with `bundle=true` now also builds `SUBMOTIF_<ver>_x64-setup.exe` (NSIS) on
   `windows-2022` and uploads `submotif-beta-Windows`. Run 49577806511 succeeded on all three systems. The `.exe` was downloaded, its sha256 matched CI, and it was inspected
   (NSIS, x86-64 app and analyser, no licensed-skin or stem strings). `tools/make_download_manifest.py` takes `<deb> <dmg> <exe>` and renders both language pages.
@@ -34,7 +46,7 @@ no Windows host (Wine broken here).
 
 ## 15 Dec 2026 — landing page redesign
 - `site/` now explains the product with graphics: a six-tab handover explorer (curves computed from `host/src/transitions.rs` by `tools/landing_graphics.py`, which also parses names, overlaps and the five
-  journey corridors from `planner.rs` / `SetScreen.tsx`; `--check` fails on drift), three "what it listens for" demos, a journeys-and-locks demo, trust diagrams, FAQ, lightbox. ADR-070, `site/README.md`.
+  journey corridors from `planner.rs` / `SetScreen.tsx`; `--check` fails on drift), three "what it listens for" demos, a journeys-and-locks demo, trust diagrams, FAQ, lightbox. ADR-079, `site/README.md`.
 - All demo data is invented and labelled; the rules (key relation, 10 ms timing saturation, band collision) copy the app's. No audio demo on purpose; offer one only with an owner listening check.
 - Verified in Chromium only; see `VALIDATION/RESULTS/landing_page.md`. Not deployed; installers still gitignored.
 

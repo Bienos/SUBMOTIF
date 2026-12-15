@@ -4,7 +4,7 @@ A static page in two languages: `index.html` (English), `pl/index.html` (Polish)
 framework, no web fonts, no analytics, and no request to any other site (the page's Content-Security-Policy forbids
 it). Copy the folder to any static host, or open `index.html` in a browser.
 
-Not deployed anywhere. Putting it on a public host is the owner's decision (see ADR-068 and
+Not deployed anywhere. Putting it on a public host is the owner's decision (see ADR-077 and
 `COMMERCIAL/RELEASE_READINESS.md`: provisional name, placeholder icon, counsel review of MPL components).
 
 ## Preview
@@ -21,7 +21,7 @@ cd ../.. && python3 -I tools/make_download_manifest.py apps/desktop/src-tauri/ta
 python3 -I tools/make_download_manifest.py --check              # exits 1 if the files, manifest and page disagree
 ```
 **Windows (x64)** cannot be built here either. The same workflow run builds `SUBMOTIF_<version>_x64-setup.exe` (NSIS, `tauri build --bundles nsis`) and uploads it as the
-`submotif-beta-Windows` artifact; add it the same way. The installer downloads Microsoft WebView2 if it is missing (Tauri default) and is unsigned, so SmartScreen warns (ADR-071).
+`submotif-beta-Windows` artifact; add it the same way. The installer downloads Microsoft WebView2 if it is missing (Tauri default) and is unsigned, so SmartScreen warns (ADR-080).
 
 **macOS (Apple silicon)** cannot be built here. Run the `cross-platform` workflow (Actions, or `gh api -X POST
 repos/Bienos/SUBMOTIF/actions/workflows/cross-platform.yml/dispatches -f ref=<branch> -F 'inputs[bundle]=true' -F 'inputs[tests]=false'`),
@@ -34,7 +34,7 @@ The tool copies the packages to `site/downloads/`, writes `site/downloads.json` 
 **both** `index.html` and `pl/index.html` (the `gen:` regions: buttons, notes, status lists), so do not edit those by hand. Run it with no package to re-render the pages from the manifest. Before publishing a build, run the installed-package smoke
 (`apps/desktop/e2e/smoke.py`) and `python3 tools/sbom.py` (release-exclusion guard), and update the "Checked" numbers on the
 page by hand if they changed. Never build with `SUBMOTIF_LICENSED_SKINS=1` or `--features research-stems` for this page. The macOS .dmg is
-unsigned and not notarised unless the repository holds the Apple secrets named in the workflow (ADR-069).
+unsigned and not notarised unless the repository holds the Apple secrets named in the workflow (ADR-078).
 
 To host an installer elsewhere (for example a GitHub release), change the `path` prefix `downloads/` in
 `tools/make_download_manifest.py`; keep the SHA-256 on the page.
@@ -49,7 +49,7 @@ python3 -I tools/landing_graphics.py --check    # exits 1 if the page disagrees 
 ```
 `graphics.js` drives the explorer (play, scrub, readout), the key wheel, beat-alignment, low-end-clash and journeys/locks demos, the screenshot lightbox
 and the nav highlight. The key, timing and clash rules in it copy `host/src/features.rs` and `models.rs`; if those rules change, change them there too.
-All demo data (spectra, track energies, confidence) is invented and labelled as such on the page. There is deliberately **no audio demo** (ADR-070).
+All demo data (spectra, track energies, confidence) is invented and labelled as such on the page. There is deliberately **no audio demo** (ADR-079).
 The CSP forbids inline script and style: set positions through SVG attributes or the CSSOM (`el.style.setProperty`), never `style=""`.
 
 ## Polish and English

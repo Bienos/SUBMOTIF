@@ -1,7 +1,7 @@
 # Cross-platform build and test (roadmap A10, ADR-059). Manual dispatch only: it does not run on push,
 # so it never consumes CI minutes unasked. Builds the C++ engine + analyser, runs the engine and analyser
 # fixture tests, the host unit and integration tests, and builds the desktop app (no bundle, unsigned).
-# With `bundle` it also builds the beta installer for the landing page (ADR-068, ADR-069): Linux .deb and
+# With `bundle` it also builds the beta installer for the landing page (ADR-077, ADR-078, ADR-080): Linux .deb,
 # macOS (Apple silicon) .dmg and Windows x64 NSIS setup .exe, uploaded as workflow artifacts with their SHA-256. Installers are UNSIGNED
 # unless the repository has the Apple secrets (see the signing step); Windows code signing is not wired (needs a certificate);
 # notarisation and clean-machine tests are not done here.
@@ -21,6 +21,11 @@ on:
         description: "Build the beta installers (.deb on Linux, .dmg on macOS, NSIS .exe on Windows) and upload them as artifacts"
         type: boolean
         default: false
+      only:
+        description: "Run on one runner only (macOS minutes cost 10x); all = the three-OS matrix"
+        type: choice
+        options: [all, ubuntu-24.04, macos-latest, windows-2022]
+        default: all
 permissions:
   contents: read
 jobs:
@@ -28,7 +33,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-2022]  # macos-14 was retired by GitHub (run 49122953181)
+        # macos-14 was retired by GitHub (run 49122953181). `only` narrows the matrix to one runner (default all).
+        os: ${{ fromJSON(inputs.only == 'all' && '["ubuntu-24.04","macos-latest","windows-2022"]' || format('["{0}"]', inputs.only)) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -123,6 +129,12 @@ jobs:
           path: installer/
           if-no-files-found: error
           retention-days: 14
+      - name: Windows installer contents (must hold the app and the analyser sidecar)
+        if: inputs.bundle && runner.os == 'Windows'
+        shell: bash
+        run: |
+          7z l installer/*-setup.exe | tee listing.txt | tail -40
+          grep -i 'submotif-analyze.exe' listing.txt
       - name: SBOM and release-exclusion guard
         if: runner.os == 'Linux'
         run: python3 tools/sbom.py --out ${{ runner.temp }}/sbom
