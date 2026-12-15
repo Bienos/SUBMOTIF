@@ -98,7 +98,8 @@ T = {
   "mac_h": "SUBMOTIF {v} beta for macOS", "mac_sub": "For Macs with Apple silicon (M1 or newer). Not signed or notarised.", "mac_btn": "Download the .dmg ({mb})",
   "mac_needs": "A Mac with Apple silicon. Intel Macs are not supported by this build.",
   "mac_install": "Open the .dmg and drag SUBMOTIF into Applications.",
-  "mac_first": "Because the app is not signed or notarised, macOS will refuse to open it at first. Control-click SUBMOTIF in Applications, choose Open, then Open again. If that option is missing, open System Settings, Privacy &amp; Security, and choose Open Anyway. Do this only for software you trust. We have not run this build on a Mac, so tell us if these steps differ on your version of macOS.",
+  "mac_first": "Because the app is not signed by an Apple developer or notarised, macOS will refuse to open it at first. Control-click SUBMOTIF in Applications, choose Open, then Open again. If that option is missing, open System Settings, Privacy &amp; Security, and choose Open Anyway. Do this only for software you trust. We have not run this build on a Mac, so tell us if these steps differ on your version of macOS.",
+  "mac_damaged": "If macOS says SUBMOTIF is &ldquo;damaged and can&rsquo;t be opened&rdquo;, the download is not damaged (compare the SHA-256 above): macOS is blocking an app it cannot vouch for. Copy SUBMOTIF into Applications, run this once in Terminal, then open it again:",
   "mac_remove": "Drag SUBMOTIF to the Bin. Your library stays in <code>~/Library/Application Support/app.submotif.desktop</code> until you delete that folder.",
   "win_h": "SUBMOTIF {v} beta for Windows", "win_sub": "For 64-bit Windows 10 and 11. Not signed.", "win_btn": "Download the .exe ({mb})",
   "win_needs": "Windows 10 or 11, 64-bit. Two Microsoft runtimes: WebView2, which the installer downloads if it is missing (so it needs an internet connection once), and the Visual C++ Redistributable 2015&ndash;2022 (x64), which the installer does <em>not</em> include. If SUBMOTIF will not start and Windows names <code>MSVCP140.dll</code> or <code>VCRUNTIME140.dll</code>, install it from <a href=\"https://aka.ms/vs/17/release/vc_redist.x64.exe\">Microsoft</a>.",
@@ -117,7 +118,8 @@ T = {
   "mac_h": "SUBMOTIF {v} beta na macOS", "mac_sub": "Dla Maców z procesorem Apple silicon (M1 i nowszych). Niepodpisana i bez notaryzacji.", "mac_btn": "Pobierz plik .dmg ({mb})",
   "mac_needs": "Mac z procesorem Apple silicon. Maców z procesorem Intel ta wersja nie obsługuje.",
   "mac_install": "Otwórz plik .dmg i przeciągnij SUBMOTIF do folderu Programy.",
-  "mac_first": "Aplikacja nie jest podpisana ani notaryzowana, więc macOS najpierw odmówi jej otwarcia. Kliknij SUBMOTIF w folderze Programy z wciśniętym klawiszem Control, wybierz Otwórz, a potem jeszcze raz Otwórz. Jeśli nie ma takiej opcji, otwórz Ustawienia systemowe, Prywatność i ochrona, i wybierz Otwórz mimo to. Rób to tylko z oprogramowaniem, któremu ufasz. Nie uruchamialiśmy tej wersji na Macu, więc daj znać, jeśli te kroki różnią się w Twojej wersji macOS.",
+  "mac_first": "Aplikacja nie jest podpisana przez dewelopera Apple ani notaryzowana, więc macOS najpierw odmówi jej otwarcia. Kliknij SUBMOTIF w folderze Programy z wciśniętym klawiszem Control, wybierz Otwórz, a potem jeszcze raz Otwórz. Jeśli nie ma takiej opcji, otwórz Ustawienia systemowe, Prywatność i ochrona, i wybierz Otwórz mimo to. Rób to tylko z oprogramowaniem, któremu ufasz. Nie uruchamialiśmy tej wersji na Macu, więc daj znać, jeśli te kroki różnią się w Twojej wersji macOS.",
+  "mac_damaged": "Jeśli macOS pisze, że SUBMOTIF jest &bdquo;uszkodzony i nie można go otworzyć&rdquo;, pobrany plik nie jest uszkodzony (porównaj SHA-256 powyżej): macOS blokuje aplikację, za którą nie może poręczyć. Skopiuj SUBMOTIF do folderu Programy, uruchom raz to polecenie w Terminalu i otwórz aplikację ponownie:",
   "mac_remove": "Przeciągnij SUBMOTIF do Kosza. Twoja biblioteka zostaje w <code>~/Library/Application Support/app.submotif.desktop</code>, dopóki nie usuniesz tego folderu.",
   "win_h": "SUBMOTIF {v} beta na Windowsa", "win_sub": "Dla 64-bitowego Windowsa 10 i 11. Niepodpisana.", "win_btn": "Pobierz plik .exe ({mb})",
   "win_needs": "Windows 10 lub 11, 64-bitowy. Dwa środowiska Microsoftu: WebView2, które instalator pobierze, jeśli go brakuje (więc raz potrzebne jest połączenie z internetem), oraz Visual C++ Redistributable 2015&ndash;2022 (x64), którego instalator <em>nie</em> zawiera. Jeśli SUBMOTIF się nie uruchamia, a Windows wymienia <code>MSVCP140.dll</code> lub <code>VCRUNTIME140.dll</code>, zainstaluj je ze <a href=\"https://aka.ms/vs/17/release/vc_redist.x64.exe\">strony Microsoftu</a>.",
@@ -163,6 +165,7 @@ def mac_card(loc, pre, f):
     cmds = (f'<h4>{L(loc, "check")}</h4>\n            {cmd(loc, "c-sum-dmg", "shasum -a 256 " + f["name"])}\n'
             f'            <h4>{L(loc, "install")}</h4>\n            <p class="step-note">{L(loc, "mac_install")}</p>\n'
             f'            <h4>{L(loc, "first")}</h4>\n            <p class="step-note">{L(loc, "mac_first")}</p>\n'
+            f'            <p class="step-note">{L(loc, "mac_damaged")}</p>\n            {cmd(loc, "c-xattr", "xattr -cr /Applications/SUBMOTIF.app")}\n'
             f'            <h4>{L(loc, "remove")}</h4>\n            <p class="step-note">{L(loc, "mac_remove")}</p>')
     return card(loc, pre, f, "mac", L(loc, "mac_needs"), cmds)
 

@@ -297,7 +297,7 @@
           <dl class="facts">
             <div><dt>Plik</dt><dd><code>SUBMOTIF_0.1.0_aarch64.dmg</code></dd></div>
             <div><dt>Wersja</dt><dd>0.1.0, zbudowana 15 grudnia 2026</dd></div>
-            <div><dt>SHA-256</dt><dd class="hash"><code id="sha-dmg"><span>c36b35b2e156bc68cd9f1b4fc657ab29</span><span>4dc762eb6e5a393840c08516438b3431</span></code><button class="copy" type="button" data-copy="sha-dmg" hidden>Kopiuj</button></dd></div>
+            <div><dt>SHA-256</dt><dd class="hash"><code id="sha-dmg"><span>b97e2ca876c8b20dfc85c8815509b65b</span><span>969b20a6fd9f71edbebe404b8d6e7ffc</span></code><button class="copy" type="button" data-copy="sha-dmg" hidden>Kopiuj</button></dd></div>
             <div><dt>Wymaga</dt><dd>Mac z procesorem Apple silicon. Maców z procesorem Intel ta wersja nie obsługuje.</dd></div>
           </dl>
           <div class="cmds">
@@ -306,7 +306,9 @@
             <h4>Instalacja</h4>
             <p class="step-note">Otwórz plik .dmg i przeciągnij SUBMOTIF do folderu Programy.</p>
             <h4>Pierwsze uruchomienie</h4>
-            <p class="step-note">Aplikacja nie jest podpisana ani notaryzowana, więc macOS najpierw odmówi jej otwarcia. Kliknij SUBMOTIF w folderze Programy z wciśniętym klawiszem Control, wybierz Otwórz, a potem jeszcze raz Otwórz. Jeśli nie ma takiej opcji, otwórz Ustawienia systemowe, Prywatność i ochrona, i wybierz Otwórz mimo to. Rób to tylko z oprogramowaniem, któremu ufasz. Nie uruchamialiśmy tej wersji na Macu, więc daj znać, jeśli te kroki różnią się w Twojej wersji macOS.</p>
+            <p class="step-note">Aplikacja nie jest podpisana przez dewelopera Apple ani notaryzowana, więc macOS najpierw odmówi jej otwarcia. Kliknij SUBMOTIF w folderze Programy z wciśniętym klawiszem Control, wybierz Otwórz, a potem jeszcze raz Otwórz. Jeśli nie ma takiej opcji, otwórz Ustawienia systemowe, Prywatność i ochrona, i wybierz Otwórz mimo to. Rób to tylko z oprogramowaniem, któremu ufasz. Nie uruchamialiśmy tej wersji na Macu, więc daj znać, jeśli te kroki różnią się w Twojej wersji macOS.</p>
+            <p class="step-note">Jeśli macOS pisze, że SUBMOTIF jest &bdquo;uszkodzony i nie można go otworzyć&rdquo;, pobrany plik nie jest uszkodzony (porównaj SHA-256 powyżej): macOS blokuje aplikację, za którą nie może poręczyć. Skopiuj SUBMOTIF do folderu Programy, uruchom raz to polecenie w Terminalu i otwórz aplikację ponownie:</p>
+            <div class="cmd"><code id="c-xattr">xattr -cr /Applications/SUBMOTIF.app</code><button class="copy" type="button" data-copy="c-xattr" hidden>Kopiuj</button></div>
             <h4>Usuwanie</h4>
             <p class="step-note">Przeciągnij SUBMOTIF do Kosza. Twoja biblioteka zostaje w <code>~/Library/Application Support/app.submotif.desktop</code>, dopóki nie usuniesz tego folderu.</p>
           </div>
