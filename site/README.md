@@ -13,14 +13,12 @@ python3 -m http.server -d site 8765    # then open http://127.0.0.1:8765/
 ```
 
 ## Make the download real for a new build
-The `.deb` is a build output and is **not committed** (`.gitignore`). The page's size, SHA-256, version and dependency line are
-generated from the file, never typed in.
+The installers are build outputs and are **not committed** (`.gitignore`). The page's size, SHA-256 and version are generated from the file, never typed in.
+**Linux is not offered** (ADR-081); `make_download_manifest.py` refuses a `.deb`.
 ```bash
-cd apps/desktop && npm ci && npx tauri build --bundles deb      # default build: no licensed skins, no research stems
-cd ../.. && python3 -I tools/make_download_manifest.py apps/desktop/src-tauri/target/release/bundle/deb/SUBMOTIF_<version>_amd64.deb
 python3 -I tools/make_download_manifest.py --check              # exits 1 if the files, manifest and page disagree
 ```
-**Windows (x64)** cannot be built here either. The same workflow run builds `SUBMOTIF_<version>_x64-setup.exe` (NSIS, `tauri build --bundles nsis`) and uploads it as the
+**Windows (x64)** cannot be built here. The same workflow run builds `SUBMOTIF_<version>_x64-setup.exe` (NSIS, `tauri build --bundles nsis`) and uploads it as the
 `submotif-beta-Windows` artifact; add it the same way. The installer downloads Microsoft WebView2 if it is missing (Tauri default) and is unsigned, so SmartScreen warns (ADR-080).
 
 **macOS (Apple silicon)** cannot be built here. Run the `cross-platform` workflow (Actions, or `gh api -X POST
@@ -28,11 +26,11 @@ repos/Bienos/SUBMOTIF/actions/workflows/cross-platform.yml/dispatches -f ref=<br
 download the `submotif-beta-macOS` artifact, and add the `SUBMOTIF_<version>_aarch64.dmg` the same way (`--built YYYY-MM-DD` sets
 the build date to the run's date). The page offers a platform only once its file is in the manifest; every version must match.
 ```bash
-python3 -I tools/make_download_manifest.py <deb> <dmg> <exe> --built YYYY-MM-DD
+python3 -I tools/make_download_manifest.py <dmg> <exe> --built YYYY-MM-DD
 ```
 The tool copies the packages to `site/downloads/`, writes `site/downloads.json` and regenerates every platform-dependent part of
 **both** `index.html` and `pl/index.html` (the `gen:` regions: buttons, notes, status lists), so do not edit those by hand. Run it with no package to re-render the pages from the manifest. Before publishing a build, run the installed-package smoke
-(`apps/desktop/e2e/smoke.py`) and `python3 tools/sbom.py` (release-exclusion guard), and update the "Checked" numbers on the
+(`apps/desktop/e2e/smoke.py`, Linux only) and `python3 tools/sbom.py` (release-exclusion guard), and update the "Checked" numbers on the
 page by hand if they changed. Never build with `SUBMOTIF_LICENSED_SKINS=1` or `--features research-stems` for this page. The macOS .dmg is
 unsigned and not notarised unless the repository holds the Apple secrets named in the workflow (ADR-078).
 

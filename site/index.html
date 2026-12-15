@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
 <title>SUBMOTIF: plan, preview and rehearse DJ sets on your own computer</title>
-<meta name="description" content="SUBMOTIF is a local-first DJ application, in beta for Linux, Apple-silicon Macs and Windows. Build a set from your own music, hear every transition before you accept it, and rehearse on a two- or four-deck booth.">
+<meta name="description" content="SUBMOTIF is a local-first DJ application, in beta for Apple-silicon Macs and Windows. Build a set from your own music, hear every transition before you accept it, and rehearse on a two- or four-deck booth.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#101110">
 <link rel="alternate" hreflang="en" href="index.html">
@@ -43,7 +43,7 @@
       <div class="cta">
         <!-- gen:hero-cta -->
 <a class="btn" href="#download">Download the beta</a>
-        <p class="note">Beta for Ubuntu and Debian, for Macs with Apple silicon, and for 64-bit Windows.</p>
+        <p class="note">Beta for Macs with Apple silicon and for 64-bit Windows.</p>
 <!-- /gen:hero-cta -->
       </div>
     </div>
@@ -271,7 +271,7 @@
         <p class="scope">Not in this download.</p>
         <ul>
           <!-- gen:ledger-missing -->
-<li><strong>Signed packages.</strong> The .deb has no signature. The .dmg is not signed or notarised, so macOS warns before it opens. The Windows installer is not signed, so SmartScreen warns before it runs.</li>
+<li><strong>Signed packages.</strong> The .dmg is not signed or notarised, so macOS warns before it opens. The Windows installer is not signed, so SmartScreen warns before it runs.</li>
           <li><strong>A final icon and name.</strong> The app icon is a placeholder, and SUBMOTIF is a provisional name.</li>
           <li><strong>Streaming services.</strong> SUBMOTIF does not connect to any. Each one needs the provider's agreement first.</li>
 <!-- /gen:ledger-missing -->
@@ -285,30 +285,11 @@
   <div class="wrap">
     <h2 id="dl-h">Try the beta</h2>
     <!-- gen:dl-intro -->
-<p class="intro">The Linux build installs cleanly and passes its end-to-end test. None of the builds has been tried with a real sound card, and we have not run the macOS or Windows builds on a Mac or on Windows. Read <a href="#status">where it stands</a> before you rely on any of them for a gig.</p>
+<p class="intro">Neither build has been tried with a real sound card, and we have not run the macOS or Windows builds on a Mac or on Windows. Read <a href="#status">where it stands</a> before you rely on either for a gig.</p>
 <!-- /gen:dl-intro -->
     <!-- gen:downloads -->
 <div class="dl">
         <div class="cards">
-        <div class="card">
-          <h3>SUBMOTIF 0.1.0 beta for Linux</h3>
-          <p class="sub">64-bit Debian and Ubuntu package. Not signed.</p>
-          <a class="btn" href="downloads/SUBMOTIF_0.1.0_amd64.deb" download>Download the .deb (6.9 MB)</a>
-          <dl class="facts">
-            <div><dt>File</dt><dd><code>SUBMOTIF_0.1.0_amd64.deb</code></dd></div>
-            <div><dt>Version</dt><dd>0.1.0, built 15 December 2026</dd></div>
-            <div><dt>SHA-256</dt><dd class="hash"><code id="sha-deb"><span>615881e66f3d705761eaa9be16b11682</span><span>192be402fe5031c210f44ecab3275b1b</span></code><button class="copy" type="button" data-copy="sha-deb" hidden>Copy</button></dd></div>
-            <div><dt>Needs</dt><dd><code>libasound2</code> or <code>libasound2t64</code>, <code>libwebkit2gtk-4.1-0</code>, <code>libgtk-3-0</code>. apt adds any that are missing.</dd></div>
-          </dl>
-          <div class="cmds">
-            <h4>Check the download</h4>
-            <div class="cmd"><code id="c-sum-deb">sha256sum SUBMOTIF_0.1.0_amd64.deb</code><button class="copy" type="button" data-copy="c-sum-deb" hidden>Copy</button></div>
-            <h4>Install</h4>
-            <div class="cmd"><code id="c-install">sudo apt install ./SUBMOTIF_0.1.0_amd64.deb</code><button class="copy" type="button" data-copy="c-install" hidden>Copy</button></div>
-            <h4>Remove</h4>
-            <div class="cmd"><code id="c-remove">sudo apt remove submotif</code><button class="copy" type="button" data-copy="c-remove" hidden>Copy</button></div>
-          </div>
-        </div>
         <div class="card">
           <h3>SUBMOTIF 0.1.0 beta for macOS</h3>
           <p class="sub">For Macs with Apple silicon (M1 or newer). Not signed or notarised.</p>
@@ -338,7 +319,7 @@
             <div><dt>File</dt><dd><code>SUBMOTIF_0.1.0_x64-setup.exe</code></dd></div>
             <div><dt>Version</dt><dd>0.1.0, built 15 December 2026</dd></div>
             <div><dt>SHA-256</dt><dd class="hash"><code id="sha-exe"><span>f8185545941c9e843159ac2ea01761fa</span><span>1a87898cb554e93b248bbded2cb52db1</span></code><button class="copy" type="button" data-copy="sha-exe" hidden>Copy</button></dd></div>
-            <div><dt>Needs</dt><dd>Windows 10 or 11, 64-bit, with Microsoft's WebView2 runtime. If it is missing, the installer downloads it, so it needs an internet connection once.</dd></div>
+            <div><dt>Needs</dt><dd>Windows 10 or 11, 64-bit. Two Microsoft runtimes: WebView2, which the installer downloads if it is missing (so it needs an internet connection once), and the Visual C++ Redistributable 2015&ndash;2022 (x64), which the installer does <em>not</em> include. If SUBMOTIF will not start and Windows names <code>MSVCP140.dll</code> or <code>VCRUNTIME140.dll</code>, install it from <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">Microsoft</a>.</dd></div>
           </dl>
           <div class="cmds">
             <h4>Check the download</h4>

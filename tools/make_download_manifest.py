@@ -3,16 +3,16 @@
 updates site/downloads.json and re-renders every platform-dependent part of the English page (site/index.html) and the Polish page
 (site/pl/index.html): the regions between `<!-- gen:NAME -->` and `<!-- /gen:NAME -->`. Size, SHA-256, version and dependencies come
 from the file itself, so the page can never show a number nobody measured, and macOS or Windows is only offered when a real
-installer has been added.
+installer has been added. Linux is not offered (ADR-081).
 
 Usage:
-  python3 -I tools/make_download_manifest.py <SUBMOTIF_x.y.z_amd64.deb | SUBMOTIF_x.y.z_aarch64.dmg | SUBMOTIF_x.y.z_x64-setup.exe> [...] [--built YYYY-MM-DD]
+  python3 -I tools/make_download_manifest.py <SUBMOTIF_x.y.z_aarch64.dmg | SUBMOTIF_x.y.z_x64-setup.exe> [...] [--built YYYY-MM-DD]
   python3 -I tools/make_download_manifest.py                # no package: re-render both pages from the manifest
   python3 -I tools/make_download_manifest.py --check        # verify files, manifest and pages agree; exit 1 if not
 Options: --site DIR (default site). --built overrides the build date of the packages given (default: file date, UTC).
-.deb metadata is read with dpkg-deb (Linux). A .dmg is checked for the UDIF 'koly' trailer, a Windows setup .exe for the MZ header and the NSIS marker.
+A .dmg is checked for the UDIF 'koly' trailer, a Windows setup .exe for the MZ header and the NSIS marker.
 """
-import argparse, datetime, hashlib, html, json, pathlib, re, shutil, subprocess, sys
+import argparse, datetime, hashlib, html, json, pathlib, re, shutil, sys
 
 ap = argparse.ArgumentParser()
 ap.add_argument("packages", nargs="*")
@@ -40,14 +40,6 @@ def describe(pkg: pathlib.Path):
     sha, size = sha_size(pkg)
     built = a.built or datetime.datetime.fromtimestamp(pkg.stat().st_mtime, datetime.timezone.utc).date().isoformat()
     datetime.date.fromisoformat(built)
-    if pkg.suffix == ".deb":
-        f = lambda n: subprocess.run(["dpkg-deb", "-f", str(pkg), n], check=True, capture_output=True, text=True).stdout.strip()
-        contents = subprocess.run(["dpkg-deb", "-c", str(pkg)], check=True, capture_output=True, text=True).stdout
-        for need in ("usr/bin/submotif-desktop", "usr/bin/submotif-analyze"):
-            if need not in contents:
-                die(f"refusing: {need} missing from {pkg.name}")
-        return {"platform": "linux-x86_64", "kind": "deb", "version": f("Version"), "package": f("Package"), "depends": f("Depends"),
-                "built": built, "name": pkg.name, "path": f"downloads/{pkg.name}", "bytes": size, "sha256": sha, "signed": False, "notarised": False}
     if pkg.suffix == ".dmg":
         m = re.fullmatch(r"SUBMOTIF_(\d+\.\d+\.\d+)_aarch64\.dmg", pkg.name)
         if not m:
@@ -67,7 +59,7 @@ def describe(pkg: pathlib.Path):
             die(f"refusing: {pkg.name} is not a Windows executable built by NSIS")
         return {"platform": "windows-x86_64", "kind": "exe", "version": m.group(1), "built": built, "name": pkg.name,
                 "path": f"downloads/{pkg.name}", "bytes": size, "sha256": sha, "signed": False, "notarised": False}
-    die(f"unsupported package type: {pkg.name}")
+    die(f"unsupported package type: {pkg.name} (only the macOS .dmg and the Windows setup .exe are offered)")
 
 # ---------------------------------------------------------------- manifest
 manifest = json.loads(mpath.read_text()) if mpath.exists() else {"product": "SUBMOTIF", "channel": "beta", "version": None, "files": []}
@@ -92,7 +84,9 @@ version = manifest["version"]
 files = {f["platform"]: f for f in manifest["files"]}
 if not files:
     die("manifest has no files")
-lin, mac, win = files.get("linux-x86_64"), files.get("macos-aarch64"), files.get("windows-x86_64")
+mac, win = files.get("macos-aarch64"), files.get("windows-x86_64")
+if not (mac or win):
+    die("manifest has no macOS or Windows file")
 
 # ---------------------------------------------------------------- words, per language
 MONTHS_PL = ["stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "września", "października", "listopada", "grudnia"]
@@ -101,15 +95,13 @@ T = {
   "copy": "Copy", "mb": lambda n: f"{n:.1f} MB", "date": lambda d: f"{d.day} {d.strftime('%B %Y')}",
   "or": " or ", "file": "File", "version": "Version", "needs": "Needs", "built": "{v}, built {d}",
   "check": "Check the download", "install": "Install", "first": "First launch", "remove": "Remove",
-  "apt_adds": " apt adds any that are missing.",
-  "lin_h": "SUBMOTIF {v} beta for Linux", "lin_sub": "64-bit Debian and Ubuntu package. Not signed.", "lin_btn": "Download the .deb ({mb})",
   "mac_h": "SUBMOTIF {v} beta for macOS", "mac_sub": "For Macs with Apple silicon (M1 or newer). Not signed or notarised.", "mac_btn": "Download the .dmg ({mb})",
   "mac_needs": "A Mac with Apple silicon. Intel Macs are not supported by this build.",
   "mac_install": "Open the .dmg and drag SUBMOTIF into Applications.",
   "mac_first": "Because the app is not signed or notarised, macOS will refuse to open it at first. Control-click SUBMOTIF in Applications, choose Open, then Open again. If that option is missing, open System Settings, Privacy &amp; Security, and choose Open Anyway. Do this only for software you trust. We have not run this build on a Mac, so tell us if these steps differ on your version of macOS.",
   "mac_remove": "Drag SUBMOTIF to the Bin. Your library stays in <code>~/Library/Application Support/app.submotif.desktop</code> until you delete that folder.",
   "win_h": "SUBMOTIF {v} beta for Windows", "win_sub": "For 64-bit Windows 10 and 11. Not signed.", "win_btn": "Download the .exe ({mb})",
-  "win_needs": "Windows 10 or 11, 64-bit, with Microsoft's WebView2 runtime. If it is missing, the installer downloads it, so it needs an internet connection once.",
+  "win_needs": "Windows 10 or 11, 64-bit. Two Microsoft runtimes: WebView2, which the installer downloads if it is missing (so it needs an internet connection once), and the Visual C++ Redistributable 2015&ndash;2022 (x64), which the installer does <em>not</em> include. If SUBMOTIF will not start and Windows names <code>MSVCP140.dll</code> or <code>VCRUNTIME140.dll</code>, install it from <a href=\"https://aka.ms/vs/17/release/vc_redist.x64.exe\">Microsoft</a>.",
   "win_install": "Run the installer. Because it is not signed, Windows SmartScreen may show &ldquo;Windows protected your PC&rdquo;. Choose More info, then Run anyway. Do this only for software you trust. We have not run this build on Windows, so tell us if these steps differ on your version.",
   "win_remove": "Open Settings, Apps, Installed apps, find SUBMOTIF and choose Uninstall. Your library is in <code>%APPDATA%\\app.submotif.desktop</code>; the uninstaller may offer to delete it. We have not checked this on Windows.",
   "others": "Other systems", "src_k": "From source",
@@ -117,21 +109,18 @@ T = {
   "no_mac_k": "macOS", "no_mac_v": "No build yet. It needs a Mac to build, sign and notarise.",
   "no_win_k": "Windows", "no_win_v": "No installer yet. The code compiles, but nothing has run on Windows audio hardware.",
   "data_any": "Your library lives in the folder shown in Settings, under Data. Removing SUBMOTIF keeps it. Delete that folder to remove all SUBMOTIF data.",
-  "data_lin": "Your library lives in <code>~/.local/share/app.submotif.desktop</code>. Removing the package keeps it. Delete that folder to remove all SUBMOTIF data.",
  },
  "pl": {
   "copy": "Kopiuj", "mb": lambda n: f"{n:.1f} MB".replace(".", ","), "date": lambda d: f"{d.day} {MONTHS_PL[d.month - 1]} {d.year}",
   "or": " lub ", "file": "Plik", "version": "Wersja", "needs": "Wymaga", "built": "{v}, zbudowana {d}",
   "check": "Sprawdź pobrany plik", "install": "Instalacja", "first": "Pierwsze uruchomienie", "remove": "Usuwanie",
-  "apt_adds": " apt doinstaluje brakujące.",
-  "lin_h": "SUBMOTIF {v} beta na Linuksa", "lin_sub": "64-bitowy pakiet dla Debiana i Ubuntu. Niepodpisany.", "lin_btn": "Pobierz plik .deb ({mb})",
   "mac_h": "SUBMOTIF {v} beta na macOS", "mac_sub": "Dla Maców z procesorem Apple silicon (M1 i nowszych). Niepodpisana i bez notaryzacji.", "mac_btn": "Pobierz plik .dmg ({mb})",
   "mac_needs": "Mac z procesorem Apple silicon. Maców z procesorem Intel ta wersja nie obsługuje.",
   "mac_install": "Otwórz plik .dmg i przeciągnij SUBMOTIF do folderu Programy.",
   "mac_first": "Aplikacja nie jest podpisana ani notaryzowana, więc macOS najpierw odmówi jej otwarcia. Kliknij SUBMOTIF w folderze Programy z wciśniętym klawiszem Control, wybierz Otwórz, a potem jeszcze raz Otwórz. Jeśli nie ma takiej opcji, otwórz Ustawienia systemowe, Prywatność i ochrona, i wybierz Otwórz mimo to. Rób to tylko z oprogramowaniem, któremu ufasz. Nie uruchamialiśmy tej wersji na Macu, więc daj znać, jeśli te kroki różnią się w Twojej wersji macOS.",
   "mac_remove": "Przeciągnij SUBMOTIF do Kosza. Twoja biblioteka zostaje w <code>~/Library/Application Support/app.submotif.desktop</code>, dopóki nie usuniesz tego folderu.",
   "win_h": "SUBMOTIF {v} beta na Windowsa", "win_sub": "Dla 64-bitowego Windowsa 10 i 11. Niepodpisana.", "win_btn": "Pobierz plik .exe ({mb})",
-  "win_needs": "Windows 10 lub 11, 64-bitowy, ze środowiskiem Microsoft WebView2. Jeśli go brakuje, instalator je pobierze, więc raz potrzebne jest połączenie z internetem.",
+  "win_needs": "Windows 10 lub 11, 64-bitowy. Dwa środowiska Microsoftu: WebView2, które instalator pobierze, jeśli go brakuje (więc raz potrzebne jest połączenie z internetem), oraz Visual C++ Redistributable 2015&ndash;2022 (x64), którego instalator <em>nie</em> zawiera. Jeśli SUBMOTIF się nie uruchamia, a Windows wymienia <code>MSVCP140.dll</code> lub <code>VCRUNTIME140.dll</code>, zainstaluj je ze <a href=\"https://aka.ms/vs/17/release/vc_redist.x64.exe\">strony Microsoftu</a>.",
   "win_install": "Uruchom instalator. Ponieważ nie jest podpisany, Windows SmartScreen może pokazać &bdquo;System Windows ochronił ten komputer&rdquo;. Wybierz Więcej informacji, a potem Uruchom mimo to. Rób to tylko z oprogramowaniem, któremu ufasz. Nie uruchamialiśmy tej wersji na Windowsie, więc daj znać, jeśli te kroki różnią się w Twojej wersji.",
   "win_remove": "Otwórz Ustawienia, Aplikacje, Zainstalowane aplikacje, znajdź SUBMOTIF i wybierz Odinstaluj. Twoja biblioteka jest w <code>%APPDATA%\\app.submotif.desktop</code>; deinstalator może zaproponować jej usunięcie. Nie sprawdzaliśmy tego na Windowsie.",
   "others": "Inne systemy", "src_k": "Ze źródeł",
@@ -139,7 +128,6 @@ T = {
   "no_mac_k": "macOS", "no_mac_v": "Jeszcze nie ma wersji. Do zbudowania, podpisania i notaryzacji potrzebny jest Mac.",
   "no_win_k": "Windows", "no_win_v": "Jeszcze nie ma instalatora. Kod się kompiluje, ale nic nie działało na sprzęcie audio z Windowsem.",
   "data_any": "Twoja biblioteka leży w folderze pokazanym w Ustawieniach, w sekcji Data. Odinstalowanie SUBMOTIF jej nie usuwa. Usuń ten folder, żeby skasować wszystkie dane SUBMOTIF.",
-  "data_lin": "Twoja biblioteka leży w <code>~/.local/share/app.submotif.desktop</code>. Usunięcie pakietu jej nie kasuje. Usuń ten folder, żeby skasować wszystkie dane SUBMOTIF.",
  },
 }
 
@@ -148,9 +136,6 @@ def L(loc, k): return T[loc][k]
 # ---------------------------------------------------------------- regions
 def cmd(loc, cid, text):
     return f'<div class="cmd"><code id="{cid}">{e(text)}</code><button class="copy" type="button" data-copy="{cid}" hidden>{L(loc, "copy")}</button></div>'
-
-def deps_html(loc, depends):
-    return ", ".join(L(loc, "or").join(f"<code>{e(alt.strip())}</code>" for alt in dep.split("|")) for dep in depends.split(","))
 
 def facts(loc, f, needs_html):
     built = L(loc, "built").format(v=e(f["version"]), d=e(L(loc, "date")(datetime.date.fromisoformat(f["built"]))))
@@ -174,12 +159,6 @@ def card(loc, pre, f, key, needs, cmds):
           </div>
         </div>"""
 
-def linux_card(loc, pre, f):
-    cmds = (f'<h4>{L(loc, "check")}</h4>\n            {cmd(loc, "c-sum-deb", "sha256sum " + f["name"])}\n'
-            f'            <h4>{L(loc, "install")}</h4>\n            {cmd(loc, "c-install", "sudo apt install ./" + f["name"])}\n'
-            f'            <h4>{L(loc, "remove")}</h4>\n            {cmd(loc, "c-remove", "sudo apt remove " + f["package"])}')
-    return card(loc, pre, f, "lin", deps_html(loc, f["depends"]) + "." + L(loc, "apt_adds"), cmds)
-
 def mac_card(loc, pre, f):
     cmds = (f'<h4>{L(loc, "check")}</h4>\n            {cmd(loc, "c-sum-dmg", "shasum -a 256 " + f["name"])}\n'
             f'            <h4>{L(loc, "install")}</h4>\n            <p class="step-note">{L(loc, "mac_install")}</p>\n'
@@ -194,15 +173,14 @@ def win_card(loc, pre, f):
     return card(loc, pre, f, "win", L(loc, "win_needs"), cmds)
 
 def r_downloads(loc, pre):
-    cards = "\n        ".join(c for c in (linux_card(loc, pre, lin) if lin else None, mac_card(loc, pre, mac) if mac else None,
-                                          win_card(loc, pre, win) if win else None) if c)
+    cards = "\n        ".join(c for c in (mac_card(loc, pre, mac) if mac else None, win_card(loc, pre, win) if win else None) if c)
     items = []
     if not mac:
         items.append(f'<li><strong>{L(loc, "no_mac_k")}</strong>{L(loc, "no_mac_v")}</li>')
     if not win:
         items.append(f'<li><strong>{L(loc, "no_win_k")}</strong>{L(loc, "no_win_v")}</li>')
     items.append(f'<li><strong>{L(loc, "src_k")}</strong>{L(loc, "src_v")}</li>')
-    data = L(loc, "data_any") if (mac or win) else L(loc, "data_lin")
+    data = L(loc, "data_any")
     return f"""<div class="dl">
         <div class="cards">
         {cards}
@@ -217,47 +195,36 @@ def r_downloads(loc, pre):
       </div>"""
 
 def r_hero_cta(loc, pre):
-    have = [bool(lin), bool(mac), bool(win)]
+    have = [bool(mac), bool(win)]
     n = sum(have)
     if loc == "en":
-        names = [x for x, h in zip(("for Ubuntu and Debian", "for Macs with Apple silicon", "for 64-bit Windows"), have) if h]
-        beta = names[0] if n == 1 else ", ".join(names[:-1]) + ", and " + names[-1]
-        label = "Download the beta" if n > 1 else {0: "Download for Linux", 1: "Download for macOS", 2: "Download for Windows"}[have.index(True)]
-        miss = {(False, False): "macOS and Windows builds are not ready yet.", (False, True): "macOS is not ready yet.",
-                (True, False): "Windows is not ready yet.", (True, True): ""}[(bool(mac), bool(win))]
+        names = [x for x, h in zip(("for Macs with Apple silicon", "for 64-bit Windows"), have) if h]
+        beta = " and ".join(names)
+        label = "Download the beta" if n > 1 else {0: "Download for macOS", 1: "Download for Windows"}[have.index(True)]
+        miss = {(False, True): "macOS is not ready yet.", (True, False): "Windows is not ready yet.", (True, True): ""}[(bool(mac), bool(win))]
         text = f"Beta {beta}. {miss}".strip()
     else:
-        names = [x for x, h in zip(("dla Ubuntu i Debiana", "dla Maców z procesorem Apple silicon", "dla 64-bitowego Windowsa"), have) if h]
-        beta = names[0] if n == 1 else ", ".join(names[:-1]) + " oraz " + names[-1]
-        miss = {(False, True): "Wersja na macOS nie jest jeszcze gotowa.", (True, False): "Wersja na Windowsa nie jest jeszcze gotowa.",
-                (False, False): "Wersje na macOS i Windowsa nie są jeszcze gotowe."}.get((bool(mac), bool(win)), "")
-        label = "Pobierz betę" if n > 1 else {0: "Pobierz na Linuksa", 1: "Pobierz na macOS", 2: "Pobierz na Windowsa"}[have.index(True)]
+        names = [x for x, h in zip(("dla Maców z procesorem Apple silicon", "dla 64-bitowego Windowsa"), have) if h]
+        beta = " oraz ".join(names)
+        miss = {(False, True): "Wersja na macOS nie jest jeszcze gotowa.", (True, False): "Wersja na Windowsa nie jest jeszcze gotowa.", (True, True): ""}[(bool(mac), bool(win))]
+        label = "Pobierz betę" if n > 1 else {0: "Pobierz na macOS", 1: "Pobierz na Windowsa"}[have.index(True)]
         text = f"Beta {beta}. {miss}".strip()
     return f'<a class="btn" href="#download">{label}</a>\n        <p class="note">{text}</p>'
 
 def r_dl_intro(loc, pre):
-    n = sum(map(bool, (lin, mac, win)))
+    n = sum(map(bool, (mac, win)))
     if loc == "en":
-        if n == 1:
-            t = ("This beta is built, installs cleanly and passes its end-to-end test, but it has only run on a machine without a sound card. "
-                 'Read <a href="#status">where it stands</a> before you rely on it for a gig.')
-        else:
-            first = "The Linux build installs cleanly and passes its end-to-end test. " if lin else ""
-            who = {(True, False): "the macOS build on a Mac", (False, True): "the Windows build on Windows", (True, True): "the macOS or Windows builds on a Mac or on Windows"}[(bool(mac), bool(win))]
-            every = "Neither build has" if n == 2 else "None of the builds has"
-            rely = "either" if n == 2 else "any of them"
-            t = (f'{first}{every} been tried with a real sound card, and we have not run {who}. '
-                 f'Read <a href="#status">where it stands</a> before you rely on {rely} for a gig.')
+        who = {(True, False): "the macOS build on a Mac", (False, True): "the Windows build on Windows", (True, True): "the macOS or Windows builds on a Mac or on Windows"}[(bool(mac), bool(win))]
+        every = "Neither build has" if n == 2 else "This build has not"
+        rely = "either" if n == 2 else "it"
+        t = (f'{every} been tried with a real sound card, and we have not run {who}. '
+             f'Read <a href="#status">where it stands</a> before you rely on {rely} for a gig.')
     else:
-        if n == 1:
-            t = ("Ta beta jest zbudowana, instaluje się czysto i przechodzi test od początku do końca, ale działała tylko na maszynie bez karty dźwiękowej. "
-                 'Zanim zaufasz jej na gigu, przeczytaj, <a href="#status">na jakim etapie jesteśmy</a>.')
-        else:
-            first = "Wersja na Linuksa instaluje się czysto i przechodzi test od początku do końca. " if lin else ""
-            who = {(True, False): "wersji na macOS nie uruchomiliśmy na Macu", (False, True): "wersji na Windowsa nie uruchomiliśmy na Windowsie",
-                   (True, True): "wersji na macOS i Windowsa nie uruchomiliśmy na Macu ani na Windowsie"}[(bool(mac), bool(win))]
-            every = "Żadna z wersji nie była próbowana z prawdziwą kartą dźwiękową, a "
-            t = (f'{first}{every}{who}. Zanim zaufasz któreś na gigu, przeczytaj, <a href="#status">na jakim etapie jesteśmy</a>.')
+        who = {(True, False): "wersji na macOS nie uruchomiliśmy na Macu", (False, True): "wersji na Windowsa nie uruchomiliśmy na Windowsie",
+               (True, True): "wersji na macOS i Windowsa nie uruchomiliśmy na Macu ani na Windowsie"}[(bool(mac), bool(win))]
+        every = "Żadna z wersji nie była próbowana z prawdziwą kartą dźwiękową, a " if n == 2 else "Ta wersja nie była próbowana z prawdziwą kartą dźwiękową, a "
+        rely = "któreś" if n == 2 else "jej"
+        t = (f'{every}{who}. Zanim zaufasz {rely} na gigu, przeczytaj, <a href="#status">na jakim etapie jesteśmy</a>.')
     return f'<p class="intro">{t}</p>'
 
 def r_ledger_unproven_extra(loc, pre):
@@ -281,26 +248,22 @@ def r_ledger_unproven_extra(loc, pre):
 def r_ledger_missing(loc, pre):
     items = []
     if loc == "en":
-        if not mac and not win:
-            items.append("<li><strong>macOS and Windows.</strong> The code builds and passes its build tests on both. There is no installer yet, and nothing has run on a Mac or on Windows hardware.</li>")
-        elif not mac:
+        if not mac:
             items.append("<li><strong>macOS.</strong> The code builds and passes its build tests. There is no installer yet, and nothing has run on a Mac.</li>")
         elif not win:
             items.append("<li><strong>Windows.</strong> The code builds and passes its build tests. There is no installer yet, and nothing has run on Windows hardware.</li>")
-        sig = ["The .deb has no signature."]
+        sig = []
         if mac: sig.append("The .dmg is not signed or notarised, so macOS warns before it opens.")
         if win: sig.append("The Windows installer is not signed, so SmartScreen warns before it runs.")
         items.append(f"<li><strong>{'Signed packages' if len(sig) > 1 else 'A signed package'}.</strong> {' '.join(sig)}</li>")
         items.append("<li><strong>A final icon and name.</strong> The app icon is a placeholder, and SUBMOTIF is a provisional name.</li>")
         items.append("<li><strong>Streaming services.</strong> SUBMOTIF does not connect to any. Each one needs the provider's agreement first.</li>")
     else:
-        if not mac and not win:
-            items.append("<li><strong>macOS i Windows.</strong> Kod się buduje i przechodzi testy budowania na obu. Nie ma jeszcze instalatora i nic nie działało na Macu ani na sprzęcie z Windowsem.</li>")
-        elif not mac:
+        if not mac:
             items.append("<li><strong>macOS.</strong> Kod się buduje i przechodzi testy budowania. Nie ma jeszcze instalatora i nic nie działało na Macu.</li>")
         elif not win:
             items.append("<li><strong>Windows.</strong> Kod się buduje i przechodzi testy budowania. Nie ma jeszcze instalatora i nic nie działało na sprzęcie z Windowsem.</li>")
-        sig = ["Plik .deb nie ma podpisu."]
+        sig = []
         if mac: sig.append("Plik .dmg nie jest podpisany ani notaryzowany, więc macOS ostrzega przed jego otwarciem.")
         if win: sig.append("Instalator na Windowsa nie jest podpisany, więc SmartScreen ostrzega przed jego uruchomieniem.")
         items.append(f"<li><strong>{'Podpisane pakiety' if len(sig) > 1 else 'Podpisany pakiet'}.</strong> {' '.join(sig)}</li>")

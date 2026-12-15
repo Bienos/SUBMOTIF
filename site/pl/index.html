@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
 <title>SUBMOTIF: planuj, odsłuchuj i ćwicz sety DJ-skie na własnym komputerze</title>
-<meta name="description" content="SUBMOTIF to lokalna aplikacja dla DJ-ów, w becie na Linuksa, na Maki z procesorem Apple silicon i na Windowsa. Ułóż set z własnej muzyki, odsłuchaj każde przejście, zanim je zaakceptujesz, i ćwicz w kabinie z dwoma lub czterema deckami.">
+<meta name="description" content="SUBMOTIF to lokalna aplikacja dla DJ-ów, w becie na Maki z procesorem Apple silicon i na Windowsa. Ułóż set z własnej muzyki, odsłuchaj każde przejście, zanim je zaakceptujesz, i ćwicz w kabinie z dwoma lub czterema deckami.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#101110">
 <link rel="alternate" hreflang="en" href="../index.html">
@@ -43,7 +43,7 @@
       <div class="cta">
         <!-- gen:hero-cta -->
 <a class="btn" href="#download">Pobierz betę</a>
-        <p class="note">Beta dla Ubuntu i Debiana, dla Maców z procesorem Apple silicon oraz dla 64-bitowego Windowsa.</p>
+        <p class="note">Beta dla Maców z procesorem Apple silicon oraz dla 64-bitowego Windowsa.</p>
 <!-- /gen:hero-cta -->
       </div>
     </div>
@@ -271,7 +271,7 @@
         <p class="scope">Nie ma tego w tym pobraniu.</p>
         <ul>
           <!-- gen:ledger-missing -->
-<li><strong>Podpisane pakiety.</strong> Plik .deb nie ma podpisu. Plik .dmg nie jest podpisany ani notaryzowany, więc macOS ostrzega przed jego otwarciem. Instalator na Windowsa nie jest podpisany, więc SmartScreen ostrzega przed jego uruchomieniem.</li>
+<li><strong>Podpisane pakiety.</strong> Plik .dmg nie jest podpisany ani notaryzowany, więc macOS ostrzega przed jego otwarciem. Instalator na Windowsa nie jest podpisany, więc SmartScreen ostrzega przed jego uruchomieniem.</li>
           <li><strong>Ostateczna ikona i nazwa.</strong> Ikona aplikacji to tymczasowa grafika, a SUBMOTIF to nazwa robocza.</li>
           <li><strong>Serwisy streamingowe.</strong> SUBMOTIF z żadnym się nie łączy. Każdy wymaga najpierw zgody dostawcy.</li>
 <!-- /gen:ledger-missing -->
@@ -285,30 +285,11 @@
   <div class="wrap">
     <h2 id="dl-h">Wypróbuj betę</h2>
     <!-- gen:dl-intro -->
-<p class="intro">Wersja na Linuksa instaluje się czysto i przechodzi test od początku do końca. Żadna z wersji nie była próbowana z prawdziwą kartą dźwiękową, a wersji na macOS i Windowsa nie uruchomiliśmy na Macu ani na Windowsie. Zanim zaufasz któreś na gigu, przeczytaj, <a href="#status">na jakim etapie jesteśmy</a>.</p>
+<p class="intro">Żadna z wersji nie była próbowana z prawdziwą kartą dźwiękową, a wersji na macOS i Windowsa nie uruchomiliśmy na Macu ani na Windowsie. Zanim zaufasz któreś na gigu, przeczytaj, <a href="#status">na jakim etapie jesteśmy</a>.</p>
 <!-- /gen:dl-intro -->
     <!-- gen:downloads -->
 <div class="dl">
         <div class="cards">
-        <div class="card">
-          <h3>SUBMOTIF 0.1.0 beta na Linuksa</h3>
-          <p class="sub">64-bitowy pakiet dla Debiana i Ubuntu. Niepodpisany.</p>
-          <a class="btn" href="../downloads/SUBMOTIF_0.1.0_amd64.deb" download>Pobierz plik .deb (6,9 MB)</a>
-          <dl class="facts">
-            <div><dt>Plik</dt><dd><code>SUBMOTIF_0.1.0_amd64.deb</code></dd></div>
-            <div><dt>Wersja</dt><dd>0.1.0, zbudowana 15 grudnia 2026</dd></div>
-            <div><dt>SHA-256</dt><dd class="hash"><code id="sha-deb"><span>615881e66f3d705761eaa9be16b11682</span><span>192be402fe5031c210f44ecab3275b1b</span></code><button class="copy" type="button" data-copy="sha-deb" hidden>Kopiuj</button></dd></div>
-            <div><dt>Wymaga</dt><dd><code>libasound2</code> lub <code>libasound2t64</code>, <code>libwebkit2gtk-4.1-0</code>, <code>libgtk-3-0</code>. apt doinstaluje brakujące.</dd></div>
-          </dl>
-          <div class="cmds">
-            <h4>Sprawdź pobrany plik</h4>
-            <div class="cmd"><code id="c-sum-deb">sha256sum SUBMOTIF_0.1.0_amd64.deb</code><button class="copy" type="button" data-copy="c-sum-deb" hidden>Kopiuj</button></div>
-            <h4>Instalacja</h4>
-            <div class="cmd"><code id="c-install">sudo apt install ./SUBMOTIF_0.1.0_amd64.deb</code><button class="copy" type="button" data-copy="c-install" hidden>Kopiuj</button></div>
-            <h4>Usuwanie</h4>
-            <div class="cmd"><code id="c-remove">sudo apt remove submotif</code><button class="copy" type="button" data-copy="c-remove" hidden>Kopiuj</button></div>
-          </div>
-        </div>
         <div class="card">
           <h3>SUBMOTIF 0.1.0 beta na macOS</h3>
           <p class="sub">Dla Maców z procesorem Apple silicon (M1 i nowszych). Niepodpisana i bez notaryzacji.</p>
@@ -338,7 +319,7 @@
             <div><dt>Plik</dt><dd><code>SUBMOTIF_0.1.0_x64-setup.exe</code></dd></div>
             <div><dt>Wersja</dt><dd>0.1.0, zbudowana 15 grudnia 2026</dd></div>
             <div><dt>SHA-256</dt><dd class="hash"><code id="sha-exe"><span>f8185545941c9e843159ac2ea01761fa</span><span>1a87898cb554e93b248bbded2cb52db1</span></code><button class="copy" type="button" data-copy="sha-exe" hidden>Kopiuj</button></dd></div>
-            <div><dt>Wymaga</dt><dd>Windows 10 lub 11, 64-bitowy, ze środowiskiem Microsoft WebView2. Jeśli go brakuje, instalator je pobierze, więc raz potrzebne jest połączenie z internetem.</dd></div>
+            <div><dt>Wymaga</dt><dd>Windows 10 lub 11, 64-bitowy. Dwa środowiska Microsoftu: WebView2, które instalator pobierze, jeśli go brakuje (więc raz potrzebne jest połączenie z internetem), oraz Visual C++ Redistributable 2015&ndash;2022 (x64), którego instalator <em>nie</em> zawiera. Jeśli SUBMOTIF się nie uruchamia, a Windows wymienia <code>MSVCP140.dll</code> lub <code>VCRUNTIME140.dll</code>, zainstaluj je ze <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">strony Microsoftu</a>.</dd></div>
           </dl>
           <div class="cmds">
             <h4>Sprawdź pobrany plik</h4>
