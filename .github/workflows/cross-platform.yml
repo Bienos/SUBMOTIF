@@ -95,6 +95,7 @@ jobs:
           if [ -n "$S_CERT" ] && [ -n "$S_CERT_PW" ] && [ -n "$S_IDENTITY" ] && [ -n "$S_ID" ] && [ -n "$S_PW" ] && [ -n "$S_TEAM" ]; then
             { echo "APPLE_CERTIFICATE=$S_CERT"; echo "APPLE_CERTIFICATE_PASSWORD=$S_CERT_PW"; echo "APPLE_SIGNING_IDENTITY=$S_IDENTITY"
               echo "APPLE_ID=$S_ID"; echo "APPLE_PASSWORD=$S_PW"; echo "APPLE_TEAM_ID=$S_TEAM"; } >> "$GITHUB_ENV"
+            echo "APPLE_NOTARISED_BUILD=1" >> "$GITHUB_ENV"
             echo "Apple signing secrets present: the build will be signed and notarised by tauri."
           else
             # "-" = ad-hoc: tauri seals the whole bundle (Contents/_CodeSignature) and signs the sidecar. Without it the .app carries only the
@@ -127,6 +128,14 @@ jobs:
           codesign -dvv "$APP" 2>&1 | tee "$RUNNER_TEMP/sig.txt"
           grep -q 'Identifier=app.submotif.desktop' "$RUNNER_TEMP/sig.txt"
           grep -q 'Sealed Resources' "$RUNNER_TEMP/sig.txt"
+          if [ "${APPLE_NOTARISED_BUILD:-}" = 1 ]; then
+            # Apple secrets were present: the app must be Developer ID signed, carry Apple's notarisation ticket, and pass Gatekeeper's own check.
+            grep -q 'Authority=Developer ID Application' "$RUNNER_TEMP/sig.txt"
+            xcrun stapler validate "$APP"
+            spctl --assess --type execute --verbose=4 "$APP" 2>&1 | tee "$RUNNER_TEMP/spctl.txt"
+            grep -q 'accepted' "$RUNNER_TEMP/spctl.txt"
+            grep -q 'Notarized Developer ID' "$RUNNER_TEMP/spctl.txt"
+          fi
       - name: Checksums
         if: inputs.bundle
         shell: bash
