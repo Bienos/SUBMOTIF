@@ -4,8 +4,8 @@ A static page in two languages: `index.html` (English), `pl/index.html` (Polish)
 framework, no web fonts, no analytics, and no request to any other site (the page's Content-Security-Policy forbids
 it). Copy the folder to any static host, or open `index.html` in a browser.
 
-Not deployed anywhere. Putting it on a public host is the owner's decision (see ADR-077 and
-`COMMERCIAL/RELEASE_READINESS.md`: provisional name, placeholder icon, counsel review of MPL components).
+Deployed on Vercel (project `submotif`) from this branch, which serves `site/` at the root. See ADR-077 and
+`COMMERCIAL/RELEASE_READINESS.md` for what still blocks a commercial release: provisional name, placeholder icon, counsel review of MPL components.
 
 ## Preview
 ```bash
@@ -13,7 +13,7 @@ python3 -m http.server -d site 8765    # then open http://127.0.0.1:8765/
 ```
 
 ## Make the download real for a new build
-The installers are build outputs and are **not committed** (`.gitignore`). The page's size, SHA-256 and version are generated from the file, never typed in.
+The `.dmg` and `.exe` are build outputs, but they **are committed** to `site/downloads/` (about 10 MB per build), because the host deploys from Git and the page links to them on its own origin (ADR-081). Commit a new pair only for a new build, and commit them together with the regenerated `downloads.json` and pages. The page's size, SHA-256 and version are generated from the file, never typed in.
 **Linux is not offered** (ADR-081); `make_download_manifest.py` refuses a `.deb`.
 ```bash
 python3 -I tools/make_download_manifest.py --check              # exits 1 if the files, manifest and page disagree
