@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, Discovery, errText, Filter, Match, TrackSummary } from "../api";
 import { useApp } from "../ctx";
+import PlaylistImport from "../components/PlaylistImport";
 
 const LABELS = ["", "intro", "stable_groove", "core", "breakdown", "build", "outro", "texture"];
 
@@ -25,6 +26,7 @@ export default function Discover() {
   return (
     <div>
       <h1>Discover in your library</h1>
+      <PlaylistImport />
       <section className="panel" aria-label="Ideas for a track" style={{ marginBottom: 12 }}>
         <div className="row end">
           <label className="field">Ideas for<select value={seed} onChange={(e) => { setSeed(e.target.value); setIdeas(null); }}><option value="">Choose a track…</option>

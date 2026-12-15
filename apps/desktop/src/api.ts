@@ -104,6 +104,11 @@ export interface ExternalMatch { id: string; provider: string; external_id: stri
   data: { title: string; artist: string; length_s: number | null; isrcs: string[]; releases: [string, string][]; disambiguation: string | null } }
 export interface Discovery { id: string; title: string; artist: string | null; score: number; similarity: number; rate: number; key_relation: string; reasons: string[] }
 
+export interface Wanted { artist: string | null; title: string; duration_s: number | null; source: string; uri: string | null }
+export interface PlaylistRow { wanted: Wanted; track_id: string | null; local_title: string | null; score: number; note: string | null }
+export interface SpotifyStatus { client_id: string | null; connected: boolean; pending: boolean; error: string | null; redirect_uri: string }
+export interface SpotifyPlaylist { id: string; name: string; tracks: number }
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   importFolder: (path: string) => invoke<ImportReport>("import_folder", { path }),
@@ -157,6 +162,13 @@ export const api = {
   identifyTrack: (id: string) => invoke<ExternalMatch[]>("identify_track", { id }),
   externalMetadata: (id: string) => invoke<ExternalMatch[]>("external_metadata", { id }),
   decideMatch: (match_id: string, confirm: boolean) => invoke<void>("decide_match", { match_id, confirm }),
+  playlistMatchText: (text: string) => invoke<PlaylistRow[]>("playlist_match_text", { text }),
+  spotifyStatus: () => invoke<SpotifyStatus>("spotify_status"),
+  spotifyBegin: (client_id: string) => invoke<string>("spotify_begin", { client_id }),
+  spotifyDisconnect: () => invoke<SpotifyStatus>("spotify_disconnect"),
+  spotifyPlaylists: () => invoke<SpotifyPlaylist[]>("spotify_playlists"),
+  spotifyImport: (id: string) => invoke<PlaylistRow[]>("spotify_import", { id }),
+  soundcloudImport: (client_id: string, client_secret: string, url: string) => invoke<PlaylistRow[]>("soundcloud_import", { client_id, client_secret, url }),
   storeLinks: (id: string) => invoke<[string, string][]>("store_links", { id }),
   discoverMode: (seed_id: string, mode: "familiar" | "complement" | "fresh", max_rate_change: number) => invoke<Discovery[]>("discover_mode", { seed_id, mode, max_rate_change }),
   saveProfile: (base_version: number, profile: Profile) => invoke<ProfileView>("save_profile", { base_version, profile }),

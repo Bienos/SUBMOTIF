@@ -23,6 +23,9 @@
         },
         {
           "url": "https://musicbrainz.org/*"
+        },
+        {
+          "url": "https://accounts.spotify.com/authorize*"
         }
       ]
     }

@@ -18,6 +18,8 @@ Production build in progress on branch `claude/serene-wright-27agbu`. Verified o
 
 Engine fix this session: denormal flush-to-zero guard in `Engine::process` (offline set render 66 s → 6 s for 8.4 min; also protects live callback from CPU spikes).
 
+Playlist import (ADR-068): CSV/text/Spotify/SoundCloud lists matched to your own files → Discover, seeds Set Maker. Implemented; matching/parsing/PKCE unit-tested, live Spotify/SoundCloud calls NOT verified (need the owner's client IDs). Licensed skins default ON for the owner's build (`SUBMOTIF_LICENSED_SKINS=0` strips them for any release).
+
 ## Blocked (does not block development)
 Real audio device routing/latency/hotplug and MIDI ports (no hardware), macOS build/sign (no Mac), listening tests (SM16, MA07 DJ ratings), authorised music corpus, legal/licence approval, held-out analysis accuracy.
 

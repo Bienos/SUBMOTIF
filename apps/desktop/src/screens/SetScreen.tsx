@@ -47,7 +47,8 @@ export default function SetScreen() {
 }
 
 function Project({ id }: { id: string }) {
-  const { notify } = useApp();
+  const { notify, navArg } = useApp();
+  const [listPool, setListPool] = useState<string[] | null>(Array.isArray(navArg?.pool) ? navArg.pool : null);   // tracks matched from a playlist
   const [pv, setPv] = useState<ProjectView | null>(null);
   const [tracks, setTracks] = useState<TrackSummary[]>([]);
   const [crates, setCrates] = useState<Crate[]>([]);
@@ -82,7 +83,7 @@ function Project({ id }: { id: string }) {
     if (!pv) return;
     setBusy(regen ? "Regenerating after locked tracks…" : "Planning set…"); setPlan(null); setCand(null);
     try {
-      const b = { ...brief, pool: crate ? crates.find((c) => c.id === crate)?.members ?? null : null };
+      const b = { ...brief, pool: listPool ?? (crate ? crates.find((c) => c.id === crate)?.members ?? null : null) };
       const r = regen ? await api.regenerateAfterLocks(id, pv.revision_id, brief.seed + 1) : await api.generateSet(id, pv.revision_id, b, journey);
       setPlan(r); setCand(r.result.candidates[0]?.id ?? null);
       if (r.result.candidates.length === 0) notify(r.result.diagnostics.join(" ") || "No set found within the constraints", "warn");
@@ -153,6 +154,7 @@ function Project({ id }: { id: string }) {
           <label className="field">Length (min)<input type="number" min={5} max={360} value={Math.round(brief.duration_s / 60)} onChange={(e) => setBrief({ ...brief, duration_s: Number(e.target.value) * 60 })} /></label>
           <label className="field">± tolerance (min)<input type="number" min={1} max={30} value={Math.round(brief.tolerance_s / 60)} onChange={(e) => setBrief({ ...brief, tolerance_s: Number(e.target.value) * 60 })} /></label>
           <label className="field">Crate<select value={crate} onChange={(e) => setCrate(e.target.value)}><option value="">Whole library</option>{crates.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          {listPool && <span className="badge info" role="status">Planning from {listPool.length} tracks matched from your playlist <button className="btn small" onClick={() => setListPool(null)}>Use whole library</button></span>}
           <label className="field">Opening track<select value={brief.start ?? ""} onChange={(e) => setBrief({ ...brief, start: e.target.value || null })}><option value="">Any</option>{tracks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select></label>
           <label className="field">Closing track<select value={brief.end ?? ""} onChange={(e) => setBrief({ ...brief, end: e.target.value || null })}><option value="">Any</option>{tracks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select></label>
           <label className="field">Journey<select value={journey} onChange={(e) => setJourney(e.target.value)}>{JOURNEYS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>

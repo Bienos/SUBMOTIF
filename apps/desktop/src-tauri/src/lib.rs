@@ -35,6 +35,7 @@ pub struct App {
     previews: Mutex<HashMap<String, String>>,
     render_cancel: Arc<AtomicBool>,
     rendering: Arc<std::sync::atomic::AtomicUsize>,
+    spotify: Arc<Mutex<SpotifyState>>,
 }
 
 type R<T> = std::result::Result<T, HostError>;
@@ -335,6 +336,92 @@ fn decide_match(app: State<'_, App>, match_id: String, confirm: bool) -> R<()> {
 fn store_links(app: State<'_, App>, id: String) -> R<Vec<(String, String)>> {
     let t = library::track_summary(&app.db.lock().unwrap(), &id)?;
     Ok(submotif_host::providers::store_links(t.artist.as_deref(), &t.title).into_iter().map(|(n, u)| (n.to_string(), u)).collect())
+}
+
+// ------------------------------------------------------------------ playlist import (Spotify / SoundCloud lists → your own files)
+// Lists only (artist, title, length). No provider audio is fetched. Access token is kept in memory, never persisted.
+
+#[derive(Default)]
+struct SpotifyState { token: Option<String>, pending: bool, error: Option<String> }
+
+#[derive(Serialize)]
+struct SpotifyStatus { client_id: Option<String>, connected: bool, pending: bool, error: Option<String>, redirect_uri: &'static str }
+
+fn spotify_status_of(app: &App) -> SpotifyStatus {
+    let s = app.spotify.lock().unwrap();
+    SpotifyStatus { client_id: app.db.lock().unwrap().setting("spotify_client_id").and_then(|v| v.as_str().map(String::from)), connected: s.token.is_some(), pending: s.pending,
+        error: s.error.clone(), redirect_uri: submotif_host::playlists::SPOTIFY_REDIRECT }
+}
+
+fn match_rows(db: &Mutex<Db>, wanted: Vec<submotif_host::playlists::Wanted>) -> Result<Vec<submotif_host::playlists::Row>> {
+    let tracks: Vec<_> = library::list_tracks(&db.lock().unwrap(), "")?.into_iter().filter(|t| t.status == "ready" && t.stem_of.is_none()).collect();
+    Ok(submotif_host::playlists::match_library(&tracks, &wanted))
+}
+
+/// Pasted text or a CSV export (any service) → matched against the library. No network.
+#[tauri::command(rename_all = "snake_case")]
+fn playlist_match_text(app: State<'_, App>, text: String) -> R<Vec<submotif_host::playlists::Row>> {
+    if text.len() > 4_000_000 { return Err(HostError::invalid("list too large")); }
+    let w = submotif_host::playlists::parse_list(&text, "list");
+    if w.is_empty() { return Err(HostError::invalid("no tracks found: paste a CSV export or lines like \"Artist - Title\"")); }
+    match_rows(&app.db, w)
+}
+
+#[tauri::command]
+fn spotify_status(app: State<'_, App>) -> SpotifyStatus { spotify_status_of(&app) }
+
+/// Starts the PKCE sign-in: returns the authorisation URL for the browser; the loopback listener completes it.
+#[tauri::command(rename_all = "snake_case")]
+fn spotify_begin(app: State<'_, App>, client_id: String) -> R<String> {
+    let client_id = client_id.trim().to_string();
+    if client_id.len() < 8 || !client_id.chars().all(|c| c.is_ascii_alphanumeric()) { return Err(HostError::invalid("enter the Client ID of your Spotify app (letters and digits)")); }
+    if !submotif_host::providers::allowed_with_credential("spotify", "library_import", true) { return Err(HostError::invalid("not permitted")); }
+    if app.spotify.lock().unwrap().pending { return Err(HostError::invalid("a Spotify sign-in is already waiting; finish it in the browser")); }
+    let listener = std::net::TcpListener::bind(submotif_host::playlists::SPOTIFY_LISTEN)
+        .map_err(|e| HostError::unavailable(format!("cannot listen on {} for the Spotify sign-in: {e}", submotif_host::playlists::SPOTIFY_LISTEN)))?;
+    app.db.lock().unwrap().set_setting("spotify_client_id", &serde_json::json!(client_id))?;
+    let pkce = submotif_host::playlists::new_pkce();
+    let url = submotif_host::playlists::spotify_authorize_url(&client_id, &pkce);
+    { let mut s = app.spotify.lock().unwrap(); s.pending = true; s.error = None; }
+    let st = app.spotify.clone();
+    std::thread::spawn(move || {
+        let r = submotif_host::playlists::await_callback(&listener, &pkce.state, std::time::Duration::from_secs(180))
+            .and_then(|code| submotif_host::playlists::spotify_exchange(&client_id, &code, &pkce.verifier));
+        let mut s = st.lock().unwrap();
+        s.pending = false;
+        match r { Ok(t) => { s.token = Some(t); s.error = None; } Err(e) => s.error = Some(e.to_string()) }
+    });
+    Ok(url)
+}
+
+#[tauri::command]
+fn spotify_disconnect(app: State<'_, App>) -> SpotifyStatus { { let mut s = app.spotify.lock().unwrap(); s.token = None; s.error = None; } spotify_status_of(&app) }
+
+fn spotify_token(app: &App) -> Result<String> {
+    app.spotify.lock().unwrap().token.clone().ok_or_else(|| HostError::invalid("connect Spotify first (the sign-in lasts about an hour)"))
+}
+
+#[tauri::command]
+async fn spotify_playlists(app: State<'_, App>) -> R<Vec<submotif_host::playlists::PlaylistInfo>> {
+    let t = spotify_token(&app)?;
+    blocking(move || submotif_host::playlists::spotify_playlists(&t)).await
+}
+
+/// `id` = playlist id or "liked".
+#[tauri::command(rename_all = "snake_case")]
+async fn spotify_import(app: State<'_, App>, id: String) -> R<Vec<submotif_host::playlists::Row>> {
+    let (t, db) = (spotify_token(&app)?, app.db.clone());
+    blocking(move || { let w = submotif_host::playlists::spotify_tracks(&t, &id)?; match_rows(&db, w) }).await
+}
+
+/// Credentials are used for this call only and are not stored.
+#[tauri::command(rename_all = "snake_case")]
+async fn soundcloud_import(app: State<'_, App>, client_id: String, client_secret: String, url: String) -> R<Vec<submotif_host::playlists::Row>> {
+    if !submotif_host::providers::allowed_with_credential("soundcloud", "library_import", !client_id.trim().is_empty() && !client_secret.trim().is_empty()) {
+        return Err(HostError::invalid("enter the Client ID and Client Secret of your SoundCloud app"));
+    }
+    let db = app.db.clone();
+    blocking(move || { let w = submotif_host::playlists::soundcloud_playlist(client_id.trim(), client_secret.trim(), url.trim())?; match_rows(&db, w) }).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -679,7 +766,7 @@ pub fn run() {
             tapp.manage(App {
                 db, data_dir, queue, live, midi: mapper, midi_inputs: Mutex::new(None), midi_error: Mutex::new(None), midi_tx: Mutex::new(tx),
                 live_warning: Mutex::new(warn), plans: Mutex::new(HashMap::new()),
-                previews: Mutex::new(HashMap::new()), render_cancel: Arc::new(AtomicBool::new(false)), rendering: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                previews: Mutex::new(HashMap::new()), render_cancel: Arc::new(AtomicBool::new(false)), rendering: Arc::new(std::sync::atomic::AtomicUsize::new(0)), spotify: Arc::new(Mutex::new(SpotifyState::default())),
             });
             rescan_midi(&tapp.state::<App>());
             Ok(())
@@ -689,7 +776,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, playlist_match_text, spotify_status, spotify_begin, spotify_disconnect, spotify_playlists, spotify_import, soundcloud_import, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");
