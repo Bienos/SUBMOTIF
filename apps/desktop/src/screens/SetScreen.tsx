@@ -79,11 +79,32 @@ function Project({ id }: { id: string }) {
   const locked = useMemo(() => new Set(snap?.locks.flatMap((l) => l.placement_ids) ?? []), [snap]);
   const candidate: Candidate | undefined = plan?.result.candidates.find((c) => c.id === cand);
 
-  const generate = async (regen: boolean) => {
+  // "Set from example tracks": rank the library by similarity to the examples, plan only from the best matches
+  const [examples, setExamples] = useState<string[]>([]);
+  const [vibe, setVibe] = useState<"similar" | "balanced" | "varied">("balanced");
+  const fromExamples = async () => {
+    if (!pv || examples.length === 0) return;
+    setBusy("Finding tracks like your examples…");
+    try {
+      const modes = vibe === "similar" ? ["familiar"] : vibe === "balanced" ? ["familiar", "complement"] : ["complement", "fresh"];
+      const lists = await Promise.all(examples.flatMap((sid) => modes.map((m) => api.discoverMode(sid, m as "familiar" | "complement" | "fresh", brief.max_rate_change, 150))));
+      const best = new Map<string, number>();
+      lists.flat().forEach((d) => { if (!examples.includes(d.id)) best.set(d.id, Math.max(best.get(d.id) ?? 0, d.score)); });
+      const dur = (tid: string) => tracks.find((t) => t.id === tid)?.duration_s ?? 300;
+      const pool = [...examples]; let total = pool.reduce((a, t) => a + dur(t), 0);
+      for (const [tid] of [...best.entries()].sort((a, b) => b[1] - a[1])) { if (total >= brief.duration_s * 2.5) break; pool.push(tid); total += dur(tid); }
+      if (total < brief.duration_s * 1.2) { notify("Too few similar tracks for that length; adding the rest of your library", "warn"); tracks.forEach((t) => { if (!pool.includes(t.id)) pool.push(t.id); }); }
+      setListPool(null);
+      setBrief({ ...brief, start: examples[0] });
+      await generate(false, { pool, start: examples[0] });
+    } catch (e) { notify(errText(e), "err"); setBusy(null); }
+  };
+
+  const generate = async (regen: boolean, over?: Partial<Brief>) => {
     if (!pv) return;
     setBusy(regen ? "Regenerating after locked tracks…" : "Planning set…"); setPlan(null); setCand(null);
     try {
-      const b = { ...brief, pool: listPool ?? (crate ? crates.find((c) => c.id === crate)?.members ?? null : null) };
+      const b = { ...brief, ...over, pool: over?.pool ?? listPool ?? (crate ? crates.find((c) => c.id === crate)?.members ?? null : null) };
       const r = regen ? await api.regenerateAfterLocks(id, pv.revision_id, brief.seed + 1) : await api.generateSet(id, pv.revision_id, b, journey);
       setPlan(r); setCand(r.result.candidates[0]?.id ?? null);
       if (r.result.candidates.length === 0) notify(r.result.diagnostics.join(" ") || "No set found within the constraints", "warn");
@@ -150,6 +171,18 @@ function Project({ id }: { id: string }) {
 
       <details open={!snap.placements.length} className="panel">
         <summary style={{ cursor: "pointer", fontWeight: 600 }}>Set brief</summary>
+        <div className="panel" style={{ marginTop: 8 }} aria-label="Set from example tracks">
+          <b>Build a whole set from example tracks</b>
+          <p className="muted" style={{ margin: "4px 0 8px" }}>Pick one or more tracks that show the vibe. SUBMOTIF finds the library tracks that fit, starts from your first example and plans the full set (length and options below apply).</p>
+          <div className="row end">
+            <label className="field">Add an example<select value="" onChange={(e) => e.target.value && setExamples([...examples, e.target.value])}><option value="">Choose a track…</option>
+              {tracks.filter((t) => !examples.includes(t.id)).map((t) => <option key={t.id} value={t.id}>{t.title}{t.bpm ? ` · ${t.bpm.toFixed(0)}` : ""}</option>)}</select></label>
+            <label className="field">Vibe<select value={vibe} onChange={(e) => setVibe(e.target.value as typeof vibe)}>
+              <option value="similar">Close to the examples</option><option value="balanced">Balanced</option><option value="varied">More variety</option></select></label>
+            <button className="btn primary" disabled={!!busy || examples.length === 0 || tracks.length < 2} onClick={fromExamples}>Build set from examples</button>
+          </div>
+          {examples.length > 0 && <div className="row" style={{ marginTop: 6, flexWrap: "wrap" }}>{examples.map((e, i) => <span key={e} className="badge info">{i === 0 ? "start: " : ""}{title(e)} <button className="btn small" aria-label={`Remove ${title(e)}`} onClick={() => setExamples(examples.filter((x) => x !== e))}>×</button></span>)}</div>}
+        </div>
         <div className="row end" style={{ marginTop: 8 }}>
           <label className="field">Length (min)<input type="number" min={5} max={360} value={Math.round(brief.duration_s / 60)} onChange={(e) => setBrief({ ...brief, duration_s: Number(e.target.value) * 60 })} /></label>
           <label className="field">± tolerance (min)<input type="number" min={1} max={30} value={Math.round(brief.tolerance_s / 60)} onChange={(e) => setBrief({ ...brief, tolerance_s: Number(e.target.value) * 60 })} /></label>

@@ -425,10 +425,10 @@ async fn soundcloud_import(app: State<'_, App>, client_id: String, client_secret
 }
 
 #[tauri::command(rename_all = "snake_case")]
-async fn discover_mode(app: State<'_, App>, seed_id: String, mode: retrieval::Mode, max_rate_change: f64) -> R<Vec<retrieval::Discovery>> {
+async fn discover_mode(app: State<'_, App>, seed_id: String, mode: retrieval::Mode, max_rate_change: f64, limit: Option<usize>) -> R<Vec<retrieval::Discovery>> {
     if !(0.0..=0.16).contains(&max_rate_change) { return Err(HostError::invalid("tempo range")); }
     let db = app.db.clone();
-    blocking(move || Ok(retrieval::discover_mode(&models(&db)?, &seed_id, mode, max_rate_change, 12))).await
+    blocking(move || Ok(retrieval::discover_mode(&models(&db)?, &seed_id, mode, max_rate_change, limit.unwrap_or(12).clamp(1, 200)))).await
 }
 
 /// Research build only: import stems written by the separation tool for a track (validated by the host).
