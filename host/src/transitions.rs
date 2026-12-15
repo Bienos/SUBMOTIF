@@ -100,6 +100,8 @@ pub struct Estimate {
     pub tonal: Option<crate::models::TonalReport>,
     /// what the "tonal" family is based on: "overlap", "whole_track_label" (no per-bar chroma) or "abstained" (weakly tonal)
     pub tonal_basis: &'static str,
+    /// lead/vocal-like lines sounding together over the overlap (models::lead_overlap); None = analysed before analyser 0.4
+    pub lead: Option<crate::models::LeadReport>,
     pub rate_in: f64,
     pub pitch_shift_semitones: f64,
     pub alignment_p95_ms: Option<f64>,
@@ -233,8 +235,9 @@ pub fn estimate(a: &TrackModel, b: &TrackModel, j: &Junction, rate_a: f64, rate_
     // transition (no significant key effect in real sets, Kell & Tzanetakis 2013; 0 % key clashes flagged by
     // curators, Bittner et al. 2017; R44 §4)
     let worst = fam.iter().filter(|f| f.0 != "tonal").map(|f| f.1).fold(0.0, f64::max);
+    let lead = crate::models::lead_overlap(a, b, j, rate_a);
     let mut e = Estimate {
-        families: fam, missing, key_relation: rel, tonal, tonal_basis, rate_in, pitch_shift_semitones: 12.0 * rate_in.log2(), alignment_p95_ms: align,
+        families: fam, missing, key_relation: rel, tonal, tonal_basis, lead, rate_in, pitch_shift_semitones: 12.0 * rate_in.log2(), alignment_p95_ms: align,
         low_clash, energy_step_db: step, masking, groove, anticipation, score: 1.0 - (0.8 * mean + 0.2 * worst), worst, notes: vec![],
     };
     e.notes = explain(&e);
@@ -269,6 +272,11 @@ pub fn explain(e: &Estimate) -> Vec<String> {
             _ => {}
         },
         _ => {}
+    }
+    if let Some(l) = &e.lead {
+        if l.seconds_both > crate::models::LEAD_OVERLAP_MAX_S { warn.push(format!("lead/vocal-like lines sound together for {:.1} s of the overlap (limit {:.1} s)", l.seconds_both, crate::models::LEAD_OVERLAP_MAX_S)); }
+        else if l.seconds_both > 0.5 { warn.push(format!("lead/vocal-like lines overlap for {:.1} s", l.seconds_both)); }
+        else if l.seconds_a > 0.5 && l.seconds_b > 0.5 { good.push("the lead/vocal-like lines of the two tracks do not sound together".to_string()); }
     }
     if (e.rate_in - 1.0).abs() > 0.04 { warn.push(format!("tempo changed {:+.1}%", (e.rate_in - 1.0) * 100.0)); }
     if let Some(s) = e.energy_step_db.filter(|s| s.abs() > 3.0) { warn.push(format!("energy {} {:.1} dB", if s > 0.0 { "rises" } else { "drops" }, s.abs())); }
@@ -338,9 +346,13 @@ pub fn propose(a: &TrackModel, b: &TrackModel, opt: &ProposeOptions) -> Vec<Prop
             for x in exit_bars(a, 16, n).into_iter().take(3) {
                 for e in entry_bars(b, n).into_iter().take(2) {
                     let j = Junction { recipe: r, exit_bar: x, entry_bar: e, overlap_bars: n };
-                    let issues = feasibility(a, b, &j, rb, opt.max_rate_change);
+                    let mut issues = feasibility(a, b, &j, rb, opt.max_rate_change);
                     if schedule::has_errors(&issues) { continue; }
                     let est = estimate(a, b, &j, ra, rb, opt.max_rate_change);
+                    // shown, not hidden: the Set Maker vetoes these (Brief.lead_overlap_max_s), a manual proposal keeps them with a warning
+                    if let Some(l) = est.lead.as_ref().filter(|l| l.seconds_both > crate::models::LEAD_OVERLAP_MAX_S) {
+                        issues.push(Issue { severity: "warning", code: "lead_overlap", message: format!("lead/vocal-like lines sound together for {:.1} s (limit {:.1} s)", l.seconds_both, crate::models::LEAD_OVERLAP_MAX_S) });
+                    }
                     out.push(Proposal { junction: j, rate_out: ra, rate_in: rb, estimate: est, issues });
                 }
             }

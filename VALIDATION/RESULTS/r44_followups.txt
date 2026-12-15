@@ -101,3 +101,53 @@ Not covered: no listening; chroma is taken from the full mix (no stems), the rec
   per-bar chroma is a 12-bin pitch-class estimate (no chord recognition); fixtures are synthetic, real music not tested; intro/outro bars of
   the fixtures read ≈ 8–10 % tonal because the kick sweep leaks into the tonal peaks, so tonal_share (not clarity) decides abstention.
 App smoke (UI changed: Lab "Key" column; analyser 0.3.0 binary; rebuilt release binary, fresh XDG_DATA_HOME): 46 passed, 0 failed.
+
+## Item 3 — lead/vocal-like activity per bar and the overlap veto (ADR-073)
+Design: analyser 0.4.0 writes bars.lead_mask (one 16-bit mask per bar, one bit per 16th). Per 10 ms frame, leadFrame() looks for one dominant
+harmonic line (f0 150-1200 Hz, >= 4 matched harmonics, dominance over any second series, audibility >= 12 % of the 150 Hz-4.5 kHz power, >= 25 % of
+its power above 400 Hz), then closes gaps <= 50 ms and drops runs < 80 ms. models::lead_over counts the 16ths in which both tracks have the bit set
+over the overlapping bars (output seconds at the playback rate). Brief.lead_overlap_max_s (default 2.0 s, null = no veto) drops junction candidates
+in the planner (diagnostic says how many) and layer / bridge passages in layering.rs; a locked prefix is never vetoed; manual proposals only warn.
+Heuristic, not a singing-voice detector; analyser version bump -> libraries re-analyse in the background.
+Fixture generator: sm_fixture --lead voice|synth|chords:FROM-TO[,FROM-TO]. voice = sung vowel (glottal tilt 1/h^1.2, formants 700/1200/2600 Hz,
+5.5 Hz vibrato 35 cents, breath noise); synth = saw lead (12 harmonics); chords = three sustained saw notes (the polyphonic negative control).
+Notes of 1.5 and 1 beats per half bar => 10 of 16 slots per voiced bar are expected.
+Detector development on the fixtures (what was tried; thresholds were set on these signals only):
+  first version (strict peaks only, no dominance test): voice/synth bars read 10/16 slots, but the chord pad was flagged in 11-15 slots per bar, and
+  the bass line (f0 up to 165 Hz) leaked 1-4 slots per bar once relaxed peaks were used. Fixes: a rival-series dominance test (second series must score
+  <= 35 % of the best), relaxed peak set within 25 dB for the power accounting (strict peaks only for f0), a harmonics-found weighting so a subharmonic
+  candidate that lands on a bass note does not beat the true f0 (voice at 3x the bass fundamental), and the presence share above 400 Hz.
+  Presence-share threshold sweep over twelve roots (voice+synth recall = slots on / 10 in the voiced bars; plain = no lead in the fixture):
+    0.40: synth recall 0.31-1.00  | 0.30: 0.79-1.00 | 0.25: 0.86-1.00 | 0.20 and 0.15: same as 0.25 | 0.10: bass leaks (up to 4 slots outside the lines)
+  chosen 0.25: the bass-only beds start to leak at 0.10, so the margin is a factor 2.5.
+  Final sweep (12 roots, major/minor, 126 BPM, intro16/groove48/outro16, lines in bars 24-32 and 48-56):
+    voice recall per root 0.82 0.86 0.93 0.99 1.00 1.00 1.00 1.00 1.00 1.01 1.00 1.00 (lowest roots read 8-9 of 10 slots)
+    synth recall per root 0.86 0.96 0.92 1.00 1.00 1.00 1.00 0.98 1.00 1.01 1.00 1.00 (lead f0 harmonically related to the bass lowers some bars)
+    slots set outside the lines, all roots, voice and synth fixtures: 0; lead-free fixtures: 0 (plain x 12 roots, perc-style tool, breakdown layout,
+    hats-sixteenths, 100 BPM, 140 BPM, 48 kHz); voice at 128 BPM 48 kHz: recall 1.00.
+Unit tests (cargo test -q --lib): 39 passed (37 + 2 new): models::tests::lead_overlap_counts_the_sixteenths_that_sound_together (hand-computed
+  slot counts 20 = 2.5 s at 120 BPM, rate 1.25 -> 2.0 s, shifted entry 12 slots = 1.5 s, missing/odd masks -> not assessed),
+  planner::tests::vocal_lead_veto_drops_clashing_junctions_and_can_be_lifted (a clashing B is replaced by its lead-free twin C; control without the veto
+  contains the clash; all-clash crate -> no plan + diagnostic; 40 s allowance lets it through; old analyses never vetoed; NaN / negative limits refused).
+Analyser fixtures: engine/build/engine_tests 38 passed; python3 -I engine/tests/analyzer_fixtures.py engine/build -> 8 passed, 0 failed (the five
+  baseline fixtures now also assert an all-zero lead mask; voice recall 1.00, synth 1.00, chord pad 0 slots, 0 slots outside the lines).
+Integration (tests/lead_overlap.rs, real analyser, 126 BPM): VoxA sings bars 24-32 and 64-80: 240 of 240 expected slots on, 0 elsewhere.
+  VoxA (bars 24-32) against VoxB (bars 28-36), overlap 16 bars from bar 24: both 4.76 s measured, 4.76 s from the fixture truth (4 bars x 10 slots);
+  each side 9.52 s over a 30.5 s overlap; a rate of 1.04 shortens it by exactly 1/1.04. Chord-pad and lead-free tracks: 0 slots / 0 s.
+  manual propose VoxA -> VoxB: 8 proposals, 3 above 2 s, each carries the lead_overlap warning (and only those).
+  Layering with decks 3: a singing layer source is placed over the instrumental Tail (source bar 8, independent clash 0.0 s) but not over the singing
+  VoxMain / VoxTail pair; with the veto lifted it is placed there and the independent mask count gives 19.05 s of lead-on-lead (16 bars x 10 slots).
+  A lead-free layer source is placed over the singing pair in the same brief (control). Finding: a melody on a kick-less percussion tool made the
+  analyser withhold its grid qualification in the fixtures (CleanTool qualified, VoxTool not), so such a tool is never layer material; the test uses
+  full tracks as layer sources. Layer material is any analysed track not excluded by the brief, not only the pool — the test excludes the others.
+  test result: lead_overlap 1 passed in 52.4 s.
+Other suites after the change: library_analysis 1 (6.9 s), live 1, security 4, multideck 2 (65.1 s), tonal_overlap 1 (21.9 s), set_maker 1 (148.4 s) — passed.
+Probe, ride off (same command as item 0; no lead anywhere in these fixtures, so the veto never fires): deterministic over three runs —
+  30 min: 14 tracks, mean play 74.0 bars, expanded 118696, shared 0.0 (4.7-4.8 s), issues []   (identical to item 2)
+  60 min: 23 tracks, 89 bars, expanded 157008, shared 0.1905 (6.2-6.3 s), issues []           (item 2: 156976; the 32-state difference is not isolated)
+  soak render 4.8 min status full_render_verified, peak -1.67 dBFS, 93.8x realtime.
+Not covered: no listening; no real vocals (the detector was set on a synthetic sung vowel, a saw lead, a chord pad and bass/drum beds — how it reads real
+  vocals, backing vocals under pads, chopped vocals or noisy/whispered voices is unknown); the recipe's fader/EQ automation is not applied to the overlap
+  seconds; the 2 s limit is a heuristic from the cited work, not calibrated; no soft risk term for overlaps below the limit; the key/tonal families do
+  not use the lead mask.
+App smoke (UI changed: Set screen "Vocals and leads" select, Lab "Leads" column; analyser 0.4.0 packaged binary; rebuilt release binary, fresh XDG_DATA_HOME, SUBMOTIF_ANALYZER=engine/build/submotif-analyze): 46 passed, 0 failed.

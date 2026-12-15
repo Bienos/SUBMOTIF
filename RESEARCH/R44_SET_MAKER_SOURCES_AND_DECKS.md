@@ -222,13 +222,14 @@ beats of the two decks within 2 frames). Not built: rides in solo spans; bridge 
 Applied afterwards (ADR-072): **key judged on the overlapping bars** — analyser 0.3 writes per-bar chroma + tonal share; `models::overlap_tonal` ranks the pair's alignment among the 12
 transpositions by expected interval-class dissonance (rate change = transposition, no keylock) and abstains when either side is weakly tonal; replaces the whole-track Camelot
 label in the tonal family (the label remains the fallback for analyses made before 0.3). Weights are engineering choices; fixtures only.
+Applied afterwards (ADR-073): **lead/vocal-like activity per bar and a veto** — analyser 0.4 writes a per-bar 16th mask of "one dominant harmonic line above the bass range"
+(heuristic; not a singing-voice detector); `models::lead_overlap` counts the 16ths where both tracks have one over the overlap; `Brief.lead_overlap_max_s` (default 2 s,
+null = off) drops such junctions in the planner and such layers in layering.rs (locked prefixes never vetoed, manual proposals warn). Fixtures only; no real vocals.
 
 Next, in dependency order (not done here):
-1. **Vocal/lead activity** in analysis, then a 2-s overlap veto for transitions and layers (AutoMashUpper,
-   Mosaikbox, DJustify).
-2. **Deck roles for 4 decks**: deck 3 percussion loops, deck 4 texture/vocal; short looped layers (1–8 bars repeated)
+1. **Deck roles for 4 decks**: deck 3 percussion loops, deck 4 texture/vocal; short looped layers (1–8 bars repeated)
    besides through-played passages (Pioneer DJ guide).
-3. **Staggered per-band handover recipe** (mids in over ≈16 bars, highs ≈6, lows ≈3; We Are Crossfader) and a
+2. **Staggered per-band handover recipe** (mids in over ≈16 bars, highs ≈6, lows ≈3; We Are Crossfader) and a
    rendered flat-loudness check across the overlap (Kim DAFx 2022).
-4. Tier-1 open-licence import with licence lineage and attribution.
-5. Listening comparison against greedy, BPM/key-only and human orderings (R41) before any weight is called calibrated.
+3. Tier-1 open-licence import with licence lineage and attribution.
+4. Listening comparison against greedy, BPM/key-only and human orderings (R41) before any weight is called calibrated.

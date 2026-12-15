@@ -17,7 +17,7 @@ const MAX_STDOUT: usize = 96 << 20;
 const ROLES: &[&str] = &["entry", "exit", "bass_exchange", "percussion_entry", "motif", "bridge", "release", "emergency", "loop_in", "loop_out", "hotcue", "user"];
 
 /// Version string the bundled analyser reports; analyses by other versions are re-run in the background.
-pub const ANALYZER_VERSION: &str = "submotif-analyze 0.3.0";
+pub const ANALYZER_VERSION: &str = "submotif-analyze 0.4.0";
 
 /// Ready tracks whose current analysis came from a different analyser version (e.g. before groove/Bark
 /// features existed). Re-analysis keeps user-verified grids and user cues.

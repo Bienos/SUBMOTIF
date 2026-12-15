@@ -56,7 +56,7 @@ export default function Lab() {
         {busy && <div className="notice" role="status">{busy}</div>}
         {props && props.length === 0 && <div className="empty">No feasible transition with these techniques. Try more techniques or a wider tempo range.</div>}
         {props && props.length > 0 && <table className="data">
-          <thead><tr><th>Technique</th><th>Out at bar</th><th>In at bar</th><th>Overlap</th><th>Tempo</th><th>Key</th><th>Est. score</th><th>Weakest</th><th>Render</th></tr></thead>
+          <thead><tr><th>Technique</th><th>Out at bar</th><th>In at bar</th><th>Overlap</th><th>Tempo</th><th>Key</th><th>Leads</th><th>Est. score</th><th>Weakest</th><th>Render</th></tr></thead>
           <tbody>{props.map((p, i) => {
             const worst = [...p.estimate.families].sort((a, b) => b[1] - a[1])[0];
             const r = previews[i];
@@ -64,7 +64,10 @@ export default function Lab() {
               <td>{RECIPE_NAMES[p.junction.recipe]}</td><td className="num">{p.junction.exit_bar + 1}</td><td className="num">{p.junction.entry_bar + 1}</td>
               <td className="num">{p.junction.overlap_bars} bars</td><td className="num">{((p.rate_in - 1) * 100).toFixed(1)}%</td>
               <td title={p.estimate.tonal_basis === "overlap" ? "Judged on the overlapping bars: 0 = the most consonant alignment of these two tracks, 1 = the least" : p.estimate.tonal_basis === "abstained" ? "The overlap is too weakly tonal to judge key" : "Whole-track key label (re-analyse the library for an overlap-based reading)"}>
-                {p.estimate.tonal ? `${p.estimate.tonal.position.toFixed(2)} (overlap)` : p.estimate.tonal_basis === "abstained" ? <span className="muted">not judged</span> : p.estimate.key_relation}</td><td className="num">{p.estimate.score.toFixed(2)}</td>
+                {p.estimate.tonal ? `${p.estimate.tonal.position.toFixed(2)} (overlap)` : p.estimate.tonal_basis === "abstained" ? <span className="muted">not judged</span> : p.estimate.key_relation}</td>
+              <td className="num" title="Seconds in which a lead or vocal-like line sounds on both tracks over the overlap (heuristic; the Set Maker drops transitions above 2 s)">
+                {p.estimate.lead ? (p.estimate.lead.seconds_both > 2 ? <span style={{ color: "var(--warn)" }}>{p.estimate.lead.seconds_both.toFixed(1)} s</span> : `${p.estimate.lead.seconds_both.toFixed(1)} s`) : <span className="muted">–</span>}</td>
+              <td className="num">{p.estimate.score.toFixed(2)}</td>
               <td className="text2">{worst ? `${FAMILY_NAMES[worst[0]] ?? worst[0]} ${worst[1].toFixed(2)}` : "–"}</td>
               <td>{r ? <StatusBadge s={r.metrics.status} /> : <span className="muted">click to render</span>}</td>
             </tr>;

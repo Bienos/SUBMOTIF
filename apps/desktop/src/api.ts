@@ -37,7 +37,9 @@ export interface Issue { severity: string; code: string; message: string }
 export interface Junction { recipe: Recipe; exit_bar: number; entry_bar: number; overlap_bars: number }
 /** Key judged on the overlapping bars (pitch-class consonance, 0 = the most consonant alignment of the pair, 1 = the least) */
 export interface Tonal { excess_dissonance: number; position: number; tonal_share: [number, number]; best_shift: number; risk: number }
-export interface Estimate { families: [string, number][]; missing: string[]; key_relation: KeyRelation; tonal?: Tonal | null; tonal_basis?: "overlap" | "whole_track_label" | "abstained"; rate_in: number; pitch_shift_semitones: number; alignment_p95_ms: number | null; low_clash: number | null; energy_step_db: number | null; score: number; worst: number; notes: string[];
+/** lead/vocal-like activity sounding together over an overlap (analyser 0.4 heuristic: one dominant harmonic line; not a singing-voice detector) */
+export interface LeadReport { seconds_both: number; seconds_a: number; seconds_b: number; overlap_s: number }
+export interface Estimate { families: [string, number][]; missing: string[]; key_relation: KeyRelation; tonal?: Tonal | null; tonal_basis?: "overlap" | "whole_track_label" | "abstained"; lead?: LeadReport | null; rate_in: number; pitch_shift_semitones: number; alignment_p95_ms: number | null; low_clash: number | null; energy_step_db: number | null; score: number; worst: number; notes: string[];
   masking: { mutual_masking: number; collision: number; outgoing_presence: number; risk: number } | null;
   groove: { pulse_agreement: number; high_collision: number; combined_density: number; risk: number } | null;
   anticipation: { phrase_fit: number; build_release: boolean; risk: number } | null }
@@ -67,6 +69,8 @@ export interface Brief {
   tools_in_main?: boolean;
   /** tempo ride: BPM the master tempo moves per transition (0 / absent = constant master tempo; |x| ≤ 2) */
   tempo_ride?: number;
+  /** vocal/lead veto: seconds of lead/vocal-like lines sounding on both tracks above which a transition or layer is dropped (absent = 2 s default, null = no veto) */
+  lead_overlap_max_s?: number | null;
 }
 export interface Gap { kind: "pool" | "bridge"; before_step: number | null; tracks_needed: number | null; bpm_min: number; bpm_max: number; keys: string[]; wants: string[]; reason: string; library_fits: [string, string][] }
 export type Ending = { kind: "play_out" } | { kind: "fade_out"; bar: number; bars: number };

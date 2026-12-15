@@ -28,6 +28,9 @@ pub struct Bars {
     /// Analyser 0.3 (empty for older analyses): per-bar pitch-class profile (rows sum to ≈ 1, or 0 without tonal peaks) and the
     /// share of each bar's frames that had a tonal peak. Key is judged on the overlapping bars from these (models::overlap_tonal).
     pub chroma: Vec<[f32; 12]>, pub tonal_share: Vec<f64>,
+    /// Analyser 0.4 (empty for older analyses): per bar, one bit per 16th (bit 0 = first) set while a lead/vocal-like line
+    /// (one dominant harmonic line above the bass range, a heuristic, not a singing-voice detector) sounds.
+    pub lead_mask: Vec<u16>,
 }
 
 /// Track-level groove summary (analysis v2); activity proxies, not instrument identification.
@@ -109,6 +112,7 @@ impl TrackModel {
             syncopation: arr_f(&b["syncopation"]), onsets_per_beat: arr_f(&b["onsets_per_beat"]),
             bark_db: rows::<24>(&b["bark_db"]), novelty: arr_f(&b["novelty"]),
             chroma: rows::<12>(&b["chroma"]), tonal_share: arr_f(&b["tonal_share"]),
+            lead_mask: b["lead_mask"].as_array().map(|a| a.iter().map(|x| x.as_u64().unwrap_or(0).min(0xFFFF) as u16).collect()).unwrap_or_default(),
         };
         let gv = &s["groove"];
         let groove = gv.is_object().then(|| Groove {

@@ -72,6 +72,11 @@ pub struct Brief {
     /// change happens inside each overlap, beat by beat, with both decks locked to it. |x| ≤ MAX_TEMPO_RIDE.
     #[serde(default)]
     pub tempo_ride: f64,
+    /// Vocal/lead veto (ADR-073): a transition whose overlap has lead/vocal-like lines sounding on both tracks for more
+    /// than this many seconds is dropped, and so is a layer that would put one over a lead of the track it sits on.
+    /// Default 2 s (models::LEAD_OVERLAP_MAX_S); null = no veto. Tracks analysed before analyser 0.4 are not judged.
+    #[serde(default = "d_lead")]
+    pub lead_overlap_max_s: Option<f64>,
 }
 
 /// Largest distance between the two decks' beats over a tempo-ride overlap (output frames; ≈ 0.04 ms at 48 kHz).
@@ -98,6 +103,7 @@ pub const MIN_ALTERNATIVE_DISTANCE: f64 = 1.0 / 3.0;
 /// Fade-out endings: bars tried (longest first) and the cost against a natural ending.
 const FADE_END_BARS: [u32; 2] = [16, 8];
 fn d_true() -> bool { true }
+fn d_lead() -> Option<f64> { Some(crate::models::LEAD_OVERLAP_MAX_S) }
 fn d_tol() -> f64 { 60.0 }
 fn d_rate() -> f64 { 0.06 }
 fn d_beam() -> usize { 24 }
@@ -228,6 +234,8 @@ struct Ctx<'a> {
     /// admissible upper bound of output seconds each pool track can add (full length, minus an 8-bar overlap)
     cap: Vec<f64>,
     pool_cap: f64,
+    /// junction candidates dropped by the vocal/lead veto (reported in the diagnostics)
+    vetoed: usize,
 }
 
 impl Ctx<'_> {
@@ -339,7 +347,11 @@ impl Ctx<'_> {
                         if schedule::has_errors(&transitions::feasibility(a, b, &j, rb, self.brief.max_rate_change)) { continue; }
                         // a rate change also applies to the outgoing track (constant master tempo)
                         if (ra - 1.0).abs() > self.brief.max_rate_change + 1e-9 || !ride_ok { continue; }
-                        v.push((j, transitions::estimate(a, b, &j, ra, rb, self.brief.max_rate_change)));
+                        let est = transitions::estimate(a, b, &j, ra, rb, self.brief.max_rate_change);
+                        if let (Some(max), Some(l)) = (self.brief.lead_overlap_max_s, est.lead.as_ref()) {
+                            if l.seconds_both > max + 1e-9 { self.vetoed += 1; continue; }
+                        }
+                        v.push((j, est));
                     }
                 }
             }
@@ -394,6 +406,7 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
     let mut diag = Vec::new();
     if !(brief.duration_s >= 60.0 && brief.duration_s <= 6.0 * 3600.0) { return Err(HostError::invalid("duration must be 1 min to 6 h")); }
     if !(0.0..=0.16).contains(&brief.max_rate_change) { return Err(HostError::invalid("max rate change must be 0..16%")); }
+    if brief.lead_overlap_max_s.is_some_and(|x| !(x.is_finite() && x >= 0.0)) { return Err(HostError::invalid("the vocal/lead overlap limit must be a number of seconds ≥ 0 (or null for no veto)")); }
     if !(brief.tempo_ride.is_finite() && brief.tempo_ride.abs() <= MAX_TEMPO_RIDE) { return Err(HostError::invalid(format!("tempo ride must be within ±{MAX_TEMPO_RIDE} BPM per transition"))); }
     // tracks the user named explicitly (anchors, a locked prefix) are never second-guessed by the role filter
     let named = |t: &TrackModel| brief.start.as_deref() == Some(&t.id) || brief.end.as_deref() == Some(&t.id) || prefix.iter().any(|p| p.0 == t.id);
@@ -449,7 +462,7 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
     let emin = es.iter().cloned().fold(f64::INFINITY, f64::min);
     let emax = es.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     let sigs = models.iter().map(crate::models::signature).collect();
-    let mut cx = Ctx { m: models, brief, master, emin, erange: (emax - emin).max(1.0), cache: HashMap::new(), sigs, cap: vec![0.0; models.len()], pool_cap: 0.0 };
+    let mut cx = Ctx { m: models, brief, master, emin, erange: (emax - emin).max(1.0), cache: HashMap::new(), sigs, cap: vec![0.0; models.len()], pool_cap: 0.0, vetoed: 0 };
     let floor = cx.master_floor(pool.len());
     for &i in &pool {
         let r = floor / models[i].bpm.unwrap();
@@ -494,6 +507,9 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
     let none = vec![false; models.len()];
     let (mut complete, mut expanded, timed_out) = search(&mut cx, &space, beam.clone(), &none);
     if timed_out { diag.push("time budget reached; returning best complete plans found".into()); }
+    if let (Some(max), true) = (brief.lead_overlap_max_s, cx.vetoed > 0) {
+        diag.push(format!("{} junction candidate(s) dropped: lead/vocal-like lines would sound together for more than {max:.1} s (lead_overlap_max_s = null lifts the veto)", cx.vetoed));
+    }
     complete.sort_by(|a, b| q(b).partial_cmp(&q(a)).unwrap());
     // Alternatives are different sets, not re-timings of one: each must differ from every option already
     // chosen in at least a third of its tracks. Only when the pool cannot supply that (small crates) do
@@ -667,7 +683,7 @@ fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidat
     // excluded tracks (explicit avoid, user exclusions) are never layer material either
     let blocked: Vec<String> = used.iter().chain(brief.exclude.iter()).cloned().collect();
     let layers = crate::layering::add_layers(m, &mut sched, &blocked, crate::layering::LayerOptions {
-        max_decks: decks, max_layers: brief.max_layers, max_rate_change: brief.max_rate_change, master_bpm: cx.master });
+        max_decks: decks, max_layers: brief.max_layers, max_rate_change: brief.max_rate_change, master_bpm: cx.master, lead_max_s: brief.lead_overlap_max_s });
     let frames: HashMap<String, f64> = m.iter().map(|t| (t.id.clone(), t.frames)).collect();
     let mut issues = schedule::validate(&sched, &frames, brief.max_rate_change, decks as usize);
     // tempo ride: the validator checks each deck's clock; this checks that the two decks' beats coincide over every overlap
@@ -789,7 +805,7 @@ pub(crate) mod tests {
             max_rate_change: 0.06, recipes: Some(vec![Recipe::BassSwap, Recipe::Blend]), energy_corridor: vec![], seed: 7, beam_width: 1,
             alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8,
             // the SET_MAKER.md counterexample assumes tracks play out (a fade ending would rescue the dead end)
-            target_play_bars: None, fade_end: false, tools_in_main: false, tempo_ride: 0.0,
+            target_play_bars: None, fade_end: false, tools_in_main: false, tempo_ride: 0.0, lead_overlap_max_s: Some(crate::models::LEAD_OVERLAP_MAX_S),
         };
         (vec![a, b, z], brief)
     }
@@ -1112,6 +1128,54 @@ pub(crate) mod tests {
             for st in &c.steps { assert!((st.rate - 1.0).abs() <= 0.01 + 1e-9, "rate {} outside ±1%", st.rate); }
             assert!(c.issues.is_empty(), "{:?}", c.issues);
         }
+    }
+
+    /// Independent count of the 16ths in which both tracks have a lead over a plan's transition, straight from the masks.
+    fn lead_seconds(m: &[TrackModel], c: &Candidate, i: usize) -> f64 {
+        let j = c.steps[i].junction.unwrap();
+        let (a, b) = (m.iter().find(|t| t.id == c.steps[i - 1].asset_id).unwrap(), m.iter().find(|t| t.id == c.steps[i].asset_id).unwrap());
+        let both: u32 = (0..j.overlap_bars as usize).map(|k| (a.bars.lead_mask[j.exit_bar as usize + k] & b.bars.lead_mask[j.entry_bar as usize + k]).count_ones()).sum();
+        let rate = c.steps[i - 1].rate;
+        both as f64 * (4.0 * a.frames_per_beat.unwrap() / a.sample_rate / rate / 16.0)
+    }
+
+    #[test]
+    fn vocal_lead_veto_drops_clashing_junctions_and_can_be_lifted() {
+        let (mut m, mut brief) = counterexample();
+        brief.tolerance_s = 25.0; brief.beam_width = 8; brief.alternatives = 3;
+        // C is B's twin without any lead; A sings through its exit region, B through its entry region (the planner enters B at 64)
+        let mut c = m[1].clone();
+        c.id = "C".into(); c.title = "C".into(); c.sha256 = "sha-C".into(); c.grid_id = Some("g-C".into());
+        m.push(c);
+        for t in m.iter_mut() { t.bars.lead_mask = vec![0; t.bars.start_frame.len()]; }
+        for b in 48..64 { m[0].bars.lead_mask[b] = 0xFFFF; }
+        for b in 64..80 { m[1].bars.lead_mask[b] = 0xFFFF; }
+        let lifted = { let mut x = brief.clone(); x.lead_overlap_max_s = None; plan(&m, &x).unwrap() };
+        let vetoed = plan(&m, &brief).unwrap();
+        let clashes = |r: &PlanResult| r.candidates.iter().filter(|c| (1..c.steps.len()).any(|i| lead_seconds(&m, c, i) > 2.0)).count();
+        assert_eq!(vetoed.status, "estimated", "{:?}", vetoed.diagnostics);
+        assert!(clashes(&lifted) > 0, "without the veto the clash is a candidate (control)");
+        assert_eq!(clashes(&vetoed), 0, "no accepted candidate has more than 2 s of lead on both tracks");
+        assert!(vetoed.candidates.iter().any(|c| c.steps.iter().any(|s| s.asset_id == "C")), "the lead-free twin takes its place");
+        for c in &vetoed.candidates { assert!(c.issues.is_empty(), "{:?}", c.issues); }
+        assert!(vetoed.diagnostics.iter().any(|d| d.contains("lead/vocal-like") && d.contains("dropped")), "{:?}", vetoed.diagnostics);
+        assert!(!lifted.diagnostics.iter().any(|d| d.contains("lead/vocal-like")), "{:?}", lifted.diagnostics);
+        // when every way through clashes the plan says so instead of inventing compatibility
+        for b in 64..80 { m[3].bars.lead_mask[b] = 0xFFFF; }
+        let none = plan(&m, &brief).unwrap();
+        assert!(none.candidates.is_empty(), "{} candidates", none.candidates.len());
+        assert!(none.diagnostics.iter().any(|d| d.contains("lead/vocal-like")), "{:?}", none.diagnostics);
+        // a longer allowance lets the same junctions through again
+        let mut roomy = brief.clone(); roomy.lead_overlap_max_s = Some(40.0);
+        assert_eq!(plan(&m, &roomy).unwrap().status, "estimated");
+        // tracks analysed before analyser 0.4 (no masks) are never vetoed
+        for t in m.iter_mut() { t.bars.lead_mask.clear(); }
+        assert_eq!(plan(&m, &brief).unwrap().status, "estimated");
+        // the limit is a number of seconds or null
+        brief.lead_overlap_max_s = Some(-1.0);
+        assert!(plan(&m, &brief).is_err());
+        brief.lead_overlap_max_s = Some(f64::NAN);
+        assert!(plan(&m, &brief).is_err());
     }
 
     #[test]

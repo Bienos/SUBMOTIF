@@ -57,10 +57,32 @@ with tempfile.TemporaryDirectory() as d:
             "chroma_sum": all(abs(sum(r) - 1.0) < 0.05 for r, w in zip(a["bars"]["chroma"], a["bars"]["tonal_share"]) if w > 0.5),
             "chroma_tonic_triad>0.5": chroma_shares(a, t, root, "--minor 0" not in args)[0] > 0.5,
             "chroma_diatonic>0.7": chroma_shares(a, t, root, "--minor 0" not in args)[1] > 0.7,
+            # lead/vocal-like activity (analyser 0.4): one 16-bit mask per bar; these fixtures have bass, pads and drums only,
+            # so no slot may be set (a false 'vocal' would veto a transition for nothing)
+            "lead_mask_len": len(a["bars"]["lead_mask"]) == len(a["bars"]["start_frame"]),
+            "lead_none": not any(a["bars"]["lead_mask"]),
         }
         ok = all(checks.values())
         fails += not ok
         print(("PASS" if ok else "FAIL"), args, f"bpm={g['bpm']} err={err_ms:.2f}ms key={a['key']['name']}",
               {k: v for k, v in checks.items() if not v})
+# melodic lines (sm_fixture --lead): each voiced/lead bar has notes for 2.5 of its 4 beats = 10 of 16 slots. Measured here over twelve
+# roots: voice recall 0.82-1.01, synth 0.86-1.01, no slot set outside the lines (also in perc, breakdown, 48 kHz fixtures); the
+# chord pad (three sustained saw notes) is the negative control: a polyphonic pad must not read as a lead
+lead_cases = [("voice", True), ("synth", True), ("chords", False)]
+with tempfile.TemporaryDirectory() as d:
+    for kind, expect in lead_cases:
+        wav = os.path.join(d, "l.wav")
+        subprocess.run([fx, wav, "--bpm", "126", "--root", "9", "--minor", "1", "--seed", "3", "--layout", "intro:16,groove:48,outro:16", "--lead", f"{kind}:24-32,48-56"], check=True)
+        a = json.loads(subprocess.run([an, wav], check=True, capture_output=True).stdout)
+        m = [bin(x).count("1") for x in a["bars"]["lead_mask"]]
+        inside = [m[b] for lo, hi in ((24, 32), (48, 56)) for b in range(lo, hi)]
+        outside = [x for b, x in enumerate(m) if not (24 <= b < 32 or 48 <= b < 56)]
+        recall = sum(inside) / (10.0 * len(inside))
+        checks = {"recall>0.7": recall > 0.7, "silent_outside": max(outside) == 0} if expect else {"chords_not_a_lead": max(m) == 0}
+        ok = all(checks.values())
+        fails += not ok
+        cases.append(kind)
+        print(("PASS" if ok else "FAIL"), f"lead:{kind}", f"recall={recall:.2f} max_slots_outside={max(outside)}", {k: v for k, v in checks.items() if not v})
 print(f"{len(cases) - fails} passed, {fails} failed")
 sys.exit(fails)

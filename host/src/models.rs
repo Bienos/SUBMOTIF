@@ -235,6 +235,51 @@ pub fn tonal_over(a: &TrackModel, a_bars: (i64, i64), b: &TrackModel, b_bars: (i
     Tonal::Assessed(TonalReport { excess_dissonance: e0, position, tonal_share: (ca, cb), best_shift, risk: position })
 }
 
+// ------------------------------------------------------------------ lead / vocal-like activity on the overlap
+
+/// More than this many seconds of lead/vocal-like activity sounding on both tracks at once over an overlap vetoes it
+/// (AutoMashUpper, Mosaikbox, DJustify: two sung or lead lines together read as a clash). A heuristic limit, not a
+/// measured threshold; the brief can change or lift it.
+pub const LEAD_OVERLAP_MAX_S: f64 = 2.0;
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct LeadReport {
+    /// seconds (output time) in which a lead/vocal-like line sounds on both tracks at the same 16th of the overlap
+    pub seconds_both: f64,
+    /// seconds in which each track has one over the overlap
+    pub seconds_a: f64,
+    pub seconds_b: f64,
+    pub overlap_s: f64,
+}
+
+/// Lead/vocal-like activity (analyser 0.4 per-bar 16th masks) over bar ranges that sound together; `bar_s` = output seconds
+/// per bar. The recipe's fader and EQ automation is not applied: every recipe keeps both decks audible for most of its
+/// overlap, so this is the conservative reading. None when either track was analysed before analyser 0.4 (not assessed).
+pub fn lead_over(a: &TrackModel, a_bars: (i64, i64), b: &TrackModel, b_bars: (i64, i64), bar_s: f64) -> Option<LeadReport> {
+    let n = (a_bars.1 - a_bars.0).min(b_bars.1 - b_bars.0);
+    if n <= 0 || a.bars.lead_mask.is_empty() || b.bars.lead_mask.is_empty() || a.bars.lead_mask.len() != a.bars.start_frame.len() || b.bars.lead_mask.len() != b.bars.start_frame.len() { return None; }
+    if a_bars.0 < 0 || b_bars.0 < 0 || (a_bars.0 + n) as usize > a.bars.lead_mask.len() || (b_bars.0 + n) as usize > b.bars.lead_mask.len() { return None; }
+    let slot = bar_s / 16.0;
+    let (mut both, mut sa, mut sb) = (0u32, 0u32, 0u32);
+    for k in 0..n as usize {
+        let (ma, mb) = (a.bars.lead_mask[a_bars.0 as usize + k], b.bars.lead_mask[b_bars.0 as usize + k]);
+        both += (ma & mb).count_ones(); sa += ma.count_ones(); sb += mb.count_ones();
+    }
+    Some(LeadReport { seconds_both: both as f64 * slot, seconds_a: sa as f64 * slot, seconds_b: sb as f64 * slot, overlap_s: n as f64 * bar_s })
+}
+
+/// Output seconds of one bar of `t` played at `rate`.
+pub fn bar_seconds(t: &TrackModel, rate: f64) -> Option<f64> {
+    let s = t.frames_per_beat? * 4.0 / t.sample_rate / rate;
+    (s.is_finite() && s > 0.0).then_some(s)
+}
+
+/// The lead/vocal-like overlap of a junction (outgoing bars [exit, exit+n) against incoming [entry, entry+n)).
+pub fn lead_overlap(a: &TrackModel, b: &TrackModel, j: &Junction, rate_a: f64) -> Option<LeadReport> {
+    let n = j.overlap_bars as i64;
+    lead_over(a, (j.exit_bar, j.exit_bar + n), b, (j.entry_bar, j.entry_bar + n), bar_seconds(a, rate_a)?)
+}
+
 // ------------------------------------------------------------------ groove
 
 fn mean_accents(rows: &[[f32; 16]], from: i64, to: i64) -> Option<[f64; 16]> {
@@ -468,6 +513,39 @@ mod tests {
         // a range past the end of the track is not assessed
         let off = Junction { exit_bar: 40, entry_bar: 40, ..core() };
         assert_eq!(overlap_tonal(&am, &am, &off, 1.0, 1.0), Tonal::Unavailable);
+    }
+
+    fn with_lead(id: &str, masks: &[(usize, u16)]) -> TrackModel {
+        let mut t = crate::planner::tests::synth(id, 32, &[(0, 32, "core")], &[]);
+        t.bars.lead_mask = vec![0; 32];
+        for &(b, m) in masks { t.bars.lead_mask[b] = m; }
+        t
+    }
+
+    #[test]
+    fn lead_overlap_counts_the_sixteenths_that_sound_together() {
+        // 120 BPM: one bar = 2 s, one 16th = 0.125 s. A sings a whole bar for bars 8..12; B has 8 slots in bar 8, none in 9,
+        // 4 slots in bar 10 and 8 slots (two groups of four) in bar 11
+        let a = with_lead("A", &[(8, 0xFFFF), (9, 0xFFFF), (10, 0xFFFF), (11, 0xFFFF)]);
+        let b = with_lead("B", &[(8, 0x00FF), (10, 0xF000), (11, 0x0F0F)]);
+        let r = lead_overlap(&a, &b, &core(), 1.0).unwrap();
+        assert!((r.seconds_both - 20.0 * 0.125).abs() < 1e-9, "{r:?}");
+        assert!((r.seconds_a - 64.0 * 0.125).abs() < 1e-9 && (r.seconds_b - 20.0 * 0.125).abs() < 1e-9 && (r.overlap_s - 32.0).abs() < 1e-9, "{r:?}");
+        // a faster playback rate shortens the same slots: bar = 2 / 1.25 s
+        let fast = lead_overlap(&a, &b, &core(), 1.25).unwrap();
+        assert!((fast.seconds_both - 20.0 * 0.1).abs() < 1e-9, "{fast:?}");
+        // ranges are bar-for-bar: moving B's entry one bar later shifts which slots meet
+        let shifted = lead_overlap(&a, &b, &Junction { entry_bar: 9, ..core() }, 1.0).unwrap();
+        assert!((shifted.seconds_both - 12.0 * 0.125).abs() < 1e-9, "A8&B9=0, A9&B10=4, A10&B11=8, A11&B12=0 slots: {shifted:?}");
+        // no lead on one side: nothing sounds together
+        let quiet = with_lead("Q", &[]);
+        assert_eq!(lead_overlap(&a, &quiet, &core(), 1.0).unwrap().seconds_both, 0.0);
+        // analysed before analyser 0.4 (no masks), a mask that does not match the bars, or a range past the end: not assessed
+        let old = crate::planner::tests::synth("O", 32, &[(0, 32, "core")], &[]);
+        assert!(lead_overlap(&a, &old, &core(), 1.0).is_none());
+        let mut bad = with_lead("B", &[]); bad.bars.lead_mask.truncate(10);
+        assert!(lead_overlap(&a, &bad, &core(), 1.0).is_none());
+        assert!(lead_overlap(&a, &b, &Junction { exit_bar: 24, entry_bar: 24, ..core() }, 1.0).is_none());
     }
 
     #[test]

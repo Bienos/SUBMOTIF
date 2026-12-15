@@ -30,6 +30,17 @@ music**. Numbers and exact commands: `VALIDATION/RESULTS/r44_followups.txt`. Env
   expected, no improvement claimed). Not verified: any listening; interval weights are engineering choices, not fitted; full-mix chroma
   (no stem separation), the recipe EQ is not applied to the chroma.
 
+- **3 Lead/vocal-like activity and the overlap veto (ADR-073)** — analyser 0.4.0 writes `bars.lead_mask` (16 bits per bar): per frame it
+  looks for one dominant harmonic line (f0 150–1200 Hz, ≥ 4 harmonics, dominance over any second series, audibility, ≥ 25 % of its power
+  above 400 Hz so bass lines do not count), consolidated in time. **Heuristic, not a singing-voice detector; set on synthetic voices/leads
+  only.** `models::lead_overlap` counts the 16ths where both tracks have a lead over an overlap; `Brief.lead_overlap_max_s` (UI "Vocals
+  and leads", default 2 s, null = off) drops junction candidates in the planner and layer/bridge passages in `layering.rs`; a locked prefix is
+  never vetoed; Lab proposals only warn and show the seconds. **Analyser version bumped again → libraries re-analyse in the background.**
+  Verified on fixtures: lib 39/39, analyser fixtures 8/8 (voice/synth recall 1.00, chord-pad control 0, 0 slots on lead-free fixtures),
+  `lead_overlap` (measured overlap 4.76 s = fixture truth; singing layer vetoed over singing tracks, allowed over an instrumental one),
+  all other suites, probe unchanged except 32 expanded states at 60 min (not isolated). Findings: a melody on a kick-less tool stops the analyser
+  qualifying its grid; layer material is any analysed track the brief does not exclude. Not verified: real vocals, listening.
+
 ## 14 Dec 2026 — Set Maker research (R44) and planner work (ADR-068, ADR-069)
 Owner asked: can the Set Maker use SoundCloud/Spotify/Beatport catalogues for ~1 h and shorter sets, how does the
 algorithm connect tracks on 2/3/4 decks, research and apply.

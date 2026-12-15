@@ -42,7 +42,12 @@ pub struct Layer {
 fn solo_kind() -> String { "solo".into() }
 
 #[derive(Debug, Clone, Copy)]
-pub struct LayerOptions { pub max_decks: u16, pub max_layers: usize, pub max_rate_change: f64, pub master_bpm: f64 }
+pub struct LayerOptions {
+    pub max_decks: u16, pub max_layers: usize, pub max_rate_change: f64, pub master_bpm: f64,
+    /// vocal/lead veto (ADR-073): a layer whose lead/vocal-like activity sounds together with the track it sits on for more
+    /// than this many seconds is not placed (None = no veto)
+    pub lead_max_s: Option<f64>,
+}
 
 const LAYER_GAIN_DB: f64 = -6.0;
 const FADE_BARS: i64 = 4;
@@ -67,6 +72,11 @@ fn mean_bark_db(t: &TrackModel, a: i64, b: i64) -> Option<[f64; BANDS]> {
     let mut acc = [0.0; BANDS];
     for r in &t.bars.bark_db[a0..b0] { for z in 0..BANDS { acc[z] += 10f64.powf(r[z] as f64 / 10.0); } }
     Some(acc.map(|p| 10.0 * (p / (b0 - a0) as f64 + 1e-12).log10()))
+}
+
+/// Lead/vocal-like seconds a layer passage would put over the track it sits on (None = not assessable); the veto's input.
+fn lead_clash(base: &TrackModel, bb: (i64, i64), lay: &TrackModel, lb: (i64, i64), rate_base: f64) -> Option<f64> {
+    crate::models::lead_over(base, bb, lay, lb, crate::models::bar_seconds(base, rate_base)?).map(|l| l.seconds_both)
 }
 
 /// What a candidate layer adds and risks over `base_bars` of the base track.
@@ -156,6 +166,7 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
             for sb in starts.into_iter().filter(|&b| b >= 0 && b + len <= lay.bar_count()).take(6) {
                 let Some((complement, risk, col, reasons)) = assess(base, (kb0, kb0 + len), lay, (sb, sb + len), rate_base, rate) else { continue };
                 if complement < 0.35 || risk > 0.45 { continue; }
+                if let (Some(max), Some(s)) = (o.lead_max_s, lead_clash(base, (kb0, kb0 + len), lay, (sb, sb + len), rate_base)) { if s > max + 1e-9 { continue; } }
                 let value = complement - risk;
                 if best.as_ref().is_some_and(|b| b.0 >= value) { continue; }
                 let (Some(src0), Some(src1), Some(o0)) = (lay.bar_frame(sb), lay.bar_frame(sb + len), bar_out(kb0)) else { continue };
@@ -248,6 +259,11 @@ fn bridges(models: &[TrackModel], main: &[DeckSegment], taken: &[String], o: Lay
                 let Some((cb, rb, colb, _)) = assess(b, (kb0, kb0 + n + BRIDGE_PAD_BARS), lay, (sb + BRIDGE_PAD_BARS, sb + len), h.rate, rate) else { continue };
                 let (complement, risk) = (ca.min(cb), ra.max(rb));
                 if complement < 0.35 || risk > 0.45 { continue; }
+                if let Some(max) = o.lead_max_s {
+                    let clash = lead_clash(a, (ka0 - BRIDGE_PAD_BARS, ka0 + n), lay, (sb, sb + BRIDGE_PAD_BARS + n), g.rate).unwrap_or(0.0)
+                        .max(lead_clash(b, (kb0, kb0 + n + BRIDGE_PAD_BARS), lay, (sb + BRIDGE_PAD_BARS, sb + len), h.rate).unwrap_or(0.0));
+                    if clash > max + 1e-9 { continue; }
+                }
                 let value = complement - risk;
                 if best.as_ref().is_some_and(|x| x.0 >= value) { continue; }
                 let (Some(s0), Some(s1)) = (lay.bar_frame(sb), lay.bar_frame(sb + len)) else { continue };

@@ -22,7 +22,7 @@
 
 using namespace sm;
 
-static const char* kVersion = "submotif-analyze 0.3.0";
+static const char* kVersion = "submotif-analyze 0.4.0";
 static const char* kConfig = "analysis-config-1";  // bump when any algorithm/threshold changes
 
 // ------------------------------------------------------------------ JSON
@@ -182,6 +182,7 @@ struct Frames {  // STFT-rate data (hop ~10 ms)
   std::vector<double> flux, fluxLow, fluxHigh;   // onset envelopes
   std::vector<std::array<double, 4>> band;        // power per band
   std::vector<std::array<float, 12>> chroma;
+  std::vector<float> lead;                        // lead/vocal-like line strength per frame (0 = none), see leadFrame()
   std::vector<double> centroid, flatness;
   std::vector<std::array<float, 24>> bark;        // power per critical band (Zwicker Bark scale)
 };
@@ -189,6 +190,102 @@ struct Frames {  // STFT-rate data (hop ~10 ms)
 // Critical-band edges (Hz), Zwicker & Terhardt; 24 bands from 20 Hz to 15.5 kHz.
 static const double kBarkEdges[25] = {20, 100, 200, 300, 400, 510, 630, 770, 920, 1080, 1270, 1480, 1720, 2000, 2320,
                                       2700, 3150, 3700, 4400, 5300, 6400, 7700, 9500, 12000, 15500};
+
+// Lead / vocal-like activity: one dominant harmonic line (a sung or played melody) above the bass range.
+// Engineering heuristic, not a singing-voice detector: it finds the best harmonic series among the spectral peaks of the
+// frame (f0 150-1200 Hz, >= 4 matched harmonics up to 4.5 kHz, a series that misses its own harmonics scores lower) and asks
+//  (a) dominance: it carries at least half of the tonal power above 150 Hz and no second series among the remaining peaks
+//      has more than a third of its score (a chord, pad or dense texture splits its power across several series);
+//  (b) audibility: at least `kLeadMinShare` of all spectral power in 150 Hz - 4.5 kHz;
+//  (c) presence: at least a quarter of its power above 400 Hz, where voices and leads carry their character — a bass line,
+//      whose partials fall away quickly, does not meet it.
+// Returns the strength (matched / tonal power) or 0. Drums, noise and sub-bass fall out of the 150 Hz floor and the peak tests.
+static constexpr double kLeadMinStrength = 0.5, kLeadMinShare = 0.12, kLeadMaxRival = 0.35, kLeadPresenceHz = 400.0, kLeadMinPresence = 0.25;
+static float leadFrame(const std::complex<float>* spec, size_t half, double binHz, std::vector<std::array<double, 3>>& pk) {
+  pk.clear();
+  const size_t k0 = std::max<size_t>(6, size_t(std::ceil(150.0 / binHz))), k1 = std::min(half - 10, size_t(4500.0 / binHz));
+  if (k1 <= k0 + 8) return 0.f;
+  double total = 0;
+  for (size_t k = k0 - 2; k <= k1 + 2; ++k) total += double(std::norm(spec[k]));
+  if (total <= 1e-12) return 0.f;
+  // every local maximum within 25 dB of the strongest one (partials of a chord sit closer than the ring test allows);
+  // `strict` marks those that also stand 3x above the spectrum 4-8 bins away: only strict peaks may be a series' f0
+  double maxLobe = 0;
+  for (size_t k = k0; k <= k1; ++k) {
+    const float m = std::abs(spec[k]);
+    if (m < std::abs(spec[k - 1]) || m < std::abs(spec[k + 1]) || m < std::abs(spec[k - 2]) || m < std::abs(spec[k + 2])) continue;
+    const double lobe = double(std::norm(spec[k - 1])) + double(std::norm(spec[k])) + double(std::norm(spec[k + 1]));
+    maxLobe = std::max(maxLobe, lobe);
+  }
+  if (maxLobe < 2e-4 * total) return 0.f;
+  for (size_t k = k0; k <= k1; ++k) {
+    const float m = std::abs(spec[k]);
+    if (m < std::abs(spec[k - 1]) || m < std::abs(spec[k + 1]) || m < std::abs(spec[k - 2]) || m < std::abs(spec[k + 2])) continue;
+    const double lobe = double(std::norm(spec[k - 1])) + double(std::norm(spec[k])) + double(std::norm(spec[k + 1]));
+    if (lobe < 0.003 * maxLobe) continue;
+    float ring = 0.f; int rn = 0;
+    for (int o = 4; o <= 8; ++o) { ring += std::abs(spec[k - size_t(o)]) + std::abs(spec[k + size_t(o)]); rn += 2; }
+    const double a = std::log(std::abs(spec[k - 1]) + 1e-9), b = std::log(m + 1e-9), c = std::log(std::abs(spec[k + 1]) + 1e-9);
+    const double den = a - 2 * b + c;
+    const double delta = std::fabs(den) > 1e-12 ? std::clamp(0.5 * (a - c) / den, -0.5, 0.5) : 0.0;
+    pk.push_back({(double(k) + delta) * binHz, lobe, m > 3.f * (ring / rn) ? 1.0 : 0.0});
+  }
+  if (pk.size() < 4) return 0.f;
+  if (pk.size() > 60) { std::nth_element(pk.begin(), pk.begin() + 60, pk.end(), [](auto& x, auto& y) { return x[1] > y[1]; }); pk.resize(60); }
+  std::sort(pk.begin(), pk.end(), [](auto& x, auto& y) { return x[0] < y[0]; });
+  double tonal = 0;
+  for (auto& q : pk) tonal += q[1];
+  // harmonic series rooted at each candidate peak: matched peaks (indices into pk), their power, refit f0
+  struct Series { std::vector<size_t> idx; double power = 0, score = 0, high = 0; int expected = 0; };
+  auto series = [&](double f0, const std::vector<char>* skip) {
+    Series best;
+    for (int pass = 0; pass < 2; ++pass) {  // second pass: refit f0 from the matched harmonics, then re-match tighter
+      const double tol = pass == 0 ? 0.035 : 0.025;
+      double num = 0, den = 0;
+      Series cur;
+      for (int h = 1; h <= 10; ++h) {
+        const double target = h * f0;
+        if (target > 4500.0) break;
+        ++cur.expected;
+        long hit = -1;
+        for (size_t i = 0; i < pk.size(); ++i) {
+          if (skip && (*skip)[i]) continue;
+          if (std::fabs(pk[i][0] - target) <= tol * target && (hit < 0 || std::fabs(pk[i][0] - target) < std::fabs(pk[size_t(hit)][0] - target))) hit = long(i);
+        }
+        if (hit < 0) continue;
+        cur.idx.push_back(size_t(hit)); cur.power += pk[size_t(hit)][1]; num += h * pk[size_t(hit)][0]; den += double(h) * h;
+        if (pk[size_t(hit)][0] >= kLeadPresenceHz) cur.high += pk[size_t(hit)][1];
+      }
+      if (cur.idx.size() < (skip ? 3u : 4u)) return Series{};
+      // a subharmonic candidate (f0/2, f0/3) also lands on the real partials but misses its own in between: the share of
+      // expected harmonics found weighs the score, so the true f0 wins
+      const double found = double(cur.idx.size()) / double(std::max(1, cur.expected));
+      cur.score = cur.power * found * found;
+      best = cur;
+      f0 = num / den;
+    }
+    return best;
+  };
+  Series lead;
+  for (auto& cand : pk) {
+    if (cand[2] < 0.5 || cand[0] < 150.0 || cand[0] > 1200.0) continue;
+    Series sr = series(cand[0], nullptr);
+    if (sr.score > lead.score) lead = std::move(sr);
+  }
+  if (lead.idx.empty()) return 0.f;
+  // dominance: a chord, a pad or a layered texture has a second harmonic series of comparable power among the peaks the
+  // best series does not explain; a single melody line does not
+  std::vector<char> used(pk.size(), 0);
+  for (size_t i : lead.idx) used[i] = 1;
+  double rival = 0;
+  for (size_t i = 0; i < pk.size(); ++i) {
+    if (used[i] || pk[i][0] < 150.0 || pk[i][0] > 1200.0) continue;
+    rival = std::max(rival, series(pk[i][0], &used).score);
+  }
+  const double strength = tonal > 0 ? lead.power / tonal : 0.0;
+  if (strength < kLeadMinStrength || lead.power / total < kLeadMinShare || rival > kLeadMaxRival * lead.score || lead.high < kLeadMinPresence * lead.power) return 0.f;
+  return float(strength);
+}
 
 static Frames stft(const PcmBuffer& p) {
   Frames F;
@@ -216,6 +313,8 @@ static Frames stft(const PcmBuffer& p) {
   F.flux.assign(F.n, 0); F.fluxLow.assign(F.n, 0); F.fluxHigh.assign(F.n, 0);
   F.band.assign(F.n, {0, 0, 0, 0}); F.chroma.assign(F.n, {}); F.centroid.assign(F.n, 0); F.flatness.assign(F.n, 0);
   F.bark.assign(F.n, {});
+  F.lead.assign(F.n, 0.f);
+  std::vector<std::array<double, 3>> leadPk;
   std::vector<int> barkOf(N / 2, -1);
   for (size_t k = 1; k < N / 2; ++k) {
     const double f = k * binHz;
@@ -271,6 +370,7 @@ static Frames stft(const PcmBuffer& p) {
       cs += k * binHz * mag; ms += mag;
       if (k * binHz > 100 && k * binHz < 10000) { logSum += std::log(pw + 1e-12); linSum += pw; ++cnt; }
     }
+    F.lead[t] = leadFrame(spec.data(), N / 2, binHz, leadPk);
     std::swap(prevLog, logm);
     // per-band mean flux: broadband hats must not swamp the few low (kick) bins
     F.flux[t] = nAll ? fl / nAll : 0; F.fluxLow[t] = nLow ? flL / nLow : 0; F.fluxHigh[t] = nHigh ? flH / nHigh : 0;
@@ -761,6 +861,23 @@ int main(int argc, char** argv) {
   // bar's frames that had any tonal peak at all: the host judges key on the overlapping bars, not the whole-track label
   std::vector<std::array<float, 12>> barChroma(nbar);
   std::vector<double> barTonal(nbar, 0.0);
+  // lead/vocal-like activity (leadFrame) consolidated over time — gaps up to 50 ms closed (vibrato, consonants), runs under
+  // 80 ms dropped — then one bit per 16th of the bar (set when at least half of the slot's frames are on)
+  std::vector<int> barLead(nbar, 0);
+  std::vector<char> leadOn(F.n, 0);
+  for (size_t t = 0; t < F.n; ++t) leadOn[t] = F.lead[t] > 0.f;
+  for (size_t t = 0; t < F.n;) {
+    if (leadOn[t]) { ++t; continue; }
+    size_t e = t; while (e < F.n && !leadOn[e]) ++e;
+    if (t > 0 && e < F.n && e - t <= 5) for (size_t u = t; u < e; ++u) leadOn[u] = 1;
+    t = e;
+  }
+  for (size_t t = 0; t < F.n;) {
+    if (!leadOn[t]) { ++t; continue; }
+    size_t e = t; while (e < F.n && leadOn[e]) ++e;
+    if (e - t < 8) for (size_t u = t; u < e; ++u) leadOn[u] = 0;
+    t = e;
+  }
   std::vector<double> mtEven, mtOdd, mtLowRef;  // high-band offsets; low-band quarter offsets = analysis-bias reference
   {
     const std::vector<double> nL = normalizeOnset(F.fluxLow, size_t(F.fps)), nH = normalizeOnset(F.fluxHigh, size_t(F.fps));
@@ -818,6 +935,12 @@ int main(int argc, char** argv) {
         }
         for (int k = 0; k < 12; ++k) barChroma[b][size_t(k)] = used ? float(ca[size_t(k)] / double(used)) : 0.f;
         barTonal[b] = all ? double(used) / double(all) : 0.0;
+        for (int st = 0; st < 16; ++st) {
+          const size_t f0 = frameIdx(a + len * st / 16.0), f1 = std::max(f0 + 1, frameIdx(a + len * (st + 1) / 16.0));
+          size_t on = 0, cnt = 0;
+          for (size_t t = f0; t < f1 && t < F.n; ++t, ++cnt) on += leadOn[t];
+          if (cnt && 2 * on >= cnt) barLead[b] |= 1 << st;
+        }
       }
     }
   }
@@ -1004,6 +1127,7 @@ int main(int argc, char** argv) {
     for (auto& row : barChroma) { J.sep(); J.open('['); for (auto x : row) J.num(double(x), "%.3f"); J.close(']'); }
     J.close(']');
     J.arr("tonal_share", barTonal, "%.3f");
+    J.arr("lead_mask", barLead, "%.0f");
   }
   J.close('}');
 

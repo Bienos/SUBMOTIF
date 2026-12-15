@@ -178,6 +178,9 @@ function Project({ id }: { id: string }) {
           <label className="field">Tempo<select value={brief.tempo_ride ?? 0} onChange={(e) => setBrief({ ...brief, tempo_ride: Number(e.target.value) })}
             title="Constant keeps one master tempo for the whole set. A ride moves it a little at every transition — beat by beat inside the overlap, both tracks locked to it — so the set builds or relaxes gradually">
             {RIDES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          <label className="field">Vocals and leads<select value={brief.lead_overlap_max_s === null ? "allow" : "avoid"} onChange={(e) => setBrief({ ...brief, lead_overlap_max_s: e.target.value === "allow" ? null : 2 })}
+            title="Avoid: a transition or layer is dropped when a lead or vocal-like line (one dominant melodic line — a heuristic, not a singing-voice detector) sounds on both tracks for more than 2 s. Tracks analysed before analyser 0.4 are not judged until re-analysed">
+            <option value="avoid">Avoid overlapping (2 s)</option><option value="allow">Allow overlapping</option></select></label>
           <label className="field">Tempo range<select value={brief.max_rate_change} onChange={(e) => setBrief({ ...brief, max_rate_change: Number(e.target.value) })}>{[0.03, 0.06, 0.08, 0.1].map((x) => <option key={x} value={x}>±{x * 100}%</option>)}</select></label>
           <label className="field">Seed<input type="number" value={brief.seed} onChange={(e) => setBrief({ ...brief, seed: Number(e.target.value) })} /></label>
           <button className="btn primary" disabled={!!busy || tracks.length < 2} onClick={() => generate(false)}>Generate</button>
