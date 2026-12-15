@@ -117,6 +117,10 @@ try:
     tel = wait(lambda: (lambda t: t if t.get("preview_playing") else None)(invoke("telemetry")), 10, 0.2)
     check("rendered preview plays", tel and tel["preview_position_s"] > 0, f"pos {tel and tel['preview_position_s']:.2f}s")
     shot("04-transition-lab")
+    check("Lab shows the rendered level-flatness figure", wait(lambda: js("return [...document.querySelectorAll('dt')].some(e => e.textContent.trim() === 'Level flatness')"), 5, 0.2))
+    sp = invoke("propose_transitions", {"from_id": ids["Alpha"], "to_id": ids["Beta"], "options": {"recipes": ["staggered"], "max_rate_change": 0.08}})
+    check("staggered handover is offered, at 16 bars only", any(r["id"] == "staggered" and r["overlaps"] == [16] for r in info["recipes"]) and sp
+          and all(p["junction"]["recipe"] == "staggered" and p["junction"]["overlap_bars"] == 16 for p in sp), f"{len(sp)} proposals")
     invoke("audition_stop")
     click("(//table[contains(@class,'data')]//tbody/tr)[2]/td[1]")
     find("//select[@aria-label='Compare with']/option[@value='0']", 120)

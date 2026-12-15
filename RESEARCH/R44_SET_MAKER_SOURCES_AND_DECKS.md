@@ -229,9 +229,8 @@ Applied afterwards (ADR-074): **deck roles and looped layers** — a layer has a
 assessable on the overlapping bars and fitting (≤ 0.35 of the 12-alignment ranking) or they abstain; a layer is either a 16/32-bar passage played through or a 1/2/4/8-bar loop repeated over the
 same held span (`DeckSegment.repeats`, engine `LOOP_ARM`; loop seam must not carry a fill; a loop must beat a played-through passage by 0.05; vocal material is never looped; bridges stay played through).
 `Brief.layer_loops` (default true) turns loops off. Thresholds are engineering choices; fixtures only; nothing listened to.
+Applied afterwards (ADR-075): **staggered per-band handover** — a sixth recipe where the incoming's highs take over in the first 6 bars, its mids over the first 16 and its lows in the last 3 (equal-power curves for mids/highs, linear for lows, no headroom factor); and a **rendered flatness figure** (largest deviation of the overlap's bar power from a straight line in power between the 2 bars before and after; full band and <220 Hz / 220–1760 Hz / >1760 Hz; warning above 3 dB) on every transition preview. Offered at 16 bars only: at 32 the render sags 3.6–3.9 dB. On two fixture pairs it is flatter than blend, bass exchange and filter-assisted, not flatter than percussion-first or plain linear faders (the fixtures sum almost coherently). Fixtures only; nothing listened to.
 
 Next, in dependency order (not done here):
-1. **Staggered per-band handover recipe** (mids in over ≈16 bars, highs ≈6, lows ≈3; We Are Crossfader) and a
-   rendered flat-loudness check across the overlap (Kim DAFx 2022).
-2. Tier-1 open-licence import with licence lineage and attribution.
-3. Listening comparison against greedy, BPM/key-only and human orderings (R41) before any weight is called calibrated.
+1. Tier-1 open-licence import with licence lineage and attribution.
+2. Listening comparison against greedy, BPM/key-only and human orderings (R41) before any weight is called calibrated.

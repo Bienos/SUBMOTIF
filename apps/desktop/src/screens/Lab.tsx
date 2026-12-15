@@ -8,7 +8,7 @@ export default function Lab() {
   const [from, setFrom] = useState<string>(navArg?.from ?? "");
   const [to, setTo] = useState<string>(navArg?.to ?? "");
   const [rate, setRate] = useState(0.06);
-  const [recipes, setRecipes] = useState<Set<Recipe>>(new Set(["bass_swap", "blend", "percussion_first", "filter_out", "breakdown"]));
+  const [recipes, setRecipes] = useState<Set<Recipe>>(new Set(["bass_swap", "blend", "percussion_first", "filter_out", "breakdown", "staggered"]));
   const [props, setProps] = useState<Proposal[] | null>(null);
   const [selected, setSelected] = useState<number>(-1);
   const [previews, setPreviews] = useState<Record<number, Preview>>({});
@@ -130,6 +130,7 @@ export function PreviewPanel({ p, pv, from, to, master, setMaster }: { p: Propos
         <dt>Largest bar step</dt><dd className="num">{m.max_bar_step_db.toFixed(1)} dB</dd>
         <dt>Low-band excess</dt><dd className="num">{m.low_excess_db.toFixed(1)} dB during overlap</dd>
         <dt>Deepest dip</dt><dd className="num">{m.dip_db.toFixed(1)} dB</dd>
+        <dt>Level flatness</dt><dd className="num" title="Largest deviation of the overlap's bar level from a constant-power crossfade between the level before and after it; per band: below 220 Hz, 220–1760 Hz, above 1760 Hz">{m.flatness_db == null ? "–" : `${m.flatness_db.toFixed(1)} dB`}{m.flatness_db != null && ` (low / mid / high ${m.band_flatness_db.map((b) => (b == null ? "–" : b.toFixed(1))).join(" / ")})`}</dd>
         <dt>Beat alignment</dt><dd className="num">{m.alignment_p95_ms != null ? `${m.alignment_p95_ms.toFixed(2)} ms p95 (from grids)` : "unknown"}</dd>
         <dt>Stereo corr.</dt><dd className="num">{m.stereo_correlation.toFixed(2)}</dd>
         <dt>Overlap</dt><dd className="num">{ov0.toFixed(1)}–{ov1.toFixed(1)} s</dd>

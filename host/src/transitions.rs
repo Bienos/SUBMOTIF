@@ -11,12 +11,20 @@ use std::sync::Mutex;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
-pub enum Recipe { Blend, BassSwap, PercussionFirst, FilterOut, Breakdown }
+pub enum Recipe { Blend, BassSwap, PercussionFirst, FilterOut, Breakdown, Staggered }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct RecipeInfo { pub id: Recipe, pub name: &'static str, pub summary: &'static str, pub overlaps: &'static [u32] }
 
-pub const ALL: &[Recipe] = &[Recipe::BassSwap, Recipe::Blend, Recipe::PercussionFirst, Recipe::FilterOut, Recipe::Breakdown];
+/// Order matters: the learning feature vectors one-hot over it, so a new recipe goes last.
+pub const ALL: &[Recipe] = &[Recipe::BassSwap, Recipe::Blend, Recipe::PercussionFirst, Recipe::FilterOut, Recipe::Breakdown, Recipe::Staggered];
+
+/// Staggered handover (ADR-075), in bars from the start of the overlap: the incoming track's highs take over in the
+/// first `STAGGER_HIGH_BARS`, its mids over the first `STAGGER_MID_BARS`, and its lows in the last `STAGGER_LOW_BARS`
+/// (the order and rough lengths a DJ uses when blending slowly; engineering defaults, not fitted to listening data).
+pub const STAGGER_HIGH_BARS: f64 = 6.0;
+pub const STAGGER_MID_BARS: f64 = 16.0;
+pub const STAGGER_LOW_BARS: f64 = 3.0;
 
 pub fn info(r: Recipe) -> RecipeInfo {
     match r {
@@ -25,6 +33,7 @@ pub fn info(r: Recipe) -> RecipeInfo {
         Recipe::PercussionFirst => RecipeInfo { id: r, name: "Percussion first", summary: "Incoming enters as a thin rhythmic layer (low killed, mids cut); foundation exchanges at three quarters.", overlaps: &[16, 32] },
         Recipe::FilterOut => RecipeInfo { id: r, name: "Filter-assisted", summary: "Outgoing is assigned to shared filter 1 and high-passed upward while the incoming takes over the low end; filter neutralised and released afterwards.", overlaps: &[8, 16, 32] },
         Recipe::Breakdown => RecipeInfo { id: r, name: "Breakdown handover", summary: "Short handover where the outgoing ends a phrase into its outro/breakdown; incoming starts at its intro with lows restored after half the overlap.", overlaps: &[4, 8] },
+        Recipe::Staggered => RecipeInfo { id: r, name: "Staggered handover", summary: "Bands change hands one after another: the incoming's highs in over ~6 bars, its mids over ~16, its lows over the last ~3; each band has one main contributor at a time, so the summed level stays flat.", overlaps: &[16] },
     }
 }
 
@@ -187,7 +196,8 @@ pub fn estimate(a: &TrackModel, b: &TrackModel, j: &Junction, rate_a: f64, rate_
     let align = predicted_alignment(a, b, j, rate_a, rate_in);
     match align { Some(p95) => fam.push(("timing".into(), (p95 / 10.0).min(1.0))), None => missing.push("timing".into()) }
     // bass: fraction of overlap with both lows unattenuated × low-band energy overlap proxy
-    let both = match j.recipe { Recipe::Blend => 0.25, Recipe::Breakdown => 0.0, _ => 1.0 / (4.0 * n as f64) };
+    // Staggered: lows overlap only inside the last STAGGER_LOW_BARS of a linear exchange (about half present)
+    let both = match j.recipe { Recipe::Blend => 0.25, Recipe::Breakdown => 0.0, Recipe::Staggered => 0.5 * STAGGER_LOW_BARS.min(n as f64) / n as f64, _ => 1.0 / (4.0 * n as f64) };
     let mut clash_sum = 0.0; let mut cn = 0.0;
     for k in 0..n {
         let (ia, ib) = ((j.exit_bar + k) as usize, (j.entry_bar + k) as usize);
@@ -457,6 +467,28 @@ pub fn apply(o: &Outgoing, a: &TrackModel, b: &TrackModel, j: &Junction, rate_in
             set(auto, owner, 0, Control::FilterCutoff, t1, 20.0);
             set(auto, owner, da, Control::FilterAssign, t1, 0.0);
         }
+        Recipe::Staggered => {
+            // Each band has one main contributor at a time (ADR-075). Mids and highs trade on equal-power curves
+            // (uncorrelated material sums to a constant level), lows on a linear one (coherent kicks sum to a
+            // constant amplitude). Mid cuts bottom out at the control's −27 dB floor, so a −27 dB residue of the
+            // other side remains there. No headroom factor: no band has two full-level contributors.
+            let nf = n as f64;
+            let (hi_end, mid_end, lo_start) = (bf(STAGGER_HIGH_BARS.min(nf)), bf(STAGGER_MID_BARS.min(nf)), bf((nf - STAGGER_LOW_BARS).max(0.0)));
+            set(auto, owner, db, Control::EqLo, t0, -80.0);
+            set(auto, owner, db, Control::EqLoMid, t0, -27.0);
+            set(auto, owner, db, Control::EqHiMid, t0, -27.0);
+            set(auto, owner, db, Control::EqHi, t0, -80.0);
+            ramp(auto, owner, db, Control::Fader, t0, bf(1.0), 0.0, 1.0, Curve::EqualPowerIn);
+            ramp(auto, owner, db, Control::EqHi, t0, hi_end, 0.0, 1.0, Curve::GainPowerIn);
+            ramp(auto, owner, da, Control::EqHi, t0, hi_end, 1.0, 0.0, Curve::GainPowerOut);
+            for c in [Control::EqLoMid, Control::EqHiMid] {
+                ramp(auto, owner, db, c, t0, mid_end, 0.0, 1.0, Curve::GainPowerIn);
+                ramp(auto, owner, da, c, t0, mid_end, 1.0, 0.0, Curve::GainPowerOut);
+            }
+            ramp(auto, owner, da, Control::EqLo, lo_start, t1, 1.0, 0.0, Curve::Gain);
+            ramp(auto, owner, db, Control::EqLo, lo_start, t1, 0.0, 1.0, Curve::Gain);
+            set(auto, owner, da, Control::Fader, t1, 0.0);
+        }
         Recipe::Breakdown => {
             set(auto, owner, db, Control::EqLo, t0, -80.0);
             set(auto, owner, db, Control::Fader, t0, 1.0);
@@ -518,6 +550,11 @@ pub struct Metrics {
     pub loudness_change_db: f64,
     pub low_excess_db: f64,
     pub dip_db: f64,
+    /// Largest deviation (dB) of the overlap's bar levels from a constant-power crossfade between the level just before
+    /// and just after it (see [`flatness`]): full band, then below 220 Hz, 220–1760 Hz, above 1760 Hz. NaN when a side has
+    /// no bars to compare with.
+    pub flatness_db: f64,
+    pub band_flatness_db: [f64; 3],
     pub stereo_correlation: f64,
     pub alignment_p95_ms: Option<f64>,
     pub gates: Vec<Issue>,
@@ -541,16 +578,45 @@ impl Biquad {
     }
 }
 
+/// Bars on each side of an overlap that give its start and end level for [`flatness`].
+const FLAT_REF_BARS: usize = 2;
+/// A handover whose bar level strays this far (dB) from a constant-power crossfade gets a `flatness` warning.
+pub const FLATNESS_WARN_DB: f64 = 3.0;
+/// Band edges (Hz) of the per-band flatness figures.
+pub const FLAT_EDGES_HZ: [f64; 2] = [220.0, 1760.0];
+
+/// How far an overlap's per-bar powers `e[b0..b1]` stray from a crossfade that moves from the mean power of the
+/// `FLAT_REF_BARS` bars before it to the mean of the bars after it in a straight line in power (what two uncorrelated
+/// sources crossfaded at constant power would do; equal ends mean a constant level), in dB: the maximum of |bar − reference|.
+/// NaN without bars on both sides; 0 when both sides are silent (nothing to compare).
+pub fn flatness(e: &[f64], b0: usize, b1: usize) -> f64 {
+    if b0 == 0 || b1 <= b0 || b1 >= e.len() { return f64::NAN; }
+    let avg = |s: &[f64]| s.iter().sum::<f64>() / s.len() as f64;
+    let pre = avg(&e[b0.saturating_sub(FLAT_REF_BARS)..b0]);
+    let post = avg(&e[b1..(b1 + FLAT_REF_BARS).min(e.len())]);
+    if pre.max(post) < 1e-9 { return 0.0; }
+    let n = (b1 - b0) as f64;
+    let mut worst = 0.0f64;
+    for (k, x) in e[b0..b1].iter().enumerate() {
+        let t = (k as f64 + 0.5) / n;
+        let reference = (1.0 - t) * pre + t * post;
+        worst = worst.max((10.0 * ((x + 1e-12) / (reference + 1e-12)).log10()).abs());
+    }
+    worst
+}
+
 /// Measures a rendered window. `bar_len` in output frames; bars are aligned to `t0` (overlap start).
 pub fn measure(lr: &[f32], fs: f64, t0: i64, t1: i64, bar_len: f64, alignment_p95_ms: Option<f64>) -> Metrics {
     let n = lr.len() / 2;
     let mut peak = 0f64; let mut clipped = 0u64; let mut nonfinite = 0u64;
     let (mut sl, mut sr, mut slr) = (0.0, 0.0, 0.0);
     let mut lp = Biquad::lowpass(fs, 150.0);
+    let (mut lp_lo, mut lp_mid) = (Biquad::lowpass(fs, FLAT_EDGES_HZ[0]), Biquad::lowpass(fs, FLAT_EDGES_HZ[1]));
     let first = t0 as f64 - ((t0 as f64 / bar_len).floor()) * bar_len;
     let nbars = (((n as f64 - first) / bar_len).floor() as usize).max(0);
     let mut rms = vec![0.0; nbars];
     let mut low = vec![0.0; nbars];
+    let mut bands = [vec![0.0; nbars], vec![0.0; nbars], vec![0.0; nbars]];
     for i in 0..n {
         let (l, r) = (lr[2 * i] as f64, lr[2 * i + 1] as f64);
         if !l.is_finite() || !r.is_finite() { nonfinite += 1; continue; }
@@ -560,17 +626,24 @@ pub fn measure(lr: &[f32], fs: f64, t0: i64, t1: i64, bar_len: f64, alignment_p9
         sl += l * l; sr += r * r; slr += l * r;
         let m = 0.5 * (l + r);
         let y = lp.run(m);
+        let (y1, y2) = (lp_lo.run(m), lp_mid.run(m));
         let pos = i as f64 - first;
         if pos >= 0.0 {
             let k = (pos / bar_len) as usize;
-            if k < nbars { rms[k] += m * m; low[k] += y * y; }
+            if k < nbars {
+                rms[k] += m * m; low[k] += y * y;
+                bands[0][k] += y1 * y1; bands[1][k] += (y2 - y1) * (y2 - y1); bands[2][k] += (m - y2) * (m - y2);
+            }
         }
     }
     let to_db = |e: f64| 10.0 * (e / bar_len + 1e-12).log10();
-    let rms: Vec<f64> = rms.into_iter().map(to_db).collect();
-    let low: Vec<f64> = low.into_iter().map(to_db).collect();
     let b0 = (((t0 as f64 - first) / bar_len).round() as usize).min(nbars);
     let b1 = (((t1 as f64 - first) / bar_len).round() as usize).min(nbars);
+    let power = |v: &[f64]| v.iter().map(|e| e / bar_len).collect::<Vec<f64>>();
+    let flat = flatness(&power(&rms), b0, b1);
+    let band_flat = [0, 1, 2].map(|i| flatness(&power(&bands[i]), b0, b1));
+    let rms: Vec<f64> = rms.into_iter().map(to_db).collect();
+    let low: Vec<f64> = low.into_iter().map(to_db).collect();
     let mean = |v: &[f64]| if v.is_empty() { f64::NAN } else { v.iter().sum::<f64>() / v.len() as f64 };
     let maxv = |v: &[f64]| v.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     let minv = |v: &[f64]| v.iter().cloned().fold(f64::INFINITY, f64::min);
@@ -589,11 +662,12 @@ pub fn measure(lr: &[f32], fs: f64, t0: i64, t1: i64, bar_len: f64, alignment_p9
     if alignment_p95_ms.is_some_and(|a| a > 10.0) { gates.push(g("warning", "alignment", format!("predicted beat displacement p95 {:.1} ms", alignment_p95_ms.unwrap()))); }
     if low_excess.is_finite() && low_excess > 3.0 { gates.push(g("warning", "bass_stack", format!("low band {low_excess:.1} dB above surrounding bars during overlap"))); }
     if dip.is_finite() && dip < -6.0 { gates.push(g("warning", "gap", format!("level dips {:.1} dB during overlap", dip))); }
+    if flat.is_finite() && flat > FLATNESS_WARN_DB { gates.push(g("warning", "flatness", format!("overlap level strays {flat:.1} dB from a constant-power crossfade (bands: low {:.1}, mid {:.1}, high {:.1} dB)", band_flat[0], band_flat[1], band_flat[2]))); }
     if max_step > 6.0 { gates.push(g("warning", "loudness_step", format!("bar-to-bar level step {max_step:.1} dB"))); }
     let status = if schedule::has_errors(&gates) { "failed_gate" } else if gates.is_empty() { "window_verified" } else { "review_required" };
     Metrics {
         peak_dbfs: peak_db, clipped_samples: clipped, nonfinite_samples: nonfinite, bar_rms_db: rms, bar_low_db: low, overlap_bars: (b0, b1),
-        max_bar_step_db: max_step, loudness_change_db: loud, low_excess_db: low_excess, dip_db: dip, stereo_correlation: corr,
+        max_bar_step_db: max_step, loudness_change_db: loud, low_excess_db: low_excess, dip_db: dip, flatness_db: flat, band_flatness_db: band_flat, stereo_correlation: corr,
         alignment_p95_ms, gates, status,
     }
 }
@@ -688,5 +762,70 @@ mod tests {
         let far = estimate(&a, &b, &j, 1.0, 1.0, 0.06);
         assert_eq!(far.key_relation, KeyRelation::Distant);
         assert!(far.score < same.score && far.worst < 1.0, "score {} → {}, worst {}", same.score, far.score, far.worst);
+    }
+
+    #[test]
+    fn flatness_reads_a_constant_power_crossfade_as_flat_and_a_dip_or_swell_as_not() {
+        // 2 bars before, 8 in the overlap, 2 after
+        let at = |pre: f64, post: f64, f: &dyn Fn(f64) -> f64| {
+            let mut e = vec![pre; 2];
+            e.extend((0..8).map(|k| f((k as f64 + 0.5) / 8.0)));
+            e.extend([post; 2]);
+            flatness(&e, 2, 10)
+        };
+        // equal ends, constant level: flat; a −6 dB sag in the middle bars reads as 6 dB; a +3 dB swell as 3 dB
+        assert!(at(1.0, 1.0, &|_| 1.0) < 1e-9);
+        let sag = at(1.0, 1.0, &|t| if (0.4..0.6).contains(&t) { 0.25 } else { 1.0 });
+        assert!((sag - 6.02).abs() < 0.01, "{sag}");
+        let swell = at(1.0, 1.0, &|t| if (0.4..0.6).contains(&t) { 2.0 } else { 1.0 });
+        assert!((swell - 3.01).abs() < 0.01, "{swell}");
+        // a power-linear crossfade between unequal levels is the reference, so it reads as flat
+        assert!(at(1.0, 0.25, &|t| (1.0 - t) + 0.25 * t) < 1e-9);
+        // a linear-amplitude fader crossfade of two uncorrelated sources of equal level sags by 3 dB in the middle
+        let faders = at(1.0, 1.0, &|t| (1.0 - t).powi(2) + t * t);
+        assert!((faders - 3.01).abs() < 0.4, "{faders}");
+        // no bars on a side → no figure
+        assert!(flatness(&[1.0; 4], 0, 2).is_nan() && flatness(&[1.0; 4], 2, 4).is_nan());
+    }
+
+    #[test]
+    fn staggered_trades_highs_then_mids_then_lows_and_stays_inside_the_control_ranges() {
+        let segs: &[(i64, i64, &str)] = &[(0, 16, "intro"), (16, 48, "core"), (48, 64, "outro")];
+        let (a, b) = (synth("A", 64, segs, &[]), synth("B", 64, segs, &[]));
+        let fs = 48000.0;
+        for n in [16u32, 32] {
+            let j = Junction { recipe: Recipe::Staggered, exit_bar: 24, entry_bar: 0, overlap_bars: n };
+            assert_eq!(feasibility(&a, &b, &j, 1.0, 0.06).is_empty(), n == 16, "only 16 bars is offered (ADR-075); the shape still scales");
+            let og = Outgoing { deck: 0, source_start: a.bar_frame(24).unwrap(), out_start: 0, rate: 1.0, steps: vec![] };
+            let mut auto = Vec::new();
+            let (_, (t0, t1), _, _) = apply(&og, &a, &b, &j, 1.0, 1, fs, "t", &mut auto, None).unwrap();
+            let bar = (t1 - t0) as f64 / n as f64;
+            for x in &auto { let (lo, hi) = x.control.range(); assert!(x.value >= lo && x.value <= hi, "{:?} {} outside {lo}..{hi}", x.control, x.value); }
+            // gain (linear) of one deck's control at `bars` into the overlap: the last automation at or before it
+            let gain = |deck: u16, c: Control, bars: f64| {
+                let f = t0 + (bars * bar).round() as i64;
+                let v = auto.iter().filter(|x| x.target == deck && x.control == c && x.frame <= f).max_by_key(|x| x.frame).map(|x| x.value).unwrap_or(0.0);  // untouched = neutral
+                10f64.powf(v / 20.0)
+            };
+            let (hi_end, mid_end, lo_start) = (STAGGER_HIGH_BARS, STAGGER_MID_BARS.min(n as f64), n as f64 - STAGGER_LOW_BARS);
+            for k in 0..=(n as usize * 2) {
+                let x = k as f64 / 2.0;
+                let (hin, hout) = (gain(1, Control::EqHi, x), gain(0, Control::EqHi, x));
+                let (min, mout) = (gain(1, Control::EqLoMid, x), gain(0, Control::EqLoMid, x));
+                let (lin, lout) = (gain(1, Control::EqLo, x), gain(0, Control::EqLo, x));
+                // highs and mids are on equal-power curves (squares sum to 1) until their window has ended, lows linear
+                if x >= 0.5 && x <= hi_end - 0.5 { assert!((hin * hin + hout * hout - 1.0).abs() < 0.03, "{n} bars, highs at bar {x}: {hin} {hout}"); }
+                if x >= 1.0 && x <= mid_end - 1.0 { assert!((min * min + mout * mout - 1.0).abs() < 0.03, "{n} bars, mids at bar {x}: {min} {mout}"); }
+                if x >= lo_start + 0.5 && x <= n as f64 - 0.5 { assert!((lin + lout - 1.0).abs() < 0.03, "{n} bars, lows at bar {x}: {lin} {lout}"); }
+                // the order: lows stay with the outgoing until the last bars, highs have changed hands first
+                if x < lo_start - 0.1 { assert!(lin < 1e-3 && (lout - 1.0).abs() < 1e-9, "{n} bars, lows at bar {x}"); }
+                if x > hi_end + 0.5 { assert!(hin > 0.99 && hout < 1e-3, "{n} bars, highs at bar {x}"); }
+                if x > mid_end + 0.5 { assert!(min > 0.99 && mout < 0.05, "{n} bars, mids at bar {x}: {min} {mout}"); }
+            }
+            // the incoming enters with lows and highs killed and its mids at the control floor; everything is in at the end
+            assert_eq!((gain(1, Control::EqLo, 0.0), gain(1, Control::EqHi, 0.0)), (1e-4, 1e-4));
+            assert!((gain(1, Control::EqLoMid, 0.0) - 10f64.powf(-27.0 / 20.0)).abs() < 1e-9);
+            for c in [Control::EqLo, Control::EqLoMid, Control::EqHiMid, Control::EqHi] { assert!((gain(1, c, n as f64) - 1.0).abs() < 1e-6, "{c:?} in at the end"); }
+        }
     }
 }

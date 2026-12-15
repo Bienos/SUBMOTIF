@@ -35,6 +35,22 @@ pub fn features_from(families: &[(String, f64)], j: &Junction) -> Vec<f64> {
     v
 }
 
+/// Recipes there were before the staggered handover (ADR-075): vectors stored by then are short of the later recipes' slots.
+const LEGACY_RECIPES: usize = 5;
+/// Numbers before the recipe shares in a set's feature vector.
+const SET_HEAD: usize = 7;
+
+/// Brings a stored feature vector (`head` numbers, one slot per recipe, overlap) up to the current recipe list: the
+/// recipes added since were never used in what was recorded, so their slots are 0. Other lengths pass unchanged.
+fn upgrade(mut v: Vec<f64>, head: usize) -> Vec<f64> {
+    if v.len() == head + LEGACY_RECIPES + 1 && ALL.len() > LEGACY_RECIPES {
+        let overlap = v.pop().unwrap();
+        v.extend(std::iter::repeat_n(0.0, ALL.len() - LEGACY_RECIPES));
+        v.push(overlap);
+    }
+    v
+}
+
 /// Set features: transition quality, journey fit, pacing and development, technique mix, layers.
 pub fn candidate_features(c: &Candidate) -> Vec<f64> {
     let n = c.steps.len().max(1) as f64;
@@ -159,7 +175,7 @@ pub fn pairs(db: &Db, kind: Kind) -> Result<Vec<Pair>> {
         Kind::Transition => for (c, ch) in &rows {
             if c["kind"] != "transition_compare" || ch["y"].is_null() { continue; }
             let x = &c["context"];
-            out.push(Pair { a: fv(&x["a"]), b: fv(&x["b"]), y: ch["y"].as_f64().unwrap_or(0.5), base_a: x["base_a"].as_f64().unwrap_or(0.0), base_b: x["base_b"].as_f64().unwrap_or(0.0) });
+            out.push(Pair { a: upgrade(fv(&x["a"]), FAMILIES.len()), b: upgrade(fv(&x["b"]), FAMILIES.len()), y: ch["y"].as_f64().unwrap_or(0.5), base_a: x["base_a"].as_f64().unwrap_or(0.0), base_b: x["base_b"].as_f64().unwrap_or(0.0) });
         },
         Kind::Set => for (c, ch) in &rows {
             if c["kind"] != "set_accept" { continue; }
@@ -170,7 +186,7 @@ pub fn pairs(db: &Db, kind: Kind) -> Result<Vec<Pair>> {
             let Some(win) = shown.iter().find(|s| s["id"] == chosen) else { continue };
             for other in shown.iter().filter(|s| s["id"] != chosen) {
                 if win["features"].is_null() || other["features"].is_null() { continue; }
-                out.push(Pair { a: fv(&win["features"]), b: fv(&other["features"]), y: 1.0,
+                out.push(Pair { a: upgrade(fv(&win["features"]), SET_HEAD), b: upgrade(fv(&other["features"]), SET_HEAD), y: 1.0,
                                 base_a: win["score"].as_f64().unwrap_or(0.0), base_b: other["score"].as_f64().unwrap_or(0.0) });
             }
         },
@@ -201,6 +217,20 @@ mod tests {
             let y = if consistent { if a[6] < b[6] { 1.0 } else { 0.0 } } else if noise(i as u64 * 7 + 3) > 0.5 { 1.0 } else { 0.0 };
             Pair { base_a: noise(i as u64 * 13), base_b: noise(i as u64 * 17), a, b, y }
         }).collect()
+    }
+
+    #[test]
+    fn vectors_stored_before_the_staggered_recipe_gain_its_slot_and_current_ones_are_left_alone() {
+        let old: Vec<f64> = (0..FAMILIES.len() + LEGACY_RECIPES + 1).map(|i| i as f64).collect();
+        let now = upgrade(old.clone(), FAMILIES.len());
+        assert_eq!(now.len(), FAMILIES.len() + ALL.len() + 1);
+        assert_eq!(&now[..FAMILIES.len() + LEGACY_RECIPES], &old[..FAMILIES.len() + LEGACY_RECIPES], "recipe slots keep their places");
+        assert_eq!(now[FAMILIES.len() + LEGACY_RECIPES], 0.0, "the new recipe was never used then");
+        assert_eq!(now.last(), old.last(), "overlap stays last");
+        assert_eq!(upgrade(now.clone(), FAMILIES.len()), now);
+        let ev = |x: &[f64]| x.len();
+        assert_eq!(ev(&upgrade(vec![0.0; SET_HEAD + LEGACY_RECIPES + 1], SET_HEAD)), SET_HEAD + ALL.len() + 1);
+        assert_eq!(upgrade(vec![1.0, 2.0], FAMILIES.len()), vec![1.0, 2.0], "unrelated lengths pass unchanged");
     }
 
     #[test]

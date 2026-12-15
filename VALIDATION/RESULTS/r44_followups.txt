@@ -185,3 +185,39 @@ Not covered: no listening; no real vocals/acapellas/stems (the vocal role is onl
 App smoke (UI/IPC changed: Set screen "Layer loops" select with 3-4 decks, role and loop in the layer list; two checks added to e2e/smoke.py — the option appears with 4 decks and
   hides with 2; a four-deck brief with loops off plans validly with every layer naming its role, on deck 3 or 4, played through; rebuilt release binary, fresh XDG_DATA_HOME,
   SUBMOTIF_ANALYZER=engine/build/submotif-analyze): 48 passed, 0 failed (46 earlier + 2 new). Four-deck brief on the smoke library: 1 layer, Shaker (percussion) deck 3.
+
+## Item 5 — staggered per-band handover and rendered flat-loudness check (ADR-075)
+Design: Recipe::Staggered (last in ALL; offered at 16 bars only): incoming highs traded over bars 0-6, mids (both mid bands) over 0-16, lows over the last 3 bars;
+incoming enters with lows/highs killed and mids at the -27 dB control floor, fader up over the first bar; mids/highs on equal-power curves (new Curve::GainPowerIn/Out:
+sine/cosine of the linear gain, emitted in dB), lows linear; no headroom factor. schedule::ramp now clamps every emitted value to the control's range. transitions::measure
+gains flatness_db and band_flatness_db (<220 Hz, 220-1760 Hz, >1760 Hz): largest |bar power - reference| over the overlap, the reference being the straight line in power between
+the mean of the 2 bars before and the 2 bars after; > 3 dB adds a "flatness" warning (never an error). Lab shows it. learning.rs: stored feature vectors short of the new recipe slot
+are upgraded on load (zero before the overlap element); estimate() counts the low-band overlap of Staggered as half of the last 3 bars; models::overlap_masking has a two-phase table.
+cargo test -q --lib: 47 passed (44 + flatness reading, staggered band windows/ranges at 16 and 32 bars, learning-vector upgrade). The staggered test was mutation-checked:
+  incoming lows on an equal-power instead of the linear curve -> fails ("lows at bar 13.5"); lows exchange starting at bar 0 -> fails ("lows at bar 0.5"). Both restored.
+  (The first run of the test failed because the outgoing's band ramps had their endpoints the wrong way round: fixed, the test caught it.)
+Rendered flatness (tests/flat_handover.rs; three 128 BPM fixtures, 16 bars intro + 80 groove; core into core: outgoing bar 40, incoming bar 16; 48 kHz production DSP;
+  1 passed, 61.8 s in the debug test profile, 21 s in release). Full-band flatness dB (low / mid / high band flatness), same key | a fifth apart:
+  Extended blend 16        2.02 (2.48/1.43/2.07) | 2.77 (3.07/1.44/1.22)
+  Bass exchange 16         1.91 (2.35/1.43/2.07) | 2.29 (2.51/1.37/1.22)
+  Percussion first 16      0.45 (0.29/1.20/2.58) | 0.25 (0.37/0.90/2.31)
+  Filter-assisted 16       2.94 (3.74/1.90/2.09) | 3.38 (3.88/1.47/1.25)  <- "flatness" warning in the second pair
+  Staggered 16             0.82 (0.85/1.26/1.46) | 1.17 (1.24/0.93/0.87)   dip -0.65 / -0.74 dB, peak -1.54 / -1.40 dBFS
+  Staggered 32 (not offered) 3.55 (3.71/3.91/1.59) | 3.93 (4.07/4.28/1.00) <- warning in both; dip -3.38 / -3.58 dB
+  two linear faders 16     0.03 (0.05/0.18/1.24) | 0.42 (0.35/0.82/2.02)
+  Read honestly: Staggered 16 is flatter than blend, bass exchange and filter-assisted in both pairs; it is NOT flatter than percussion first, nor than plain linear faders on these
+  fixtures (they share a kick pattern and generator, so two linear faders sum almost coherently; the expected sag of uncorrelated recordings is not reproduced here).
+  Why 32 bars is not offered: per-bar levels of the same-key pair show the whole overlap from bar ~16 on sitting at -18.8 dB against about -15.3 dB solo, and the band below 150 Hz at
+  -19.6 against -16.0 dB solo, while the outgoing's mid bands are at their -27 dB floor. The engine's four-band EQ has bells at 350 Hz and 1.1 kHz (Q 0.9), so the skirt of a deep 350 Hz cut
+  reaches the low band; this is read from the engine's filter definition, not isolated by an experiment.
+Other suites (cargo test -q, debug profile): library_analysis 1 (6.3 s), live 1, security 4, multideck 3 (57.7 s), tonal_overlap 1 (20.3 s), lead_overlap 1 (50.1 s), set_maker 1 (138.4 s),
+  looped_layer 1; engine_tests 38; analyzer fixtures 8/8 — passed.
+Probe (same command as items 0-4, decks 2): 30 min: 14 tracks, 74.0 bars, expanded 114702 (118696 before; the sixth recipe changes the candidate set), shared 0.0, issues [] (4.6 s);
+  60 min: 23 tracks, 89 bars, expanded 156890 (157008 before), shared 0.1905, issues [] (6.1 s); soak render 4.8 min full_render_verified, peak -1.67 dBFS, 99.8x realtime.
+  The planner did not pick Staggered in either probe plan (it used filter-assisted, percussion first and bass exchange): the estimate rarely separates recipes (STATUS known issue) and
+  no claim is made that it should.
+Not covered: no listening; fixtures only (two pairs, one junction each); the 6/16/3 bar windows, the 3 dB warning and the 2-bar reference are engineering choices; the recipe ignores where the
+  incoming's own mids/highs enter; EQ profiles other than the default four-band one have other band edges (measurement bands are fixed); masking table for Staggered is a coarse 16-bar approximation.
+App smoke (UI/IPC changed: sixth recipe in the Lab, "Level flatness" row in the preview metrics, flatness fields in the IPC metrics; two checks added to e2e/smoke.py — the Lab shows the
+  level-flatness figure of a rendered preview; `propose_transitions` with recipes ["staggered"] returns only 16-bar staggered proposals and app_info lists the recipe with overlaps [16];
+  rebuilt release binary, fresh XDG_DATA_HOME, SUBMOTIF_ANALYZER=engine/build/submotif-analyze): 50 passed, 0 failed (48 earlier + 2 new).

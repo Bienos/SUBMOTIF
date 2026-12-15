@@ -146,10 +146,20 @@ pub struct Schedule {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Curve { Linear, EqualPowerIn, EqualPowerOut, Gain, Exponential }
+pub enum Curve {
+    Linear, EqualPowerIn, EqualPowerOut, Gain, Exponential,
+    /// v0/v1 are linear gains that follow a quarter sine up (resp. quarter cosine down) — equal power for uncorrelated
+    /// material — emitted as dB (kill below −80 dB): a band's gain in a per-band handover
+    GainPowerIn, GainPowerOut,
+}
+
+fn gain_db(g: f64) -> f64 { if g <= 1e-4 { -80.0 } else { 20.0 * g.log10() } }
 
 /// Appends a sampled ramp from v0 to v1 over [f0, f1].
+///
+/// Values are held inside the control's own range (a mid band cannot be cut below −27 dB, so a "kill" ramp ends at its floor).
 pub fn ramp(out: &mut Vec<Automation>, owner: &str, target: u16, control: Control, f0: i64, f1: i64, v0: f64, v1: f64, curve: Curve) {
+    let (lo, hi) = control.range();
     let n = ((f1 - f0) / RAMP_STEP).max(1);
     for i in 0..=n {
         let x = i as f64 / n as f64;
@@ -159,10 +169,12 @@ pub fn ramp(out: &mut Vec<Automation>, owner: &str, target: u16, control: Contro
             Curve::EqualPowerIn => v0 + (v1 - v0) * (x * std::f64::consts::FRAC_PI_2).sin(),
             Curve::EqualPowerOut => v1 + (v0 - v1) * (x * std::f64::consts::FRAC_PI_2).cos(),
             // v0/v1 are linear gains; emitted as dB (kill below -80 dB)
-            Curve::Gain => { let g = v0 + (v1 - v0) * x; if g <= 1e-4 { -80.0 } else { 20.0 * g.log10() } }
+            Curve::Gain => gain_db(v0 + (v1 - v0) * x),
+            Curve::GainPowerIn => gain_db(v0 + (v1 - v0) * (x * std::f64::consts::FRAC_PI_2).sin()),
+            Curve::GainPowerOut => gain_db(v1 + (v0 - v1) * (x * std::f64::consts::FRAC_PI_2).cos()),
             Curve::Exponential => v0 * (v1 / v0).powf(x),
         };
-        out.push(Automation { frame, target, control, value: v, owner: owner.into() });
+        out.push(Automation { frame, target, control, value: v.clamp(lo, hi), owner: owner.into() });
     }
 }
 pub fn set(out: &mut Vec<Automation>, owner: &str, target: u16, control: Control, frame: i64, value: f64) {

@@ -114,6 +114,11 @@ pub fn overlap_masking(a: &TrackModel, b: &TrackModel, j: &Junction) -> Option<M
         Recipe::PercussionFirst => [((0.0, 0.0, 0.0), (-3.0, KILL, -12.0)), ((-3.0, KILL, 0.0), (0.0, 0.0, -6.0))],
         Recipe::FilterOut => [((0.0, 0.0, 0.0), (-3.0, KILL, 0.0)), ((-3.0, KILL, KILL), (-3.0, 0.0, 0.0))],
         Recipe::Breakdown => [((-3.0, KILL, 0.0), (0.0, KILL, 0.0)), ((-9.0, KILL, 0.0), (0.0, 0.0, 0.0))],
+        // Staggered (16-bar shape, averaged per half in dB): highs are exchanged by bar 6, mids by bar 16, lows in the last
+        // 3 bars. 1st half: outgoing highs mostly gone (−6), mids −2, lows full; incoming highs −4, mids −8, lows killed.
+        // 2nd half: outgoing highs gone, mids ≈ −9, lows ≈ −2 (fading out in the last 3 of 8 bars); incoming highs full,
+        // mids ≈ −1.5, lows killed for 5 of 8 bars then fading in (≈ −4). The 32-bar shape holds its lows back longer.
+        Recipe::Staggered => [((-6.0, 6.0, 4.0), (-4.0, KILL, -4.0)), ((-20.0, 18.0, 11.0), (0.0, -4.0, -1.5))],
     };
     let (mut mm, mut col, mut presence) = (0.0, 0.0, 1.0);
     for (k, (ga, gb)) in phases.iter().enumerate() {

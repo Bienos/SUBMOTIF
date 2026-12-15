@@ -54,6 +54,20 @@ music**. Numbers and exact commands: `VALIDATION/RESULTS/r44_followups.txt`. Env
   layer window +0.59 dB), probe unchanged, other suites pass. Not verified: listening; real vocals/acapellas/stems (the vocal role is only
   unit-tested on synthetic masks); how repetitive a held loop sounds; bridge loops; fader/EQ movement inside a loop.
 
+- **5 Staggered per-band handover and a rendered flat-loudness check (ADR-075)** — new recipe `Staggered` ("Staggered handover", last in
+  `ALL`, offered at 16 bars only): the incoming's highs take over in bars 0–6, its mids in 0–16, its lows in the last 3 (equal-power curves
+  for mids/highs via new `Curve::GainPowerIn/Out`, linear for lows, no headroom factor). `schedule::ramp` now clamps to each control's
+  range (a mid cut bottoms out at −27 dB). Every preview now reports `flatness_db` / `band_flatness_db` (largest deviation of the overlap's bar
+  power from a straight line in power between the 2 bars before and after; < 220 Hz, 220–1760 Hz, > 1760 Hz) with a 3 dB `flatness` *warning*
+  (never an error); Lab shows it. Stored learning vectors from before the sixth recipe are upgraded on load. Verified on fixtures: lib 47/47
+  (band windows/ranges at 16 and 32 bars, flatness reading, vector upgrade; mutation-checked), `flat_handover` (real engine, two pairs):
+  Staggered 16 reads 0.82 / 1.17 dB — flatter than blend (2.02 / 2.77), bass exchange (1.91 / 2.29) and filter-assisted (2.94 / 3.38), **not**
+  flatter than percussion first (0.45 / 0.25) or two plain linear faders (0.03 / 0.42; the fixtures sum almost coherently, so the sag of
+  uncorrelated recordings is not reproduced); at 32 bars it reads 3.55 / 3.93 dB (the outgoing's mids sit at their floor for half the overlap,
+  the engine's 350 Hz bell cut reaches the low band — read from the filter definition, not isolated), which is why 32 is not offered. Other
+  suites pass; app smoke 50/50 (two new checks: Lab flatness row, staggered offered at 16 bars only); probe: planner never picked Staggered (expanded 114702 at 30 min, 156890 at 60 min). Not verified: listening; real tracks; other EQ
+  profiles; the 6/16/3 windows and 3 dB limit are engineering choices.
+
 ## 14 Dec 2026 — Set Maker research (R44) and planner work (ADR-068, ADR-069)
 Owner asked: can the Set Maker use SoundCloud/Spotify/Beatport catalogues for ~1 h and shorter sets, how does the
 algorithm connect tracks on 2/3/4 decks, research and apply.
