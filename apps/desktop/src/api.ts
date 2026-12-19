@@ -62,13 +62,16 @@ export interface TransferProgress { exposures: number; repeats: number; correct:
 export interface Preview { path: string; schedule: Schedule; overlap: [number, number]; metrics: Metrics; cache_key: string; cached: boolean }
 
 export interface Layer { kind: string; bridge_to: string | null; segment_id: string; deck: number; asset_id: string; sha256: string; title: string; over_asset_id: string; source_bar: number; bars: number; out_start: number; out_end: number; gain_db: number; mid_cut_db: number; complement: number; risk: number; reasons: string[] }
+export type ChapterLane = "low_pulse" | "upper_density" | "brightness" | "repeat_2";
+export interface Chapter { id: string; from_frame: number; until_frame: number; intent: "hold" | "build" | "space" | "return"; goals: Partial<Record<ChapterLane, { min: number; max: number; weight: number }>>; reference_placement_id?: string | null; fixed_landing_frame?: number | null }
+export interface LaneResult { chapter_id: string; lane: ChapterLane; target_min: number; target_max: number; weight: number; achieved: number | null; distance: number | null; coverage: number }
 export interface Brief {
   duration_s: number; tolerance_s: number; pool?: string[] | null; start?: string | null; end?: string | null; exclude: string[];
   master_bpm?: number | null; max_rate_change: number; recipes?: Recipe[] | null; energy_corridor: [number, number, number][]; seed: number;
-  beam_width: number; alternatives: number; min_play_bars: number; time_budget_ms: number; project_rate: number; max_decks?: number;
+  beam_width: number; alternatives: number; min_play_bars: number; time_budget_ms: number; project_rate: number; max_decks?: number; chapters?: Chapter[];
 }
 export interface Step { asset_id: string; title: string; entry_bar: number; junction: Junction | null; estimate: Estimate | null; rate: number; start_s: number }
-export interface Candidate { id: string; status: string; steps: Step[]; duration_s: number; master_bpm: number; transition_mean: number; worst_transition: number; journey_penalty: number; score: number; schedule: Schedule; issues: Issue[]; development: Development; layers: Layer[] }
+export interface Candidate { id: string; status: string; steps: Step[]; duration_s: number; master_bpm: number; transition_mean: number; worst_transition: number; journey_penalty: number; score: number; schedule: Schedule; issues: Issue[]; development: Development; layers: Layer[]; chapter_lanes?: LaneResult[]; chapter_penalty?: number }
 export interface PlanResult { status: string; candidates: Candidate[]; expanded_states: number; elapsed_ms: number; planner: string; diagnostics: string[] }
 export type Leaning = "prefer" | "neutral" | "avoid";
 export interface Profile { version: number; updated_at: string; neutral: boolean; favourites: string[]; avoid: string[]; recipes: [Recipe, Leaning][]; play_length: "short" | "medium" | "long" }
@@ -138,6 +141,8 @@ export const api = {
   compareLanding: (from_id: string, to_id: string, proposal: Proposal, advance_beats: 4 | 8, mode: LandingMode = "context") => invoke<LandingComparison>("compare_landing", { from_id, to_id, proposal, advance_beats, mode }),
   compareLandingInSet: (project_id: string, placement_id: string, advance_beats: 4 | 8, mode: LandingMode = "context") => invoke<{ base_rev: string; comparison: LandingComparison }>("compare_landing_in_set", { project_id, placement_id, advance_beats, mode }),
   keepLanding: (project_id: string, base_rev: string, placement_id: string, advance_beats: 4 | 8) => invoke<string>("keep_landing", { project_id, base_rev, placement_id, advance_beats }),
+  repairOptions: (project_id: string, from: number, to: number) => invoke<[string, { id: string; titles: string[]; mean_estimate: number; duration_delta_s: number }[]]>("repair_options", { project_id, from, to }),
+  applyRepair: (project_id: string, base_rev: string, from: number, to: number, option_id: string) => invoke<string>("apply_repair", { project_id, base_rev, from, to, option_id }),
   transferCandidates: () => invoke<TransferCandidate[]>("transfer_candidates"),
   recordTransferTrial: (from_id: string, to_id: string, advance_beats: number, kind: "exposure" | "repeat", answer: string | null) => invoke<TransferProgress>("record_transfer_trial", { from_id, to_id, advance_beats, kind, answer }),
   transferProgress: () => invoke<TransferProgress>("transfer_progress"),

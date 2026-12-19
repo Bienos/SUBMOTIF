@@ -285,7 +285,7 @@ pub struct Development {
 pub const REPEAT_MIN_PAIRS: usize = 4;
 pub const REPEAT_MIN_SHARE: f64 = 0.75;
 
-fn row_cosine(a: &[f32; 16], b: &[f32; 16]) -> Option<f64> {
+pub fn row_cosine(a: &[f32; 16], b: &[f32; 16]) -> Option<f64> {
     let (mut dot, mut na, mut nb) = (0f64, 0f64, 0f64);
     for i in 0..16 {
         let (x, y) = (a[i] as f64, b[i] as f64);

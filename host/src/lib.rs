@@ -1,6 +1,7 @@
 //! SUBMOTIF host: validated application commands over the native engine, the
 //! SQLite library, the analysis worker, the planner and project revisions.
 pub mod analysis;
+pub mod chapters;
 pub mod controlled_lessons;
 pub mod db;
 pub mod education;
@@ -20,6 +21,7 @@ pub mod planner;
 pub mod profile;
 pub mod project;
 pub mod providers;
+pub mod repair;
 pub mod retrieval;
 pub mod schedule;
 pub mod transfer;

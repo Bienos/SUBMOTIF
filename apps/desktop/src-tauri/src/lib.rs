@@ -240,6 +240,28 @@ async fn keep_landing(app: State<'_, App>, project_id: String, base_rev: String,
     }).await
 }
 
+/// Alternatives for replacing placements from..=to (0-based) of the saved head; nothing is changed.
+#[tauri::command(rename_all = "snake_case")]
+async fn repair_options(app: State<'_, App>, project_id: String, from: usize, to: usize) -> R<(String, Vec<submotif_host::repair::RepairSummary>)> {
+    let db = app.db.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        let (head, snap) = submotif_host::project::head(&db.lock().unwrap(), &project_id)?;
+        let o = submotif_host::repair::repair_options(&snap, &ms, from, to, 6)?;
+        Ok((head, o.iter().map(Into::into).collect()))
+    }).await
+}
+
+/// Applies one listed alternative as a new revision (options are recomputed on the host; CAS against `base_rev`).
+#[tauri::command(rename_all = "snake_case")]
+async fn apply_repair(app: State<'_, App>, project_id: String, base_rev: String, from: usize, to: usize, option_id: String) -> R<String> {
+    let db = app.db.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        submotif_host::repair::apply(&db.lock().unwrap(), &ms, &project_id, &base_rev, from, to, &option_id)
+    }).await
+}
+
 /// Real transitions in the library where the Return lesson's idea can be tried.
 #[tauri::command]
 async fn transfer_candidates(app: State<'_, App>) -> R<Vec<submotif_host::landing::TransferCandidate>> {
@@ -775,7 +797,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, transfer_candidates, record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, controlled_lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, repair_options, apply_repair, transfer_candidates, record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, controlled_lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");
