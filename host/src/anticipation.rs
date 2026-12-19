@@ -228,7 +228,7 @@ impl LiveAnticipation {
         }
         if states.len() < 2 { return None; }
         let surprise = [0usize, 1, OVERLAP / 2].iter().filter_map(|&i| states.get(i)).map(|s| s.2.surprise).fold(0.0, f64::max);
-        let j = Junction { recipe: Recipe::BassSwap, exit_bar: exit as i64, entry_bar: entry as i64, overlap_bars: OVERLAP as u32 };
+        let j = Junction { recipe: Recipe::BassSwap, exit_bar: exit as i64, entry_bar: entry as i64, overlap_bars: OVERLAP as u32, reveal: crate::transitions::Reveal::Phrase };
         // rhythm clashes can block on their own; frequency masking mostly decides the technique (ADR-051: percussion-first
         // or filter when full-range overlaps collide), so it counts at half weight, like the key relation below
         let risks: Vec<f64> = [groove_fit(dom.t, c, &j).map(|g| g.risk), overlap_masking(dom.t, c, &j).map(|m| 0.5 * m.risk)].into_iter().flatten().collect();

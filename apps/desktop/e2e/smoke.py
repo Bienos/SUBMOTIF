@@ -114,8 +114,12 @@ try:
     check("release build: research stems off and refused", refused and not invoke("app_info")["research_stems"])
     nav("Transition lab")
     find(f"//label[contains(.,'Incoming')]//select/option[@value='{ids['Beta']}']")
-    set_value("//label[contains(.,'Outgoing')]//select", ids["Alpha"])
-    set_value("//label[contains(.,'Incoming')]//select", ids["Beta"])
+    # the lab may still be loading its track list: re-apply the choices until Propose is enabled
+    def choose_pair():
+        set_value("//label[contains(.,'Outgoing')]//select", ids["Alpha"])
+        set_value("//label[contains(.,'Incoming')]//select", ids["Beta"])
+        return js("return !!document.evaluate(\"//button[normalize-space()='Propose' and not(@disabled)]\", document, null, 9, null).singleNodeValue")
+    assert wait(choose_pair, 30, 0.5), "Propose enabled after choosing the pair"
     find("//button[normalize-space()='Propose' and not(@disabled)]")
     click("//button[normalize-space()='Propose']")
     find("//table//td[normalize-space()='Bass exchange' or normalize-space()='Extended blend']", 60)
@@ -126,6 +130,19 @@ try:
     check("rendered preview plays", tel and tel["preview_position_s"] > 0, f"pos {tel and tel['preview_position_s']:.2f}s")
     shot("04-transition-lab")
     invoke("audition_stop")
+    # v2 reveal timing (ADR-069): model curves per reveal, then early vs after-the-build rendered and auditioned
+    rv = "//section[@aria-label='Reveal timing']"
+    curves = find(rv + "//figcaption[contains(., 'After the build')]", 20)
+    caps = js("return [...document.querySelectorAll('section[aria-label=\"Reveal timing\"] figcaption')].map(e => e.textContent)")
+    # a notification toast can cover the bottom of the side panel: press the buttons directly (same handler)
+    jsclick = lambda xp: js("const el = document.evaluate(arguments[0], document, null, 9, null).singleNodeValue; el.scrollIntoView({block: 'center'}); el.click();", xp)
+    jsclick(rv + "//button[normalize-space()='Render early vs after the build']")
+    b = find(rv + "//button[contains(., 'B: After the build')]", 120)
+    jsclick(rv + "//button[contains(., 'B: After the build')]")
+    pl = wait(lambda: (lambda t: t if t["preview_playing"] else None)(invoke("telemetry")), 10, 0.2)
+    check("reveal timing: model curves per reveal, A/B rendered and playable", curves and b and pl, "; ".join(caps or []))
+    invoke("audition_stop")
+    shot("04b-reveal-ab")
     click("(//table[contains(@class,'data')]//tbody/tr)[2]/td[1]")
     find("//select[@aria-label='Compare with']/option[@value='0']", 120)
     set_value("//select[@aria-label='Compare with']", 0)
@@ -395,8 +412,11 @@ try:
     click("//button[contains(., 'Avoid in sets')]")
     assert wait(lambda: ids["Zeta"] in invoke("get_profile")["profile"]["avoid"], 5), "Zeta avoided"
     nav("Settings")
-    set_value("//section[@aria-label='Taste profile']//label[contains(., 'Filter-assisted')]//select", "avoid")
-    assert wait(lambda: ["filter_out", "avoid"] in invoke("get_profile")["profile"]["recipes"], 5), "filter-assisted avoided"
+    # the screen may still be loading the profile: re-apply the choice until the host has it (a late load can overwrite it)
+    def avoid_filter():
+        set_value("//section[@aria-label='Taste profile']//label[contains(., 'Filter-assisted')]//select", "avoid")
+        return wait(lambda: ["filter_out", "avoid"] in invoke("get_profile")["profile"]["recipes"], 2, 0.2)
+    assert wait(avoid_filter, 10, 0.1), "filter-assisted avoided"
     proj = invoke("get_project", {"project_id": pid})
     brief = {"duration_s": 600, "tolerance_s": 120, "pool": None, "start": None, "end": None, "master_bpm": None, "recipes": None}
     pv = invoke("generate_set", {"project_id": pid, "base_rev": proj["revision_id"], "brief": brief, "journey": "warm_up"})

@@ -34,7 +34,7 @@ export interface Similar { id: string; title: string; distance: number; contribu
 export interface Filter { bpm_min?: number; bpm_max?: number; target_bpm?: number; max_rate_change?: number; harmonic_with?: string; energy_min_db?: number; energy_max_db?: number; label?: string; grid_qualified_only?: boolean; members?: string[] }
 
 export interface Issue { severity: string; code: string; message: string }
-export interface Junction { recipe: Recipe; exit_bar: number; entry_bar: number; overlap_bars: number }
+export interface Junction { recipe: Recipe; exit_bar: number; entry_bar: number; overlap_bars: number; reveal?: Reveal }
 export interface Estimate { families: [string, number][]; missing: string[]; key_relation: KeyRelation; rate_in: number; pitch_shift_semitones: number; alignment_p95_ms: number | null; low_clash: number | null; energy_step_db: number | null; score: number; worst: number; notes: string[];
   masking: { mutual_masking: number; collision: number; outgoing_presence: number; risk: number } | null;
   groove: { pulse_agreement: number; high_collision: number; combined_density: number; risk: number } | null;
@@ -120,6 +120,9 @@ export type BoothAnticipation = { intent: Intent; now: { deck: number; surprise:
   cause: string; warming_up: boolean; bars_to_phrase: number | null } | null; lanes: { deck: number; points: LanePoint[] }[];
   entry: EntryAdvice[]; next: NextTrack[]; not_analysed: number; too_risky: number; note: string | null };
 
+export type Reveal = "early" | "phrase" | "after_build";
+export const REVEAL_NAMES: Record<Reveal, string> = { early: "Early", phrase: "On the phrase", after_build: "After the build" };
+export type RevealCurve = { reveal: Reveal; reveal_bar: number; surprise: number[]; peak_bar: number };
 export type RunnerUp = { asset_id: string; title: string; entry_bar: number; junction: Junction; surprise: number | null; local_score: number };
 export type StepWhy = { surprise: number; uncertainty: number; cause: string; target: number; target_uncertainty: number | null; local_score: number; runner_up: RunnerUp | null };
 export const DEFAULT_WEIGHTS: [number, number, number, number] = [0.4, 0.3, 0.2, 0.1];
@@ -136,6 +139,7 @@ export const api = {
   anticipationMap: (project_id: string, rendered: boolean, weights?: number[] | null) => invoke<ExpectationMap>("anticipation_map", { project_id, rendered, weights: weights ?? null }),
   anticipationFeedback: (project_id: string, rendered: boolean, weights: number[] | null, bar: number, felt: "more" | "less") =>
     invoke<number>("anticipation_feedback", { project_id, rendered, weights, bar, felt }),
+  revealCurves: (from_id: string, to_id: string, junction: Junction) => invoke<RevealCurve[]>("reveal_curves", { from_id, to_id, junction }),
   swapStep: (token: string, candidate_id: string, step: number) => invoke<PlanView>("swap_step", { token, candidate_id, step }),
   anticipationPlay: (project_id: string, from_s: number, to_master: boolean) => invoke<void>("anticipation_play", { project_id, from_s, to_master }),
   boothAnticipation: (k?: number) => invoke<BoothAnticipation>("booth_anticipation", { k: k ?? null }),

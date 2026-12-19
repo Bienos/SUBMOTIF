@@ -22,8 +22,9 @@ Branch `claude/dreamy-tesla-ukxwq2`.
   IPC `swap_step`), disagree feedback (IPC `anticipation_feedback`, kind `anticipation_disagree`). App smoke 60/60.
 - Smoke flakes: Booth pause made robust (`pause_deck`); a second, separate flake at the Transition lab Propose button
   (log `a11_anticipation_smoke_flaky_run2.txt`). Worth a pass over the smoke's waits.
-- Next: v2 items (transition reveal timing with A/B renders, refresh layers, "surprise it well" discovery, inspector map,
-  Learn lessons), or calibration once real music and listeners are available.
+- v2 reveal timing (ADR-069): `Junction.reveal`, planner `best_reveal`, Lab A/B, IPC `reveal_curves`. App smoke 61/61 once;
+  other runs hit unrelated timing flakes (log `a11_smoke_flakes_v2a.txt`): the smoke needs a hardening pass.
+- Next: v2 refresh layers, "surprise it well" discovery, inspector map, Learn lessons.
 
 # Earlier handover — 14 Dec 2026
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,

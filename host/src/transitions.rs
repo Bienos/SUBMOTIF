@@ -29,7 +29,33 @@ pub fn info(r: Recipe) -> RecipeInfo {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
-pub struct Junction { pub recipe: Recipe, pub exit_bar: i64, pub entry_bar: i64, pub overlap_bars: u32 }
+pub struct Junction {
+    pub recipe: Recipe, pub exit_bar: i64, pub entry_bar: i64, pub overlap_bars: u32,
+    /// When the incoming track's defining element (its low end; with AfterBuild also its highs) is revealed
+    /// (ADR-069). Phrase = the recipe's usual point and is not written to JSON, so existing hashes are unchanged.
+    #[serde(default, skip_serializing_if = "Reveal::is_phrase")]
+    pub reveal: Reveal,
+}
+
+/// Reveal timing (ADR-069): earlier than the recipe's usual point, on it, or held back until after the build.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Reveal { Early, #[default] Phrase, AfterBuild }
+impl Reveal {
+    pub fn is_phrase(&self) -> bool { *self == Reveal::Phrase }
+    pub const ALL: [Reveal; 3] = [Reveal::Early, Reveal::Phrase, Reveal::AfterBuild];
+}
+
+/// Bar within the overlap where the incoming low end takes over, and whether its highs are held back until then.
+pub fn reveal_point(j: &Junction) -> (f64, bool) {
+    let n = j.overlap_bars as f64;
+    let base = if j.recipe == Recipe::PercussionFirst { n * 0.75 } else { n * 0.5 };
+    match j.reveal {
+        Reveal::Early => ((base - n / 4.0).max(n / 8.0), false),
+        Reveal::Phrase => (base, false),
+        Reveal::AfterBuild => ((base + n / 4.0).min(n * 7.0 / 8.0), j.recipe != Recipe::PercussionFirst),
+    }
+}
 
 /// Where the outgoing track sits on the output timeline.
 #[derive(Debug, Clone, Copy)]
@@ -253,7 +279,7 @@ pub fn propose(a: &TrackModel, b: &TrackModel, opt: &ProposeOptions) -> Vec<Prop
         for &n in info(r).overlaps {
             for x in exit_bars(a, 16, n).into_iter().take(3) {
                 for e in entry_bars(b, n).into_iter().take(2) {
-                    let j = Junction { recipe: r, exit_bar: x, entry_bar: e, overlap_bars: n };
+                    let j = Junction { recipe: r, exit_bar: x, entry_bar: e, overlap_bars: n, reveal: Reveal::Phrase };
                     let issues = feasibility(a, b, &j, rb, opt.max_rate_change);
                     if schedule::has_errors(&issues) { continue; }
                     let est = estimate(a, b, &j, ra, rb, opt.max_rate_change);
@@ -305,13 +331,19 @@ pub fn apply(o: &Outgoing, a: &TrackModel, b: &TrackModel, j: &Junction, rate_in
     // incoming channel starts silent with a neutral strip
     neutral(auto, db, t0);
     set(auto, owner, db, Control::Fader, t0, 0.0);
+    // reveal timing (ADR-069): r = bar where the incoming low end takes over; with AfterBuild the highs wait too
+    let (r, hold_hi) = reveal_point(j);
+    if hold_hi {
+        set(auto, owner, db, Control::EqHi, t0, -12.0);
+        ramp(auto, owner, db, Control::EqHi, bf(r), bf(r) + beat, -12.0, 0.0, Curve::Linear);
+    }
     match j.recipe {
         Recipe::Blend => {
             set(auto, owner, db, Control::EqLo, t0, -80.0);
             ramp(auto, owner, db, Control::Fader, bf(0.0), bf(half), 0.0, hr, Curve::EqualPowerIn);
             ramp(auto, owner, da, Control::Fader, bf(n as f64 / 4.0), bf(half), 1.0, hr, Curve::Linear);
-            ramp(auto, owner, db, Control::EqLo, bf(half), t1, 0.0, 1.0, Curve::Gain);
-            ramp(auto, owner, da, Control::EqLo, bf(half), t1, 1.0, 0.0, Curve::Gain);
+            ramp(auto, owner, db, Control::EqLo, bf(r), t1, 0.0, 1.0, Curve::Gain);
+            ramp(auto, owner, da, Control::EqLo, bf(r), t1, 1.0, 0.0, Curve::Gain);
             ramp(auto, owner, da, Control::Fader, bf(q3), t1, hr, 0.0, Curve::EqualPowerOut);
             ramp(auto, owner, db, Control::Fader, bf(q3), t1, hr, 1.0, Curve::Linear);
         }
@@ -319,7 +351,7 @@ pub fn apply(o: &Outgoing, a: &TrackModel, b: &TrackModel, j: &Junction, rate_in
             set(auto, owner, db, Control::EqLo, t0, -80.0);
             ramp(auto, owner, db, Control::Fader, bf(0.0), bf(half), 0.0, hr, Curve::EqualPowerIn);
             ramp(auto, owner, da, Control::Fader, bf(n as f64 / 4.0), bf(half), 1.0, hr, Curve::Linear);
-            let s = bf(half);
+            let s = bf(r);
             ramp(auto, owner, da, Control::EqLo, s, s + beat, 1.0, 0.0, Curve::Gain);
             ramp(auto, owner, db, Control::EqLo, s, s + beat, 0.0, 1.0, Curve::Gain);
             ramp(auto, owner, da, Control::Fader, bf(q3), t1, hr, 0.0, Curve::EqualPowerOut);
@@ -330,7 +362,7 @@ pub fn apply(o: &Outgoing, a: &TrackModel, b: &TrackModel, j: &Junction, rate_in
             set(auto, owner, db, Control::EqLoMid, t0, -12.0);
             set(auto, owner, db, Control::EqHiMid, t0, -6.0);
             ramp(auto, owner, db, Control::Fader, bf(0.0), bf(n as f64 / 4.0), 0.0, 1.0, Curve::EqualPowerIn);
-            let s = bf(q3);
+            let s = bf(r);
             ramp(auto, owner, da, Control::EqLo, s, s + beat, 1.0, 0.0, Curve::Gain);
             ramp(auto, owner, db, Control::EqLo, s, s + beat, 0.0, 1.0, Curve::Gain);
             ramp(auto, owner, db, Control::EqLoMid, s, t1, -12.0, 0.0, Curve::Linear);
@@ -347,7 +379,7 @@ pub fn apply(o: &Outgoing, a: &TrackModel, b: &TrackModel, j: &Junction, rate_in
             ramp(auto, owner, db, Control::Fader, bf(0.0), bf(half), 0.0, hr, Curve::EqualPowerIn);
             ramp(auto, owner, da, Control::Fader, bf(n as f64 / 4.0), bf(half), 1.0, hr, Curve::Linear);
             ramp(auto, owner, 0, Control::FilterCutoff, bf(half), t1, 20.0, 1200.0, Curve::Exponential);
-            ramp(auto, owner, db, Control::EqLo, bf(half), bf(q3), 0.0, 1.0, Curve::Gain);
+            ramp(auto, owner, db, Control::EqLo, bf(r), bf((r + n as f64 / 4.0).min(n as f64)), 0.0, 1.0, Curve::Gain);
             ramp(auto, owner, da, Control::Fader, bf(q3), t1, hr, 0.0, Curve::EqualPowerOut);
             ramp(auto, owner, db, Control::Fader, bf(q3), t1, hr, 1.0, Curve::Linear);
             // neutralise before release so the next assignment starts clean
@@ -360,6 +392,7 @@ pub fn apply(o: &Outgoing, a: &TrackModel, b: &TrackModel, j: &Junction, rate_in
             set(auto, owner, db, Control::Fader, t0, 1.0);
             let s = bf(half);
             ramp(auto, owner, da, Control::EqLo, t0, s, 1.0, 0.0, Curve::Gain);
+            let s = bf(r);
             ramp(auto, owner, db, Control::EqLo, s, s + beat, 0.0, 1.0, Curve::Gain);
             ramp(auto, owner, da, Control::Fader, t0, t1, 1.0, 0.0, Curve::EqualPowerOut);
         }

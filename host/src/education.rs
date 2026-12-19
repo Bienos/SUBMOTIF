@@ -50,7 +50,7 @@ fn usable(m: &TrackModel) -> bool { m.bpm.is_some() && m.grid_qualified() }
 fn proposal(a: &TrackModel, b: &TrackModel, recipe: Recipe, n: u32, exit: i64, entry: i64) -> Option<Proposal> {
     let (ba, bb) = (a.bpm?, b.bpm?);
     let (ra, rb) = (1.0, ba / bb);
-    let j = Junction { recipe, exit_bar: exit, entry_bar: entry, overlap_bars: n };
+    let j = Junction { recipe, exit_bar: exit, entry_bar: entry, overlap_bars: n, reveal: crate::transitions::Reveal::Phrase };
     let issues = transitions::feasibility(a, b, &j, rb, MAX_RATE);
     if schedule::has_errors(&issues) { return None; }
     let estimate = transitions::estimate(a, b, &j, ra, rb, MAX_RATE);

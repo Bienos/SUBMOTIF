@@ -60,7 +60,7 @@ fn set_maker_end_to_end() {
     // analysis v2 models are present for every proposal
     assert!(props.iter().all(|p| p.estimate.masking.is_some() && p.estimate.groove.is_some() && p.estimate.anticipation.is_some()));
     // full-groove-on-full-groove overlap: keeping both low ends (blend) must read as more masking than a bass swap
-    let core = |r| transitions::Junction { recipe: r, exit_bar: 24, entry_bar: 16, overlap_bars: 16 };
+    let core = |r| transitions::Junction { recipe: r, exit_bar: 24, entry_bar: 16, overlap_bars: 16, reveal: transitions::Reveal::Phrase };
     let m = |r| submotif_host::models::overlap_masking(&a, &b, &core(r)).unwrap();
     for r in [transitions::Recipe::Blend, transitions::Recipe::BassSwap, transitions::Recipe::PercussionFirst, transitions::Recipe::FilterOut, transitions::Recipe::Breakdown] {
         let x = m(r); eprintln!("  core/core {:?}: masking {:.3} collision {:.3} risk {:.3}", r, x.mutual_masking, x.collision, x.risk);

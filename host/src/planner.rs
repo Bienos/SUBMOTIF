@@ -196,7 +196,7 @@ struct Ctx<'a> {
     /// model after hearing the outgoing track before an exit bar, per (track, exit bar)
     memory: HashMap<(usize, i64), Option<crate::expectation::Listener>>,
     /// model (surprise, uncertainty) per handover (from, exit, to, entry)
-    handovers: HashMap<(usize, i64, usize, i64), Option<crate::setmap::Handover>>,
+    handovers: HashMap<(usize, i64, usize, i64, transitions::Reveal), Option<crate::setmap::Handover>>,
     /// tempo-reachable pool and closing anchor (for the why panel's runner-up)
     pool: Vec<usize>,
     end: Option<usize>,
@@ -242,7 +242,7 @@ impl Ctx<'_> {
                 pick.dedup();
                 for x in pick {
                     for e in transitions::entry_bars(b, n).into_iter().take(2) {
-                        let j = Junction { recipe: r, exit_bar: x, entry_bar: e, overlap_bars: n };
+                        let j = Junction { recipe: r, exit_bar: x, entry_bar: e, overlap_bars: n, reveal: transitions::Reveal::Phrase };
                         if schedule::has_errors(&transitions::feasibility(a, b, &j, rb, self.brief.max_rate_change)) { continue; }
                         // a rate change also applies to the outgoing track (constant master tempo)
                         if (ra - 1.0).abs() > self.brief.max_rate_change + 1e-9 { continue; }
@@ -272,11 +272,11 @@ impl Ctx<'_> {
     }
     /// Model estimate of a handover (cached per handover; the outgoing memory per exit).
     fn handover_model(&mut self, from: usize, to: usize, j: &Junction) -> Option<crate::setmap::Handover> {
-        let key = (from, j.exit_bar, to, j.entry_bar);
+        let key = (from, j.exit_bar, to, j.entry_bar, j.reveal);
         if !self.handovers.contains_key(&key) {
             let w = self.brief.stream_weights;
             let mem = self.memory.entry((from, j.exit_bar)).or_insert_with(|| crate::setmap::outgoing_memory(&self.m[from], j.exit_bar, w)).clone();
-            let h = mem.and_then(|l| crate::setmap::handover(&l, &self.m[from], j.exit_bar, &self.m[to], j.entry_bar, j.overlap_bars));
+            let h = mem.and_then(|l| crate::setmap::handover(&l, &self.m[from], &self.m[to], j));
             self.handovers.insert(key, h);
         }
         self.handovers[&key]
@@ -289,6 +289,14 @@ impl Ctx<'_> {
         let infl = tg.influence;
         let Some(h) = self.handover_model(from, to, j) else { return 0.0 };
         infl * ((h.surprise - ws).abs() + wu.map(|w| 0.5 * (h.uncertainty - w).abs()).unwrap_or(0.0))
+    }
+    /// Under an active shape, the reveal timing whose model surprise best follows the line (ADR-069); otherwise
+    /// the junction as proposed (Phrase).
+    fn best_reveal(&mut self, from: usize, to: usize, j: Junction, t: f64) -> Junction {
+        if self.shape().is_none() { return j; }
+        transitions::Reveal::ALL.iter().map(|&r| Junction { reveal: r, ..j })
+            .map(|jr| (self.shape_penalty(from, to, &jr, t), jr))
+            .fold(None, |m: Option<(f64, Junction)>, x| match m { Some(b) if b.0 <= x.0 => Some(b), _ => Some(x) }).map(|x| x.1).unwrap_or(j)
     }
     /// Why step `i` was chosen under the shape, and the best other track for that handover (E5 why panel).
     /// Local score = transition estimate − development penalty − shape penalty (the terms this step adds).
@@ -311,6 +319,7 @@ impl Ctx<'_> {
                 if used.contains(&c) || (self.end == Some(c) && !last) { continue; }
                 for (j2, e2) in self.junctions(pi, exit_min, c) {
                     let t2 = at(self, &j2);
+                    let j2 = self.best_reveal(pi, c, j2, t2);
                     let sc = e2.score - self.development_penalty(&steps[..i], c) - self.shape_penalty(pi, c, &j2, t2);
                     if best.as_ref().is_none_or(|b| sc > b.local_score) {
                         let s2 = self.handover_model(pi, c, &j2).map(|h| h.surprise);
@@ -449,6 +458,7 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
                     let min_after = if is_end { cx.end_of(c, j.entry_bar) } else { cx.dur(c, 0.0, models[c].bar_frames() * (brief.min_play_bars as f64 + 8.0)) };
                     if t_exit + min_after > hi { continue; }
                     if is_end && t_exit + cx.end_of(c, j.entry_bar) < lo { continue; }
+                    let j = cx.best_reveal(l, c, j, t_exit);
                     // admissible remaining-duration bound: even playing every unused track in full could not reach `lo`
                     if end.is_none() && t_exit + cx.end_of(c, j.entry_bar) + (cx.pool_cap - s.used_cap - cx.cap[c]).max(0.0) < lo { continue; }
                     let mut n = s.clone();
@@ -673,6 +683,7 @@ pub(crate) mod tests {
         let sw = swap_step(&m, &shaped("hypnotic", 1.0), &hyp, 1).unwrap();
         assert_eq!(sw.candidates[0].steps[1].asset_id, "DIFF", "swapped in as a normal proposal");
         assert!(run(&brief).anticipation.iter().all(|w| w.is_none()), "no shape, no why");
+        assert!(run(&brief).steps.iter().all(|s| s.junction.is_none_or(|j| j.reveal == transitions::Reveal::Phrase)), "no shape, usual reveal");
         let (none, zero) = (run(&brief), run(&shaped("exploratory", 0.0)));
         assert_eq!(serde_json::to_string(&none.steps).unwrap(), serde_json::to_string(&zero.steps).unwrap(), "influence 0 = no shape");
         assert_eq!(none.score, zero.score);

@@ -6,7 +6,7 @@ import { useApp } from "../ctx";
 import { Timeline } from "../components/Timeline";
 import { DevelopmentChart } from "../components/DevelopmentChart";
 import { AnticipationView } from "../components/AnticipationView";
-import { SHAPES } from "../api";
+import { REVEAL_NAMES, SHAPES } from "../api";
 import { PreviewPanel } from "./Lab";
 
 const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["open", "Open (no energy goal)"]];
@@ -205,7 +205,7 @@ function Project({ id }: { id: string }) {
           <ol style={{ margin: "8px 0", paddingLeft: 20 }}>
             {candidate.steps.map((s, i) => <li key={i}>{fmtTime(s.start_s)} <b>{s.title}</b> {s.junction ? <span className="text2">— {RECIPE_NAMES[s.junction.recipe]} {s.junction.overlap_bars} bars, est. {s.estimate?.score.toFixed(2)}</span> : <span className="text2">— opens</span>}{s.estimate && s.estimate.notes.length > 0 && <div className="muted why" style={{ fontSize: 12 }}>{s.estimate.notes.join(" · ")}</div>}
               {candidate.anticipation?.[i] && (() => { const w = candidate.anticipation![i]!; return <div className="ant-why text2">
-                Anticipation: model surprise {Math.round(w.surprise * 100)}% here (shape wants {Math.round(w.target * 100)}%{w.cause !== "settled" ? `; change in ${w.cause === "harmony" ? "key" : w.cause}` : ""}), step score {w.local_score.toFixed(2)}.
+                Anticipation: {s.junction?.reveal && s.junction.reveal !== "phrase" ? `reveal ${REVEAL_NAMES[s.junction.reveal].toLowerCase()}; ` : ""}model surprise {Math.round(w.surprise * 100)}% here (shape wants {Math.round(w.target * 100)}%{w.cause !== "settled" ? `; change in ${w.cause === "harmony" ? "key" : w.cause}` : ""}), step score {w.local_score.toFixed(2)}.
                 {w.runner_up ? <> Best other track here: <b>{w.runner_up.title}</b> (surprise {w.runner_up.surprise != null ? `${Math.round(w.runner_up.surprise * 100)}%` : "unknown"}, step score {w.runner_up.local_score.toFixed(2)}){w.runner_up.local_score > w.local_score ? " — it scores higher at this step alone; the plan chose for the whole set (later handovers, energy journey, length)" : ""}.{" "}
                   <button className="btn small" disabled={!!busy} onClick={() => swapStep(i)}>Use {w.runner_up.title} instead</button></> : " No other track fits this handover."}
               </div>; })()} <span className="muted num">({((s.rate - 1) * 100).toFixed(1)}%)</span></li>)}

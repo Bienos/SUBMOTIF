@@ -93,5 +93,17 @@ fn set_map_estimated_and_rendered() {
     assert_eq!(rs.status, "estimated");
     let r0 = planner::plan(&models, &shaped(0.0, "exploratory")).unwrap();
     assert_eq!(serde_json::to_string(&r0.candidates[0].steps).unwrap(), serde_json::to_string(&c.steps).unwrap(), "influence 0 = no shape");
+
+    // v2 reveal timing: the same transition rendered with the reveal on the phrase and after the build
+    let (ma, mb) = (models.iter().find(|m| m.title.contains("Alpha")).unwrap(), models.iter().find(|m| m.title.contains("Beta")).unwrap());
+    let p0 = submotif_host::transitions::propose(ma, mb, &Default::default()).into_iter()
+        .find(|p| p.junction.recipe == submotif_host::transitions::Recipe::BassSwap).expect("a bass swap");
+    let mut p1 = p0.clone(); p1.junction.reveal = submotif_host::transitions::Reveal::AfterBuild;
+    let pc = dir.join("previews");
+    let (v0, v1) = (submotif_host::transitions::render_preview(&db, &pc, ma, mb, &p0, 48000).unwrap(), submotif_host::transitions::render_preview(&db, &pc, ma, mb, &p1, 48000).unwrap());
+    eprintln!("reveal phrase gates {:?} peak {:.2}; after build gates {:?} peak {:.2}", v0.metrics.gates, v0.metrics.peak_dbfs, v1.metrics.gates, v1.metrics.peak_dbfs);
+    assert_ne!(v0.cache_key, v1.cache_key);
+    assert_ne!(std::fs::read(&v0.path).unwrap(), std::fs::read(&v1.path).unwrap(), "the rendered audio differs");
+    assert!(v1.metrics.nonfinite_samples == 0 && v1.metrics.peak_dbfs < 0.0);
     std::fs::remove_dir_all(&dir).ok();
 }

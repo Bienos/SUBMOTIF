@@ -249,21 +249,32 @@ pub fn outgoing_memory(a: &TrackModel, exit_bar: i64, weights: Option<[f64; 4]>)
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
 pub struct Handover { pub surprise: f64, pub uncertainty: f64, pub cause: &'static str }
 
-pub fn handover(memory: &Listener, a: &TrackModel, exit_bar: i64, b: &TrackModel, entry_bar: i64, overlap: u32) -> Option<Handover> {
-    let n = (overlap as i64).clamp(2, 16);
-    let half = n / 2;
+/// Model states over a transition's overlap heard after `memory`, following its reveal timing: the incoming low
+/// end (and with AfterBuild its highs, −12 dB) waits until the reveal bar, then the low ends swap.
+pub fn overlap_states(memory: &Listener, a: &TrackModel, b: &TrackModel, j: &crate::transitions::Junction) -> Vec<crate::expectation::BarState> {
+    let n = (j.overlap_bars as i64).clamp(2, 32);
+    let (r, hold_hi) = crate::transitions::reveal_point(j);
     let mut pr = memory.probe();
     let mut st = Vec::new();
     for i in 0..n {
-        let Some(bo) = BarObs::from_track(b, (entry_bar + i).max(0) as usize) else { break };
-        let ao = BarObs::from_track(a, (exit_bar + i).max(0) as usize);
-        let mut ch = vec![Channel { obs: &bo, gain: if i < half { 0.8 } else { 1.0 }, eq_db: [if i < half { -80.0 } else { 0.0 }, 0.0, 0.0, 0.0] }];
-        if let Some(ao) = &ao { ch.push(Channel { obs: ao, gain: 1.0, eq_db: [if i < half { 0.0 } else { -80.0 }, 0.0, 0.0, 0.0] }); }
+        let Some(bo) = BarObs::from_track(b, (j.entry_bar + i).max(0) as usize) else { break };
+        let ao = BarObs::from_track(a, (j.exit_bar + i).max(0) as usize);
+        let before = (i as f64) < r;
+        let mut ch = vec![Channel { obs: &bo, gain: if (i as f64) < n as f64 / 2.0 { 0.8 } else { 1.0 }, eq_db: [if before { -80.0 } else { 0.0 }, 0.0, 0.0, if before && hold_hi { -12.0 } else { 0.0 }] }];
+        if let Some(ao) = &ao { ch.push(Channel { obs: ao, gain: 1.0, eq_db: [if before { 0.0 } else { -80.0 }, 0.0, 0.0, 0.0] }); }
         let Some(m) = mix(&ch) else { break };
         st.push(memory.step(&mut pr, &m));
     }
+    st
+}
+
+/// Model estimate of a handover: surprise = the largest of the entry, the bar after it, and the reveal bar and the
+/// one after; uncertainty = at the entry; cause = the stream behind that largest surprise.
+pub fn handover(memory: &Listener, a: &TrackModel, b: &TrackModel, j: &crate::transitions::Junction) -> Option<Handover> {
+    let st = overlap_states(memory, a, b, j);
     if st.len() < 2 { return None; }
-    let top = [0, 1, half as usize].iter().filter_map(|&i| st.get(i)).fold(&st[0], |m, x| if x.surprise > m.surprise { x } else { m });
+    let r = crate::transitions::reveal_point(j).0.round() as usize;
+    let top = [0, 1, r, r + 1].iter().filter_map(|&i| st.get(i)).fold(&st[0], |m, x| if x.surprise > m.surprise { x } else { m });
     Some(Handover { surprise: top.surprise, uncertainty: st[0].uncertainty, cause: top.cause })
 }
 
@@ -279,4 +290,45 @@ pub fn record_disagreement(db: &Db, project_id: &str, map: &ExpectationMap, bar:
         "stream_weights": map.stream_weights, "bar": b.bar, "time_s": b.time_s, "surprise": b.surprise, "cause": b.cause, "tracks": b.tracks }),
         serde_json::json!({ "felt": felt }))?;
     Ok(db.conn.query_row("SELECT COUNT(*) FROM preference_observations WHERE json_extract(context_json, '$.kind') = 'anticipation_disagree'", [], |r| r.get(0))?)
+}
+
+/// Model surprise across a transition's overlap for each reveal timing (Transition lab A/B, ADR-069).
+#[derive(Debug, Clone, Serialize)]
+pub struct RevealCurve { pub reveal: crate::transitions::Reveal, pub reveal_bar: f64, pub surprise: Vec<f64>, pub peak_bar: usize }
+
+pub fn reveal_curves(a: &TrackModel, b: &TrackModel, j: &crate::transitions::Junction) -> Option<Vec<RevealCurve>> {
+    let mem = outgoing_memory(a, j.exit_bar, None)?;
+    Some(crate::transitions::Reveal::ALL.iter().map(|&r| {
+        let jr = crate::transitions::Junction { reveal: r, ..*j };
+        let st = overlap_states(&mem, a, b, &jr);
+        let peak_bar = st.iter().enumerate().fold((0, -1.0), |m, (i, x)| if x.surprise > m.1 { (i, x.surprise) } else { m }).0;
+        RevealCurve { reveal: r, reveal_bar: crate::transitions::reveal_point(&jr).0, surprise: st.iter().map(|x| x.surprise).collect(), peak_bar }
+    }).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::planner::tests::{synth, with_groove};
+    use crate::transitions::{Junction, Recipe, Reveal};
+
+    #[test]
+    fn reveal_timing_moves_the_predicted_surprise_peak() {
+        let segs: &[(i64, i64, &str)] = &[(0, 64, "core")];
+        let a = with_groove(synth("A", 64, segs, &[]), &[2, 6, 10, 14]);
+        let b = with_groove(synth("B", 64, segs, &[]), &[1, 3, 5, 7, 9, 11, 13, 15]);
+        let mem = outgoing_memory(&a, 32, None).unwrap();
+        let peak = |r: Reveal| {
+            let j = Junction { recipe: Recipe::BassSwap, exit_bar: 32, entry_bar: 0, overlap_bars: 16, reveal: r };
+            let st = overlap_states(&mem, &a, &b, &j);
+            st.iter().enumerate().fold((0, -1.0), |m, (i, x)| if x.surprise > m.1 { (i, x.surprise) } else { m }).0
+        };
+        let (pp, pa) = (peak(Reveal::Phrase), peak(Reveal::AfterBuild));
+        assert!(pp <= 1, "on the phrase the new hats are heard at the entry: peak at bar {pp}");
+        assert_eq!(pa, 12, "after the build the hats are held back until the reveal bar");
+        let j = Junction { recipe: Recipe::BassSwap, exit_bar: 32, entry_bar: 0, overlap_bars: 16, reveal: Reveal::Phrase };
+        assert!(!serde_json::to_string(&j).unwrap().contains("reveal"), "the default is not written (existing hashes unchanged)");
+        let je: Junction = serde_json::from_str(r#"{"recipe":"bass_swap","exit_bar":1,"entry_bar":0,"overlap_bars":16,"reveal":"early"}"#).unwrap();
+        assert_eq!((je.reveal, crate::transitions::reveal_point(&je).0), (Reveal::Early, 4.0));
+    }
 }

@@ -150,7 +150,7 @@ async fn propose_transitions(app: State<'_, App>, from_id: String, to_id: String
         let mut v = transitions::propose(&a, &b, &opt);
         if v.is_empty() {
             // explain instead of inventing compatibility
-            let j = transitions::Junction { recipe: transitions::Recipe::Blend, exit_bar: 16, entry_bar: 0, overlap_bars: 16 };
+            let j = transitions::Junction { recipe: transitions::Recipe::Blend, exit_bar: 16, entry_bar: 0, overlap_bars: 16 , reveal: transitions::Reveal::Phrase };
             let rate = match (a.bpm, b.bpm) { (Some(x), Some(y)) => opt.master_bpm.unwrap_or(x) / y, _ => 1.0 };
             let issues = transitions::feasibility(&a, &b, &j, rate, opt.max_rate_change);
             if !issues.is_empty() { return Err(HostError::new("infeasible", issues.iter().map(|i| i.message.clone()).collect::<Vec<_>>().join("; "))); }
@@ -663,6 +663,16 @@ async fn swap_step(app: State<'_, App>, token: String, candidate_id: String, ste
     Ok(store_plan(&app, project_id, base_rev, brief, result, None))
 }
 
+/// Model surprise across a transition's overlap for each reveal timing (Transition lab A/B, ADR-069).
+#[tauri::command(rename_all = "snake_case")]
+async fn reveal_curves(app: State<'_, App>, from_id: String, to_id: String, junction: transitions::Junction) -> R<Vec<setmap::RevealCurve>> {
+    let db = app.db.clone();
+    blocking(move || {
+        let (a, b) = { let d = db.lock().unwrap(); (TrackModel::load(&d, &from_id)?, TrackModel::load(&d, &to_id)?) };
+        setmap::reveal_curves(&a, &b, &junction).ok_or_else(|| HostError::invalid("not enough analysed bars before this exit (analysis v2 needed)"))
+    }).await
+}
+
 /// Applies a preset to the drawn Anticipation shape, keeping its pinned ranges (none = a fresh preset).
 #[tauri::command]
 fn shape_preset(name: String, current: Option<submotif_host::shape::ExpectationTarget>) -> R<submotif_host::shape::ExpectationTarget> {
@@ -817,7 +827,7 @@ pub fn run() {
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
             import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding,
-            booth_anticipation, set_booth_intent, reset_anticipation, anticipation_map, anticipation_play, shape_preset, anticipation_feedback, swap_step
+            booth_anticipation, set_booth_intent, reset_anticipation, anticipation_map, anticipation_play, shape_preset, anticipation_feedback, swap_step, reveal_curves
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");
