@@ -8,6 +8,8 @@ import { DevelopmentChart } from "../components/DevelopmentChart";
 import { PreviewPanel } from "./Lab";
 import { KeepLanding } from "../components/KeepLanding";
 import { ChaptersPanel } from "../components/ChaptersPanel";
+import { ChapterEditor } from "../components/ChapterEditor";
+import { RepairPanel } from "../components/RepairPanel";
 import { WhyPanel } from "../components/WhyPanel";
 
 const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["open", "Open (no energy goal)"]];
@@ -219,6 +221,9 @@ function Project({ id }: { id: string }) {
           </div>
         </div>
         <aside>
+          <ChapterEditor brief={brief} setBrief={setBrief} rate={brief.project_rate} />
+          {snap && <RepairPanel projectId={id} titles={snap.placements.map((p) => p.title)} locked={new Set(snap.placements.map((p, i) => (locked.has(p.id) ? i : -1)).filter((i) => i >= 0))}
+            onApplied={() => { load(); notify("Repaired as a new revision"); }} onError={(e) => notify(errText(e), "err")} />}
           <ChaptersPanel projectId={id} revision={pv.revision_id} />
           {selP?.junction && selIdx > 0 && <WhyPanel projectId={id} idx={selIdx} revision={pv.revision_id} outgoingAssetId={snap.placements[selIdx - 1].asset_id} exitBar={selP.junction.exit_bar} overlapBars={selP.junction.overlap_bars} />}
           {selP?.junction && selP.junction.recipe !== "filter_out" && selIdx > 0 && !locked.has(selP.id) && !locked.has(snap.placements[selIdx - 1].id) &&
