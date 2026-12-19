@@ -27,6 +27,13 @@ no Windows host (Wine broken here).
 - Owner: the page lags while mixing. Booth frame loop and audio graph optimised (ADR-109 "Performance": scheduler 250 ms ahead, worst stall
   94 ms; one deck's audio cost about 30-40 % lower; script and layout per frame down 4-9x); `jam.js` frame loop no longer reads layout per
   frame. Sound re-measured: within run-to-run variation. All interaction checks, the full auto-mix and the loop maker pass in headless Chromium.
+- Owner: "go live now", then "do it other way" (Vercel still refused new deployments, 402 daily limit). The site is now hosted on Render:
+  static site `submotif` (srv-dcjb0oqvcj2c73b7lav0, workspace "Patryk's workspace"), repo Bienos/SUBMOTIF, branch `claude/magical-euler-ogpuc6`,
+  root `site/`, no build, auto-deploy on commits that change `site/`. First deploy dep-dcjb0p2vcj2c73b7lbdg served bbe00b4 (the lag fix) at
+  https://submotif.onrender.com. `submotif.vercel.app` is a Vercel alias with a 307 redirect to submotif.onrender.com (paths kept); no Vercel
+  deployment was needed. Checked: EN/PL, legal pages, logo, both installers 200 on Render; booth with 32 tracks plays and auto-mixes, loop maker
+  intact, no console errors; the Vercel address redirects. To go back to Vercel hosting: assign the alias to a READY production deployment
+  (that removes the redirect). The scheduled Vercel retries were cancelled. Landing-page changes on this branch now go live on push.
 
 ## 19 Dec 2026 — landing page realism pass (ADR-087), branch `claude/funny-ramanujan-q83dqw`
 - Fast-forwarded from `pensive-cray-raea1d` (the latest landing work), then: `site/wave.js` + `site/real.js` + `site/real.css` (generated waveforms,
