@@ -60,6 +60,24 @@ Branch `claude/lucid-wright-pldyhj`. Environment: fresh Linux x86_64 container (
 WebKitGTK/GTK dev packages, webkit2gtk-driver, tauri-driver), null audio device, network to the music libraries.
 
 ## 19 Dec 2026 (later) — more free libraries (ADR-110; was ADR-109 on lucid-wright, renumbered at the merge)
+
+## 19 Dec 2026 (later) — Netlabels, genres, Dogmazic (ADR-118)
+- Netlabels (IA `collection:netlabels`) as its own library; genre buttons (Techno, House, …) search by tag in IA,
+  Netlabels, Jamendo, Audius, Funkwhale, Freesound. Verified live + real app (26 pass + 1 skip).
+- Dogmazic (Ampache 8, Bearer key from the keychain) implemented from the docs, NOT verified: the owner could not
+  sign up. Live test `live_dogmazic` runs with DOGMAZIC_API_KEY when an account exists.
+- Checked the 95.0 BPM Netlabels "techno" track: correct (kicks on the 95 BPM grid; the release is mainly trip-hop).
+  Six Jamendo techno tracks: 125/126.73/128 BPM grids sit on the kicks; sedub 117.32 BPM is wrong but reported with
+  confidence 0.30 (shown as "check"); two others could not be judged in the sampled window. No analyser change.
+  Release genre tags are now shown in Internet Archive / Netlabels results.
+
+## 19 Dec 2026 (later) — Europeana key default (ADR-117)
+- Owner asked to build their Europeana key in: not done (Europeana terms: keys confidential, per user/application;
+  secrets never in the repo). Added a build-time `SUBMOTIF_EUROPEANA_PROJECT_KEY` slot used when no user key is set;
+  needs a Europeana-approved project key before use in a distributed build. Owner's key verified via environment.
+- Reviewed, not added: Dogmazic (account needed — possible with the owner's account), Library of Congress (no rights
+  data), DPLA (key; mostly links), Smithsonian (little audio). Real app 26 pass + 1 skip.
+
 ## 19 Dec 2026 (later) — Funkwhale (ADR-112)
 - Funkwhale 2.x pods (user chooses one in Settings; suggestions open.audio, music.humanoids.be, tanukitunes.com):
   anonymous `/api/v2/tracks/` search, licence codes → CC URLs, listen address on the chosen pod, Opus/Ogg requested

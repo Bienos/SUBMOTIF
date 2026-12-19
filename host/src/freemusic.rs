@@ -2,8 +2,8 @@
 //! Commons or public-domain licence), Wikimedia Commons, Audius (Creative Commons tracks the artist released
 //! for free download), Freesound (the user's API key, from the system keychain; ADR-113), Openverse (the
 //! user's registered client, from the keychain), Europeana (the user's API key, from the keychain; ADR-111),
-//! Funkwhale (a pod the user chooses, anonymous access; ADR-112), ccMixter (search only) and Jamendo (the
-//! user's client ID). Search, then download
+//! Funkwhale (a pod the user chooses, anonymous access; ADR-112), Dogmazic (Ampache API with the user's own
+//! API key from the keychain; ADR-118), ccMixter (search only) and Jamendo (the user's client ID). Search, then download
 //! one permitted file into the app's data folder and import it as an ordinary local asset, so it plays,
 //! analyses and mixes through the same engine as every other track. The source, licence and attribution
 //! are recorded as confirmed provenance in `external_metadata`.
@@ -24,7 +24,7 @@ use std::time::Duration;
 
 /// Client identity: generic, no personal data (a contact is configured before release; see providers.rs).
 pub const USER_AGENT: &str = "SUBMOTIF/0.1.0 ( development build; contact not configured )";
-pub const PROVIDERS: &[&str] = &["internet_archive", "wikimedia_commons", "audius", "freesound", "europeana", "funkwhale", "jamendo", "openverse", "ccmixter"];
+pub const PROVIDERS: &[&str] = &["internet_archive", "netlabels", "wikimedia_commons", "audius", "freesound", "europeana", "funkwhale", "dogmazic", "jamendo", "openverse", "ccmixter"];
 /// Audius asks API clients to identify themselves with an app name (no personal data).
 const AUDIUS_APP: &str = "SUBMOTIF";
 /// Upper bound for one downloaded file (a long lossless track is well below this).
@@ -107,7 +107,9 @@ pub struct FreeTrack {
 
 /// An Internet Archive item (album, EP, single); its tracks are listed with `release_tracks`.
 #[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct FreeRelease { pub provider: String, pub id: String, pub title: String, pub artist: String, pub year: Option<String>, pub licence: Licence, pub page_url: String }
+pub struct FreeRelease { pub provider: String, pub id: String, pub title: String, pub artist: String, pub year: Option<String>, pub licence: Licence, pub page_url: String,
+    /// genre/subject tags as the uploader gave them (a "techno" search can match a release that is mostly another genre)
+    pub tags: Vec<String> }
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct SearchResults { pub releases: Vec<FreeRelease>, pub tracks: Vec<FreeTrack>, pub skipped_unlicensed: usize }
@@ -142,7 +144,9 @@ pub fn parse_ia_search(v: &Value) -> SearchResults {
         let Some(licence) = s(&d["licenseurl"]).and_then(|u| classify_licence(&u)) else { out.skipped_unlicensed += 1; continue };
         out.releases.push(FreeRelease {
             provider: "internet_archive".into(), title: s(&d["title"]).unwrap_or_else(|| id.clone()), artist: s(&d["creator"]).unwrap_or_default(),
-            year: s(&d["year"]).or_else(|| s(&d["date"]).map(|x| x.chars().take(4).collect())), licence, page_url: format!("https://archive.org/details/{id}"), id,
+            year: s(&d["year"]).or_else(|| s(&d["date"]).map(|x| x.chars().take(4).collect())).filter(|y| y.len() == 4 && y.chars().all(|c| c.is_ascii_digit()) && y != "0000"), licence, page_url: format!("https://archive.org/details/{id}"),
+            tags: match &d["subject"] { Value::Array(a) => a.iter().filter_map(s).collect::<Vec<String>>(), v => s(v).map(|x| x.split([';', ',']).map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect::<Vec<String>>()).unwrap_or_default() }
+                .into_iter().take(8).map(|t: String| t.chars().take(40).collect()).collect(), id,
         });
     }
     out
@@ -420,13 +424,46 @@ pub fn parse_funkwhale(pod: &str, v: &Value) -> SearchResults {
     out
 }
 
+const DOGMAZIC: &str = "https://play.dogmazic.net/server/json.server.php";
+
+/// Ampache `licenses` answer → licence id/name → licence link (external_link).
+pub fn ampache_licence_links(v: &Value) -> Vec<(String, String, String)> {
+    v["license"].as_array().into_iter().flatten().filter_map(|l| Some((s(&l["id"])?, s(&l["name"]).unwrap_or_default(), s(&l["external_link"])?))).collect()
+}
+
+/// Ampache `search_songs` (Dogmazic). The song's `license` (a link, a licence name or an id) is resolved through
+/// the server's licence list; anything that does not end in a recognised CC/PD link is abstained. Files the decoder
+/// reads are downloaded raw; others (Ogg …) are requested as MP3 (Ampache transcoding).
+pub fn parse_dogmazic(v: &Value, licences: &[(String, String, String)]) -> SearchResults {
+    let mut out = SearchResults::default();
+    for t in v["song"].as_array().into_iter().flatten() {
+        let Some(id) = s(&t["id"]).filter(|i| i.len() <= 20 && i.chars().all(|c| c.is_ascii_digit())) else { continue };
+        let raw = s(&t["license"]).unwrap_or_default();
+        let url = if raw.starts_with("http") { Some(raw.clone()) } else {
+            licences.iter().find(|(lid, name, _)| *lid == raw || name.eq_ignore_ascii_case(raw.trim())).map(|(_, _, link)| link.clone())
+        };
+        let Some(licence) = url.and_then(|u| classify_licence(&u)) else { out.skipped_unlicensed += 1; continue };
+        let fmt = s(&t["format"]).map(|f| f.to_ascii_lowercase()).unwrap_or_default();
+        let native = crate::library::SUPPORTED.contains(&fmt.as_str());
+        let name = |r: &Value| s(&r["name"]);
+        out.tracks.push(FreeTrack {
+            provider: "dogmazic".into(), external_id: id.clone(), title: s(&t["title"]).or_else(|| s(&t["name"])).unwrap_or_else(|| format!("Song {id}")),
+            artist: name(&t["artist"]).unwrap_or_default(), duration_s: t["time"].as_f64().filter(|d| *d > 0.0), licence,
+            page_url: format!("https://play.dogmazic.net/song.php?action=show_song&song_id={id}"),
+            download_url: format!("{DOGMAZIC}?action=download&type=song&filter={id}&format={}", if native { "raw" } else { "mp3" }),
+            format: if native { fmt } else { "mp3".into() }, bytes: if native { t["size"].as_u64() } else { None }, link_only: false,
+        });
+    }
+    out
+}
+
 // ---------------------------------------------------------------- network
 
 fn host_allowed(provider: &str, host: &str) -> bool {
     let h = host.to_ascii_lowercase();
     let under = |d: &str| h == d || h.ends_with(&format!(".{d}"));
     match provider { "internet_archive" => under("archive.org"), "ccmixter" => under("ccmixter.org"), "jamendo" => under("jamendo.com"),
-        "wikimedia_commons" => under("wikimedia.org"), "audius" => under("audius.co"), "freesound" => under("freesound.org"), "europeana" => under("europeana.eu"),
+        "wikimedia_commons" => under("wikimedia.org"), "audius" => under("audius.co"), "freesound" => under("freesound.org"), "europeana" => under("europeana.eu"), "dogmazic" => under("dogmazic.net"),
         // Openverse pages live at its sources; files are only fetched from Wikimedia (see parse_openverse)
         "openverse" => under("openverse.org") || under("wikimedia.org") || under("jamendo.com") || under("freesound.org") || under("ccmixter.org"),
         _ => false }
@@ -496,17 +533,55 @@ fn check_query(q: &str) -> Result<String> {
     Ok(q)
 }
 
+fn ia_search_url(terms: &str, netlabels: bool) -> String {
+    let lucene = format!("{terms} AND mediatype:audio AND licenseurl:*creativecommons.org*{}", if netlabels { " AND collection:netlabels" } else { "" });
+    format!("https://archive.org/advancedsearch.php?q={}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=licenseurl&fl[]=year&fl[]=subject&sort[]=downloads+desc&rows={MAX_RESULTS}&output=json", enc_q(&lucene))
+}
+
+/// Genres offered as one-click searches (by tag where the library has tags).
+pub const GENRES: &[&str] = &["techno", "house", "minimal", "electro", "trance", "drum and bass", "dubstep", "ambient", "downtempo", "hip hop", "breakbeat", "acid"];
+
+/// Searches one library by genre tag rather than free text: Internet Archive/Netlabels `subject:`, Jamendo `tags`,
+/// Audius `genre`, Funkwhale `tag`, Freesound `tag:` filter. Others search the genre name as text.
+pub fn search_genre(provider: &str, genre: &str, client_id: Option<&str>) -> Result<SearchResults> {
+    let g = genre.trim().to_ascii_lowercase();
+    if !GENRES.contains(&g.as_str()) { return Err(HostError::invalid("unknown genre")); }
+    let tag = g.replace(' ', "");          // "drumandbass", "hiphop"
+    match provider {
+        "internet_archive" | "netlabels" => Ok(parse_ia_search(&get_json(&ia_search_url(&format!("subject:\"{g}\""), provider == "netlabels"))?)),
+        "jamendo" => {
+            let id = client_id.filter(|c| valid_client_id(c)).ok_or_else(|| HostError::invalid("Jamendo needs your client ID (Settings → Online services)"))?;
+            let jtag = match g.as_str() { "drum and bass" => "drumnbass".to_string(), _ => tag.clone() };
+            parse_jamendo(&get_json(&format!("https://api.jamendo.com/v3.0/tracks/?client_id={id}&format=json&limit={MAX_RESULTS}&tags={}&order=popularity_total&audiodlformat=mp32&include=licenses", enc_q(&jtag)))?)
+        }
+        "audius" => {
+            let ag = match g.as_str() { "drum and bass" => "Drum & Bass", "hip hop" => "Hip-Hop/Rap", "techno" => "Techno", "house" => "House", "trance" => "Trance", "dubstep" => "Dubstep",
+                                        "ambient" => "Ambient", "downtempo" => "Downtempo", "electro" | "minimal" | "breakbeat" | "acid" => "Electronic", _ => "Electronic" };
+            Ok(parse_audius(&get_json(&format!("https://api.audius.co/v1/tracks/search?query={}&genre={}&app_name={AUDIUS_APP}&limit=50", enc_q(&g), enc_q(ag)))?))
+        }
+        "funkwhale" => {
+            let pod = client_id.filter(|p| valid_pod(p)).ok_or_else(|| HostError::invalid("choose a Funkwhale pod (Settings → Online services)"))?;
+            Ok(parse_funkwhale(pod, &get_json(&format!("https://{pod}/api/v2/tracks/?tag={}&playable=true&page_size={MAX_RESULTS}", enc_q(&tag)))?))
+        }
+        "freesound" => {
+            let key = client_id.filter(|k| valid_token(k)).ok_or_else(|| HostError::invalid("Freesound needs your API key (Settings → Online services)"))?;
+            Ok(parse_freesound(&get_json_auth(&format!("https://freesound.org/apiv2/search/?query=&filter={}&page_size={MAX_RESULTS}&fields=id,name,username,license,duration,previews,url", enc_q(&format!("tag:{tag}"))), Some(&format!("Token {key}")))?))
+        }
+        _ => search(provider, &g, client_id),
+    }
+}
+
 /// Searches one provider (network). `client_id` is the provider credential where one is needed: Jamendo
 /// client ID, Freesound API key, Openverse access token (from `openverse_token`).
 pub fn search(provider: &str, query: &str, client_id: Option<&str>) -> Result<SearchResults> {
     let q = check_query(query)?;
     match provider {
-        "internet_archive" => {
-            // free text, restricted to audio items that declare a Creative Commons / public-domain licence
+        "internet_archive" | "netlabels" => {
+            // free text, restricted to audio items that declare a Creative Commons / public-domain licence;
+            // "netlabels" = the Internet Archive's Netlabels collection (free electronic-music labels)
             let words: String = q.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '\'' { c } else { ' ' }).collect();
-            let lucene = format!("({}) AND mediatype:audio AND licenseurl:*creativecommons.org*", words.split_whitespace().collect::<Vec<_>>().join(" AND "));
-            let url = format!("https://archive.org/advancedsearch.php?q={}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=licenseurl&fl[]=year&sort[]=downloads+desc&rows={MAX_RESULTS}&output=json", enc_q(&lucene));
-            Ok(parse_ia_search(&get_json(&url)?))
+            let terms = format!("({})", words.split_whitespace().collect::<Vec<_>>().join(" AND "));
+            Ok(parse_ia_search(&get_json(&ia_search_url(&terms, provider == "netlabels"))?))
         }
         "ccmixter" => {
             // ccMixter's server answers 502 for sort=rank, for pages above 8 results, and for any page that
@@ -555,6 +630,14 @@ Ok(parse_freesound(&get_json_auth(&format!("https://freesound.org/apiv2/search/?
             let v = get_json(&format!("https://{pod}/api/v2/tracks/?q={}&playable=true&page_size={MAX_RESULTS}", enc_q(&q)))
                 .map_err(|e| if e.message.contains("refused your key") { HostError::invalid(format!("{pod} does not allow listening without an account")) } else { e })?;
             Ok(parse_funkwhale(pod, &v))
+        }
+        "dogmazic" => {
+            let key = client_id.filter(|k| valid_token(k)).ok_or_else(|| HostError::invalid("Dogmazic needs your API key (Settings → Online services)"))?;
+            let auth = format!("Bearer {key}");
+            let lic = get_json_auth(&format!("{DOGMAZIC}?action=licenses&limit=200"), Some(&auth))?;
+            let v = get_json_auth(&format!("{DOGMAZIC}?action=search_songs&filter={}&limit={MAX_RESULTS}", enc_q(&q)), Some(&auth))?;
+            if let Some(e) = v["error"]["errorMessage"].as_str() { return Err(HostError::invalid(format!("Dogmazic: {e}"))); }
+            Ok(parse_dogmazic(&v, &ampache_licence_links(&lic)))
         }
         "openverse" => {
             let tok = client_id.filter(|k| valid_token(k)).ok_or_else(|| HostError::invalid("Openverse needs your registered client (Settings → Online services)"))?;
@@ -642,6 +725,7 @@ pub fn validate(t: &FreeTrack) -> Result<FreeTrack> {
     let licence = classify_licence(&t.licence.url).ok_or_else(|| HostError::invalid("no recognised open licence; not downloaded"))?;
     if t.link_only { return Err(HostError::invalid("the artist has not released this track for free download; open its page instead")); }
     if t.provider == "openverse" && !t.download_url.starts_with("https://upload.wikimedia.org/") { return Err(HostError::invalid("from Openverse only Wikimedia files are added; open the page for the others")); }
+    if t.provider == "dogmazic" && !t.download_url.starts_with(&format!("{DOGMAZIC}?action=download&type=song&filter=")) { return Err(HostError::invalid("Dogmazic downloads go through its API")); }
     if t.provider == "audius" && !t.download_url.starts_with("https://api.audius.co/v1/tracks/") { return Err(HostError::invalid("Audius downloads go through api.audius.co")); }
     let mut v = t.clone();
     if t.provider == "funkwhale" {
@@ -661,9 +745,21 @@ pub fn validate(t: &FreeTrack) -> Result<FreeTrack> {
 }
 
 /// Downloads a validated track into `dir` (temp file, then rename). Network; no database access.
-pub fn download(t: &FreeTrack, dir: &Path) -> Result<PathBuf> {
+pub fn download(t: &FreeTrack, dir: &Path) -> Result<PathBuf> { download_auth(t, dir, None) }
+
+/// As `download`, with a credential for libraries whose files need one (Dogmazic). The header goes only to the
+/// library's own host and is kept across same-host HTTPS redirects only.
+pub fn download_auth(t: &FreeTrack, dir: &Path, authorization: Option<&str>) -> Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
-    let mut resp = agent(Duration::from_secs(900)).get(&t.download_url).call().map_err(|e| match e {
+    let mut req = if authorization.is_some() {
+        ureq::Agent::config_builder().tls_config(crate::util::platform_tls()).timeout_global(Some(Duration::from_secs(900))).user_agent(USER_AGENT).https_only(true).max_redirects(5)
+            .redirect_auth_headers(ureq::config::RedirectAuthHeaders::SameHost).proxy(ureq::Proxy::try_from_env()).build().new_agent().get(&t.download_url)
+    } else { agent(Duration::from_secs(900)).get(&t.download_url) };
+    if let Some(a) = authorization {
+        if !checked_url(&t.provider, &t.download_url).is_ok() { return Err(HostError::invalid("credentials are only sent to the library's own server")); }
+        req = req.header("Authorization", a);
+    }
+    let mut resp = req.call().map_err(|e| match e {
         ureq::Error::StatusCode(429) => HostError::unavailable("the library is limiting downloads from your connection; try again in a minute"),
         e => HostError::unavailable(format!("download failed: {e}")),
     })?;
@@ -742,8 +838,8 @@ pub fn source(db: &Db, asset_id: &str) -> Result<Option<FreeTrack>> {
 }
 
 pub fn provider_name(p: &str) -> &'static str {
-    match p { "internet_archive" => "Internet Archive", "wikimedia_commons" => "Wikimedia Commons", "audius" => "Audius", "freesound" => "Freesound",
-              "openverse" => "Openverse", "europeana" => "Europeana", "funkwhale" => "Funkwhale", "ccmixter" => "ccMixter", "jamendo" => "Jamendo", _ => "?" }
+    match p { "internet_archive" => "Internet Archive", "netlabels" => "Netlabels (Internet Archive)", "wikimedia_commons" => "Wikimedia Commons", "audius" => "Audius", "freesound" => "Freesound",
+              "openverse" => "Openverse", "europeana" => "Europeana", "funkwhale" => "Funkwhale", "dogmazic" => "Dogmazic", "ccmixter" => "ccMixter", "jamendo" => "Jamendo", _ => "?" }
 }
 
 /// Credits and licence conditions for the given assets (cue sheets, set exports). Empty if none came
@@ -783,13 +879,14 @@ mod tests {
     #[test]
     fn internet_archive_search_and_item_tracks() {
         let v: Value = serde_json::from_str(r#"{"response":{"docs":[
-          {"identifier":"MD_Gloss","licenseurl":"http://creativecommons.org/licenses/by-nc-nd/2.5/","title":"Gloss","creator":"M.D.","year":2007},
+          {"identifier":"MD_Gloss","licenseurl":"http://creativecommons.org/licenses/by-nc-nd/2.5/","title":"Gloss","creator":"M.D.","year":2007,"subject":"Trip Hop; Electronica; Techno"},
           {"identifier":"no_licence","title":"Unlicensed"},
           {"identifier":"../evil","licenseurl":"http://creativecommons.org/licenses/by/3.0/"}]}}"#).unwrap();
         let r = parse_ia_search(&v);
         assert_eq!(r.releases.len(), 1);
         assert_eq!(r.skipped_unlicensed, 1);
         assert_eq!(r.releases[0].year.as_deref(), Some("2007"));
+        assert_eq!(r.releases[0].tags, vec!["Trip Hop", "Electronica", "Techno"], "genre tags shown with the release");
         // real file list shape: Ogg original (not decodable) with MP3 derivatives; FLAC preferred when present
         let m: Value = serde_json::from_str(r#"{"metadata":{"identifier":"MD_Gloss","creator":"M.D.","licenseurl":"http://creativecommons.org/licenses/by-nc-nd/2.5/"},"files":[
           {"name":"MD_Gloss_64kb_mp3.zip","format":"64Kbps MP3 ZIP","source":"derivative"},
@@ -952,6 +1049,38 @@ mod tests {
         bad.download_url = "https://evil.example/api/v2/listen/aa/".into();
         assert!(validate(&bad).is_err(), "only the pod's own listen address");
         assert!(valid_pod("open.audio") && !valid_pod("127.0.0.1") && !valid_pod("pod.local") && !valid_pod("a b"));
+    }
+
+    #[test]
+    fn dogmazic_results() {
+        // Ampache 8 API shapes per ampache.org/api (licenses → LicenseObject, search_songs → SongObject)
+        let lic: Value = serde_json::from_str(r#"{"total_count":2,"license":[
+          {"id":"1","name":"CC BY-SA","description":"","external_link":"https://creativecommons.org/licenses/by-sa/3.0/"},
+          {"id":"7","name":"Licence Art Libre","description":"","external_link":"https://artlibre.org/licence/lal"}]}"#).unwrap();
+        let links = ampache_licence_links(&lic);
+        let v: Value = serde_json::from_str(r#"{"song":[
+          {"id":"101","title":"Libre","artist":{"id":"3","name":"Band"},"time":215,"format":"mp3","size":5000000,"license":"CC BY-SA"},
+          {"id":"102","title":"Ogg one","artist":{"name":"B"},"time":180,"format":"ogg","license":"1"},
+          {"id":"103","title":"LAL","artist":{"name":"C"},"format":"mp3","license":"Licence Art Libre"},
+          {"id":"104","title":"URL","artist":{"name":"D"},"format":"flac","license":"https://creativecommons.org/licenses/by-nc/4.0/"},
+          {"id":"105","title":"None","format":"mp3","license":null}]}"#).unwrap();
+        let r = parse_dogmazic(&v, &links);
+        assert_eq!((r.tracks.len(), r.skipped_unlicensed), (3, 2), "Art Libre and no licence abstained");
+        assert_eq!((r.tracks[0].licence.name.as_str(), r.tracks[0].artist.as_str()), ("CC BY-SA 3.0", "Band"));
+        assert!(r.tracks[0].download_url.ends_with("filter=101&format=raw") && r.tracks[1].download_url.ends_with("filter=102&format=mp3"), "Ogg requested as MP3");
+        assert_eq!((r.tracks[2].format.as_str(), r.tracks[2].licence.name.as_str()), ("flac", "CC BY-NC 4.0"));
+        assert!(validate(&r.tracks[0]).is_ok());
+        let mut bad = r.tracks[0].clone();
+        bad.download_url = "https://play.dogmazic.net/elsewhere?x=1".into();
+        assert!(validate(&bad).is_err());
+    }
+
+    #[test]
+    fn genre_queries() {
+        assert!(ia_search_url("subject:\"techno\"", true).contains("collection%3Anetlabels"));
+        assert!(!ia_search_url("(x)", false).contains("netlabels"));
+        assert!(search_genre("netlabels", "polka", None).is_err(), "only listed genres");
+        assert!(GENRES.contains(&"techno"));
     }
 
     #[test]

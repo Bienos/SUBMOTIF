@@ -143,9 +143,9 @@ export interface ExternalMatch { id: string; provider: string; external_id: stri
   data: { title: string; artist: string; length_s: number | null; isrcs: string[]; releases: [string, string][]; disambiguation: string | null } }
 export interface Licence { url: string; name: string; attribution: boolean; commercial: boolean; adaptations: boolean; share_alike: boolean }
 export interface FreeTrack { provider: string; external_id: string; title: string; artist: string; duration_s: number | null; licence: Licence; page_url: string; download_url: string; format: string; bytes: number | null; link_only?: boolean }
-export interface FreeRelease { provider: string; id: string; title: string; artist: string; year: string | null; licence: Licence; page_url: string }
+export interface FreeRelease { provider: string; id: string; title: string; artist: string; year: string | null; licence: Licence; page_url: string; tags?: string[] }
 export interface FreeLibrary { id: string; name: string; ready: boolean; needs: string | null; downloads: boolean }
-export interface FreeMusicView { enabled: boolean; jamendo_client_id_set: boolean; funkwhale_pod: string | null; libraries: FreeLibrary[] }
+export interface FreeMusicView { enabled: boolean; jamendo_client_id_set: boolean; funkwhale_pod: string | null; europeana_builtin_key: boolean; libraries: FreeLibrary[] }
 export interface OpenLicence { id: "cc0" | "pd" | "cc-by" | "cc-by-sa"; url: string; label: string }
 export interface OpenHit { provider: string; item_id: string; title: string; creator: string; licence: OpenLicence; page_url: string; size_bytes: number | null }
 export interface OpenFile { name: string; format: string; size_bytes: number | null; title: string | null }
@@ -370,6 +370,7 @@ export const api = {
   freeMusicStatus: () => invoke<FreeMusicView>("free_music_status"),
   setFreeMusic: (enabled: boolean, jamendo_client_id?: string) => invoke<FreeMusicView>("set_free_music", { enabled, jamendo_client_id: jamendo_client_id ?? null }),
   freeSearch: (provider: string, query: string) => invoke<{ releases: FreeRelease[]; tracks: FreeTrack[]; skipped_unlicensed: number }>("free_search", { provider, query }),
+  freeSearchGenre: (provider: string, genre: string) => invoke<{ releases: FreeRelease[]; tracks: FreeTrack[]; skipped_unlicensed: number }>("free_search_genre", { provider, genre }),
   freeReleaseTracks: (provider: string, id: string) => invoke<FreeTrack[]>("free_release_tracks", { provider, id }),
   freeAdd: (track: FreeTrack) => invoke<{ asset_id: string; title: string; already_in_library: boolean }>("free_add", { track }),
   freeSource: (id: string) => invoke<FreeTrack | null>("free_source", { id }),

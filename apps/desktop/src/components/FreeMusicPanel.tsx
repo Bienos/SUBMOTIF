@@ -4,6 +4,9 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, errText, fmtTime, FreeMusicView, FreeRelease, FreeTrack, Licence } from "../api";
 import { useApp } from "../ctx";
 
+/** One-click genres (host: freemusic::GENRES; searched by tag where the library has tags). */
+const GENRES = ["techno", "house", "minimal", "electro", "trance", "drum and bass", "dubstep", "ambient", "downtempo", "hip hop", "breakbeat", "acid"];
+
 /** Plain-language licence conditions (mirrors freemusic::Licence::conditions on the host). */
 export const conditions = (l: Licence) => {
   const v: string[] = [];
@@ -51,6 +54,10 @@ export default function FreeMusicPanel() {
     if (!q.trim()) return;
     setBusy(true); setRes(null); setOpen({});
     api.freeSearch(provider, q).then(setRes).catch((e) => notify(errText(e), "err")).finally(() => setBusy(false));
+  };
+  const genre = (g: string) => {
+    setBusy(true); setRes(null); setOpen({}); setQ(g);
+    api.freeSearchGenre(provider, g).then(setRes).catch((e) => notify(errText(e), "err")).finally(() => setBusy(false));
   };
   const toggleRelease = (r: FreeRelease) => {
     if (open[r.id]) { const o = { ...open }; delete o[r.id]; setOpen(o); return; }
@@ -105,7 +112,7 @@ export default function FreeMusicPanel() {
   if (st && !st.enabled) return (
     <section className="panel" aria-label="Free music libraries" style={{ marginBottom: 12 }}>
       <h2 style={{ marginTop: 0 }}>Free music libraries</h2>
-      <p className="text2">Search openly licensed music on the Internet Archive, Wikimedia Commons, Audius, Freesound, Europeana, Funkwhale, Jamendo, Openverse and ccMixter, add tracks to your library and play them on the decks.
+      <p className="text2">Search openly licensed music on the Internet Archive (incl. its Netlabels), Wikimedia Commons, Audius, Freesound, Europeana, Funkwhale, Dogmazic, Jamendo, Openverse and ccMixter, add tracks to your library and play them on the decks.
         Searches send only your search words; only tracks with a Creative Commons or public-domain licence are offered, and each track's licence and credit are kept with it.</p>
       <button className="btn" onClick={() => api.setFreeMusic(true).then(setSt).catch((e) => notify(errText(e), "err"))}>Turn on free music libraries</button>
     </section>);
@@ -122,11 +129,16 @@ export default function FreeMusicPanel() {
           onKeyDown={(e) => { if (e.key === "Enter") search(); }} /></label>
         <button className="btn primary" disabled={busy || !q.trim() || !lib?.ready} onClick={search}>{busy ? "Searching…" : "Search"}</button>
       </div>
+      <div className="row" style={{ marginTop: 6 }} aria-label="Genres">
+        <span className="text2">Genre:</span>
+        {GENRES.map((g) => <button key={g} className="btn small" disabled={busy || !lib?.ready} onClick={() => genre(g)}>{g[0].toUpperCase() + g.slice(1)}</button>)}
+      </div>
       <div className="row" style={{ marginTop: 6 }}>
         <label className="text2"><input type="checkbox" checked={publishable} onChange={(e) => setPublishable(e.target.checked)} /> Only tracks I may use in published mixes (no ND)</label>
         <label className="text2"><input type="checkbox" checked={commercial} onChange={(e) => setCommercial(e.target.checked)} /> Commercial use allowed (no NC)</label>
       </div>
       {lib && !lib.ready && <p className="muted">{lib.name} needs {lib.needs}: Settings → Online services.</p>}
+      {lib?.ready && lib.id === "netlabels" && <p className="muted">Netlabels: free electronic-music labels on the Internet Archive (techno, house, ambient …). Open a release to see its tracks.</p>}
       {lib?.ready && lib.id === "freesound" && <p className="muted">Freesound sounds are added as HQ MP3 previews (original files need a Freesound login). Mostly samples, loops and one-shots.</p>}
       {lib?.ready && lib.id === "funkwhale" && <p className="muted">Searching the Funkwhale pod {st?.funkwhale_pod}. Opus/Ogg tracks are requested as MP3; a pod that can't convert them is reported per track.</p>}
       {lib?.ready && lib.id === "europeana" && <p className="muted">Europeana gathers recordings from archives and broadcasters. Items with a direct audio file play here; the others open their page (the archive's own player).</p>}
@@ -135,7 +147,7 @@ export default function FreeMusicPanel() {
       {res && releases.length + tracks.length === 0 && <p className="muted">Nothing openly licensed found{res.skipped_unlicensed ? ` (${res.skipped_unlicensed} results without a recognised licence were left out)` : ""}.</p>}
       {releases.length > 0 && <table className="data" style={{ marginTop: 8 }}><tbody>
         {releases.map((r) => <Fragment key={r.id}>
-          <tr><td><button className="btn small" aria-expanded={!!open[r.id]} onClick={() => toggleRelease(r)}>{open[r.id] ? "▾" : "▸"}</button> {r.title}<div className="muted">{r.artist}{r.year ? ` · ${r.year}` : ""}</div></td>
+          <tr><td><button className="btn small" aria-expanded={!!open[r.id]} onClick={() => toggleRelease(r)}>{open[r.id] ? "▾" : "▸"}</button> {r.title}<div className="muted">{r.artist}{r.year ? ` · ${r.year}` : ""}{r.tags?.length ? ` · ${r.tags.join(", ")}` : ""}</div></td>
             <td colSpan={2}><LicenceBadge l={r.licence} /></td>
             <td><button className="btn small" onClick={() => openUrl(r.page_url).catch((e) => notify(errText(e), "err"))}>Source</button></td></tr>
           {open[r.id] === "loading" && <tr key={r.id + "-l"}><td colSpan={4} className="muted">Loading tracks…</td></tr>}

@@ -1065,11 +1065,16 @@ use submotif_host::freemusic::{self, FreeTrack};
 const FREE_KEY: &str = "online_free_music";
 const JAMENDO_KEY: &str = "jamendo_client_id";
 const FUNKWHALE_KEY: &str = "funkwhale_pod";
+/// SUBMOTIF's own Europeana *project* key, inserted at build time from the build environment — never stored in the
+/// repo (ADR-117). Europeana's terms make keys confidential and per application: a key may only be built in once
+/// Europeana has agreed to distribution; until then this is empty and each user enters their own key.
+const EUROPEANA_PROJECT_KEY: Option<&str> = option_env!("SUBMOTIF_EUROPEANA_PROJECT_KEY");
+fn europeana_project_key() -> Option<&'static str> { EUROPEANA_PROJECT_KEY.map(str::trim).filter(|k| freemusic::valid_token(k)) }
 
 #[derive(Serialize)]
 struct FreeLibrary { id: &'static str, name: &'static str, ready: bool, needs: Option<&'static str>, downloads: bool }
 #[derive(Serialize)]
-struct FreeMusicView { enabled: bool, jamendo_client_id_set: bool, funkwhale_pod: Option<String>, libraries: Vec<FreeLibrary> }
+struct FreeMusicView { enabled: bool, jamendo_client_id_set: bool, funkwhale_pod: Option<String>, europeana_builtin_key: bool, libraries: Vec<FreeLibrary> }
 
 /// The provider credential a search/download needs, resolved without network access.
 enum Cred { None, Value(String), Openverse(freemusic::OpenverseClient) }
@@ -1084,7 +1089,12 @@ fn credential(app: &App, d: &Db, provider: &str) -> Result<Cred> {
     Ok(match provider {
         "jamendo" => d.setting(JAMENDO_KEY).and_then(|v| v.as_str().map(String::from)).filter(|c| freemusic::valid_client_id(c)).map(Cred::Value).unwrap_or(Cred::None),
         "freesound" => keychain(app)?.get("freesound_api_key")?.map(Cred::Value).unwrap_or(Cred::None),
-        "europeana" => keychain(app)?.get("europeana_api_key")?.map(Cred::Value).unwrap_or(Cred::None),
+        "dogmazic" => keychain(app)?.get("dogmazic_api_key")?.map(Cred::Value).unwrap_or(Cred::None),
+        "europeana" => match keychain(app).and_then(|k| k.get("europeana_api_key")) {
+            Ok(Some(k)) => Cred::Value(k),
+            // the user's own key wins; otherwise the built-in project key, if this build has one
+            other => match europeana_project_key() { Some(k) => Cred::Value(k.to_string()), None => { other?; Cred::None } },
+        },
         "funkwhale" => d.setting(FUNKWHALE_KEY).and_then(|v| v.as_str().map(String::from)).filter(|p| freemusic::valid_pod(p)).map(Cred::Value).unwrap_or(Cred::None),
         "openverse" => {
             let k = keychain(app)?;
@@ -1111,7 +1121,7 @@ fn free_grant(app: &App, d: &Db, provider: &str, capability: &str) -> Result<Cre
     Ok(cred)
 }
 
-fn needs_what(p: &str) -> &'static str { match p { "jamendo" => "Jamendo client ID", "freesound" => "Freesound API key", "europeana" => "Europeana API key", "funkwhale" => "Funkwhale pod", "openverse" => "Openverse client", _ => "key" } }
+fn needs_what(p: &str) -> &'static str { match p { "jamendo" => "Jamendo client ID", "freesound" => "Freesound API key", "europeana" => "Europeana API key", "funkwhale" => "Funkwhale pod", "dogmazic" => "Dogmazic API key", "openverse" => "Openverse client", _ => "key" } }
 
 /// The value to send: Jamendo ID / Freesound key as is; Openverse exchanges its client for a cached token.
 fn resolve(cred: Cred, cache: &Mutex<Option<(String, std::time::Instant)>>) -> Result<Option<String>> {
@@ -1131,11 +1141,11 @@ fn free_view(app: &App, d: &Db) -> FreeMusicView {
     let enabled = d.setting(FREE_KEY).and_then(|v| v.as_bool()).unwrap_or(false);
     let jamendo = d.setting(JAMENDO_KEY).and_then(|v| v.as_str().map(String::from)).is_some_and(|c| freemusic::valid_client_id(&c));
     let funkwhale_pod = d.setting(FUNKWHALE_KEY).and_then(|v| v.as_str().map(String::from)).filter(|p| freemusic::valid_pod(p));
-    FreeMusicView { enabled, jamendo_client_id_set: jamendo, funkwhale_pod, libraries: freemusic::PROVIDERS.iter().map(|p| {
+    FreeMusicView { enabled, jamendo_client_id_set: jamendo, funkwhale_pod, europeana_builtin_key: europeana_project_key().is_some(), libraries: freemusic::PROVIDERS.iter().map(|p| {
         let needs_cred = submotif_host::providers::allowed_with_credential(p, "catalogue_search", true, true) && !submotif_host::providers::allowed(p, "catalogue_search", true);
         let has = !needs_cred || matches!(credential(app, d, p), Ok(Cred::Value(_)) | Ok(Cred::Openverse(_)));
         FreeLibrary { id: p, name: freemusic::provider_name(p), ready: enabled && has,
-            needs: if !enabled { Some("turn on free music libraries") } else if !has { Some(match *p { "jamendo" => "your Jamendo client ID", "freesound" => "your Freesound API key", "europeana" => "your Europeana API key", "funkwhale" => "a Funkwhale pod", _ => "your Openverse client" }) } else { None },
+            needs: if !enabled { Some("turn on free music libraries") } else if !has { Some(match *p { "jamendo" => "your Jamendo client ID", "freesound" => "your Freesound API key", "europeana" => "your Europeana API key", "funkwhale" => "a Funkwhale pod", "dogmazic" => "your Dogmazic API key", _ => "your Openverse client" }) } else { None },
             downloads: submotif_host::providers::allowed_with_credential(p, "download", true, true) }
     }).collect() }
 }
@@ -1175,8 +1185,17 @@ async fn free_search(app: State<'_, App>, provider: String, query: String) -> R<
     blocking(move || { let c = resolve(cred, &cache)?; freemusic::search(&provider, &query, c.as_deref()) }).await
 }
 
+/// One-click genre search (by tag where the library has tags).
+#[tauri::command(rename_all = "snake_case")]
+async fn free_search_genre(app: State<'_, App>, provider: String, genre: String) -> R<freemusic::SearchResults> {
+    let cred = { let d = app.db.lock().unwrap(); free_grant(&app, &d, &provider, "catalogue_search")? };
+    let cache = app.openverse_token.clone();
+    blocking(move || { let c = resolve(cred, &cache)?; freemusic::search_genre(&provider, &genre, c.as_deref()) }).await
+}
+
 #[tauri::command(rename_all = "snake_case")]
 async fn free_release_tracks(app: State<'_, App>, provider: String, id: String) -> R<Vec<FreeTrack>> {
+    // releases come from the Internet Archive (also when found through the Netlabels library)
     { let d = app.db.lock().unwrap(); free_grant(&app, &d, &provider, "catalogue_search")?; }
     blocking(move || freemusic::release_tracks(&provider, &id)).await
 }
@@ -1185,17 +1204,20 @@ async fn free_release_tracks(app: State<'_, App>, provider: String, id: String) 
 #[tauri::command(rename_all = "snake_case")]
 async fn free_add(app: State<'_, App>, track: FreeTrack) -> R<freemusic::Added> {
     let t = freemusic::validate(&track)?;
+    let mut auth: Option<String> = None;
     {
         let d = app.db.lock().unwrap();
-        if let Cred::Value(pod) = free_grant(&app, &d, &t.provider, "download")? {
+        if let Cred::Value(v) = free_grant(&app, &d, &t.provider, "download")? {
             // Funkwhale: only from the pod the user chose
-            if t.provider == "funkwhale" && t.external_id.split('/').next() != Some(pod.as_str()) { return Err(HostError::invalid("this track is from a different Funkwhale pod than the one in Settings")); }
+            if t.provider == "funkwhale" && t.external_id.split('/').next() != Some(v.as_str()) { return Err(HostError::invalid("this track is from a different Funkwhale pod than the one in Settings")); }
+            // Dogmazic files need the user's key (sent only to Dogmazic's own server)
+            if t.provider == "dogmazic" { auth = Some(format!("Bearer {v}")); }
         }
     }
     let dir = app.data_dir.join("free_music").join(&t.provider);
     let db = app.db.clone();
     let added = blocking(move || {
-        let file = freemusic::download(&t, &dir)?;
+        let file = freemusic::download_auth(&t, &dir, auth.as_deref())?;
         let d = db.lock().unwrap();
         freemusic::import_downloaded(&d, &t, &file)
     }).await?;
@@ -2006,7 +2028,7 @@ pub fn run() {
             midi_learn, midi_cancel_learn, midi_delete_binding, booth_anticipation, set_booth_intent, reset_anticipation, anticipation_map,
             anticipation_play, shape_preset, anticipation_feedback, swap_step, reveal_curves, discover_surprise, track_anticipation,
             playlist_match_text, spotify_begin, spotify_playlists, spotify_import, soundcloud_import, free_music_status, set_free_music, free_search,
-            free_release_tracks, free_add, free_source, install_starter_pack, sources_config, set_client_id, design_preview, design_keep,
+            free_release_tracks, free_add, free_source, free_search_genre, install_starter_pack, sources_config, set_client_id, design_preview, design_keep,
             playlist_import_text, playlists, playlist_report, playlist_delete, playlist_crate, spotify_finish, open_catalog_search, open_catalog_item,
             open_catalog_import, asset_credits, compare_landing, compare_landing_in_set, keep_landing, record_skip, repair_options, apply_repair,
             evaluate_chapters, why_this_moment, add_drum_mark, add_drum_mark_bars, list_drum_marks, delete_drum_mark, transfer_candidates,
