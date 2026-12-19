@@ -503,8 +503,8 @@
   }
   function startTicker() {
     try {
-      const url = URL.createObjectURL(new Blob(["let id=null;onmessage=e=>{clearInterval(id);if(e.data>0)id=setInterval(()=>postMessage(0),e.data)}"], { type: "text/javascript" }));
-      tickWorker = new Worker(url); tickWorker.onmessage = tick; tickWorker.postMessage(25);
+      tickWorker = new Worker("/tick-worker.js"); tickWorker.onmessage = tick; tickWorker.postMessage(25);
+      tickWorker.onerror = () => { if (tickWorker) { tickWorker.terminate(); tickWorker = null; timer = setInterval(tick, 25); } };
     } catch (_) { timer = setInterval(tick, 25); }
   }
   function stopTicker() { if (tickWorker) { tickWorker.terminate(); tickWorker = null; } clearInterval(timer); }
