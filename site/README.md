@@ -70,7 +70,7 @@ per-band levels (results in `VALIDATION/RESULTS/jam_sound.md`).
 
 ### Hardgroove recordings
 
-`tribal-kit.js` contains 21 short, mono, 24 kHz signed 16-bit PCM hits from [FreePats World Percussion](https://freepats.zenvoid.org/Percussion/world-and-rare-percussion.html) (CC0 1.0).
+`tribal-kit.js` (loaded lazily by `jam.js` when the loop maker nears the viewport or on first Play, so it is not in the critical path) contains 21 short, mono, 24 kHz signed 16-bit PCM hits from [FreePats World Percussion](https://freepats.zenvoid.org/Percussion/world-and-rare-percussion.html) (CC0 1.0).
 Thanks to the FreePats contributors and Versilian Studios for the recordings. The hits were trimmed, high-passed, levelled and faded. The sequencer plays individual hits, with no external sample requests. Run `node tools/hardgroove_test.cjs` to check the samples and the 16-bar pattern.
 
 Source paths under `samples/` in [freepats/world-percussion](https://github.com/freepats/world-percussion)

@@ -9,7 +9,7 @@
 //  - rumble: the kick fed into a long dark mono reverb, low-passed, saturated, pumped by the kick; lane steps add bass notes
 //    (rolling saw, dub sub or a distorted off-beat "tok", depending on the style).
 //  - hats: a 6-bit metallic source (the 909's cymbals are 6-bit samples), closed 16ths with a groove, open hats choked by the
-//    next closed hat, ride when driving, crash on phrase turns. Hardgroove swings only hats and percussion. Detroit swings the whole grid.
+//    next closed hat, ride when driving, crash on phrase turns. Presets can use distinct swing timing.
 //  - clap/snare and perc go through a bit crusher whose depth depends on the style (none, 12-bit-like grit, 6-bit dub).
 //  - acid: one persistent TB-303-like voice (saw, two resonant low-passes, accent, real glides, overdrive).
 //  - synth lane: the voice depends on the style: band-passed dub chord into a long tape-style echo, a cold mono riff, an FM bell
@@ -18,6 +18,15 @@
 (() => {
   const box = document.getElementById("jam-box");
   const AC = window.AudioContext || window.webkitAudioContext;
+  // The 220 KB sample kit is not in the page's critical path: fetched when the loop maker nears the viewport (or on first Play).
+  const KIT_URL = document.currentScript ? document.currentScript.src.replace(/jam\.js[^/]*$/, "tribal-kit.js") : "tribal-kit.js";
+  let kitP = null;
+  function loadKit() {
+    if (window.SUBMOTIF_DRUMS) return Promise.resolve();
+    return kitP || (kitP = new Promise((res) => {
+      const el = document.createElement("script"); el.src = KIT_URL; el.async = true; el.onload = el.onerror = () => res(); document.head.appendChild(el);
+    }));
+  }
   if (!box || !AC) return;
   const pl = document.documentElement.lang === "pl";
   const W = pl ? { play: "Odtwórz", stop: "Zatrzymaj", mutate: "Zmutuj", clear: "Wyczyść", swing: "Swing",
@@ -103,6 +112,29 @@
     playing: false, phase: "loop", phaseStep: 0, step: 0, n: 0,
     vol: 0.75, res: 0.2, rev: 0.4, dly: 0.4, pv: { kick: 0.8, rumble: 0.8, hats: 0.8, clap: 0.8, perc: 0.8, acid: 0.8, stab: 0.8 },
   };
+  // Each style builds and lands differently, and every trigger picks one of two variants (`alt` overrides the base), so a drop is never the same twice.
+  // roll: what the last bars of the build do (claps/hands, kick roll, rising toms, or nothing but the riser); gap: silent steps before the hit;
+  // late: build step where kick and low end leave; riser: noise level, tone level/wave, tone sweep Hz; hit: sub sweep Hz, length s, level, noise boom level, crash level.
+  const DROPS = {
+    hardgroove: { roll: "claps", gap: 2, late: 32, riser: { n: 0.1, t: 0.03, w: "triangle", f: [90, 270] }, hit: { f: [84, 40], len: 0.7, lv: 0.4, boom: 0.2, crash: 1 },
+      alt: { roll: "tom", gap: 3, late: 48, hit: { f: [80, 38], len: 0.5, lv: 0.34, boom: 0.12, crash: 0.7 } } },
+    warehouse: { roll: "none", gap: 3, late: 32, riser: { n: 0.2, t: 0.03, w: "sawtooth", f: [55, 220] }, hit: { f: [70, 30], len: 1.6, lv: 0.5, boom: 0.6, crash: 1.1 },
+      alt: { roll: "claps", gap: 4, late: 40, hit: { f: [66, 28], len: 1.9, lv: 0.46, boom: 0.8, crash: 0.9 } } },
+    hypnotic: { roll: "none", gap: 4, late: 24, riser: { n: 0.06, t: 0.07, w: "sine", f: [110, 440] }, hit: { f: [78, 42], len: 0.9, lv: 0.3, boom: 0.15, crash: 0.6 },
+      alt: { roll: "tom", gap: 2, late: 48, riser: { n: 0.08, t: 0.05, w: "triangle", f: [82, 330] } } },
+    dub: { roll: "none", gap: 3, late: 32, riser: { n: 0.08, t: 0.02, w: "sine", f: [70, 140] }, hit: { f: [64, 30], len: 1.5, lv: 0.46, boom: 0.5, crash: 0.5 },
+      alt: { roll: "claps", gap: 4, hit: { f: [60, 28], len: 1.8, lv: 0.4, boom: 0.7, crash: 0.4 } } },
+    acid: { roll: "claps", gap: 2, late: 40, riser: { n: 0.12, t: 0.07, w: "sawtooth", f: [220, 1760] }, hit: { f: [92, 40], len: 0.6, lv: 0.4, boom: 0.25, crash: 1 },
+      alt: { roll: "kick", gap: 1, late: 56, riser: { n: 0.1, t: 0.09, w: "square", f: [165, 1320] } } },
+    detroit: { roll: "tom", gap: 2, late: 40, riser: { n: 0.1, t: 0.05, w: "triangle", f: [130, 520] }, hit: { f: [88, 42], len: 0.8, lv: 0.4, boom: 0.3, crash: 1 },
+      alt: { roll: "claps", gap: 3, late: 32, hit: { f: [84, 40], len: 1, lv: 0.42, boom: 0.4, crash: 1.2 } } },
+    peak: { roll: "kick", gap: 2, late: 48, riser: { n: 0.2, t: 0.08, w: "sawtooth", f: [110, 880] }, hit: { f: [100, 34], len: 1, lv: 0.6, boom: 0.5, crash: 1.4 },
+      alt: { roll: "claps", gap: 4, late: 32, hit: { f: [96, 32], len: 1.3, lv: 0.6, boom: 0.7, crash: 1.5 } } },
+    hard: { roll: "kick", gap: 1, late: 56, riser: { n: 0.24, t: 0.06, w: "square", f: [73, 586] }, hit: { f: [110, 28], len: 0.75, lv: 0.62, boom: 0.5, crash: 1.5 },
+      alt: { roll: "tom", gap: 2, late: 48, hit: { f: [104, 30], len: 0.9, lv: 0.6, boom: 0.35, crash: 1.7 } } },
+  };
+  let dropAlt = false;
+  const DR = () => { const d = DROPS[S.vibe] || DROPS.peak; return dropAlt ? { ...d, ...d.alt, riser: { ...d.riser, ...(d.alt && d.alt.riser) }, hit: { ...d.hit, ...(d.alt && d.alt.hit) } } : d; };
   const BUILD = 64, DROP = 128; // four bars of build, eight bars of drop
 
   // ------------------------------------------------------------------ audio graph (built on first Play)
@@ -209,10 +241,13 @@
     const sr = ctx.sampleRate, len = Math.floor(sr * sec), b = ctx.createBuffer(channels, len, sr), pre = Math.floor(sr * 0.012);
     for (let c = 0; c < channels; c++) {
       const d = b.getChannelData(c); let y = 0;
+      // cheap on first Play: the decay and the closing low-pass advance by a constant ratio per sample (no exp/pow in the loop)
+      const n = len - pre, dec = Math.exp(-6.9 / n), ratio = (dark / bright) ** (1 / n); let env = 1, fc = bright;
       for (let i = pre; i < len; i++) {
-        const t = (i - pre) / (len - pre), fc = bright * (dark / bright) ** t, a = 1 - Math.exp((-2 * Math.PI * fc) / sr);
+        const t = (i - pre) / n, a = 1 - Math.exp((-2 * Math.PI * fc) / sr);
         y += a * ((Math.random() * 2 - 1) - y);
-        d[i] = y * Math.exp(-6.9 * t) * (1 + 0.6 * (1 - t));
+        d[i] = y * env * (1 + 0.6 * (1 - t));
+        env *= dec; fc *= ratio;
       }
     }
     return b;
@@ -459,19 +494,32 @@
     car.connect(env).connect(G.pg.stab); for (const x of [car, mod]) { x.start(t); x.stop(t + 1.5); }
     send(env, G.dIn, 0.25 + S.shape.stab * 0.5); send(env, G.revIn, 0.35); send(env, G.room, 0.4);
   }
-  function riser(t, dur) { // filtered noise sweep that swells into the drop
-    const n = ctx.createBufferSource(); n.buffer = G.noiseBuf; n.loop = true;
+  function riser(t, dur) { // the build: a noise sweep and a rising tone (shape per style, see DROPS)
+    const D = DR().riser, n = ctx.createBufferSource(); n.buffer = G.noiseBuf; n.loop = true;
     const bp = bq("bandpass", 400, 1.8), env = g0();
     bp.frequency.setValueAtTime(350, t); bp.frequency.exponentialRampToValueAtTime(9000, t + dur);
-    env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(0.13, t + dur); env.gain.setTargetAtTime(0, t + dur, 0.01);
+    env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(D.n * 1.4, t + dur); env.gain.setTargetAtTime(0, t + dur, 0.01);
     n.connect(bp).connect(env).connect(G.mix); send(env, G.revIn, 0.3);
     n.start(t); n.stop(t + dur + 0.1);
+    const lp = bq("lowpass", 500, 2), te = g0();
+    lp.frequency.setValueAtTime(500, t); lp.frequency.exponentialRampToValueAtTime(5200, t + dur);
+    te.gain.setValueAtTime(0.0001, t); te.gain.exponentialRampToValueAtTime(D.t, t + dur * 0.97); te.gain.setTargetAtTime(0, t + dur, 0.01);
+    for (const det of [-9, 9]) {
+      const o = osc(D.w, D.f[0]); o.detune.value = det;
+      o.frequency.setValueAtTime(D.f[0], t); o.frequency.exponentialRampToValueAtTime(D.f[1], t + dur);
+      o.connect(lp); o.start(t); o.stop(t + dur + 0.1);
+    }
+    lp.connect(te).connect(G.mix); send(te, G.revIn, 0.25);
   }
-  function subDrop(t) { // a short, low sine sweep under the first kick of the drop
-    const o = osc("sine", 90), env = g0();
-    o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.6);
-    env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(0.35, t + 0.004); env.gain.setTargetAtTime(0, t + 0.05, 0.22);
-    o.connect(env).connect(G.kbus); o.start(t); o.stop(t + 1.5);
+  function subDrop(t) { // the impact: a sub sweep, and a low noise boom into the reverb (length and weight per style)
+    const H = DR().hit, o = osc("sine", H.f[0]), env = g0();
+    o.frequency.setValueAtTime(H.f[0], t); o.frequency.exponentialRampToValueAtTime(H.f[1], t + H.len);
+    env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(H.lv, t + 0.004); env.gain.setTargetAtTime(0, t + 0.1, H.len * 0.38);
+    o.connect(env).connect(G.kbus); o.start(t); o.stop(t + H.len * 2.5 + 0.3);
+    const nb = ctx.createBufferSource(); nb.buffer = G.noiseBuf; const nl = bq("lowpass", 700, 0.8), ne = g0();
+    nl.frequency.setValueAtTime(900, t); nl.frequency.exponentialRampToValueAtTime(90, t + 1.2);
+    ne.gain.setValueAtTime(0, t); ne.gain.linearRampToValueAtTime(H.boom, t + 0.003); ne.gain.setTargetAtTime(0, t + 0.04, 0.3);
+    nb.connect(nl).connect(ne).connect(G.mix); send(ne, G.revIn, 0.55); nb.start(t); nb.stop(t + 1.8);
   }
 
   // ------------------------------------------------------------------ the sequencer
@@ -551,8 +599,9 @@
     const build = S.phase === "build", drop = S.phase === "drop", k = S.phaseStep;
     const bar = Math.floor(S.n / 16);
     const on = (l) => S.on.has(l) || (drop && ["kick", "rumble", "hats", "clap", "perc"].includes(l));
-    const late = build && k >= 32;       // bars 3-4 of the build: the kick and the low end are out
-    const gap = build && k >= BUILD - 2; // the last eighth before the drop is silent
+    const D = DR();
+    const late = build && k >= D.late;       // the kick and the low end leave the build (step per style)
+    const gap = build && k >= BUILD - D.gap; // the last steps before the drop are silent
     if (gap) return;
     const fill8 = !build && bar % 8 === 7 && st >= 13;   // tom fill into every 8-bar phrase
     const breath = !hg && !build && bar % 16 === 15 && st === 12; // the kick drops for one beat before each 16-bar turn
@@ -568,14 +617,15 @@
       else if (v) hat(times.hat, human(v === 2 ? 0.9 : GROOVE[st % 4]), v === 2, v === 2 ? -0.15 : 0.3 - Math.random() * 0.6);
       else if (!hg && !late && ((st % 2 === 1 && y > 0.45) || (st % 2 === 0 && y > 0.3))) hat(t, human(GROOVE[st % 4] * 0.7), false, st % 4 === 1 ? -0.45 : 0.45);
       if ((!hg || v) && !build && y > 0.72 && st % 2 === 0) ride(t, human(st % 4 === 2 ? 1 : 0.55));
-      if (st === 0 && ((drop && k === 0) || (!hg && !build && bar % 16 === 0 && bar > 0 && y > 0.55))) crash(t, drop && k === 0 ? 1.2 : 0.8);
+      if (st === 0 && ((drop && k === 0) || (!hg && !build && bar % 16 === 0 && bar > 0 && y > 0.55))) crash(t, drop && k === 0 ? D.hit.crash : 0.8);
     }
     // clap/snare, or the build's roll: quarters, eighths, sixteenths, then thirty-seconds
     if (build) {
       const every = k < 16 ? 4 : k < 32 ? 2 : 1, vel = 0.22 + 0.7 * (k / BUILD);
       const roll = (time, v) => hg ? handClap(time, v * S.kit.clapLv, bar, st) : clap(time, v, k < 32 ? 4 : 2);
-      if (k % every === 0) roll(t, vel);
-      if (k >= 48) roll(t + stepDur() / 2, vel * 0.9);
+      if (D.roll === "claps") { if (k % every === 0) roll(t, vel); if (k >= 48) roll(t + stepDur() / 2, vel * 0.9); }
+      else if (D.roll === "kick") { if (k >= 32 && k % every === 0) kick(t, k >= 56, false); if (k >= 56) roll(t, vel * 0.8); }
+      else if (D.roll === "tom") { if (k >= 32 && k % (k < 48 ? 2 : 1) === 0) tom(t, human(0.5 + 0.5 * (k / BUILD)), Math.min(16, Math.floor((k - 32) / 2))); }
     } else if (on("clap") && at("clap")) {
       const vel = human(at("clap") === 2 ? 1 : 0.85) * S.kit.clapLv;
       if (hg) handClap(t, vel, bar, st);
@@ -599,9 +649,10 @@
   function advance() { // schedule one 16th at nextT, then move the clock and the phase on
     const st = S.step, sd = stepDur(), swingOff = st % 2 === 1 ? (S.swing - 0.5) * 2 * sd : 0;
     if (S.phase === "build" && S.phaseStep === 0) {
-      riser(nextT, sd * (BUILD - 2));
+      dropAlt = Math.random() < 0.5; const gapN = DR().gap;
+      riser(nextT, sd * (BUILD - gapN));
       G.buildHp.frequency.cancelScheduledValues(nextT); G.buildHp.frequency.setValueAtTime(20, nextT);
-      G.buildHp.frequency.exponentialRampToValueAtTime(650, nextT + sd * (BUILD - 2));
+      G.buildHp.frequency.exponentialRampToValueAtTime(650, nextT + sd * (BUILD - gapN));
       G.rumIn.gain.setTargetAtTime(0, nextT, 0.2);
     }
     if (S.phase === "drop" && S.phaseStep === 0) {
@@ -636,7 +687,7 @@
   }
   function stopTicker() { if (tickWorker) { tickWorker.terminate(); tickWorker = null; } clearInterval(timer); }
   async function start() {
-    if (!ctx) build(new AC({ latencyHint: "playback" }));
+    if (!ctx) { await loadKit(); build(new AC({ latencyHint: "playback" })); }
     if (ctx.state === "suspended") await ctx.resume();
     S.playing = true; S.step = 0; S.n = 0; reseed(S.seed); nextT = ctx.currentTime + 0.06; rumbleLevel(); setTempoFx();
     startTicker(); tick(); render();
@@ -787,20 +838,26 @@
   }
   const cv = $(".pad-viz"), c2 = cv.getContext("2d"); let fft = null, lastSt = -1;
   let onScreen = false; new IntersectionObserver((es) => { onScreen = es.some((e) => e.isIntersecting); }).observe(box); // no layout read per frame (ADR-109)
+  new IntersectionObserver((es, o) => { if (es.some((e) => e.isIntersecting)) { o.disconnect(); loadKit(); } }, { rootMargin: "900px 0px" }).observe(box);
+  let partEls = null, cellEls = null, cvDirty = true;
+  if (window.ResizeObserver) new ResizeObserver(() => { cvDirty = true; }).observe(cv); else addEventListener("resize", () => { cvDirty = true; });
   function frame() {
     requestAnimationFrame(frame);
     if (!onScreen) return;
-    const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
-    if (cv.width !== Math.round(r.width * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
+    if (cvDirty) { // size is read only when the canvas was resized, not on every frame
+      const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1); cvDirty = false;
+      if (cv.width !== Math.round(r.width * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
+    }
+    const dpr = Math.min(2, devicePixelRatio || 1);
     const w = cv.width, h = cv.height; c2.clearRect(0, 0, w, h);
     if (S.playing && ctx) {
       while (queue.length && queue[0].t <= ctx.currentTime) {
         const q = queue.shift();
         if (q.st !== lastSt) {
           stepLights.forEach((s, i) => s.classList.toggle("now", i === q.st)); lastSt = q.st;
-          $$(".part").forEach((b) => { const l = b.dataset.part; if (S.on.has(l) && S.pat[l][q.st]) { b.classList.remove("hit"); void b.offsetWidth; b.classList.add("hit"); } });
-          $$(".g-cells").forEach((cells) => cells.children[q.st]?.classList.add("play"));
-          $$(".g-cells").forEach((cells) => cells.children[(q.st + 15) % 16]?.classList.remove("play"));
+          partEls = partEls || $$(".part"); cellEls = cellEls || $$(".g-cells");
+          partEls.forEach((b) => { const l = b.dataset.part; if (S.on.has(l) && S.pat[l][q.st]) { b.classList.remove("hit"); void b.offsetWidth; b.classList.add("hit"); } });
+          cellEls.forEach((cells) => { cells.children[q.st]?.classList.add("play"); cells.children[(q.st + 15) % 16]?.classList.remove("play"); });
           if (q.st % 4 === 0) { pad.classList.remove("kick"); void pad.offsetWidth; pad.classList.add("kick"); }
         }
       }
@@ -824,6 +881,7 @@
   if (location.search.includes("jamdebug")) {
     async function renderOffline(vibe, bars, withDrop, only) {
       if (S.playing) stop();
+      await loadKit();
       const keep = { ctx, G };
       setVibe(vibe); if (only) S.on = new Set(only);
       const sr = 44100, steps = bars * 16 + (withDrop ? BUILD + DROP : 0);
@@ -869,5 +927,5 @@
     }
     window.__jam = { S, setVibe, G: () => G, render: async (vibe, bars, withDrop, only) => { const b = await renderOffline(vibe, bars, withDrop, only); return { metrics: await measure(b), wav: wav(b) }; } };
   }
-  setVibe("hardgroove"); buildGrid(); drawGrid(); render(); requestAnimationFrame(frame);
+  setVibe("warehouse"); buildGrid(); drawGrid(); render(); requestAnimationFrame(frame);
 })();
