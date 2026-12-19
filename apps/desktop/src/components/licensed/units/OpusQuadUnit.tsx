@@ -1375,7 +1375,7 @@ export function OpusQuadUnit({ n, v, set, t, profile, decks, tr }: ControllerPro
   const SW = 1280, SH = 779;
   const lk = layer;
   const screen = (
-    <div style={{ width: SW, height: SH, transform: `scale(${L(731) / SW})`, transformOrigin: "0 0", position: "relative", background: "#000", color: "#eee", fontFamily: "Inter, 'Helvetica Neue', Arial, sans-serif", ...lcdF(cfg.lcd) }}>
+    <div style={{ width: SW, height: SH, position: "relative", background: "#000", color: "#eee", fontFamily: "Inter, 'Helvetica Neue', Arial, sans-serif", ...lcdF(cfg.lcd) }}>
       <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: 40, display: "flex", alignItems: "center", gap: 14, padding: "0 12px", background: "#141414", fontSize: 18 }}>
         <span style={{ color: "#fff" }}>{page === "wave" ? "WAVEFORM" : page === "beatfx" ? "BEAT FX" : page === "smooth" ? "SMOOTH ECHO SETTING" : page.toUpperCase()}</span>
         {grid && page === "wave" && <span style={{ color: "#ffd24a" }}>GRID ADJUST</span>}
@@ -1556,7 +1556,7 @@ export function OpusQuadUnit({ n, v, set, t, profile, decks, tr }: ControllerPro
     const trkNo = dk?.asset_id ? libCache.current.findIndex((x) => x.id === dk.asset_id) + 1 : 0;
     const m = msg[k];
     return (
-      <div style={{ width: 480, height: 273, transform: `scale(${L(325) / 480})`, transformOrigin: "0 0", background: "#000", color: "#eee", fontFamily: "Inter, 'Helvetica Neue', Arial, sans-serif", position: "relative", ...lcdF(cfg.deckLcd) }}>
+      <div style={{ width: 480, height: 273, background: "#000", color: "#eee", fontFamily: "Inter, 'Helvetica Neue', Arial, sans-serif", position: "relative", ...lcdF(cfg.deckLcd) }}>
         <div style={{ position: "absolute", left: 6, top: 6, width: 72, fontSize: 14, lineHeight: 1.15, color: "#bbb" }}>
           <div>{dk?.loop_active ? <span style={{ color: ORANGE }}>LOOP</span> : "BEAT LOOP"}</div><div style={{ fontSize: 28, color: dk?.loop_active ? ORANGE : "#fff" }}>{bt(loopB)}</div>
           <div>BEAT JUMP</div><div style={{ fontSize: 28, color: "#fff" }}>{bt(u.jumpB)}</div>
@@ -1612,7 +1612,7 @@ export function OpusQuadUnit({ n, v, set, t, profile, decks, tr }: ControllerPro
           title={`SMOOTH ECHO level ${Math.round(seLevel * 100)}% (echo via the send/return delay)`} />
         {sqm(1063, 497, 1125, 529, "ON", { size: 2.2, fill: "#0e0e0e", aria: "Smooth echo on (hold: setting)", lit: seOn, color: "#f2f2f2", ...hold("se", () => setSeOn((x) => !x), () => openPage("smooth"), 1000),
           title: `SMOOTH ECHO ON (${seOn ? "lit" : "off"}): echo when the trigger (${seTrig}) happens, fading over ${seBeats} beats; press and hold (1 s) = settings` })}
-        <SScreen x={X(1213)} y={Y(100)} w={L(731)} h={L(445)}>{screen}</SScreen>
+        <SScreen x={X(1213)} y={Y(100)} w={L(731)} h={L(445)} native={[SW, SH]}>{screen}</SScreen>
         {sqm(2011, 88, 2072, 120, "SOURCE", { size: 1.6, aria: "Source", lit: page === "source", color: "#d8d8d8", onClick: () => openPage("source") })}
         {sqm(2084, 88, 2142, 120, "BROWSE", { size: 1.6, aria: "Browse", lit: page === "browse", color: "#d8d8d8", onClick: () => openPage("browse") })}
         {sqm(2011, 165, 2072, 197, "PLAYLIST", { size: 1.5, aria: "Playlist", lit: page === "playlist", color: "#d8d8d8", onClick: () => openPage("playlist") })}
@@ -1632,7 +1632,7 @@ export function OpusQuadUnit({ n, v, set, t, profile, decks, tr }: ControllerPro
         <Kn x={208} y={503} r={24} aria="Booth level" value={v("booth_db", 0, -60)} min={-60} max={0} def={-60} format={dbFmt} onChange={(x) => set("booth_db", 0, x)} title={`${BOOTH} — BOOTH level ${dbFmt(v("booth_db", 0, -60))}`} />
         {[2870, 2960].map((cx, i) => <rect key={cx} x={X(cx - 33)} y={Y(322)} width={L(66)} height={L(56)} fill="transparent"><title>{NA(`USB ${i + 1} storage port — tracks come from the Library`)}</title></rect>)}
         {/* ---- deck displays */}
-        {[0, 1].map((side) => <SScreen key={`lcd${side}`} x={X(476 + (side ? DX : 0))} y={Y(383)} w={L(325)} h={L(185)}>{deckLcd(side)}</SScreen>)}
+        {[0, 1].map((side) => <SScreen key={`lcd${side}`} x={X(476 + (side ? DX : 0))} y={Y(383)} w={L(325)} h={L(185)} native={[480, 273]}>{deckLcd(side)}</SScreen>)}
         {/* ---- deck sections */}
         {[0, 1].map((side) => {
           const k = layer[side];

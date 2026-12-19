@@ -2,14 +2,14 @@ PASS app starts on Home with the starter-pack call to action
 PASS app starts on Library with empty state and getting-started steps
 PASS analyser available  [submotif-engine 0.1.0 (dsp rev 1)]
 PASS import adds fixtures  [{"scanned": 7, "added": 7, "duplicates": 0, "relinked": 0, "unsupported": 0, "errors": 0}]
-PASS background analysis completes  [8.3s]
+PASS background analysis completes  [7.2s]
 PASS library table shows BPM and key
 PASS inspector shows grid tools and marker
 PASS grid correction creates verified revision
 PASS discovery modes rank mixable ideas (complement)  [top: Shaker]
 PASS online lookups are off by default (default deny)
 PASS release build: research stems off and refused
-PASS rendered preview plays  [pos 7.45s]
+PASS rendered preview plays  [pos 7.41s]
 PASS A/B comparison recorded and the preference model reports its status  [needs at least 12 comparisons (have 1)]
 PASS Learn: A/B lessons built from the library and an example plays  [bass: Band collision A 0.50 B 0.00; phrase: Phrase fit A 1.00 B 0.67; filter: Outgoing presence A 0.53 B 0.41; groove: High-band collision A 0.12 B 0.99, Combined density A 5.09 B 4.34; tempo: Tempo change (%) A 0.00 B 2.38, Pitch shift (semitones) A 0.00 B 0.41]
 PASS accepting a set feeds the set-preference model  [2 pairs, needs at least 12 comparisons (have 2)]
@@ -22,13 +22,13 @@ PASS full set renders and passes gates  [611s peak -0.50 dBFS]
 PASS cue sheet exported
 PASS portable project exports and re-imports as a new project  [4 tracks, 3011059 bytes, locks re-hashed 1]
 PASS malformed project file refused  [import_project: {'retryable': False, 'code': 'invalid_input', 'message': 'not a ]
-PASS Booth opens with the Pioneer set and its deck plays  [Gamma advanced 1.03s]
+PASS Booth opens with the Pioneer set and its deck plays  [Gamma advanced 1.07s]
 PASS deck plays on engine clock  [1.51s advanced]
 PASS key lock engages on a playing deck  [150 ms look-ahead]
-PASS deck loop IN/OUT sets a manual loop  [1.52 s loop]
-PASS hot cue pad A stores a cue and jumps back to it  [cue 2.87s, now 3.28s]
-PASS jog scratch moves a paused deck forward and leaves it paused  [moved +1.75s, playing False]
-PASS REV plays backwards; with SLIP it resumes where playback would have been  [5.60s → reversed to 4.59s → resumed at 7.00s]
+PASS deck loop IN/OUT sets a manual loop  [1.53 s loop]
+PASS hot cue pad A stores a cue and jumps back to it  [cue 3.19s, now 3.61s]
+PASS jog scratch moves a paused deck forward and leaves it paused  [moved +1.59s, playing False]
+PASS REV plays backwards; with SLIP it resumes where playback would have been  [5.76s → reversed to 4.75s → resumed at 7.11s]
 PASS 4-deck Booth: deck 3 loads and plays  [Delta]
 PASS club mixer model: 3-band EQ/ISO switch and per-channel colour filter drive the engine  [colour ch1 -0.25]
 PASS turntable model: 45 plays 35% faster, 33 back to normal  [45 → 1.35, 33 → 1]
@@ -43,7 +43,7 @@ PASS taste profile reset deletes profile and recorded choices
 PASS exports can never overwrite the live library
 PASS invalid export destinations are refused
 PASS restore refused while a deck is playing
-PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261219T105550Z-e1ef6d2d.sqlite]
+PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261219T112927Z-b279746e.sqlite]
 PASS notifications expire on their own
 PASS no uncaught UI errors
 48 passed, 0 failed

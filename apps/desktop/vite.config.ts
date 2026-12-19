@@ -11,6 +11,12 @@ export default defineConfig(() => ({
   // (requires written licences, see COMMERCIAL/LICENSED_SKINS.md). Otherwise the constant is `false` and
   // the bundler removes the skins and their dynamic import entirely (checked by tools/sbom.py).
   define: { __LICENSED_SKINS__: JSON.stringify(process.env.SUBMOTIF_LICENSED_SKINS === "1") },
+  // Default build: the only replicas present are Pioneer DJ units (owner decision, ADR-069 addenda 2–4). Everything
+  // under components/licensed/ goes into ONE chunk, "pioneer-*", the only file tools/sbom.py lets carry their names.
+  build: process.env.SUBMOTIF_LICENSED_SKINS === "1" ? {} : {
+    chunkSizeWarningLimit: 1500,
+    rollupOptions: { output: { manualChunks: (id: string) => (id.includes("/components/licensed/") ? "pioneer" : undefined) } },
+  },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

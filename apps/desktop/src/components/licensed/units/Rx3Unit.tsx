@@ -1521,7 +1521,7 @@ export function Rx3Unit({ n, v, set, t, profile, decks, tr, colors }: Controller
   // ---- the screen
   const ps = [padStatus(0), padStatus(1)];
   const screen = (
-    <div style={{ width: 1280, height: 800, transform: `scale(${L(931) / 1280})`, transformOrigin: "0 0", position: "relative", background: "#000", color: "#eee", fontFamily: "Inter, 'Helvetica Neue', Arial, sans-serif", ...lcdF }}>
+    <div style={{ width: 1280, height: 800, position: "relative", background: "#000", color: "#eee", fontFamily: "Inter, 'Helvetica Neue', Arial, sans-serif", ...lcdF }}>
       {/* top bar: countdown timer, Master Rec timer, INFO */}
       <div role="button" aria-label="Countdown timer" title="Countdown timer: touch to set 15/30/45/60/90/120 min (touch again to change, after 120 = off)"
         onClick={() => setTimer((tm) => { const opts = [0, 15, 30, 45, 60, 90, 120]; const nx = opts[(opts.indexOf(tm?.min ?? 0) + 1) % opts.length]; return nx ? { min: nx, start: Date.now() } : null; })}
@@ -1654,7 +1654,7 @@ export function Rx3Unit({ n, v, set, t, profile, decks, tr, colors }: Controller
           sqm(cx - 66, 98, cx + 66, 137, lb, { size: 2.3, lit: page === p, color: "#d8d8d8", aria: lb, onClick: () => openPage(p) }))}
         {sqm(1922, 98, 2054, 137, "MENU", { size: 2.3, aria: "Menu / utility", lit: page === "utility", color: "#d8d8d8", ...hold("menu", () => (page === "utility" ? setPage("wave") : menuKey()), () => openPage("utility")),
           title: "MENU: menu for the current list (sort / tag list menu); press and hold = UTILITY" })}
-        <SScreen x={X(1135)} y={Y(180)} w={L(931)} h={L(582)}>{screen}</SScreen>
+        <SScreen x={X(1135)} y={Y(180)} w={L(931)} h={L(582)} native={[1280, 800]}>{screen}</SScreen>
 
         {/* ---- encoder pod */}
         {sqm(2138, 255, 2196, 302, "BACK", { size: 2.0, aria: "Back", ...hold("back", back, backHold), title: "BACK: previous level; press and hold = top level" })}
