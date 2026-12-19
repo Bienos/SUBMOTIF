@@ -1,4 +1,4 @@
-# ADR-068 UI refresh — verification (19 Dec 2026)
+# ADR-102 UI refresh — verification (19 Dec 2026)
 Environment: Linux x86_64 container, Xvfb, no audio device (engine runs silent), tauri-driver 2.0.4 +
 WebKitWebDriver (webkit2gtk-driver 4.1, apt). Synthetic fixtures from `engine/build/sm_fixture`
 (Alpha 126, Beta 126, Gamma 127, Delta 125, Tool 126 perc, Epsilon 128, Zeta 124; not music).
@@ -15,7 +15,7 @@ Every run ended with `RemoteDisconnected` from WebKitWebDriver, at a different s
 (driver log: `Connection reset by peer`; the WebKitWebDriver process was left defunct). Runs on the new build:
 13 passed then drop; 29 passed then drop; 13 passed then drop. The pre-restyle commit 6a980de, built and run the same
 way, also dropped (23 passed). The drop is therefore in the WebDriver/WebKit setup of this container, not caused by
-ADR-068. (Recorded runs in phase07/phase09 completed on an earlier container.)
+ADR-102. (Recorded runs in phase07/phase09 completed on an earlier container.)
 
 Best run on the new build (verbatim check names): app starts on Library with empty state; analyser available; import
 adds fixtures; background analysis completes (8.2 s); library table shows BPM and key; inspector shows grid tools and
@@ -38,7 +38,7 @@ the smoke completes:
 export WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1
 XDG_DATA_HOME=<empty> xvfb-run -a -s "-screen 0 1600x1000x24" bash run.sh
 ```
-Result on the ADR-068 build: **46 passed, 0 failed** (verbatim: `adr068_e2e_smoke.txt`). Booth screenshot in the
+Result on the ADR-102 build: **46 passed, 0 failed** (verbatim: `adr068_e2e_smoke.txt`). Booth screenshot in the
 native WebView: `adr068_booth_webview.png`.
 
 ## App icon (replaces Tauri template placeholders)

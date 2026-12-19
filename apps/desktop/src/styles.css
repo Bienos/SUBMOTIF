@@ -1,5 +1,5 @@
 /* SUBMOTIF design tokens (DESIGN_SYSTEM.md). Provisional brand; system fonts only. */
-/* SUBMOTIF design tokens (SPECIFICATIONS/DESIGN_SYSTEM.md, ADR-068). Provisional brand; local/system fonts only. */
+/* SUBMOTIF design tokens (SPECIFICATIONS/DESIGN_SYSTEM.md, ADR-102). Provisional brand; local/system fonts only. */
 :root {
   --carbon: #0a0a0a; --panel: #111111; --elev: #1a1a1a; --line: #262626; --line2: #1c1c1c;
   --text: #ededed; --text2: #a1a1a1; --muted: #8a8a8a;

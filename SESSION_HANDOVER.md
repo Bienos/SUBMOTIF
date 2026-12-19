@@ -3,7 +3,7 @@ Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no au
 no Windows host (Wine broken here).
 
 
-## 19 Dec 2026 — minimal visual refresh (ADR-068)
+## 19 Dec 2026 — minimal visual refresh (ADR-102)
 - Desktop UI restyled: neutral near-black tokens, sparing lime accent, left sidebar navigation (status + master meter
   at its foot), off-white primary / outlined secondary buttons, larger radii, roomier tables. CSS/TSX only.
 - Verified here: `npm run build` (tsc + vite) passes; Library, Set and Booth screens rendered in Chromium via

@@ -24,7 +24,7 @@ Booth playback. Test tooling only (never shipped): `tauri-driver` (cargo) and
 `engine/build/sm_fixture`. See `VALIDATION/RESULTS/PHASE07.md (repo root)` for the exact command.
 
 Under Xvfb, set `WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1`;
-without them WebKitWebDriver can drop the connection mid-run (ADR-068 verification).
+without them WebKitWebDriver can drop the connection mid-run (ADR-102 verification).
 
 Native file dialogs cannot be automated, so the smoke passes folder/destination paths to the
 same IPC commands the dialogs feed.
