@@ -9,6 +9,9 @@ no Windows host (Wine broken here).
   and footer, legal pages from `tools/landing_legal.py` (EN/PL). Old hero HUD, orbit words, marquee and journeys demo removed.
 - Checked: `landing_graphics.py --check`, `make_download_manifest.py --check`, `landing_legal.py --check` pass; headless Chromium 1440/390 px EN/PL with
   no errors or overflow; planner, explorer and loop-maker interactions scripted (results in ADR-087).
+- Deployed 19 Dec 2026: merged `claude/hopeful-gates-zsjjf3` (logo, seven-style sound) here, then production deployment `dpl_FtV1uZFbS1r5zvjqWiPphUWCyqCb`
+  of commit 2bcc65d is live at https://submotif.vercel.app (checked: EN/PL/legal pages 200, both installers 200, no console errors). Vercel's production
+  branch setting still points elsewhere, so the next push to another branch does not replace it unless someone promotes it.
 - Open for the owner: operator name/address and governing law for the legal pages; lawyer review; real track names now in use (sourced from SongBPM, ADR-087 addendum) need a lawyer's view; deploy (Vercel project `submotif`).
 ## 19 Dec 2026 — landing techno sketch: sound rebuilt (ADR-085)
 - Branch `claude/hopeful-gates-zsjjf3`, fast-forwarded onto `claude/pensive-cray-raea1d` (the latest landing work, ADR-084) before this change.
