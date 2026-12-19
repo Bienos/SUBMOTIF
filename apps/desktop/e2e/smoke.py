@@ -91,6 +91,11 @@ try:
     find("//h3[normalize-space()='Beat grid']")
     click("(//canvas[contains(@aria-label,'Overview of')])[1]")
     check("inspector shows grid tools and marker", find("//button[normalize-space()='Downbeat at marker']"))
+    ta = find("//section[@aria-label='Track anticipation']", 20)
+    adv = js("const s = document.querySelector('section[aria-label=\"Track anticipation\"]'); return s ? [...s.querySelectorAll('li')].map(e => e.textContent) : []")
+    rb = js("return !!document.evaluate(\"//section[@aria-label='Track anticipation']//button[starts-with(normalize-space(),'Reveal at bar')]\", document, null, 9, null).singleNodeValue")
+    # not clicked here: a reveal moves the marker, and the next step corrects the grid at the marker
+    check("inspector shows the track's Anticipation map with cue advice", ta and adv, f"reveal buttons: {bool(rb)}; " + " | ".join(adv or [])[:200])
     shot("03-inspector")
     click("//button[normalize-space()='+1 ms']")
     check("grid correction creates verified revision", wait(lambda: invoke("track_detail", {"id": ids["Alpha"]})["grid"]["status"] == "user_verified", 60))

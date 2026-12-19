@@ -306,11 +306,76 @@ pub fn reveal_curves(a: &TrackModel, b: &TrackModel, j: &crate::transitions::Jun
     }).collect())
 }
 
+// ------------------------------------------------------------------ one track on its own (ADR-072)
+
+/// A moment where a track pays off expectation: a local peak of model surprise after warm-up.
+#[derive(Debug, Clone, Serialize)]
+pub struct TrackReveal { pub bar: i64, pub frame: f64, pub surprise: f64, pub cause: &'static str, pub release: bool }
+
+/// The expectation model over one track (no set context): how it builds and where it pays off, with
+/// cue advice that keeps its biggest reveal intact. Model estimates, not listener measurements.
+#[derive(Debug, Clone, Serialize)]
+pub struct TrackMap {
+    /// per bar: (surprise, uncertainty, saturation)
+    pub surprise: Vec<f64>, pub uncertainty: Vec<f64>, pub saturation: Vec<f64>,
+    pub bar_frames: Vec<f64>,
+    /// up to three biggest reveals, in time order
+    pub reveals: Vec<TrackReveal>,
+    pub advice: Vec<String>,
+}
+
+pub fn track_map(t: &TrackModel, weights: Option<[f64; 4]>) -> Option<TrackMap> {
+    let mut l = weights.map(Listener::with_weights).unwrap_or_default();
+    let n = t.bars.start_frame.len();
+    let st: Vec<crate::expectation::BarState> = (0..n).map_while(|i| BarObs::from_track(t, i).map(|o| l.observe(&o))).collect();
+    if st.len() < 16 { return None; }
+    let rel: BTreeSet<i64> = release_bars(t).into_iter().collect();
+    let s: Vec<f64> = st.iter().map(|x| x.surprise).collect();
+    let mut peaks: Vec<usize> = (1..st.len()).filter(|&i| !st[i].warming_up && s[i] > 0.3 && s[i] >= s[i - 1] && s.get(i + 1).is_none_or(|&x| s[i] >= x)).collect();
+    peaks.sort_by(|&a, &b| s[b].partial_cmp(&s[a]).unwrap().then(a.cmp(&b)));
+    let mut keep: Vec<usize> = Vec::new();
+    for p in peaks { if keep.iter().all(|&k| (k as i64 - p as i64).abs() >= 16) { keep.push(p); } if keep.len() == 3 { break; } }
+    let biggest = keep.first().copied();
+    keep.sort();
+    let reveals: Vec<TrackReveal> = keep.iter().map(|&i| TrackReveal { bar: i as i64, frame: t.bars.start_frame[i], surprise: s[i], cause: st[i].cause, release: rel.contains(&(i as i64)) }).collect();
+    let mut advice = Vec::new();
+    if let Some(b) = biggest {
+        let b = b as i64;
+        advice.push(format!("Biggest reveal at bar {} ({}{}).", b + 1, if st[b as usize].cause == "settled" { "a change".into() } else { format!("change in {}", if st[b as usize].cause == "harmony" { "key" } else { st[b as usize].cause }) }, if rel.contains(&b) { ", the kick returns" } else { "" }));
+        let entries: Vec<i64> = t.cues.iter().filter(|c| c.role == "entry" && c.bar <= b - 16).map(|c| c.bar).collect();
+        match entries.iter().max() {
+            Some(e) => advice.push(format!("Entering at bar {} keeps it intact (16+ bars before it).", e + 1)),
+            None if b >= 16 => advice.push(format!("Enter by bar {} to keep it intact.", (b - 16).max(0) + 1)),
+            None => advice.push("It comes early: entering at the start is the only way to keep it.".into()),
+        }
+        let exits: Vec<i64> = t.cues.iter().filter(|c| c.role == "exit" && c.bar >= b + 8).map(|c| c.bar).collect();
+        if let Some(x) = exits.iter().min() { advice.push(format!("Leave from bar {} or later to let it land.", x + 1)); }
+    } else {
+        advice.push("No strong reveal: the track keeps its expectations steady (useful for hypnotic stretches).".into());
+    }
+    Some(TrackMap { surprise: s, uncertainty: st.iter().map(|x| x.uncertainty).collect(), saturation: st.iter().map(|x| x.saturation).collect(),
+        bar_frames: t.bars.start_frame[..st.len()].to_vec(), reveals, advice })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::planner::tests::{synth, with_groove};
     use crate::transitions::{Junction, Recipe, Reveal};
+
+    #[test]
+    fn track_map_finds_the_reveal_and_advises_an_entry_before_it() {
+        let segs: &[(i64, i64, &str)] = &[(0, 64, "core")];
+        let mut t = with_groove(synth("T", 64, segs, &[(8, "entry", 0.9), (40, "entry", 0.8), (48, "exit", 0.9)]), &[2, 6, 10, 14]);
+        let pat = |hats: &[usize]| { let mut h = [0f32; 16]; for &x in hats { h[x] = 1.0; } h };
+        let mut low = [0f32; 16]; for s in [0, 4, 8, 12] { low[s] = 1.0; }
+        t.bars.accent_low = vec![low; 64];
+        t.bars.accent_high = (0..64).map(|i| if i < 32 { pat(&[2, 6, 10, 14]) } else { pat(&[1, 3, 5, 7, 9, 11, 13, 15]) }).collect();
+        let m = track_map(&t, None).unwrap();
+        assert_eq!(m.reveals.first().map(|r| r.bar), Some(32), "{:?}", m.reveals);
+        assert!(m.advice[1].contains("bar 9"), "entry cue 8 is 16+ bars before the reveal: {:?}", m.advice);
+        assert!(m.advice.iter().any(|a| a.contains("bar 49")), "exit cue after it: {:?}", m.advice);
+    }
 
     #[test]
     fn reveal_timing_moves_the_predicted_surprise_peak() {

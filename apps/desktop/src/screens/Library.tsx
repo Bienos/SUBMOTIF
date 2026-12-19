@@ -1,3 +1,4 @@
+import { TrackAnticipation } from "../components/TrackAnticipation";
 import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, Crate, errText, fmtTime, GridOp, Similar, TrackDetail, TrackSummary } from "../api";
@@ -172,6 +173,7 @@ function Inspector({ id, onChanged, go }: { id: string; onChanged: () => void; g
         <dt>Structure</dt><dd>{segs.map((s: any) => `${s.label} ${s.start_bar + 1}–${s.end_bar}`).join(" · ") || "–"}</dd>
         <dt>Marker</dt><dd className="num">{marker != null ? `${fmtTime(marker / rate)} (${(marker / rate).toFixed(3)} s)` : "none"}</dd>
       </dl>
+      <TrackAnticipation id={id} onMark={setMarker} version={g?.id} />
       <h3>Beat grid</h3>
       {!g ? <p className="muted">No grid. Analysis may still be running.</p> : <>
         <div className="row">

@@ -26,7 +26,8 @@ Branch `claude/dreamy-tesla-ukxwq2`.
   other runs hit unrelated timing flakes (log `a11_smoke_flakes_v2a.txt`): the smoke needs a hardening pass.
 - v2 refresh layers (ADR-070): shape-aware solo layering, `Layer.refresh`; multideck test extended.
 - v2 surprise-it-well discovery (ADR-071): `retrieval::discover_surprise`, Discover button, Set "Surprise it well here".
-- Next: v2 inspector map, Learn lessons; then one app smoke run.
+- v2 inspector map (ADR-072): `setmap::track_map`, IPC `track_anticipation`, `TrackAnticipation` in the Library inspector.
+- Next: v2 Learn lessons; then one app smoke run.
 
 # Earlier handover — 14 Dec 2026
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,

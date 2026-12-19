@@ -123,6 +123,8 @@ export type BoothAnticipation = { intent: Intent; now: { deck: number; surprise:
 export type Reveal = "early" | "phrase" | "after_build";
 export const REVEAL_NAMES: Record<Reveal, string> = { early: "Early", phrase: "On the phrase", after_build: "After the build" };
 export type RevealCurve = { reveal: Reveal; reveal_bar: number; surprise: number[]; peak_bar: number };
+export type TrackMap = { surprise: number[]; uncertainty: number[]; saturation: number[]; bar_frames: number[];
+  reveals: { bar: number; frame: number; surprise: number; cause: string; release: boolean }[]; advice: string[] };
 export type RunnerUp = { asset_id: string; title: string; entry_bar: number; junction: Junction; surprise: number | null; local_score: number };
 export type StepWhy = { surprise: number; uncertainty: number; cause: string; target: number; target_uncertainty: number | null; local_score: number; runner_up: RunnerUp | null };
 export const DEFAULT_WEIGHTS: [number, number, number, number] = [0.4, 0.3, 0.2, 0.1];
@@ -140,6 +142,7 @@ export const api = {
   anticipationFeedback: (project_id: string, rendered: boolean, weights: number[] | null, bar: number, felt: "more" | "less") =>
     invoke<number>("anticipation_feedback", { project_id, rendered, weights, bar, felt }),
   revealCurves: (from_id: string, to_id: string, junction: Junction) => invoke<RevealCurve[]>("reveal_curves", { from_id, to_id, junction }),
+  trackAnticipation: (id: string) => invoke<TrackMap | null>("track_anticipation", { id }),
   swapStep: (token: string, candidate_id: string, step: number) => invoke<PlanView>("swap_step", { token, candidate_id, step }),
   anticipationPlay: (project_id: string, from_s: number, to_master: boolean) => invoke<void>("anticipation_play", { project_id, from_s, to_master }),
   boothAnticipation: (k?: number) => invoke<BoothAnticipation>("booth_anticipation", { k: k ?? null }),

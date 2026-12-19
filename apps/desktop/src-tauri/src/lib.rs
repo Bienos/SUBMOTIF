@@ -92,6 +92,13 @@ async fn track_detail(app: State<'_, App>, id: String) -> R<analysis::TrackDetai
     blocking(move || analysis::track_detail(&db.lock().unwrap(), &id)).await
 }
 
+/// Anticipation map of one track on its own (ADR-072): how it builds and where it pays off, with cue advice.
+#[tauri::command(rename_all = "snake_case")]
+async fn track_anticipation(app: State<'_, App>, id: String) -> R<Option<setmap::TrackMap>> {
+    let db = app.db.clone();
+    blocking(move || Ok(setmap::track_map(&TrackModel::load(&db.lock().unwrap(), &id)?, None))).await
+}
+
 #[tauri::command(rename_all = "snake_case")]
 fn reanalyze(app: State<'_, App>, id: String) -> R<()> { app.queue.enqueue(&id); Ok(()) }
 
@@ -837,7 +844,7 @@ pub fn run() {
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
             import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding,
-            booth_anticipation, set_booth_intent, reset_anticipation, anticipation_map, anticipation_play, shape_preset, anticipation_feedback, swap_step, reveal_curves, discover_surprise
+            booth_anticipation, set_booth_intent, reset_anticipation, anticipation_map, anticipation_play, shape_preset, anticipation_feedback, swap_step, reveal_curves, discover_surprise, track_anticipation
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");
