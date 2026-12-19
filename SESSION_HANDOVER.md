@@ -16,7 +16,14 @@ no Windows host (Wine broken here).
 - Owner: "Deploy to production". Branch merged `funny-ramanujan` (production's 720e01b + the ADR registry; ADR-090 renumbered ADR-109) and pushed
   as da76884. The production deploy (redeploy of dpl_3wa6rBSefQw3f4PLFM3UJXreHMBS with this commit) was refused by Vercel: 402
   `api-deployments-free-per-day` (free plan, 100 deployments a day, used up mostly by automatic builds of other `claude/*` branches that fail).
-  Production still serves 720e01b. Retry the same call after the limit resets; nothing else is needed.
+  Owner: "change it" (in Vercel): the project's Ignored Build Step is now
+  `[ -n "$VERCEL_GIT_PREVIOUS_SHA" ] && git diff --quiet "$VERCEL_GIT_PREVIOUS_SHA" HEAD -- site/` (skip only when site/ is unchanged since the
+  branch's last successful deployment; a first version that compared HEAD^ cancelled one production build). Owner: "more tracks" twice: 32 tracks.
+- Owner: "go live". New production builds were still refused (402), and Vercel promotes only production-target builds, so `submotif.vercel.app`
+  was re-aliased to the READY git preview of 98579c7 (dpl_9xU9x8nnGZu6WgEVaM1g56KriSqx); the previous production deployment was
+  dpl_3wa6rBSefQw3f4PLFM3UJXreHMBS (alias back to it to roll back). Checked on the live URL: EN/PL 200, booth view with 32 tracks plays and
+  starts an auto-mix, loop maker intact, no console errors, both installers 200. `submotif-bienos.vercel.app` still points at the old build.
+  The next production deployment (any branch) takes the alias over: deploy from this branch or merge it first.
 
 ## 19 Dec 2026 — landing page realism pass (ADR-087), branch `claude/funny-ramanujan-q83dqw`
 - Fast-forwarded from `pensive-cray-raea1d` (the latest landing work), then: `site/wave.js` + `site/real.js` + `site/real.css` (generated waveforms,
