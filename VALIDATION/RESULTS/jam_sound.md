@@ -23,3 +23,22 @@ wait 7.5 s, open the grid, edit a perc step, stop. Result for both: audio clock 
 7 lanes, no horizontal overflow, play button off after stop, no console errors.
 
 Not listened to on speakers or headphones.
+
+## After ADR-086 (seven styles with their own kits), 19 Dec 2026
+Same command and conditions; seven styles plus the Drop.
+
+```
+jam-warehouse.wav {"peak":0.756,"peakDb":-2.4,"rmsDb":-12.2,"clippedSamples":0,"bands":{"sub 30-60":-10.4,"low 60-150":-7.5,"lowmid 150-500":-17.9,"mid 500-2k":-26.2,"himid 2k-6k":-27.9,"high 6k-16k":-25.1},"sideBelow150Db":-41.7,"monoBelow150Db":-10.1}
+jam-hypnotic.wav {"peak":0.74,"peakDb":-2.6,"rmsDb":-12.4,"clippedSamples":0,"bands":{"sub 30-60":-12.3,"low 60-150":-7.3,"lowmid 150-500":-17.4,"mid 500-2k":-24.9,"himid 2k-6k":-26.3,"high 6k-16k":-24.1},"sideBelow150Db":-48.3,"monoBelow150Db":-10.2}
+jam-dub.wav {"peak":0.771,"peakDb":-2.3,"rmsDb":-12.7,"clippedSamples":0,"bands":{"sub 30-60":-11.4,"low 60-150":-8.5,"lowmid 150-500":-17.6,"mid 500-2k":-24,"himid 2k-6k":-24.2,"high 6k-16k":-20.6},"sideBelow150Db":-46.4,"monoBelow150Db":-11.2}
+jam-acid.wav {"peak":0.763,"peakDb":-2.4,"rmsDb":-12.9,"clippedSamples":0,"bands":{"sub 30-60":-13.2,"low 60-150":-8.2,"lowmid 150-500":-17,"mid 500-2k":-20.1,"himid 2k-6k":-23.6,"high 6k-16k":-22.3},"sideBelow150Db":-55.2,"monoBelow150Db":-11}
+jam-detroit.wav {"peak":0.767,"peakDb":-2.3,"rmsDb":-13,"clippedSamples":0,"bands":{"sub 30-60":-13.1,"low 60-150":-8.3,"lowmid 150-500":-17.8,"mid 500-2k":-21.3,"himid 2k-6k":-23.4,"high 6k-16k":-21.1},"sideBelow150Db":-46.1,"monoBelow150Db":-11.2}
+jam-peak.wav {"peak":0.761,"peakDb":-2.4,"rmsDb":-12.7,"clippedSamples":0,"bands":{"sub 30-60":-13.3,"low 60-150":-8,"lowmid 150-500":-15.6,"mid 500-2k":-21.6,"himid 2k-6k":-24,"high 6k-16k":-23.5},"sideBelow150Db":-48.1,"monoBelow150Db":-10.8}
+jam-hard.wav {"peak":0.762,"peakDb":-2.4,"rmsDb":-12.2,"clippedSamples":0,"bands":{"sub 30-60":-11,"low 60-150":-7.4,"lowmid 150-500":-16.7,"mid 500-2k":-23.8,"himid 2k-6k":-26.5,"high 6k-16k":-26.2},"sideBelow150Db":-43.3,"monoBelow150Db":-10.1}
+jam-peak-drop.wav {"peak":0.759,"peakDb":-2.4,"rmsDb":-12.9,"clippedSamples":0,"bands":{"sub 30-60":-13.4,"low 60-150":-8.5,"lowmid 150-500":-16.2,"mid 500-2k":-19.4,"himid 2k-6k":-23,"high 6k-16k":-23.3},"sideBelow150Db":-50,"monoBelow150Db":-11.3}
+```
+
+Live check (scratch script): EN at 1440x900 and PL at 390x900, every style clicked in turn (dub, hard, detroit, acid, warehouse, hypnotic, peak),
+perc and acid toggled, Drop, grid edit, stop. Both: clock advanced (9.60 s / 9.35 s), `build` then `drop`, 7 lanes, no overflow, stopped, no
+console errors. Peak-to-sample jumps checked in the first 60 ms of dub, hard and hypnotic: silence until the first kick, no start-up click.
+Not listened to on speakers or headphones.
