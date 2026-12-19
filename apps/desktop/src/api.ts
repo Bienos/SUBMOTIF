@@ -116,7 +116,14 @@ export type BoothAnticipation = { intent: Intent; now: { deck: number; surprise:
   cause: string; warming_up: boolean; bars_to_phrase: number | null } | null; lanes: { deck: number; points: LanePoint[] }[];
   entry: EntryAdvice[]; next: NextTrack[]; not_analysed: number; too_risky: number; note: string | null };
 
+export type MapBar = { bar: number; time_s: number; surprise: number; uncertainty: number; saturation: number; groove_bars: number; cause: string;
+  streams: { surprise: number; uncertainty: number }[]; warming_up: boolean; tension: number | null; release: boolean; tracks: string[] };
+export type ExpectationMap = { source: "estimated" | "rendered"; key: string; model_version: number; bar_s: number; bars: MapBar[];
+  agreement: number | null; compared_bars: number; notes: string[] };
+
 export const api = {
+  anticipationMap: (project_id: string, rendered: boolean) => invoke<ExpectationMap>("anticipation_map", { project_id, rendered }),
+  anticipationPlay: (project_id: string, from_s: number, to_master: boolean) => invoke<void>("anticipation_play", { project_id, from_s, to_master }),
   boothAnticipation: (k?: number) => invoke<BoothAnticipation>("booth_anticipation", { k: k ?? null }),
   setBoothIntent: (intent: Intent) => invoke<void>("set_booth_intent", { intent }),
   resetAnticipation: () => invoke<void>("reset_anticipation"),

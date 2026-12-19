@@ -169,7 +169,7 @@ impl Dist {
 
 // ------------------------------------------------------------------ listener state
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Serialize, serde::Deserialize, PartialEq)]
 pub struct StreamValue { pub surprise: f64, pub uncertainty: f64 }
 
 /// Model state after one bar. All values are 0..1 model estimates.

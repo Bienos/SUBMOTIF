@@ -1,0 +1,218 @@
+//! Anticipation view of a set (ADR-068 E3): the Expectation Engine run over a planned set, bar by bar.
+//! - **Estimated:** the heard bar is approximated from the schedule (each deck's analysed bar, mixed with its
+//!   fader, trim and EQ automation). Fast; used before a render exists.
+//! - **Rendered:** the set is rendered with the same DSP core, the analyser runs on that audio (on the known
+//!   output grid), and the model hears what was actually rendered. The rendered map wins when both exist.
+//!
+//! Values are model estimates of musical expectation, not measurements of listeners.
+use crate::analysis::{run_analyzer, GridInfo};
+use crate::db::Db;
+use crate::error::{HostError, Result};
+use crate::expectation::{mix, BarObs, Channel, Listener, StreamValue};
+use crate::features::TrackModel;
+use crate::models::release_bars;
+use crate::project::{render_wav, snapshot_hash, Snapshot};
+use crate::schedule::Control;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// Bump when the model or the map changes meaning; cached maps of other versions are recomputed.
+pub const MODEL_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MapBar {
+    /// output bar index from the set's first downbeat
+    pub bar: i64,
+    pub time_s: f64,
+    pub surprise: f64,
+    pub uncertainty: f64,
+    pub saturation: f64,
+    pub groove_bars: u32,
+    pub cause: String,
+    /// rhythm, timbre, density, harmony
+    pub streams: [StreamValue; 4],
+    pub warming_up: bool,
+    /// tension of the loudest track at this bar (models::tension_curve), when known
+    pub tension: Option<f64>,
+    /// the loudest track's kick returns after a break here
+    pub release: bool,
+    /// tracks audible in this bar (loudest first)
+    pub tracks: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExpectationMap {
+    /// "estimated" or "rendered"
+    pub source: String,
+    /// snapshot hash of the revision the map describes
+    pub key: String,
+    pub model_version: u32,
+    pub bar_s: f64,
+    pub bars: Vec<MapBar>,
+    /// correlation of rendered and estimated surprise over matching bars after warm-up (rendered maps only)
+    pub agreement: Option<f64>,
+    /// bars compared for `agreement`
+    pub compared_bars: usize,
+    pub notes: Vec<String>,
+}
+
+/// The set's output bar grid (constant master tempo): first downbeat and bar length in output frames.
+#[derive(Debug, Clone, Copy)]
+pub struct OutputGrid { pub first: f64, pub bar: f64, pub fs: f64 }
+
+impl OutputGrid {
+    pub fn bar_s(&self) -> f64 { self.bar / self.fs }
+}
+
+pub fn output_grid(s: &Snapshot, models: &[TrackModel]) -> Option<OutputGrid> {
+    let seg = s.schedule.segments.iter().min_by_key(|g| g.out_start)?;
+    let t = models.iter().find(|m| m.id == seg.asset_id)?;
+    let fs = s.schedule.rate_hz.max(1) as f64;
+    let fpb = t.frames_per_beat.filter(|f| *f > 0.0)?;
+    let k = fs / t.sample_rate.max(1.0) / seg.rate.max(1e-6);
+    let down = *t.bars.start_frame.iter().find(|&&f| f >= seg.source_start - 1.0)?;
+    Some(OutputGrid { first: seg.out_start as f64 + (down - seg.source_start) * k, bar: 4.0 * fpb * k, fs })
+}
+
+/// One output bar as the schedule plays it.
+#[derive(Debug, Clone)]
+struct SchedBar { bar: i64, time_s: f64, obs: Option<BarObs>, tension: Option<f64>, release: bool, tracks: Vec<String>, key: Option<(i32, char)> }
+
+fn schedule_bars(s: &Snapshot, models: &[TrackModel], g: &OutputGrid) -> Vec<SchedBar> {
+    let by_id: HashMap<&str, &TrackModel> = models.iter().map(|m| (m.id.as_str(), m)).collect();
+    // automation per (channel, control), in frame order
+    let mut auto: HashMap<(u16, Control), Vec<(i64, f64)>> = HashMap::new();
+    for a in &s.schedule.automation { auto.entry((a.target, a.control)).or_default().push((a.frame, a.value)); }
+    for v in auto.values_mut() { v.sort_by_key(|x| x.0); }
+    let at = |ch: u16, c: Control, f: i64, def: f64| -> f64 {
+        auto.get(&(ch, c)).and_then(|v| { let i = v.partition_point(|x| x.0 <= f); (i > 0).then(|| v[i - 1].1) }).unwrap_or(def)
+    };
+    let lin = |db: f64| if db <= -79.0 { 0.0 } else { 10f64.powf(db / 20.0) };
+    let releases: HashMap<&str, BTreeSet<i64>> = models.iter().map(|m| (m.id.as_str(), release_bars(m).into_iter().collect())).collect();
+    let total = s.schedule.total_frames as f64;
+    let n = ((total - g.first) / g.bar).floor().max(0.0) as i64;
+    (0..n).map(|k| {
+        let f0 = g.first + k as f64 * g.bar;
+        let mid = (f0 + 0.5 * g.bar) as i64;
+        let mut ch: Vec<(BarObs, f64, [f64; 4], &TrackModel, usize)> = Vec::new();
+        for seg in s.schedule.segments.iter().filter(|x| (x.out_start as f64) <= f0 + 1.0 && (x.out_end as f64) > mid as f64) {
+            let Some(t) = by_id.get(seg.asset_id.as_str()) else { continue };
+            let src = seg.source_start + (f0 + 1.0 - seg.out_start as f64) * seg.rate * t.sample_rate / g.fs;
+            let i = t.bars.start_frame.partition_point(|&x| x <= src + 0.25 * t.bar_frames());
+            if i == 0 { continue; }
+            let d = seg.deck;
+            let gain = at(d, Control::Fader, mid, 1.0) * lin(at(d, Control::Trim, mid, 0.0));
+            let eq = [at(d, Control::EqLo, mid, 0.0), at(d, Control::EqLoMid, mid, 0.0), at(d, Control::EqHiMid, mid, 0.0), at(d, Control::EqHi, mid, 0.0)];
+            if let Some(o) = BarObs::from_track(t, i - 1) { ch.push((o, gain, eq, t, i - 1)); }
+        }
+        ch.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+        let obs = mix(&ch.iter().map(|c| Channel { obs: &c.0, gain: c.1, eq_db: c.2 }).collect::<Vec<_>>());
+        let lead = ch.iter().find(|c| c.1 > 0.05);
+        SchedBar {
+            bar: k, time_s: f0 / g.fs, obs,
+            tension: lead.and_then(|c| c.3.tension.get(c.4).copied()),
+            release: lead.is_some_and(|c| releases.get(c.3.id.as_str()).is_some_and(|r| r.contains(&(c.4 as i64)))),
+            tracks: ch.iter().filter(|c| c.1 > 0.05).map(|c| c.3.title.clone()).collect(),
+            key: lead.and_then(|c| c.0.key),
+        }
+    }).collect()
+}
+
+fn hear(l: &mut Listener, b: &SchedBar, o: &BarObs) -> MapBar {
+    let st = l.observe(o);
+    MapBar {
+        bar: b.bar, time_s: b.time_s, surprise: st.surprise, uncertainty: st.uncertainty, saturation: st.saturation, groove_bars: st.groove_bars,
+        cause: st.cause.into(), streams: st.streams, warming_up: st.warming_up, tension: b.tension, release: b.release, tracks: b.tracks.clone(),
+    }
+}
+
+/// The map estimated from the schedule. None when the set has no usable grid or no analysed track.
+pub fn estimated(s: &Snapshot, models: &[TrackModel]) -> Option<ExpectationMap> {
+    let g = output_grid(s, models)?;
+    let mut l = Listener::new();
+    let bars: Vec<MapBar> = schedule_bars(s, models, &g).iter().filter_map(|b| b.obs.as_ref().map(|o| hear(&mut l, b, o))).collect();
+    if bars.is_empty() { return None; }
+    let mut notes = vec!["Estimated from the schedule: each track's analysed bars mixed with the planned fader, trim and EQ moves (filters and effects not modelled).".to_string()];
+    if s.master_bpm.is_none() { notes.push("No fixed master tempo: bars follow the opening track's grid.".into()); }
+    Some(ExpectationMap { source: "estimated".into(), key: snapshot_hash(s), model_version: MODEL_VERSION, bar_s: g.bar_s(), bars, agreement: None, compared_bars: 0, notes })
+}
+
+/// The map heard from the analysed rendered mix (`mix`, analysed on the set's output grid).
+pub fn rendered_from(s: &Snapshot, models: &[TrackModel], mixm: &TrackModel) -> Option<ExpectationMap> {
+    let g = output_grid(s, models)?;
+    let sched = schedule_bars(s, models, &g);
+    let mut l = Listener::new();
+    let mut bars = Vec::new();
+    for (i, &f) in mixm.bars.start_frame.iter().enumerate() {
+        let t = f / mixm.sample_rate.max(1.0);
+        let k = ((t * g.fs - g.first) / g.bar).round() as i64;
+        let Some(sb) = sched.get(k.max(0) as usize).filter(|b| b.bar == k) else { continue };
+        let Some(mut o) = BarObs::from_track(mixm, i) else { continue };
+        o.key = sb.key; // per-bar key from the schedule: the mix analysis has one key for the whole set
+        bars.push(hear(&mut l, sb, &o));
+    }
+    if bars.is_empty() { return None; }
+    let est = estimated(s, models);
+    let pairs: Vec<(f64, f64)> = est.as_ref().map(|e| {
+        let by: HashMap<i64, &MapBar> = e.bars.iter().map(|b| (b.bar, b)).collect();
+        bars.iter().filter(|b| !b.warming_up).filter_map(|b| by.get(&b.bar).filter(|x| !x.warming_up).map(|x| (b.surprise, x.surprise))).collect()
+    }).unwrap_or_default();
+    Some(ExpectationMap {
+        source: "rendered".into(), key: snapshot_hash(s), model_version: MODEL_VERSION, bar_s: g.bar_s(), agreement: pearson(&pairs), compared_bars: pairs.len(), bars,
+        notes: vec!["Heard from the rendered mix (same DSP core as playback), analysed on the set's bar grid.".into()],
+    })
+}
+
+fn pearson(p: &[(f64, f64)]) -> Option<f64> {
+    if p.len() < 8 { return None; }
+    let n = p.len() as f64;
+    let (ma, mb) = (p.iter().map(|x| x.0).sum::<f64>() / n, p.iter().map(|x| x.1).sum::<f64>() / n);
+    let (mut sab, mut saa, mut sbb) = (0.0, 0.0, 0.0);
+    for (a, b) in p { sab += (a - ma) * (b - mb); saa += (a - ma).powi(2); sbb += (b - mb).powi(2); }
+    (saa > 1e-12 && sbb > 1e-12).then(|| sab / (saa * sbb).sqrt())
+}
+
+/// Where the rendered mix and its map for a snapshot are cached.
+pub fn cache_paths(dir: &Path, key: &str) -> (PathBuf, PathBuf) {
+    (dir.join(format!("anticipation-mix-{key}.wav")), dir.join(format!("anticipation-map-{key}-m{MODEL_VERSION}.json")))
+}
+
+fn grid_from(v: &serde_json::Value) -> Option<GridInfo> {
+    let f = |k: &str| v[k].as_f64();
+    Some(GridInfo {
+        id: "mix".into(), status: v["status"].as_str()?.into(), bpm: f("bpm"), frames_per_beat: f("frames_per_beat"), first_beat_frame: f("first_beat_frame"),
+        bar_phase: v["bar_phase"].as_i64(), confidence: f("confidence").unwrap_or(0.0),
+        beats: v["beats"].as_array()?.iter().filter_map(|x| x.as_f64()).collect(),
+        beat_in_bar: v["beat_in_bar"].as_array()?.iter().filter_map(|x| x.as_i64().map(|i| i as i32)).collect(),
+    })
+}
+
+/// Renders the set (if not cached), analyses the audio on the set's grid and returns the rendered map.
+/// Only the latest rendered mix is kept on disk (maps are small and kept per revision).
+pub fn render_and_hear(db: &Mutex<Db>, s: &Snapshot, models: &[TrackModel], dir: &Path, cancel: &dyn Fn() -> bool) -> Result<ExpectationMap> {
+    let g = output_grid(s, models).ok_or_else(|| HostError::invalid("the set has no usable bar grid"))?;
+    let key = snapshot_hash(s);
+    let (wav, json) = cache_paths(dir, &key);
+    if let Ok(m) = std::fs::read(&json).map_err(|_| ()).and_then(|b| serde_json::from_slice::<ExpectationMap>(&b).map_err(|_| ())) {
+        if m.model_version == MODEL_VERSION && wav.exists() { return Ok(m); }
+    }
+    std::fs::create_dir_all(dir)?;
+    if !wav.exists() {
+        for e in std::fs::read_dir(dir)?.flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if n.starts_with("anticipation-mix-") && n.ends_with(".wav") { let _ = std::fs::remove_file(e.path()); }
+        }
+        render_wav(db, s, models, &wav, &|_| {}, cancel)?;
+    }
+    let secs = (s.duration_frames as f64 / g.fs).max(60.0);
+    let v = run_analyzer(&wav, Some((g.first, g.bar / 4.0, g.first)), std::time::Duration::from_secs_f64(120.0 + secs))?;
+    let grid = grid_from(&v["grid"]);
+    let mixm = TrackModel::from_summary("mix", &key, &s.name, None, &v, grid.as_ref());
+    let m = rendered_from(s, models, &mixm).ok_or_else(|| HostError::new("analysis", "the rendered mix has no analysis v2 bars"))?;
+    let tmp = json.with_extension("part");
+    std::fs::write(&tmp, serde_json::to_vec(&m).map_err(|e| HostError::new("internal", e.to_string()))?)?;
+    std::fs::rename(&tmp, &json)?;
+    Ok(m)
+}

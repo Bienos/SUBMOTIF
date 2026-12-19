@@ -160,6 +160,24 @@ try:
     why = invoke("set_insight", {"project_id": pid})
     check("accepted set shows its development and explains each transition", ok_why and why["development"] and all(x["notes"] for x in why["steps"][1:]),
           " | ".join("; ".join(x["notes"][:2]) for x in why["steps"][1:3]))
+    # Anticipation view (ADR-068 E3): estimate first, then the rendered mix, then click-to-hear a moment
+    av = "//section[@aria-label='Anticipation view']"
+    check("Anticipation view shows the schedule estimate", find(av + "//*[name()='svg' and contains(@aria-label,'Anticipation map')]", 30) and find(av + "//*[contains(., 'estimate from the schedule')]", 10))
+    click(av + "//button[normalize-space()='Hear the rendered mix']")
+    t0 = time.time()
+    got = wait(lambda: js("return !!document.evaluate(arguments[0], document, null, 9, null).singleNodeValue", av + "//*[contains(., 'heard from the rendered mix')]"), 240, 1)
+    rm = invoke("anticipation_map", {"project_id": pid, "rendered": True}) if got else None
+    check("Anticipation view renders, analyses and shows the rendered mix", got and rm and rm["source"] == "rendered" and len(rm["bars"]) > 50,
+          rm and f"{time.time() - t0:.1f}s, {len(rm['bars'])} bars of {rm['bar_s']:.2f}s, estimate agreement r={rm['agreement']} over {rm['compared_bars']} bars")
+    moment = js("return !!document.evaluate(arguments[0], document, null, 9, null).singleNodeValue", av + "//ul[contains(@class,'ant-moments')]//button")
+    if moment:
+        click(av + "//ul[contains(@class,'ant-moments')]//button")
+    else:
+        invoke("anticipation_play", {"project_id": pid, "from_s": 30.0, "to_master": False})
+    pl = wait(lambda: (lambda t: t if t["preview_playing"] else None)(invoke("telemetry")), 15, 0.3)
+    check("clicking a moment plays the rendered mix from there", pl, pl and f"{'listed moment' if moment else 'direct call (no moment listed)'}, preview at {pl['preview_position_s']:.1f}s")
+    invoke("audition_stop")
+    shot("06b-set-anticipation")
     shot("06-set-accepted")
     for i in (1, 2):
         click(f"(//input[starts-with(@aria-label,'Select ') and contains(@aria-label,'to lock')])[{i}]")

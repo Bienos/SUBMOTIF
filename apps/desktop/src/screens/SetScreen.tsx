@@ -5,6 +5,7 @@ import { api, Brief, Candidate, Crate, errText, fmtTime, Insight, PlanView, Prev
 import { useApp } from "../ctx";
 import { Timeline } from "../components/Timeline";
 import { DevelopmentChart } from "../components/DevelopmentChart";
+import { AnticipationView } from "../components/AnticipationView";
 import { PreviewPanel } from "./Lab";
 
 const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["open", "Open (no energy goal)"]];
@@ -197,6 +198,7 @@ function Project({ id }: { id: string }) {
         <div style={{ minWidth: 0 }}>
           <Timeline label="Accepted set timeline" schedule={snap.schedule} titles={segTitle} locked={new Set([...locked].map((p) => snap.schedule.segments[snap.placements.findIndex((x) => x.id === p)]?.id))} selected={sel} onSelect={setSel} />
           {insight?.development && <DevelopmentChart dev={insight.development} titles={snap.placements.map((p) => p.title)} />}
+          {pv && <AnticipationView projectId={id} revisionId={pv.revision_id} handovers={snap.placements.slice(1).map((p) => p.start_s)} master={master} notify={notify} />}
           <table className="data" style={{ marginTop: 8 }}>
             <thead><tr><th>Lock</th><th>#</th><th>Start</th><th>Track</th><th>Transition in</th><th>Tempo</th><th /></tr></thead>
             <tbody>{snap.placements.map((p, i) => <tr key={p.id} className={snap.schedule.segments[i]?.id === sel ? "sel" : ""} onClick={() => setSel(snap.schedule.segments[i]?.id)}>

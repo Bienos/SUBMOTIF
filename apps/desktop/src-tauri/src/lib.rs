@@ -17,6 +17,7 @@ use submotif_host::learning;
 use submotif_host::project::{self, Snapshot};
 use submotif_host::transitions::{self, Proposal, ProposeOptions};
 use submotif_host::anticipation::{self, DeckInput, Intent, LiveAnticipation};
+use submotif_host::setmap;
 use submotif_host::{library, retrieval, HostError, Result};
 use tauri::{Emitter, Manager, State};
 
@@ -593,6 +594,37 @@ fn set_booth_intent(app: State<'_, App>, intent: Intent) { app.anticipation.lock
 #[tauri::command]
 fn reset_anticipation(app: State<'_, App>) { app.anticipation.lock().unwrap().live.reset(); }
 
+/// Anticipation view of the project's head revision: estimated from the schedule (fast), or heard from the
+/// rendered mix (renders and analyses once per revision; cached).
+#[tauri::command(rename_all = "snake_case")]
+async fn anticipation_map(app: State<'_, App>, project_id: String, rendered: bool) -> R<setmap::ExpectationMap> {
+    let db = app.db.clone();
+    let (_, snap) = project::head(&db.lock().unwrap(), &project_id)?;
+    if snap.placements.is_empty() { return Err(HostError::invalid("project has no set yet")); }
+    if !rendered {
+        return blocking(move || setmap::estimated(&snap, &models(&db)?).ok_or_else(|| HostError::invalid("the set has no analysed bars to map"))).await;
+    }
+    let dir = app.data_dir.join("anticipation");
+    app.render_cancel.store(false, Ordering::SeqCst);
+    let cancel = app.render_cancel.clone();
+    app.rendering.fetch_add(1, Ordering::SeqCst);
+    let r = blocking(move || { let ms = models(&db)?; setmap::render_and_hear(&db, &snap, &ms, &dir, &|| cancel.load(Ordering::Relaxed)) }).await;
+    app.rendering.fetch_sub(1, Ordering::SeqCst);
+    r
+}
+
+/// Plays the head revision's rendered mix from `from_s` through the preview player (click-to-hear).
+#[tauri::command(rename_all = "snake_case")]
+async fn anticipation_play(app: State<'_, App>, project_id: String, from_s: f64, to_master: bool) -> R<()> {
+    let (_, snap) = project::head(&app.db.lock().unwrap(), &project_id)?;
+    let (wav, _) = setmap::cache_paths(&app.data_dir.join("anticipation"), &project::snapshot_hash(&snap));
+    if !wav.exists() { return Err(HostError::not_found("rendered mix for this revision (hear the rendered map first)")); }
+    let pcm = blocking(move || Pcm::decode(&wav.to_string_lossy(), 0.0).map_err(|e| HostError::new("decode", e))).await?;
+    let mut l = app.live.lock().unwrap();
+    l.preview_load(pcm, to_master)?;
+    l.preview_play(from_s.max(0.0))
+}
+
 #[tauri::command]
 fn list_devices() -> Vec<engine::DeviceInfo> { engine::list_devices(false) }
 
@@ -740,7 +772,7 @@ pub fn run() {
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
             import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding,
-            booth_anticipation, set_booth_intent, reset_anticipation
+            booth_anticipation, set_booth_intent, reset_anticipation, anticipation_map, anticipation_play
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");
