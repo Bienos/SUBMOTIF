@@ -52,7 +52,7 @@ export interface Automation { frame: number; target: number; control: string; va
 export interface Schedule { rate_hz: number; total_frames: number; segments: DeckSegment[]; automation: Automation[] }
 export interface Preview { path: string; schedule: Schedule; overlap: [number, number]; metrics: Metrics; cache_key: string; cached: boolean }
 
-export interface Layer { kind: string; bridge_to: string | null; segment_id: string; deck: number; asset_id: string; sha256: string; title: string; over_asset_id: string; source_bar: number; bars: number; out_start: number; out_end: number; gain_db: number; mid_cut_db: number; complement: number; risk: number; reasons: string[] }
+export interface Layer { kind: string; bridge_to: string | null; segment_id: string; deck: number; asset_id: string; sha256: string; title: string; over_asset_id: string; source_bar: number; bars: number; out_start: number; out_end: number; gain_db: number; mid_cut_db: number; complement: number; risk: number; reasons: string[]; refresh?: boolean; model_surprise?: number | null }
 export interface Brief {
   duration_s: number; tolerance_s: number; pool?: string[] | null; start?: string | null; end?: string | null; exclude: string[];
   master_bpm?: number | null; max_rate_change: number; recipes?: Recipe[] | null; energy_corridor: [number, number, number][]; seed: number;

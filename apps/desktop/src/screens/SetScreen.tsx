@@ -211,7 +211,7 @@ function Project({ id }: { id: string }) {
               </div>; })()} <span className="muted num">({((s.rate - 1) * 100).toFixed(1)}%)</span></li>)}
           </ol>
           {candidate.layers.length > 0 && <div className="text2" style={{ margin: "4px 0 8px" }}><b>Layers</b> (extra decks, low end removed):
-            <ul style={{ margin: "4px 0", paddingLeft: 20 }}>{candidate.layers.map((l) => <li key={l.segment_id}>{fmtTime(l.out_start / candidate.schedule.rate_hz)} <b>{l.title}</b> on deck {l.deck + 1}{l.kind === "bridge" ? ` — bridge into ${candidate.steps.find((s) => s.asset_id === l.bridge_to)?.title ?? "the next track"}` : ""}, {l.bars} bars at {l.gain_db.toFixed(0)} dB — {l.reasons.join("; ")}</li>)}</ul></div>}
+            <ul style={{ margin: "4px 0", paddingLeft: 20 }}>{candidate.layers.map((l) => <li key={l.segment_id}>{fmtTime(l.out_start / candidate.schedule.rate_hz)} <b>{l.title}</b>{l.refresh && <span className="badge info" title="Chosen to refresh a long-running groove: opens the music up without a big surprise (Anticipation model)">refresh</span>} on deck {l.deck + 1}{l.kind === "bridge" ? ` — bridge into ${candidate.steps.find((s) => s.asset_id === l.bridge_to)?.title ?? "the next track"}` : ""}, {l.bars} bars at {l.gain_db.toFixed(0)} dB — {l.reasons.join("; ")}</li>)}</ul></div>}
           {candidate.issues.length > 0 && <div className="notice err">Validator: {candidate.issues.map((x) => x.message).join("; ")}</div>}
           <div className="row"><button className="btn primary" disabled={candidate.issues.length > 0} onClick={accept}>Accept this option</button><button className="btn" onClick={() => setPlan(null)}>Discard proposals</button></div>
         </>}

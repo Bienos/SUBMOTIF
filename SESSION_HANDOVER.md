@@ -24,7 +24,8 @@ Branch `claude/dreamy-tesla-ukxwq2`.
   (log `a11_anticipation_smoke_flaky_run2.txt`). Worth a pass over the smoke's waits.
 - v2 reveal timing (ADR-069): `Junction.reveal`, planner `best_reveal`, Lab A/B, IPC `reveal_curves`. App smoke 61/61 once;
   other runs hit unrelated timing flakes (log `a11_smoke_flakes_v2a.txt`): the smoke needs a hardening pass.
-- Next: v2 refresh layers, "surprise it well" discovery, inspector map, Learn lessons.
+- v2 refresh layers (ADR-070): shape-aware solo layering, `Layer.refresh`; multideck test extended.
+- Next: v2 "surprise it well" discovery, inspector map, Learn lessons; then one app smoke run.
 
 # Earlier handover — 14 Dec 2026
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,

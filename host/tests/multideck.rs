@@ -77,6 +77,23 @@ fn three_deck_plan_layers_complementary_percussion() {
         if l.kind == "solo" { assert!((l.out_start..l.out_end).step_by(4800).all(|f| active(f) == 1), "solo layer only over a single playing track"); }
     }
 
+    // Anticipation (ADR-070): no effect at influence 0; a hypnotic shape refuses surprising layers; an "open" shape
+    // may choose a refresh layer over a long-running groove (reported: depends on the material)
+    use submotif_host::shape::{preset, ExpectationTarget, TargetPoint};
+    let with_shape = |t: ExpectationTarget| { let mut b = brief.clone(); b.expectation_target = Some(t); planner::plan(&models, &b).unwrap().candidates.into_iter().next().unwrap() };
+    let z = with_shape(ExpectationTarget { points: preset("hypnotic").unwrap(), pinned: vec![], influence: 0.0 });
+    assert_eq!(z.layers, c3.layers, "influence 0 leaves layering unchanged");
+    let h = with_shape(ExpectationTarget { points: preset("hypnotic").unwrap(), pinned: vec![], influence: 1.0 });
+    for l in &h.layers {
+        eprintln!("hypnotic layer {} surprise {:?} refresh {} — {}", l.title, l.model_surprise, l.refresh, l.reasons.last().unwrap());
+        if l.kind == "solo" { assert!(l.model_surprise.is_some_and(|s| s <= 0.12 + 0.25 + 1e-9), "settled stretch: no surprising layer"); }
+    }
+    let open = ExpectationTarget { points: vec![TargetPoint { x: 0.0, surprise: 0.3, uncertainty: Some(0.9) }, TargetPoint { x: 1.0, surprise: 0.3, uncertainty: Some(0.9) }], pinned: vec![], influence: 1.0 };
+    let o = with_shape(open);
+    for l in &o.layers { eprintln!("open-shape layer {} surprise {:?} refresh {} — {}", l.title, l.model_surprise, l.refresh, l.reasons.last().unwrap()); }
+    assert!(o.layers.iter().filter(|l| l.refresh).all(|l| l.reasons.iter().any(|r| r.starts_with("refresh: the groove had run"))));
+    eprintln!("refresh layers chosen with an open shape: {}", o.layers.iter().filter(|l| l.refresh).count());
+
     // render both through the project path and compare the layer window
     let d = db.lock().unwrap();
     let (pid, base) = project::create(&d, "Multi", 48000).unwrap();

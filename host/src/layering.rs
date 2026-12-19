@@ -38,8 +38,40 @@ pub struct Layer {
     /// bridge only: the incoming main track the layer carries into
     #[serde(default)]
     pub bridge_to: Option<String>,
+    /// Anticipation (ADR-070): chosen to refresh a long-running groove (opens the music up without a big surprise)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub refresh: bool,
+    /// Anticipation (ADR-070): model surprise where the layer enters (only computed under an active shape)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_surprise: Option<f64>,
 }
 fn solo_kind() -> String { "solo".into() }
+
+/// Anticipation shape for the layering pass (ADR-070); None = layering exactly as before.
+#[derive(Debug, Clone, Copy)]
+pub struct LayerExpect<'a> { pub target: &'a crate::shape::ExpectationTarget, pub duration_s: f64, pub weights: Option<[f64; 4]> }
+
+/// Groove run, base uncertainty (next 8 bars without the layer), and the model's (surprise at entry, mean uncertainty)
+/// with the layer over the base — or None without analysis v2 data.
+fn layer_expectation(base: &TrackModel, kb0: i64, lay: &TrackModel, sb: i64, mid_cut_db: f64, w: Option<[f64; 4]>) -> Option<(u32, f64, f64, f64)> {
+    use crate::expectation::{mix, BarObs, Channel, Listener};
+    let mut l = w.map(Listener::with_weights).unwrap_or_default();
+    let mut run = 0;
+    for i in (kb0 - 32).max(0)..kb0 { if let Some(o) = BarObs::from_track(base, i as usize) { run = l.observe(&o).groove_bars; } }
+    if l.bars_heard() < crate::expectation::WARM_UP_BARS { return None; }
+    let gain = 10f64.powf(LAYER_GAIN_DB / 20.0);
+    let (mut alone, mut with) = (l.probe(), l.probe());
+    let (mut u0, mut u1, mut s1, mut n) = (0.0, 0.0, 0.0f64, 0.0);
+    for i in 0..8 {
+        let bo = BarObs::from_track(base, (kb0 + i) as usize)?;
+        let lo = BarObs::from_track(lay, (sb + i) as usize)?;
+        let a = l.step(&mut alone, &mix(&[Channel { obs: &bo, gain: 1.0, eq_db: [0.0; 4] }])?);
+        let b = l.step(&mut with, &mix(&[Channel { obs: &bo, gain: 1.0, eq_db: [0.0; 4] }, Channel { obs: &lo, gain, eq_db: [-80.0, mid_cut_db, mid_cut_db, 0.0] }])?);
+        if i < 2 { s1 = s1.max(b.surprise); }
+        u0 += a.uncertainty; u1 += b.uncertainty; n += 1.0;
+    }
+    Some((run, u0 / n, s1, u1 / n))
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct LayerOptions { pub max_decks: u16, pub max_layers: usize, pub max_rate_change: f64, pub master_bpm: f64 }
@@ -96,7 +128,7 @@ fn assess(base: &TrackModel, bb: (i64, i64), lay: &TrackModel, lb: (i64, i64), r
 
 /// Adds layers on decks 3..max_decks over solo spans of `sched` (built by the planner). `used` are ids
 /// never used as layers: the main-sequence tracks and anything the brief excludes. Returns the layers added.
-pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], o: LayerOptions) -> Vec<Layer> {
+pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], o: LayerOptions, expect: Option<LayerExpect>) -> Vec<Layer> {
     if o.max_decks <= 2 { return vec![]; }
     let fs = sched.rate_hz as f64;
     let main: Vec<DeckSegment> = sched.segments.iter().filter(|s| s.deck < 2).cloned().collect();
@@ -121,13 +153,16 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
         let bar_out = |k: i64| base.bar_frame(k).map(|f| out_frame(g, f, fs));
         let first_bar = (0..base.bar_count()).find(|&k| bar_out(k).is_some_and(|f| f >= solo_start as f64)).unwrap_or(i64::MAX);
         let seg_start_bar = base.segment_at(first_bar).map(|s| s.start_bar).unwrap_or(0);
-        let mut kb0 = first_bar + MARGIN_BARS;
-        kb0 += (8 - (kb0 - seg_start_bar).rem_euclid(8)) % 8;
-        let fits = |len: i64| bar_out(kb0 + len + MARGIN_BARS / 2).is_some_and(|f| f <= solo_end as f64);
-        let len = if fits(32) { 32 } else if fits(16) { 16 } else { continue };
+        let mut first_kb = first_bar + MARGIN_BARS;
+        first_kb += (8 - (first_kb - seg_start_bar).rem_euclid(8)) % 8;
         let rate_base = g.rate;
         // candidate sources: unused, tempo-reachable, analysed; starts at passage boundaries with percussion/texture roles
         let mut best: Option<(f64, Layer)> = None;
+        // with an Anticipation shape, later starts in the span are considered too (a refresh is for a groove that has run)
+        let kbs: Vec<i64> = if expect.is_some() { vec![first_kb, first_kb + 16, first_kb + 32] } else { vec![first_kb] };
+        for kb0 in kbs {
+        let fits = |len: i64| bar_out(kb0 + len + MARGIN_BARS / 2).is_some_and(|f| f <= solo_end as f64);
+        let len = if fits(32) { 32 } else if fits(16) { 16 } else { continue };
         for lay in models {
             if taken.contains(&lay.id) || !lay.grid_qualified() || lay.groove.is_none() { continue; }
             if lay.stem_of.as_ref() == Some(&base.id) { continue; }
@@ -139,18 +174,34 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
             for sb in starts.into_iter().filter(|&b| b >= 0 && b + len <= lay.bar_count()).take(6) {
                 let Some((complement, risk, col, reasons)) = assess(base, (kb0, kb0 + len), lay, (sb, sb + len), rate_base, rate) else { continue };
                 if complement < 0.35 || risk > 0.45 { continue; }
-                let value = complement - risk;
-                if best.as_ref().is_some_and(|b| b.0 >= value) { continue; }
+                let mut value = complement - risk;
                 let (Some(src0), Some(src1), Some(o0)) = (lay.bar_frame(sb), lay.bar_frame(sb + len), bar_out(kb0)) else { continue };
                 let out_start = o0.round() as i64;
                 let out_end = out_start + ((src1 - src0) * fs / lay.sample_rate / rate).round() as i64;
                 let mid_cut_db = if col > 0.25 { -6.0 } else { 0.0 };
+                // Anticipation shape (ADR-070): settled stretches refuse layers that surprise; long-running grooves
+                // prefer a layer that opens the music up (more uncertainty) without a big surprise
+                let (mut refresh, mut model_surprise, mut reasons) = (false, None, reasons);
+                if let Some(e) = expect {
+                    let x = (out_start as f64 / fs / e.duration_s.max(1.0)).clamp(0.0, 1.0);
+                    if let (Some((ts, tu)), Some((run, u0, s1, u1))) = (e.target.at(x), layer_expectation(base, kb0, lay, sb, mid_cut_db, e.weights)) {
+                        if ts < 0.2 && s1 > ts + 0.25 { continue; }
+                        let infl = e.target.influence;
+                        refresh = run >= 32 && tu.is_some_and(|t| t > u0 + 0.05) && s1 <= ts + 0.3 && u1 >= u0 + 0.03;
+                        value += infl * (if refresh { 0.3 * (u1 - u0).clamp(0.0, 1.0) / 0.2 } else { 0.0 } - 0.5 * (s1 - ts).abs());
+                        model_surprise = Some(s1);
+                        if refresh { reasons.push(format!("refresh: the groove had run {run} bars; model uncertainty {:.0}% → {:.0}% with a small surprise ({:.0}%)", u0 * 100.0, u1 * 100.0, s1 * 100.0)); }
+                        else { reasons.push(format!("model surprise at entry {:.0}% (shape wants {:.0}%)", s1 * 100.0, ts * 100.0)); }
+                    }
+                }
+                if best.as_ref().is_some_and(|b| b.0 >= value) { continue; }
                 best = Some((value, Layer {
                     segment_id: String::new(), deck: 0, asset_id: lay.id.clone(), sha256: lay.sha256.clone(), title: lay.title.clone(), over_asset_id: base.id.clone(),
                     source_bar: sb, bars: len, out_start, out_end, gain_db: LAYER_GAIN_DB, mid_cut_db, complement, risk, reasons,
-                    kind: solo_kind(), bridge_to: None,
+                    kind: solo_kind(), bridge_to: None, refresh, model_surprise,
                 }));
             }
+        }
         }
         let Some((_, l)) = best else { continue };
         place(models, sched, &mut out, &mut busy, &mut taken, l, o, fs);
@@ -243,7 +294,7 @@ fn bridges(models: &[TrackModel], main: &[DeckSegment], taken: &[String], o: Lay
                 best = Some((value, Layer {
                     segment_id: String::new(), deck: 0, asset_id: lay.id.clone(), sha256: lay.sha256.clone(), title: lay.title.clone(), over_asset_id: a.id.clone(),
                     source_bar: sb, bars: len, out_start, out_end, gain_db: LAYER_GAIN_DB, mid_cut_db: if cola.max(colb) > 0.25 { -6.0 } else { 0.0 },
-                    complement, risk, reasons, kind: "bridge".into(), bridge_to: Some(b.id.clone()),
+                    complement, risk, reasons, kind: "bridge".into(), bridge_to: Some(b.id.clone()), refresh: false, model_surprise: None,
                 }));
             }
         }
