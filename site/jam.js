@@ -105,7 +105,7 @@
     ctx = c;
     const gain = (v = 1) => { const n = ctx.createGain(); n.gain.value = v; return n; };
     const filt = (type, f, q = 0.707) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
-    const shaper = (curve) => { const n = ctx.createWaveShaper(); n.curve = curve; n.oversample = "4x"; return n; };
+    const shaper = (curve) => { const n = ctx.createWaveShaper(); n.curve = curve; n.oversample = "2x"; return n; };
     // master: unity-gain soft clipper with headroom, then a fast limiter
     const mix = gain(1), pre = gain(0.5), clip = shaper(softClip(0.9)), post = gain(2);
     const lim = ctx.createDynamicsCompressor();
@@ -495,15 +495,27 @@
       }
     }
   }
-  function tick() { while (nextT < ctx.currentTime + 0.12) advance(); }
+  // Tick from a Worker: main-thread timers are delayed by painting / throttled in background tabs, which starved the old 120 ms look-ahead.
+  let tickWorker = null;
+  function tick() {
+    if (nextT < ctx.currentTime - 0.05) nextT = ctx.currentTime + 0.05; // fell behind: resync instead of bursting past steps
+    while (nextT < ctx.currentTime + 0.3) advance();
+  }
+  function startTicker() {
+    try {
+      const url = URL.createObjectURL(new Blob(["let id=null;onmessage=e=>{clearInterval(id);if(e.data>0)id=setInterval(()=>postMessage(0),e.data)}"], { type: "text/javascript" }));
+      tickWorker = new Worker(url); tickWorker.onmessage = tick; tickWorker.postMessage(25);
+    } catch (_) { timer = setInterval(tick, 25); }
+  }
+  function stopTicker() { if (tickWorker) { tickWorker.terminate(); tickWorker = null; } clearInterval(timer); }
   async function start() {
-    if (!ctx) build(new AC());
+    if (!ctx) build(new AC({ latencyHint: "playback" }));
     if (ctx.state === "suspended") await ctx.resume();
     S.playing = true; S.step = 0; S.n = 0; nextT = ctx.currentTime + 0.06; rumbleLevel(); setTempoFx();
-    timer = setInterval(tick, 25); tick(); render();
+    startTicker(); tick(); render();
   }
   function stop() {
-    S.playing = false; clearInterval(timer); queue.length = 0; S.phase = "loop"; S.phaseStep = 0;
+    S.playing = false; stopTicker(); queue.length = 0; S.phase = "loop"; S.phaseStep = 0;
     if (G) {
       const now = ctx.currentTime;
       G.buildHp.frequency.cancelScheduledValues(now); G.buildHp.frequency.setValueAtTime(20, now);
