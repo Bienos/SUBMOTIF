@@ -31,3 +31,4 @@ Verification is on Linux with synthetic fixtures and the null audio device unles
 | F25 | Generated material (Suno-style) | architecture only, default off, fake provider | `generation::tests` | no real provider; needs agreement, developer docs and rights decision (owner) |
 
 | F26 | Hardgroove | Opt-in rhythm ranking and blind hats exercise (ADR-110) | planner and controlled lesson tests | real-library preference and hardware playback unverified |
+| F27 | macOS onboarding and license experience | mock only: clickable prototype + design note + proposed model (ADR-111); no licensing, accounts or payments exist | ad-hoc Chromium walkthrough and axe-core run, not committed | no backend, no signing/notarisation, no deep link; Safari/Firefox, real Mac, screen readers, user testing not done; owner decisions open |

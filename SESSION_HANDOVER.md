@@ -2,6 +2,18 @@
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
 no Windows host (Wine broken here).
 
+## 19 Dec 2026 — macOS onboarding prototype (ADR-111, proposed), branch `claude/focused-keller-lvnru0`
+- Added `prototypes/macos-onboarding/` (static HTML/CSS/JS, strict CSP, no network): 16 routes covering download, DMG preview,
+  first-open dialog, welcome, sign in/create/verify/recover, no license, activating, active, limit reached, offline, license
+  dashboard, open. Entry: `cd prototypes/macos-onboarding && python3 -m http.server 8000`. Docs: `README.md`, `DESIGN_NOTE.md`,
+  `SIMULATED_VS_REAL.md`. Logo: unmodified `site/assets/logo.svg` from `claude/magical-euler-ogpuc6` (landing page on Render).
+- Verified here: walkthrough in headless Chromium (24 checks, no external request), axe-core 0 violations (16 routes, 3 modals),
+  no overflow at 390 px, keyboard install, `file://` load. Scripts were ad hoc and are not in the repo.
+- Not verified: Safari/Firefox, real Mac, screen readers, user testing. Not built: everything behind the mock.
+- Research gap: only the NI Native Access FAQ was readable. Ableton and Serato pages returned 403 and were not worked around;
+  check the URLs in `DESIGN_NOTE.md` §2 before copying any specific from them.
+- Owner decisions: account vs "no compulsory account", license type/price, Mac count, swap limit, offline window, provider.
+
 ## 14 Dec 2026 — licensed units
 - 38 licensed replica units (flag-gated, NOT LICENSED; rights holders in COMMERCIAL/LICENSED_SKINS.md). Engine gained beat FX
   (17 types), SPACE/DUB ECHO, send bus, master isolator/EQ, booth bus, COMP, pre-EQ cue, key shift, vinyl start/brake, mute,

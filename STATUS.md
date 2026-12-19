@@ -18,6 +18,14 @@ Production build in progress on branch `claude/serene-wright-27agbu`. Verified o
 
 Engine fix this session: denormal flush-to-zero guard in `Engine::process` (offline set render 66 s → 6 s for 8.4 min; also protects live callback from CPU spikes).
 
+## 19 Dec 2026 — macOS onboarding prototype (mock only)
+`prototypes/macos-onboarding/` is a clickable mock of download → install → sign in → license → open, with a design note and a
+proposed license model (ADR-111, **Proposed**). **No account, license, payment or download exists in the product**; every
+screen is labelled simulated. Verified: headless-Chromium walkthrough (no request leaves the page), axe-core 0 violations over
+16 routes and 3 modals (automated only). Not verified: Safari/Firefox, a real Mac, screen readers, user testing. It uses the
+landing page's logo (copied from branch `claude/magical-euler-ogpuc6`). Owner decisions needed: account vs "no compulsory
+account" (CLAUDE.md, PRIVACY.md), license type and price, Mac count, offline window, provider.
+
 ## Blocked (does not block development)
 Real audio device routing/latency/hotplug and MIDI ports (no hardware), macOS build/sign (no Mac), listening tests (SM16, MA07 DJ ratings), authorised music corpus, legal/licence approval, held-out analysis accuracy.
 
