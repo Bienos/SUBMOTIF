@@ -198,6 +198,22 @@ try:
     shot("06d-talk-tone")
     click("//*[@aria-label='Tone comparison']//button[normalize-space()='Close']")
 
+    # ---- chapter intent words (ADR-115): "let it build here" lists replacements for the selected track ranked by fit
+    if 1 <= k <= len(pl) - 2:
+        try:
+            direct = invoke("repair_options", {"project_id": pid, "from": k, "to": k, "spec": {"intent": "build"}})
+        except Exception as e:  # noqa: BLE001 - recorded honestly below
+            direct = str(e)
+        if isinstance(direct, list):
+            ask("let it build here")
+            fit_row = find("//*[contains(@class,'panel')][.//div[normalize-space()='Repair a section']]//span[contains(.,'fit ') or contains(.,'fit not measured')]", 120)
+            revs_r = len(invoke("get_project", {"project_id": pid})["revisions"])
+            fits = [o["intent_fit"] for o in direct[1]]
+            check("Talk: 'let it build here' lists replacements for the selected track ranked by build fit; nothing is applied",
+                  fit_row and revs_r == revs and len(fits) > 0, f"{len(fits)} options, fits {[None if f is None else round(f, 2) for f in fits]}")
+        else:
+            check("Talk: 'let it build here' (repair not possible on this set)", "layers" in direct or "infeasible" in direct, direct)
+
     # ---- groove sketch (ADR-111): play, change one part, A/B at the same position, keep, undo; the set is untouched
     revs0 = len(invoke("get_project", {"project_id": pid})["revisions"])
     click("//summary[normalize-space()='Groove sketch (beta)']")
@@ -227,7 +243,43 @@ try:
           hats and kept and undone and len(takes) == 2 and takes[0]["parent_id"] == takes[1]["id"] and abs(frames - round(16 * 4 * 60 / 126 * 48000)) <= 2 and revs1 == revs0,
           f"{len(takes)} takes, export {frames} frames, revisions {revs0}->{revs1}")
     shot("06e-groove-sketch")
+    # ---- tap my rhythm (ADR-115): four taps on the beat over the playing loop become B on 16ths, raw timing reported
+    click("//*[@aria-label='Tap my rhythm']//button[normalize-space()='Tap my rhythm (2 bars)']")
+    tapped = ajs("""const done = arguments[arguments.length-1];
+      const btn = () => [...document.querySelectorAll('[aria-label="Tap my rhythm"] button')].find(b => b.textContent.startsWith('TAP'));
+      const t0 = Date.now();
+      const go = () => { if (btn()) { let n = 0; const beat = 60000 / 126;
+          const hit = () => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ' })); if (++n < 4) setTimeout(hit, beat); else done(true); };
+          setTimeout(hit, 90); } else if (Date.now() - t0 > 8000) done(false); else setTimeout(go, 20); };
+      go();""")
+    tap_msg = find("//*[@aria-label='Groove sketch']//p[@role='status' and starts-with(normalize-space(),'You tapped:')]", 30)
+    tap_b = find("//*[@aria-label='Groove sketch']//button[normalize-space()='B · Tapped rim · 126']", 30)
+    tap_text = js("const p=[...document.querySelectorAll('[aria-label=\"Groove sketch\"] p[role=status]')].find(x=>x.textContent.startsWith('You tapped:')); return p && p.textContent")
+    check("groove sketch: tapping along the playing loop puts the rhythm in as B on 16ths and reports the raw timing; A stays",
+          tapped and tap_msg and tap_b and tap_text and tap_text.count("bar ") == 4, tap_text)
     click("//*[@aria-label='Groove sketch']//button[normalize-space()='■ Stop']")
+    click("//summary[normalize-space()='Groove sketch (beta)']")
+    # ---- try it in my loop (ADR-115): a lesson's reveal offers the same idea as B on the latest sketch, kick pin respected elsewhere
+    nav("Learn")
+    les = "//section[@data-lesson='rhythm']"
+    for i in (1, 2):
+        click(f"{les}//button[starts-with(normalize-space(),'▶ Play take {i}')]", 120)
+        time.sleep(0.5)
+        gated = js(f"return !!document.evaluate(\"{les}//*[@aria-label='Which take']//button[normalize-space()='Take 1']\", document, null, 9, null).singleNodeValue")
+        early = js(f"const b=document.evaluate(\"{les}//*[@aria-label='Which take']//button[normalize-space()='Take 1']\", document, null, 9, null).singleNodeValue; return b && b.disabled")
+        find(f"{les}//button[normalize-space()='▶ Play take {i} ✓']", 60)
+    click(f"{les}//*[@aria-label='Which take']//button[normalize-space()='Take 1']")
+    click(f"{les}//*[@aria-label='Your choice']//button[normalize-space()='Take 1']")
+    invoke("audition_stop")
+    click(f"{les}//button[normalize-space()='Try it in my loop']")
+    from_lesson = find("//*[@aria-label='Groove sketch']//*[contains(.,'From the lesson: Like the lesson, B moves only the rim')]", 60)
+    rim_b = find("//*[@aria-label='Groove sketch']//div[contains(.,'Changed:') and contains(.,'Rim on steps 2, 8, 12')]", 30)
+    revs2 = len(invoke("get_project", {"project_id": pid})["revisions"])
+    check("Learn: an assessed answer unlocks only after the changed bars played through the output (native position), not on pressing play",
+          gated and early, f"answer present {gated}, disabled 0.5 s into the second take {early}")
+    check("Learn: 'Try it in my loop' opens the sketch with the lesson's change ready as B, not played, the set unchanged",
+          from_lesson and rim_b and not invoke("telemetry").get("preview_playing") and revs2 == revs0, f"revisions {revs0}->{revs2}")
+    shot("06f-try-in-loop")
     click("//summary[normalize-space()='Groove sketch (beta)']")
     turn = invoke("talk_begin")
     try:

@@ -94,7 +94,7 @@ export interface DeckView { asset_id: string | null; title: string | null; playi
 export interface Telemetry {
   controls?: Record<string, number>;
   frame?: number; sample_rate?: number; output_channels?: number; output_mode?: number; master_peak?: [number, number]; cue_peak?: [number, number]; submix_peak?: [number, number];
-  preview_playing?: boolean; preview_position_s?: number; preview_duration_s?: number; command_overflows?: number; late_commands?: number; nonfinite_samples?: number;
+  preview_playing?: boolean; preview_swap_pending?: boolean; preview_position_s?: number; preview_duration_s?: number; command_overflows?: number; late_commands?: number; nonfinite_samples?: number;
   decks?: DeckView[]; device?: DeviceInfo | null; device_is_null?: boolean; over_deadline?: number; callbacks?: number; rejections: string[]; analysis_pending: number;
 }
 export type TransportCmd =
@@ -120,7 +120,9 @@ export interface Discovery { id: string; title: string; artist: string | null; s
 export type MusicPart = "kick" | "bass" | "vocals" | "snare" | "hats" | "pads" | "melody";
 export interface MusicBrief { kind: "instrumental" | "song"; bpm: number; bars: number; style: string; exclude: MusicPart[] }
 export type TalkCommand = { action: "preview_low_exit"; advance_beats: 4 | 8 } | { action: "draft_music"; brief: MusicBrief } | { action: "clarify"; question: string } | { action: "stop" } | { action: "preview_take_layer"; take_asset_id: string | null; near_end: boolean; placement_id: string | null } | { action: "show_lesson"; lesson: string } | { action: "edit_take"; instruction: string; take_id: string | null }
-  | { action: "preview_tone"; delta_db: number } | { action: "choose"; question: string; options: TalkCommand[] } | { action: "try_groove"; change: GrooveAction; replace: boolean };
+  | { action: "preview_tone"; delta_db: number } | { action: "choose"; question: string; options: TalkCommand[] } | { action: "try_groove"; change: GrooveAction; replace: boolean }
+  | { action: "repair_intent"; intent: RepairIntent; placement_id: string | null };
+export type RepairIntent = "build" | "space" | "hold";
 export interface TalkPin { project_id: string; revision_id: string; placement_id: string | null; turn: number; sketch?: { pins: GrooveLane[] } | null }
 export interface Understood { turn: number; pin: TalkPin; command: TalkCommand; summary: string; source: string; heard: string }
 
@@ -182,10 +184,12 @@ export const api = {
   grooveStart: (project_id: string | null, bpm: number) => invoke<GrooveTake>("groove_start", { project_id, bpm }),
   grooveTry: (base: Groove, action: GrooveAction, pins: GrooveLane[]) => invoke<GrooveStep>("groove_try", { base, action, pins }),
   grooveToggle: (base: Groove, lane: GrooveLane, step: number) => invoke<GrooveStep>("groove_toggle", { base, lane, step }),
+  grooveTaps: (base: Groove, lane: GrooveLane, taps_s: number[], bars: number) => invoke<{ hits: { bar: number; step: number; offset_ms: number }[]; steps: boolean[]; mean_abs_offset_ms: number; groove: Groove; change: string }>("groove_taps", { base, lane, taps_s, bars }),
   grooveTempo: (base: Groove, bpm: number) => invoke<Groove>("groove_tempo", { base, bpm }),
   grooveRender: (groove: Groove) => invoke<{ cache_key: string; loop_s: number; repeats: number }>("groove_render", { groove }),
   grooveKeep: (project_id: string | null, parent_id: string | null, groove: Groove, pins: GrooveLane[], name: string, change: string) => invoke<GrooveTake>("groove_keep", { project_id, parent_id, groove, pins, name, change }),
   grooveExport: (groove: Groove, dest: string) => invoke<void>("groove_export", { groove, dest }),
+  auditionSwap: (cache_key: string, period_s: number, xfade_ms: number) => invoke<void>("audition_swap", { cache_key, period_s, xfade_ms }),
   talkBegin: () => invoke<number>("talk_begin"),
   talkCancel: () => invoke<void>("talk_cancel"),
   talkText: (pin: TalkPin, text: string) => invoke<Understood>("talk_text", { pin, text }),
@@ -214,7 +218,7 @@ export const api = {
   keepTakeLayer: (project_id: string, base_rev: string, placement_id: string, take_asset_id: string) => invoke<string>("keep_take_layer", { project_id, base_rev, placement_id, take_asset_id }),
   musicImport: (id: string) => invoke<{ asset_id: string; added: boolean; crate_id: string }>("music_import", { id }),
   keepLanding: (project_id: string, base_rev: string, placement_id: string, advance_beats: 4 | 8) => invoke<string>("keep_landing", { project_id, base_rev, placement_id, advance_beats }),
-  repairOptions: (project_id: string, from: number, to: number, spec?: RepairSpec) => invoke<[string, { id: string; titles: string[]; mean_estimate: number; duration_delta_s: number }[]]>("repair_options", { project_id, from, to, spec }),
+  repairOptions: (project_id: string, from: number, to: number, spec?: RepairSpec) => invoke<[string, { id: string; titles: string[]; mean_estimate: number; duration_delta_s: number; intent_fit: number | null }[]]>("repair_options", { project_id, from, to, spec }),
   applyRepair: (project_id: string, base_rev: string, from: number, to: number, option_id: string, spec?: RepairSpec) => invoke<string>("apply_repair", { project_id, base_rev, from, to, option_id, spec }),
   evaluateChapters: (project_id: string) => invoke<LaneResult[]>("evaluate_chapters", { project_id }),
   whyThisMoment: (project_id: string, idx: number) => invoke<WhyClaim[]>("why_this_moment", { project_id, idx }),
@@ -287,4 +291,4 @@ export const RECIPE_NAMES: Record<Recipe, string> = { blend: "Extended blend", b
 
 export interface WhyClaim { key: string; source_kind: "programmed" | "manual" | "analysed" | "rendered" | "listener"; span_bars: [number, number] | null; value: number | null; unit: string | null; estimated: boolean; missing: string | null; text_en: string; text_pl: string }
 export interface DrumMarkView { id: string; label: "kick" | "no_kick" | "clap" | "hat" | "bass_only"; from_bar: number; to_bar: number; start_frame: number; end_frame: number }
-export interface RepairSpec { include?: string[]; exclude?: string[]; recipes?: Recipe[] | null; keep_length?: boolean }
+export interface RepairSpec { include?: string[]; exclude?: string[]; recipes?: Recipe[] | null; keep_length?: boolean; intent?: RepairIntent | null }

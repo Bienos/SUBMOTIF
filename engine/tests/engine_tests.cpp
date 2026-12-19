@@ -1251,3 +1251,42 @@ TEST(capture_device_is_separate_and_bounded) {
   sm_capture_close(c);
   CHECK(sm_capture_open(-1, 0, 1, nullptr, err, sizeof err) == nullptr, "0 s refused");
 }
+
+TEST(preview_swap_crossfades_at_the_next_boundary_keeping_position) {
+  // ADR-115: A/B for the groove sketch. Constant-level buffers identify which version is heard on the cue pair.
+  auto level = [](float v, size_t frames) { return PcmBuffer::fromInterleaved(std::vector<float>(frames * 2, v), 48000); };
+  EngineConfig c4; c4.outputChannels = 4; c4.activeDecks = 2;
+  std::unique_ptr<Engine> e(new Engine(c4));
+  e->send(param(Param::OutputMode, 0, 0));
+  Command l = cmd(Cmd::PreviewLoad); l.ptr = level(0.25f, 48000); e->send(l);
+  e->send(cmd(Cmd::PreviewPlay, 0, 0));
+  auto cue = [](const std::vector<float>& v, size_t f) { return v[f * 4 + 2]; };
+  auto a = run(*e, 1000);
+  Command s = cmd(Cmd::PreviewSwap, 0, 4800, 10); s.ptr = level(-0.25f, 48000); e->send(s);
+  auto b = run(*e, 5000);  // frames 1000..5999 of the preview
+  const sm::Telemetry* t = nullptr; (void)t;
+  CHECK(std::fabs(cue(a, 900) - 0.25f) < 1e-3, "A before the swap %f", cue(a, 900));
+  CHECK(std::fabs(cue(b, 4800 - 1000 - 10) - 0.25f) < 1e-3, "still A just before the boundary %f", cue(b, 3790));
+  CHECK(std::fabs(cue(b, 4800 + 480 + 10 - 1000) + 0.25f) < 1e-3, "B after boundary + 10 ms %f", cue(b, 4290));
+  float prev = cue(b, 3800);
+  bool monotonic = true;
+  for (size_t f = 3800; f < 4290; ++f) { float v = cue(b, f); if (v > prev + 1e-6f) monotonic = false; prev = v; }
+  CHECK(monotonic, "the crossfade moves steadily from A to B");
+  // stopped: a swap replaces the preview at once and keeps the position
+  e->send(cmd(Cmd::PreviewStop));
+  run(*e, 10);
+  Command s2 = cmd(Cmd::PreviewSwap, 0, 4800, 10); s2.ptr = level(0.5f, 48000); e->send(s2);
+  e->send(cmd(Cmd::PreviewPlay, 0, 6000));
+  auto c = run(*e, 100);
+  CHECK(std::fabs(cue(c, 50) - 0.5f) < 1e-3, "stopped swap is immediate %f", cue(c, 50));
+  // a newer swap replaces a pending one; stop cancels; no leak or crash
+  Command s3 = cmd(Cmd::PreviewSwap, 0, 48000, 10); s3.ptr = level(0.1f, 48000); e->send(s3);
+  Command s4 = cmd(Cmd::PreviewSwap, 0, 48000, 10); s4.ptr = level(0.2f, 48000); e->send(s4);
+  run(*e, 10);
+  e->send(cmd(Cmd::PreviewStop));
+  run(*e, 10);
+  Command bad = cmd(Cmd::PreviewSwap, 0, 4800, 10); bad.ptr = PcmBuffer::fromInterleaved(std::vector<float>(200, 0.1f), 44100); e->send(bad);
+  e->send(cmd(Cmd::PreviewPlay, 0, 0));
+  auto d = run(*e, 10);
+  CHECK(std::fabs(cue(d, 5) - 0.5f) < 1e-3, "a swap at another sample rate is refused (still the 0.5 version) %f", cue(d, 5));
+}

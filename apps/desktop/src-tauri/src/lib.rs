@@ -530,6 +530,16 @@ fn talk_choose(app: State<'_, App>, pin: submotif_host::talk::Pin, command: subm
 #[derive(Serialize)]
 struct SetTone { base_rev: String, comparison: submotif_host::tone::ToneComparison }
 
+/// A/B (ADR-115): the rendered preview `cache_key` crossfades in at the next multiple of `period_s` (one bar),
+/// keeping the position; if nothing plays it just replaces the preview. Cue route as before.
+#[tauri::command(rename_all = "snake_case")]
+async fn audition_swap(app: State<'_, App>, cache_key: String, period_s: f64, xfade_ms: f64) -> R<()> {
+    if !(period_s.is_finite() && (0.0..=30.0).contains(&period_s) && xfade_ms.is_finite() && (1.0..=500.0).contains(&xfade_ms)) { return Err(HostError::invalid("swap timing")); }
+    let path = app.previews.lock().unwrap().get(&cache_key).cloned().ok_or_else(|| HostError::not_found("preview"))?;
+    let pcm = blocking(move || Pcm::decode(&path, 0.0).map_err(|e| HostError::new("decode", e))).await?;
+    app.live.lock().unwrap().preview_swap(pcm, period_s, xfade_ms)
+}
+
 /// Darker/brighter on the selected track's solo part: renders before and after. Never commits.
 #[tauri::command(rename_all = "snake_case")]
 async fn compare_tone(app: State<'_, App>, project_id: String, placement_id: String, delta_db: f64) -> R<SetTone> {
@@ -583,6 +593,10 @@ fn groove_toggle(base: Groove, lane: Lane, step: usize) -> R<GrooveStep> {
     let g = groove::toggle(&base, lane, step)?;
     Ok(GrooveStep { change: groove::describe_change(&base, &g), name: groove::name_for(None, g.bpm), listen_for: None, groove: g })
 }
+
+/// Tap my rhythm (ADR-115): taps (s from the first captured bar) → raw placement + a tidied B for one part.
+#[tauri::command(rename_all = "snake_case")]
+fn groove_taps(base: Groove, lane: Lane, taps_s: Vec<f64>, bars: u32) -> R<groove::Tapped> { groove::quantise_taps(&base, lane, &taps_s, bars) }
 
 #[tauri::command(rename_all = "snake_case")]
 fn groove_tempo(base: Groove, bpm: f64) -> R<Groove> { groove::validate(&base)?; groove::with_tempo(&base, bpm) }
@@ -1335,8 +1349,8 @@ pub fn run() {
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
             import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, record_skip, repair_options, apply_repair, evaluate_chapters, why_this_moment, add_drum_mark, add_drum_mark_bars, list_drum_marks, delete_drum_mark, transfer_candidates, record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, controlled_lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding,
-            groove_takes, groove_start, groove_try, groove_toggle, groove_tempo, groove_render, groove_keep, groove_export,
-            talk_begin, talk_cancel, talk_text, talk_choose, compare_tone, keep_tone, talk_listen_start, talk_listen_stop, talk_set_input,
+            groove_takes, groove_start, groove_try, groove_toggle, groove_taps, groove_tempo, groove_render, groove_keep, groove_export,
+            audition_swap, talk_begin, talk_cancel, talk_text, talk_choose, compare_tone, keep_tone, talk_listen_start, talk_listen_stop, talk_set_input,
             google_status, google_set_key, google_forget_key, google_set_capability, music_set_budget, music_set_daily_cap,
             music_quote, music_quote_edit, music_similar, music_generate, music_jobs, music_discard, music_audition, music_import, music_span, music_mark_span, compare_take_layer, keep_take_layer
         ])

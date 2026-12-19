@@ -91,6 +91,9 @@ pub enum Command {
     Choose { question: String, options: Vec<Command> },
     /// One reversible change to the open groove sketch (local, free; never a paid request).
     TryGroove { change: crate::groove::Action, #[serde(default)] replace: bool },
+    /// Find replacements for the selected track ranked by how well they build, make space or hold (ADR-115).
+    /// Local, free; options are listed and nothing changes until one is applied. `placement_id` is filled by the host.
+    RepairIntent { intent: crate::chapters::Intent, #[serde(default)] placement_id: Option<String> },
     /// Stop the audition and drop the draft. Never changes the project.
     Stop,
 }
@@ -267,6 +270,17 @@ fn parse_set(text: &str, project_bpm: Option<f64>) -> Command {
     let local = has_any(&t, &["locally", "lokalnie", "eq", "mix", "miksie", "miks"]) || lowered.contains("this track") || lowered.contains("ten numer") || lowered.contains("ten utwór") || lowered.contains("ten utwor");
     if let (Some(c), true) = (&tone_cmd, local) { return c.clone(); }
 
+    // chapter intent for the selected stretch (ADR-115); "make a track that builds" stays a music request
+    let musical_req = make && (has_any(&t, MUSIC_NOUN) || has_prefix(&t, &["piosenk", "perkusj", "instrumental"]));
+    if !musical_req {
+        let has = |ps: &[&str]| ps.iter().any(|p| lowered.contains(p));
+        let intent = if has(&["let it build", "should build", "make it build", "more tension", "build up", "build here", "keep building", "więcej napięcia", "wiecej napiecia", "niech narasta", "niech się buduje", "niech sie buduje", "budowanie"]) { Some(crate::chapters::Intent::Build) }
+            else if has(&["more space", "give it space", "make space", "let it breathe", "zrób miejsce", "zrob miejsce", "więcej przestrzeni", "wiecej przestrzeni", "niech oddycha", "daj oddech"]) { Some(crate::chapters::Intent::Space) }
+            else if has(&["hold it", "keep it steady", "hold the energy", "hold here", "stay steady", "utrzymaj", "trzymaj energię", "trzymaj energie", "trzymaj poziom"]) { Some(crate::chapters::Intent::Hold) }
+            else { None };
+        if let Some(intent) = intent { return Command::RepairIntent { intent, placement_id: None }; }
+    }
+
     let layer_word = has_prefix(&t, &["layer", "warstw", "nałóż", "naloz", "nałoż"]);
     let under = has_any(&t, &["under", "beneath", "pod", "underneath"]);
     let take_word = has_prefix(&t, &["take", "generat", "wygenerowan", "nagrani"]) || has_any(&t, &["it", "this", "to", "go", "ją", "ja"]);
@@ -388,7 +402,7 @@ fn join_or(v: &[&str]) -> String {
 // ------------------------------------------------------------------ cloud tool calls
 
 /// Tool names a cloud language model may propose. Anything else is rejected.
-pub const TOOLS: [&str; 9] = ["preview_low_exit", "draft_music", "ask_dj", "stop", "preview_take_layer", "edit_take", "preview_tone", "show_lesson", "try_groove"];
+pub const TOOLS: [&str; 10] = ["preview_low_exit", "draft_music", "ask_dj", "stop", "preview_take_layer", "edit_take", "preview_tone", "show_lesson", "try_groove", "repair_section"];
 
 fn only_keys(args: &serde_json::Value, allowed: &[&str]) -> Result<serde_json::Map<String, serde_json::Value>> {
     let o = match args { serde_json::Value::Null => serde_json::Map::new(), serde_json::Value::Object(o) => o.clone(), _ => return Err(HostError::invalid("tool arguments must be an object")) };
@@ -430,6 +444,14 @@ pub fn from_tool_call(name: &str, args: &serde_json::Value, project_bpm: Option<
             let o = only_keys(args, &["action"])?;
             let a = o.get("action").and_then(|v| v.as_str()).and_then(crate::groove::Action::from_id).ok_or_else(|| HostError::invalid("unknown groove action"))?;
             Ok(Command::TryGroove { change: a, replace: false })
+        }
+        "repair_section" => {
+            let o = only_keys(args, &["intent"])?;
+            let intent = match o.get("intent").and_then(|v| v.as_str()) {
+                Some("build") => crate::chapters::Intent::Build, Some("space") => crate::chapters::Intent::Space, Some("hold") => crate::chapters::Intent::Hold,
+                _ => return Err(HostError::invalid("intent must be 'build', 'space' or 'hold'")),
+            };
+            Ok(Command::RepairIntent { intent, placement_id: None })
         }
         "preview_tone" => {
             let o = only_keys(args, &["direction"])?;
@@ -478,7 +500,9 @@ pub fn tool_declarations() -> serde_json::Value {
         { "name": "edit_take", "description": "Change part of the DJ's latest generated take (replace, remove or add one instrument in a time window, extend or prepend a section). Only for an existing take, never for the set's mix.",
           "parameters": { "type": "object", "properties": { "instruction": { "type": "string", "description": "The edit in the DJ's words, with any times as M:SS, max 300 characters" } }, "required": ["instruction"] } },
         { "name": "preview_tone", "description": "Change the selected track in the existing mix: darker (less high end) or brighter. Only when the DJ clearly means this mix; if unclear whether they want new music, use ask_dj.",
-          "parameters": { "type": "object", "properties": { "direction": { "type": "string", "enum": ["darker", "brighter"] } }, "required": ["direction"] } }
+          "parameters": { "type": "object", "properties": { "direction": { "type": "string", "enum": ["darker", "brighter"] } }, "required": ["direction"] } },
+        { "name": "repair_section", "description": "Find other tracks from the DJ's library for the selected place in the set, ranked by whether that stretch builds, makes space or holds steady. Only for the existing set, never for new music.",
+          "parameters": { "type": "object", "properties": { "intent": { "type": "string", "enum": ["build", "space", "hold"] } }, "required": ["intent"] } }
     ]);
     // every call also carries what the model heard; the host removes it before validating the arguments
     for t in d.as_array_mut().unwrap() {
@@ -529,6 +553,12 @@ pub fn resolve(db: &Db, pin: Pin, command: Command, source: &str, heard: &str) -
             }
         }
         Command::PreviewTone { delta_db } => tone_or_reason(&snap, &pin, delta_db),
+        Command::RepairIntent { intent, .. } => match pin.placement_id.as_ref().and_then(|p| snap.placements.iter().position(|x| &x.id == p).map(|i| (p, i))) {
+            None => Command::Clarify { question: "Select the track in the set whose stretch should change, then ask again.".into() },
+            Some((_, i)) if i == 0 || i + 1 >= snap.placements.len() => Command::Clarify { question: "The first and last tracks can't be replaced here: the replacement needs a fixed track before and after it. Select one in between.".into() },
+            Some((_, i)) if snap.locks.iter().any(|l| l.placement_ids.iter().any(|id| snap.placements[i..=i + 1].iter().any(|p| &p.id == id))) => Command::Clarify { question: "That track or the one after it is locked. Unlock it first, then ask again.".into() },
+            Some((p, _)) => Command::RepairIntent { intent, placement_id: Some(p.clone()) },
+        },
         Command::TryGroove { change: action, replace } => match &pin.sketch {
             None => Command::Clarify { question: format!("“{}” changes the groove sketch. Open the sketch first, then ask again.", action.label().0) },
             Some(s) if s.pins.contains(&action.lane()) => Command::Clarify { question: "That part is pinned. Unpin it, or try another part?".into() },
@@ -598,6 +628,8 @@ pub fn describe(c: &Command) -> String {
             let ex = if brief.exclude.is_empty() { String::new() } else { format!(", without {}", join_or(&brief.exclude.iter().map(|p| p.id()).collect::<Vec<_>>())) };
             format!("Draft a new {} bar {what} at {:.0} BPM{ex}. Nothing is generated or charged until you approve the price.", brief.bars, brief.bpm)
         }
+        Command::RepairIntent { intent, .. } => format!("Find other tracks for the selected place that {}. Options are ranked on the set's chapter lanes (relative, approximate) and transition quality; nothing changes until you apply one.",
+            match intent { crate::chapters::Intent::Build => "build (denser, brighter towards the end)", crate::chapters::Intent::Space => "make space (less low pulse and upper density)", crate::chapters::Intent::Hold => "hold steady", crate::chapters::Intent::Return => "bring something back" }),
         Command::Clarify { question } => question.clone(),
         Command::Stop => "Stop: the audition stops and the draft is dropped. The set is unchanged.".into(),
     }
@@ -616,6 +648,15 @@ mod tests {
                        ("wyjmij bas cztery bity wcześniej", 4), ("take the low end out a bar earlier", 4)] {
             assert_eq!(low(t), Command::PreviewLowExit { advance_beats: b }, "{t}");
         }
+    }
+
+    #[test]
+    fn chapter_intent_words_ask_for_a_ranked_repair_not_new_music() {
+        use crate::chapters::Intent::*;
+        for (t, i) in [("let it build here", Build), ("niech narasta", Build), ("give it more space", Space), ("zrób miejsce", Space), ("hold the energy here", Hold), ("utrzymaj poziom", Hold)] {
+            assert_eq!(low(t), Command::RepairIntent { intent: i, placement_id: None }, "{t}");
+        }
+        assert!(matches!(low("make a track that builds at 128 bpm"), Command::DraftMusic { .. }));
     }
 
     #[test]

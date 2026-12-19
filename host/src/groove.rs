@@ -149,6 +149,43 @@ pub fn validate(g: &Groove) -> Result<()> {
 
 pub fn with_tempo(g: &Groove, bpm: f64) -> Result<Groove> { check_bpm(bpm)?; Ok(Groove { bpm, ..g.clone() }) }
 
+// ------------------------------------------------------------------ tap my rhythm (ADR-115)
+
+/// One tap as heard: the 16th it lands nearest, and how early (−) or late (+) it was, in ms.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct TapHit { pub bar: u32, pub step: usize, pub offset_ms: f64 }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Tapped { pub hits: Vec<TapHit>, pub steps: [bool; STEPS], pub mean_abs_offset_ms: f64, pub groove: Groove, pub change: String }
+
+/// Maximum taps accepted for two bars (a 16th every time is 32).
+pub const MAX_TAPS: usize = 64;
+
+/// Turns taps (seconds from the start of the first captured bar) into one bar of 16 steps for `lane`: every step hit in
+/// either bar is on. The raw placement is kept so the person sees what they played before choosing the tidied B.
+pub fn quantise_taps(base: &Groove, lane: Lane, taps_s: &[f64], bars: u32) -> Result<Tapped> {
+    validate(base)?;
+    if taps_s.is_empty() { return Err(HostError::invalid("No taps were captured. Tap along while the loop plays.")); }
+    if taps_s.len() > MAX_TAPS || !(1..=4).contains(&bars) { return Err(HostError::invalid("too many taps")); }
+    let step_s = 60.0 / base.bpm / 4.0;
+    let span = step_s * (STEPS as f64) * bars as f64;
+    let mut hits = Vec::new();
+    let mut steps = [false; STEPS];
+    for &t in taps_s {
+        if !t.is_finite() || t < -step_s / 2.0 || t >= span - step_s / 2.0 { continue; }
+        let k = (t / step_s).round().max(0.0) as usize;
+        let (bar, step) = ((k / STEPS) as u32, k % STEPS);
+        steps[step] = true;
+        hits.push(TapHit { bar: bar + 1, step: step + 1, offset_ms: ((t - k as f64 * step_s) * 1000.0 * 10.0).round() / 10.0 });
+    }
+    if hits.is_empty() { return Err(HostError::invalid("No taps fell inside the two bars.")); }
+    let mean = hits.iter().map(|h| h.offset_ms.abs()).sum::<f64>() / hits.len() as f64;
+    let mut g = base.clone();
+    *g.lane_mut(lane) = steps;
+    let change = describe_change(base, &g);
+    Ok(Tapped { hits, steps, mean_abs_offset_ms: (mean * 10.0).round() / 10.0, groove: g, change })
+}
+
 // ------------------------------------------------------------------ synthesis
 
 struct Noise(u32);
@@ -348,6 +385,26 @@ mod tests {
         let low = |x: &[f32], from: usize| rms(&x[2 * from..2 * (from + bar / 8)]);
         let a = render(&g, 1);
         assert!(low(&b, 2 * bar) < 0.5 * low(&a, 2 * bar) && (low(&b, 3 * bar) - low(&a, 3 * bar)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn taps_quantise_to_sixteenths_and_keep_the_raw_timing() {
+        let g = starter(120.0).unwrap();          // a 16th = 125 ms
+        let s = 0.125;
+        // bar 1: steps 1, 4 (12 ms late), 9; bar 2: step 4 again (20 ms early) and step 12
+        let taps = [0.0, 3.0 * s + 0.012, 8.0 * s, 16.0 * s + 3.0 * s - 0.020, 16.0 * s + 11.0 * s];
+        let r = quantise_taps(&g, Lane::Rim, &taps, 2).unwrap();
+        assert_eq!(one_based(&r.steps), vec![1, 4, 9, 12]);
+        assert_eq!(r.hits[1], TapHit { bar: 1, step: 4, offset_ms: 12.0 });
+        assert_eq!(r.hits[3], TapHit { bar: 2, step: 4, offset_ms: -20.0 });
+        assert!((r.mean_abs_offset_ms - 6.4).abs() < 0.01, "{}", r.mean_abs_offset_ms);
+        assert_eq!(r.groove.kick, g.kick, "only the tapped part changes");
+        assert_eq!(r.change, "Rim on steps 1, 4, 9, 12");
+        // a tap just before bar 1 (within half a 16th) counts as step 1; taps outside the two bars are ignored
+        assert_eq!(one_based(&quantise_taps(&g, Lane::Rim, &[-0.05, 9.0], 2).unwrap().steps), vec![1]);
+        assert!(quantise_taps(&g, Lane::Rim, &[], 2).is_err());
+        assert!(quantise_taps(&g, Lane::Rim, &[10.0], 2).is_err());
+        assert!(quantise_taps(&g, Lane::Rim, &vec![0.0; 65], 2).is_err());
     }
 
     #[test]

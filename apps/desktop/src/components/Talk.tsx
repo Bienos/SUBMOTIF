@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
-import { api, errText, GoogleStatus, GrooveAction, GrooveLane, MusicJob, MusicQuote, TalkCommand, TalkPin, Understood } from "../api";
+import { api, errText, GoogleStatus, GrooveAction, GrooveLane, MusicJob, MusicQuote, TalkCommand, TalkPin, Understood, RepairIntent } from "../api";
 import { useApp } from "../ctx";
 import { QuoteCard } from "./QuoteCard";
 
@@ -9,13 +9,15 @@ type Listening = { turn: number; started: boolean; released: boolean; timer?: nu
 
 /** Talk (ADR-098): say or type what the mix should do. The host returns what it understood, bound to the
  *  revision and transition on screen when you started; nothing is saved or bought from here. */
-export function Talk({ projectId, revisionId, placementId, onPreview, onJob, onTakeLayer, onTone, onLesson, sketch, shortcuts = true, title = "Talk" }: {
+export function Talk({ projectId, revisionId, placementId, onPreview, onJob, onTakeLayer, onTone, onLesson, onRepair, sketch, shortcuts = true, title = "Talk" }: {
   projectId: string; revisionId: string; placementId: string | null;
   onPreview: (beats: 4 | 8) => void;
   onJob: () => void;
   onTakeLayer: (assetId: string, placementId: string) => void;
   onLesson: (lesson: string) => void;
   onTone: (deltaDb: number) => void;
+  /** chapter intent for the selected stretch (ADR-115): list replacements ranked by fit */
+  onRepair?: (intent: RepairIntent, placementId: string) => void;
   /** the groove sketch's own Talk: requests carry its pins, and groove changes come back through onGroove */
   sketch?: { pins: GrooveLane[]; onGroove: (a: GrooveAction, replace: boolean) => void } | null;
   /** global push-to-talk shortcuts (backquote key, MIDI button); only one Talk on screen should own them */
@@ -52,6 +54,7 @@ export function Talk({ projectId, revisionId, placementId, onPreview, onJob, onT
     misses.current = r.command.action === "clarify" ? misses.current + 1 : 0;
     setFallback(misses.current >= 2);
     if (r.command.action === "preview_tone") onTone(r.command.delta_db);
+    if (r.command.action === "repair_intent" && r.command.placement_id) onRepair?.(r.command.intent, r.command.placement_id);
   };
   const choose = async (c: TalkCommand) => {
     try { act(await api.talkChoose(await pin(), c)); } catch (e) { notify(errText(e), "warn"); }

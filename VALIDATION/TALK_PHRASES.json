@@ -367,6 +367,95 @@
         "action": "try_groove",
         "change": "darken"
       }
+    },
+    {
+      "text": "let it build here",
+      "lang": "en",
+      "local": true,
+      "expect": {
+        "action": "repair_intent",
+        "intent": "build"
+      }
+    },
+    {
+      "text": "this part should build up",
+      "lang": "en",
+      "local": true,
+      "expect": {
+        "action": "repair_intent",
+        "intent": "build"
+      }
+    },
+    {
+      "text": "niech narasta",
+      "lang": "pl",
+      "local": true,
+      "expect": {
+        "action": "repair_intent",
+        "intent": "build"
+      }
+    },
+    {
+      "text": "więcej napięcia tutaj",
+      "lang": "pl",
+      "local": true,
+      "expect": {
+        "action": "repair_intent",
+        "intent": "build"
+      }
+    },
+    {
+      "text": "give it more space",
+      "lang": "en",
+      "local": true,
+      "expect": {
+        "action": "repair_intent",
+        "intent": "space"
+      }
+    },
+    {
+      "text": "let it breathe",
+      "lang": "en",
+      "local": true,
+      "expect": {
+        "action": "repair_intent",
+        "intent": "space"
+      }
+    },
+    {
+      "text": "zrób miejsce",
+      "lang": "pl",
+      "local": true,
+      "expect": {
+        "action": "repair_intent",
+        "intent": "space"
+      }
+    },
+    {
+      "text": "hold the energy here",
+      "lang": "en",
+      "local": true,
+      "expect": {
+        "action": "repair_intent",
+        "intent": "hold"
+      }
+    },
+    {
+      "text": "utrzymaj poziom",
+      "lang": "pl",
+      "local": true,
+      "expect": {
+        "action": "repair_intent",
+        "intent": "hold"
+      }
+    },
+    {
+      "text": "make a track that builds at 128 bpm",
+      "lang": "en",
+      "local": true,
+      "expect": {
+        "action": "draft_music"
+      }
     }
   ]
 }

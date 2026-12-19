@@ -15,29 +15,41 @@ const ACTIONS: { id: GrooveAction; en: string; pl: string; lane: GrooveLane }[] 
 /** Groove sketch (ADR-111): an original four-bar loop you can change one part at a time. A is the current take, B the
  *  experiment. Everything plays on the cue route; nothing touches the set. Takes keep the editable pattern. */
 export function GrooveSketch({ projectId, revisionId, projectBpm }: { projectId: string; revisionId: string; projectBpm: number | null }) {
-  const { notify } = useApp();
+  const { notify, navArg } = useApp();
+  const tried = useRef<number | null>(null);
   const [takes, setTakes] = useState<GrooveTake[] | null>(null);
   const [cur, setCur] = useState<GrooveTake | null>(null);
   const [b, setB] = useState<GrooveStep | null>(null);
   const [pins, setPins] = useState<GrooveLane[]>(["kick"]);
   const [playing, setPlaying] = useState<"A" | "B" | null>(null);
+  const [switching, setSwitching] = useState<"A" | "B" | null>(null);
   const [choice, setChoice] = useState<string | null>(null);
   const audio = useRef<{ A?: string; B?: string }>({});
+  const [tapLane, setTapLane] = useState<GrooveLane>("rim");
+  const [tap, setTap] = useState<{ phase: "wait" | "tap"; startsIn: number; count: number } | null>(null);
+  const [tapResult, setTapResult] = useState<string | null>(null);
+  const taps = useRef<number[]>([]);
+  const tapClock = useRef<{ p0: number; t0: number; start: number; end: number } | null>(null);
   const bpm0 = Math.round(Math.min(180, Math.max(90, projectBpm ?? 140)));
 
   const load = () => api.grooveTakes(projectId).then((t) => { setTakes(t); return t; });
   useEffect(() => { load().catch((e) => notify(errText(e), "err")); return () => { api.auditionStop().catch(() => {}); }; }, [projectId]);
 
   const render = async (g: Groove, slot: "A" | "B") => { const r = await api.grooveRender(g); audio.current[slot] = r.cache_key; return r.cache_key; };
-  // switching keeps the loop position: the other version restarts where this one is (no crossfade; ADR-111)
+  // ADR-115: while the loop plays, the other version crossfades in at the next bar at the same position
   const play = async (slot: "A" | "B", rendered?: string) => {
     const g = slot === "A" ? cur?.groove : b?.groove;
     if (!rendered && !g) return;
     try {
       const key = rendered ?? audio.current[slot] ?? await render(g!, slot);
       const t = playing ? await api.telemetry() : null;
-      const pos = t?.preview_playing ? t.preview_position_s ?? 0 : 0;
-      await api.audition(key, false, pos);
+      if (t?.preview_playing && playing !== slot) {
+        await api.auditionSwap(key, (g ?? cur!.groove).bpm ? 240 / (g ?? cur!.groove).bpm : 0, 30);
+        setSwitching(slot);
+        setTimeout(() => setSwitching(null), 2200);
+      } else {
+        await api.audition(key, false, 0);
+      }
       setPlaying(slot);
     } catch (e) { notify(errText(e), "err"); }
   };
@@ -54,7 +66,8 @@ export function GrooveSketch({ projectId, revisionId, projectBpm }: { projectId:
       setB(s); setChoice(null); delete audio.current.B;
       const k = await render(s.groove, "B");
       if (playing) play("B", k);
-    } catch (e) { notify(errText(e), (e as { code?: string })?.code === "pinned" || (e as { code?: string })?.code === "no_change" ? "warn" : "err"); }
+      return true;
+    } catch (e) { notify(errText(e), (e as { code?: string })?.code === "pinned" || (e as { code?: string })?.code === "no_change" ? "warn" : "err"); return false; }
   };
   // B builds on the selected sound; a correction ("No, the hats") starts again from A
   const vary = (a: GrooveAction, fromA = false) => cur && tryChange(api.grooveTry(fromA ? cur.groove : b?.groove ?? cur.groove, a, pins));
@@ -66,6 +79,24 @@ export function GrooveSketch({ projectId, revisionId, projectBpm }: { projectId:
     }
     notify("Every unpinned change is already in this version. Unpin a part to go further.", "warn");
   };
+  // "Try it in my loop" from a lesson (ADR-115): the same idea as B on your latest idea (or a new starter), not played
+  // until you press it. A pin on that part is lifted for this one change, and the note says so.
+  useEffect(() => {
+    const req = navArg as { groove?: GrooveAction; note?: string; nonce?: number } | null;
+    if (!takes || !req?.groove || tried.current === req.nonce) return;
+    tried.current = req.nonce ?? 0;
+    (async () => {
+      try {
+        const base = cur ?? takes[0] ?? await api.grooveStart(projectId, bpm0);
+        if (!takes.length) await load();
+        if (base !== cur) setCurrent(base);
+        const lane = ACTIONS.find((a) => a.id === req.groove)!.lane;
+        const p = base.pins.filter((x) => x !== lane);
+        setPins(p);
+        if (await tryChange(api.grooveTry(base.groove, req.groove!, p))) setChoice(`From the lesson: ${req.note ?? ""} Press B to hear it, then keep or discard it.`);
+      } catch (e) { notify(errText(e), "err"); }
+    })();
+  }, [takes, navArg]);
   const keepB = async () => {
     if (!cur || !b) return;
     try {
@@ -75,6 +106,46 @@ export function GrooveSketch({ projectId, revisionId, projectBpm }: { projectId:
     } catch (e) { notify(errText(e), "err"); }
   };
   const undo = () => { const p = takes?.find((t) => t.id === cur?.parent_id); if (p) { setCurrent(p); setChoice(`Back to “${p.name}”.`); } };
+  // Tap my rhythm (ADR-115): two bars from the next bar line, timed against the loop's own position
+  const startTaps = async () => {
+    if (!cur) return;
+    try {
+      if (!playing) { await play("A"); await new Promise((r) => setTimeout(r, 150)); }
+      const t = await api.telemetry();
+      if (!t.preview_playing) { notify("Play the loop first, then tap along.", "warn"); return; }
+      const bar = 240 / (b?.groove ?? cur.groove).bpm;
+      const p0 = t.preview_position_s ?? 0, t0 = performance.now();
+      const start = Math.ceil((p0 + 0.05) / bar) * bar;
+      tapClock.current = { p0, t0, start, end: start + 2 * bar };
+      taps.current = []; setTapResult(null);
+      setTap({ phase: "wait", startsIn: start - p0, count: 0 });
+      const tick = setInterval(() => {
+        const c = tapClock.current; if (!c) { clearInterval(tick); return; }
+        const pos = c.p0 + (performance.now() - c.t0) / 1000;
+        if (pos >= c.end + 0.08) { clearInterval(tick); finishTaps(); return; }
+        setTap({ phase: pos < c.start - 0.08 ? "wait" : "tap", startsIn: Math.max(0, c.start - pos), count: taps.current.length });
+      }, 50);
+    } catch (e) { notify(errText(e), "err"); }
+  };
+  const hit = () => {
+    const c = tapClock.current; if (!c) return;
+    taps.current.push(c.p0 + (performance.now() - c.t0) / 1000 - c.start);
+  };
+  const finishTaps = async () => {
+    const base = b?.groove ?? cur?.groove; tapClock.current = null; setTap(null);
+    if (!base) return;
+    try {
+      const r = await api.grooveTaps(base, tapLane, taps.current, 2);
+      setTapResult(`You tapped: ${r.hits.map((h) => `bar ${h.bar} step ${h.step}${Math.abs(h.offset_ms) >= 5 ? ` (${h.offset_ms > 0 ? "+" : ""}${h.offset_ms} ms)` : ""}`).join(", ")}. Average distance from the grid ${r.mean_abs_offset_ms} ms. B is the tidied version on 16ths.`);
+      await tryChange(Promise.resolve({ groove: r.groove, change: r.change, name: `Tapped ${tapLane} · ${r.groove.bpm}`, listen_for: "Is that what you played? Compare with A, or tap again." }));
+    } catch (e) { notify(errText(e), "warn"); }
+  };
+  useEffect(() => {
+    if (!tap) return;
+    const down = (e: KeyboardEvent) => { if (e.code === "Space" && !e.repeat) { e.preventDefault(); hit(); } };
+    window.addEventListener("keydown", down);
+    return () => window.removeEventListener("keydown", down);
+  }, [!!tap]);
   const exportWav = async () => {
     if (!cur) return;
     const dest = await save({ defaultPath: `${cur.name.replace(/[^\w· -]/g, "")}.wav`, filters: [{ name: "WAV", extensions: ["wav"] }] });
@@ -95,6 +166,7 @@ export function GrooveSketch({ projectId, revisionId, projectBpm }: { projectId:
           <button className={`btn ${playing === "A" ? "primary" : ""}`} aria-pressed={playing === "A"} onClick={() => play("A")}>A · {cur.name}</button>
           {b && <button className={`btn ${playing === "B" ? "primary" : ""}`} aria-pressed={playing === "B"} onClick={() => play("B")}>B · {b.name}</button>}
           <button className="btn" onClick={stop}>■ Stop</button>
+          {switching && <span className="muted" role="status">{switching} from the next bar…</span>}
           {b && <button className="btn primary" onClick={keepB}>Keep B</button>}
           {b && <button className="btn" onClick={() => { setB(null); delete audio.current.B; setChoice("You kept A. Discarding B is a useful outcome too."); if (playing === "B") play("A", audio.current.A); }}>Discard B</button>}
           {cur.parent_id && !b && <button className="btn" onClick={undo}>Undo</button>}
@@ -125,6 +197,15 @@ export function GrooveSketch({ projectId, revisionId, projectBpm }: { projectId:
           {ACTIONS.map((a) => <button key={a.id} className="btn small" disabled={pins.includes(a.lane)} title={pins.includes(a.lane) ? `${a.lane} is pinned` : a.pl} onClick={() => vary(a.id)}>{a.en} / {a.pl}</button>)}
           <button className="btn small" onClick={inspire}>Inspire me</button>
         </div>
+        <div className="row" role="group" aria-label="Tap my rhythm" style={{ marginTop: 6 }}>
+          <label className="field">Tap<select value={tapLane} disabled={!!tap} onChange={(e) => setTapLane(e.target.value as GrooveLane)}>
+            {LANES.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+          {!tap ? <button className="btn small" onClick={startTaps}>Tap my rhythm (2 bars)</button>
+            : <button className="btn primary" style={{ minWidth: 160, minHeight: 44 }} onPointerDown={hit} aria-live="polite">
+                {tap.phase === "wait" ? `Starts in ${tap.startsIn.toFixed(1)} s` : `TAP (or Space) · ${tap.count}`}</button>}
+          <span className="muted">Taps start at the next bar line and run for two bars. What you play goes in as B; A stays.</span>
+        </div>
+        {tapResult && <p className="text2" role="status" style={{ margin: "4px 0 0" }}>{tapResult}</p>}
         {b && <div className="notice" role="status" style={{ marginTop: 6 }}>
           <div><b>Changed:</b> {b.change}</div>
           {b.listen_for && <div><b>Listen for:</b> {b.listen_for}</div>}
