@@ -94,7 +94,7 @@ export default function Library() {
               <tbody>
                 {rows.map((t) => (
                   <tr key={t.id} className={sel === t.id ? "sel" : ""} onClick={() => setSel(t.id)} draggable onDragStart={(e) => e.dataTransfer.setData("text/submotif-asset", t.id)}>
-                    <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={checked.has(t.id)} onChange={() => toggle(t.id)} aria-label={`Select ${t.title}`} style={{ minHeight: 0 }} /></td>
+                    <td onClick={(e) => e.stopPropagation()}><label className="hit"><input type="checkbox" checked={checked.has(t.id)} onChange={() => toggle(t.id)} aria-label={`Select ${t.title}`} style={{ minHeight: 0 }} /></label></td>
                     <td title={t.title}>{pv?.profile.favourites.includes(t.id) && <span aria-label="favourite" title="Favourite" style={{ color: "var(--accent)" }}>★ </span>}{pv?.profile.avoid.includes(t.id) && <span aria-label="avoided" title="Avoided by Set Maker" className="muted">⊘ </span>}{t.title}{t.stem_kind && <span className="badge" style={{ marginLeft: 6 }} title="Derived stem (research build): used only as a layer, never as a main track">stem · research</span>}</td>
                     <td className="text2">{t.artist ?? "–"}</td>
                     <td className="num">{t.bpm?.toFixed(2) ?? "–"}</td>

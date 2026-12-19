@@ -29,12 +29,35 @@ Branch `claude/dreamy-tesla-ukxwq2`.
 - v2 inspector map (ADR-072): `setmap::track_map`, IPC `track_anticipation`, `TrackAnticipation` in the Library inspector.
 - v2 Learn lessons (ADR-073): `reveal` and `settle` lessons; no refresh-layer lesson (needs a multi-deck preview).
 - App smoke 62/62 (first run) after all v2 items.
+- Merged the minimal visual refresh from `claude/happy-meitner-tvil3q` (sidebar nav, neutral tokens, real icons, WCAG
+  checks). Its ADR-068 is ADR-074 here (ADR-068 = Expectation Engine). Anticipation panels use the new panel style.
+  App smoke 62/62 on the merged app. Other branches reuse ADR numbers too (e.g. ADR-070 on `claude/laughing-bell-nwewoy`;
+  ADR-077–089 on the landing/legal branches): reconcile numbering when integrating.
 - Next: harden the app smoke (timing flakes in Booth, Transition lab, taste profile; logs `a11_smoke_flakes_v2a.txt`),
   then calibration with real music and listeners when available.
 
 # Earlier handover — 14 Dec 2026
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
 no Windows host (Wine broken here).
+
+
+## 19 Dec 2026 — minimal visual refresh (ADR-074; ADR-068 on its original branch)
+- Desktop UI restyled: neutral near-black tokens, sparing lime accent, left sidebar navigation (status + master meter
+  at its foot), off-white primary / outlined secondary buttons, larger radii, roomier tables. CSS/TSX only.
+- Verified here: `npm run build` (tsc + vite) passes; Library, Set and Booth screens rendered in Chromium via
+  `vite preview` and inspected (no Tauri backend there, so IPC error toasts are expected).
+- Not verified: Tauri WebView rendering and the tauri-driver E2E smoke (nav selectors unchanged by design).
+- Mockups the restyle follows (landing page, Set planner, Library) are on the owner's private design canvas.
+- Follow-up: neutral greys on the generic Booth hardware (licensed units untouched), lock icon instead of emoji,
+  horizontal sidebar meter, quieter project list, 860 px prose width. Build passes; all seven screens screenshotted in
+  Chromium via `vite preview`.
+- Native check (VALIDATION/RESULTS/ADR068_UI_REFRESH.md): release app built and driven under Xvfb; new style renders in
+  the Tauri WebView; E2E smoke best run 29 checks passed before WebKitWebDriver dropped the connection. The
+  pre-restyle build dropped the same way. Fixed by disabling WebKit GPU paths under Xvfb (env vars in
+  apps/desktop/README.md): **E2E smoke 46/46 on the restyled build** (adr068_e2e_smoke.txt).
+- Real app icon from the SUBMOTIF mark (icons/source.svg). New `e2e/a11y_audit.py` (contrast, names, 24 px targets) in the
+  real app: 0/0/0 after giving checkboxes a 28 px hit area. Manual WCAG still needed: Booth hardware gradients (103 texts),
+  33 dense hardware controls, keyboard/screen reader. Smoke 46/46 ×2; flaky Settings step now waits for its select.
 
 ## 14 Dec 2026 — licensed units
 - 38 licensed replica units (flag-gated, NOT LICENSED; rights holders in COMMERCIAL/LICENSED_SKINS.md). Engine gained beat FX

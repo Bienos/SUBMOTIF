@@ -417,6 +417,7 @@ try:
     click("//button[contains(., 'Avoid in sets')]")
     assert wait(lambda: ids["Zeta"] in invoke("get_profile")["profile"]["avoid"], 5), "Zeta avoided"
     nav("Settings")
+    find("//section[@aria-label='Taste profile']//label[contains(., 'Filter-assisted')]//select")
     # the screen may still be loading the profile: re-apply the choice until the host has it (a late load can overwrite it)
     def avoid_filter():
         set_value("//section[@aria-label='Taste profile']//label[contains(., 'Filter-assisted')]//select", "avoid")
