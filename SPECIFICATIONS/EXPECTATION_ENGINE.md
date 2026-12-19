@@ -1,177 +1,166 @@
-# Expectation Engine — modelling the listener's expectations across a whole mix
-Status: **proposed design**, 19 Dec 2026. Nothing here is implemented yet. Builds on ADR-051 (analysis v2 and
-musical models), ADR-052 (layering), JOURNEY_ENGINE.md, R37 "Neuroscience synthesis" and PRIOR_RESEARCH_SYNTHESIS
-(R28 tension/reward). Working names; brand provisional.
+# Expectation Engine — modelling the listener's expectations across a mix
+Status: **proposed design, revision 2**, 19 Dec 2026. Not implemented. Builds on ADR-051 (analysis v2 and musical
+models), ADR-052 (layering), JOURNEY_ENGINE.md, R37 "Neuroscience synthesis" and PRIOR_RESEARCH_SYNTHESIS (R28).
+Revision 2 (owner): a smaller first version, product framing, more user control, live use first.
+Names are provisional, like the brand.
 
-## 1. What is new, stated honestly
-SUBMOTIF already scores tracks and junctions: masking, groove fit, tension, anticipation, novelty and familiarity
-(`host/src/models.rs`). Each of those looks at **a track** or **a pair of tracks**. None of them models what the
-listener has heard **so far**, and none of them runs on **the mix the listener actually hears**, with blends,
-EQ and layers.
+## 1. Product framing
+**Feature name:** *Expectation Map* (alternatives: *Listener Lens*, *Foresight*). The engine underneath is the
+Expectation Engine.
 
-The Expectation Engine adds both:
+**One-line pitch:** *See where your set holds the room and where it surprises, and shape it.*
 
-1. **A running listener-state model.** It is a computational model of expectation in the spirit of music-cognition
-   research (statistical learning, predictive processing, IDyOM-style information content). It keeps memories of
-   rhythm, timbre, harmony and density at several time scales: bar, phrase, chapter and whole set. It estimates
-   per bar:
-   - **Surprise:** how unexpected this bar is, given everything heard before.
-   - **Uncertainty:** how open the next bar is. Is the music predictable, or could anything happen?
-   - **Saturation:** how long the current groove or sound has dominated, and how much it has been heard.
-   - **Resolution:** whether tension that has built up is released on an expected position.
-2. **The model runs on the rendered mix.** The offline renderer already uses the same DSP core as the live
-   engine (ARCHITECTURE.md). We analyse its output, so a blend, a cut EQ, a layer or a filter sweep changes the
-   map exactly as it changes what is heard.
+**The story.** DJ software tells you BPM, key and energy. None of those say what a DJ actually works with: what the
+room has been hearing, how long a groove has been running, and whether the next change will land as a payoff or as
+a jolt. SUBMOTIF models that as the set goes on: what has been heard, what is expected next, and how surprising
+each moment is. You see it live while you play and across a whole planned set, you hear any moment in one click,
+and you draw the shape you want.
 
-The science is not new. Expectation, surprise and groove have been studied for decades. What we believe is new
-is the use: a DJ tool that **makes the listener's expectations across a whole multi-hour mix visible and
-editable**, and that lets you design where a set settles and where it surprises. Before any "first" claim in
-marketing, run the competitor check (R38 lists djay TrackSense and DJ.Studio as the nearest products).
+**What is honestly new.** The research on musical expectation and groove is decades old. What's new is applying it
+in a DJ tool: a **running model over the whole mix**, live and planned, that you can **see, hear and edit**. Before
+calling it "the first" in marketing, check the nearest products (R38: djay TrackSense, DJ.Studio).
+
+**Onboarding (three screens, ADR-058 getting-started):**
+1. "This line is the model's estimate of how surprising each moment is, given what came before."
+2. "Click anywhere to hear it." Plays from 8 bars before the point.
+3. "Drag the line to the shape you want. The Set Maker will try to follow it, and you hear the result before you
+   accept."
 
 ### Claims we make and claims we never make
 | We say | We never say |
 |---|---|
 | "a model of musical expectation", "estimated surprise", "how predictable this passage is" | dopamine, chills, brainwaves, "your brain on this set", "proven to make people dance" |
 | "inspired by music-cognition research on expectation and groove" | "neuroscience-validated", "scientifically optimal" |
-| "the model thinks this reveal lands on the phrase" | any medical, physiological or emotional prediction about a person |
+| "the model expects this change to land on the phrase" | any medical, physiological or emotional prediction about a person |
 
-UI values always carry "model estimate". The engine abstains (returns unknown) when the analysis is low
-confidence, as `models.rs` already does.
+Values always carry "model estimate". The engine abstains (returns unknown) on low-confidence analysis.
 
 ## 2. Research basis (add to RESEARCH/EVIDENCE_REGISTRY.csv and re-check each source before citing it in the product)
 | Idea | Source to verify | How we use it | Limit |
 |---|---|---|---|
-| Expectation has phases: imagination, tension, prediction, reaction, appraisal | Huron, *Sweet Anticipation* (2006) | Tension before a change, and whether the change lands where it was predicted | Theory, not a measured constant |
-| Information content and entropy from variable-order statistical models | Pearce, IDyOM (2005; 2018 review) | Surprise = −log p(next event given what was heard); uncertainty = entropy of the prediction | Built for symbolic melody; our audio tokens are a proxy |
-| Enjoyment depends on how surprise and uncertainty interact | Cheung et al., *Current Biology* (2019) | Two-dimensional target (surprise × uncertainty) instead of one "energy" number | Chord sequences in a lab, not clubs. Inspiration only |
-| Groove follows an inverted U against syncopation | Witek et al., *PLoS ONE* (2014) | Groove-density corridor per chapter | Short drum patterns; genre-specific |
-| Liking follows an inverted U against predictability | Gold et al. (2019) | Saturation and novelty corridors, not penalties | Lab stimuli |
-| Repetition can be valued (hypnosis, entrainment as a musical idea) | R30, R37 synthesis | Hypnotic presets target low surprise; repetition is never penalised blindly | No universal optimum |
+| Expectation has phases: tension before an event, then a reaction | Huron, *Sweet Anticipation* (2006) | Tension before a change, and whether it lands where predicted | Theory, not a constant |
+| Information content and entropy from variable-order statistical models | Pearce, IDyOM (2005; 2018 review) | Surprise = −log p(next given heard); uncertainty = entropy of the prediction | Symbolic melody; our audio tokens are a proxy |
+| Enjoyment depends on how surprise and uncertainty interact | Cheung et al., *Current Biology* (2019) | Two dimensions (surprise × uncertainty) instead of one "energy" number | Lab chord sequences; inspiration only |
+| Groove follows an inverted U against syncopation | Witek et al., *PLoS ONE* (2014) | Context for groove density | Short drum patterns |
+| Liking follows an inverted U against predictability | Gold et al. (2019) | Saturation is shown, never penalised blindly | Lab stimuli |
+| Repetition is valuable in hypnotic styles | R30, R37 synthesis | Hypnotic shape targets low surprise | No universal optimum |
 
-Each line is a hypothesis for a computational model, not a finding about any listener.
+## 3. Model (`host/src/expectation.rs`, pure Rust, deterministic, never on the audio thread)
+The core consumes **a stream of bars**. Each bar carries the analysis v2 features: 16-step low and high accent
+patterns, syncopation, onsets per beat, 24 Bark bands, chroma, loudness and kick-on. The core doesn't care where
+the bars come from, so the same model serves three sources:
 
-## 3. Model (`host/src/expectation.rs`, pure Rust, deterministic, off the audio thread)
-**Input, per bar of rendered mix:** the analysis v2 features the analyser already produces: 16-step low and high
-accent patterns, syncopation, onsets per beat, 24 Bark bands, chroma, loudness and kick-on. The analyser runs
-unchanged on the rendered WAV. A new `mix_analysis` job is keyed by the immutable render plan hash, so a revision
-always maps to exactly one map.
+| Source | Used by | How the bar stream is built |
+|---|---|---|
+| **Live** | Booth lens | From deck telemetry: positions, faders, EQ and crossfader. On-air decks' per-bar features are mixed with their current gains (Bark power summed, union of accent patterns) |
+| **Estimated** | Set Maker | The same mixing along the planned schedule, with the recipe's gain and EQ phases |
+| **Rendered** | Expectation Map | The analyser run on the rendered WAV of an accepted revision, keyed by the immutable render plan hash |
 
-**Tokens.** Each bar becomes discrete symbols on four separate streams:
+When the rendered and estimated maps disagree, the rendered one wins and the gap is shown.
+
+**Tokens per bar, on four separate streams:**
 - rhythm: the binarised low and high step patterns (a 32-bit token)
-- timbre: the Bark profile, vector-quantised against a codebook learned per set
+- timbre: the Bark profile, vector-quantised against a codebook built from the crate
 - harmony: the strongest chroma class plus the mode
 - density: the onsets-per-beat bin
 
-**Prediction (IDyOM-inspired).** Per stream, a PPM (prediction by partial matching) model of order 0–4 over the bar
-tokens. Its memory has two decay rates, a short one (about 2 phrases) and a long one (the whole set). Continuous
-features use running Gaussian predictors with the same two memories. Per bar and stream:
-- `ic` = −log₂ p(observed token) → **surprise**
-- `h` = entropy of the predictive distribution → **uncertainty**
+**Prediction (IDyOM-inspired).** Per stream, a PPM model of order 0–4, with a short memory (about 2 phrases) and a
+long one (the set so far). Continuous features use running Gaussian predictors. Per bar and stream:
+- `ic` = −log₂ p(observed) → **surprise**
+- `h` = entropy of the prediction → **uncertainty**
 
-Streams are combined with documented weights (rhythm 0.4, timbre 0.3, density 0.2, harmony 0.1). These are starting
-values, to be calibrated later, and the per-stream values are kept so explanations can name the cause.
+Streams are combined with documented starting weights (rhythm 0.4, timbre 0.3, density 0.2, harmony 0.1). The
+user can change these (§5), and the per-stream values are kept for explanations.
 
-**Saturation.** An exposure-weighted dwell time of the current rhythm and timbre token class, normalised by the
-chapter's target. It is a model of "has this been going for a long time", not of fatigue.
+**Saturation.** How long the current rhythm and timbre token class has dominated, weighted by exposure. Shown,
+never a penalty by default.
 
-**Resolution.** It reuses `tension_curve` and `release_bars`. A release is "on time" when its surprise peak falls on
-an 8- or 16-bar boundary after rising tension, and "early" or "late" when it doesn't.
+**Release.** It reuses `tension_curve` and `release_bars`. A surprise peak after rising tension, on an 8- or
+16-bar boundary, is "on time"; otherwise "early" or "late".
 
-**Fast estimate without rendering.** The planner can't render every candidate. It builds an approximate bar stream
-by interleaving the source tracks' per-bar features along the schedule. In overlaps it mixes Bark power and takes
-the union of the accent patterns, weighted by the recipe's gain and EQ phases. The rendered map confirms the top
-proposals (two-stage, like the existing estimated → rendered transition preview). When the estimate and the
-render disagree, the render wins, and the gap is shown.
+## 4. Version 1 scope
+### 4.1 Booth lens (built first)
+A compact panel in the Booth:
+- **Now:** the current surprise level, saturation ("this groove has run 48 bars"), and the bar count to the next
+  phrase boundary.
+- **Next move:** for each loaded deck at its current cue, the predicted surprise if it enters now, on the next
+  8-bar boundary, or on the next 16-bar boundary. Shown as three small bars, with the phrase-aligned option marked.
+- **Why:** one line naming the dominant stream ("new hi-hat pattern", "bass timbre change").
 
-## 4. How it is used in the app
-### 4.1 Expectation Map (Set screen; extends `DevelopmentChart.tsx`)
-A timeline with lanes for surprise, uncertainty, saturation and tension, with release markers. Clicking any point
-plays the rendered mix from 8 bars before it. Hovering explains the cause: "Surprise: a new hi-hat pattern enters
-(rhythm stream); uncertainty was low, so it stands out." This view is how a DJ **explores** a set: you see where
-it holds the listener and where it opens up, and you hear why.
+How it runs: the host recomputes at each bar boundary from telemetry and precomputed per-track features (well
+under a bar of latency; the model is bar-rate arithmetic). It is advisory only: it never moves a fader, never
+touches the master, and can be hidden. It needs analysis v2 for the loaded tracks; without it the panel says
+"not analysed".
 
-### 4.2 Designing the arc (Set Maker brief and Journey Engine)
-Chapters get corridors on two new dimensions, `surprise` and `uncertainty`, next to the existing drive, density,
-tension and novelty (JOURNEY_ENGINE.md already allows feature corridors). The presets are editable shapes, not
-fixed laws:
-- **Hypnotic:** low surprise, low uncertainty, one small surprise every 32–64 bars, saturation allowed high
-- **Journey:** uncertainty rises before each chapter peak, then a high-surprise release on the phrase
-- **Exploratory:** uncertainty kept medium-high, surprise varied, saturation kept low
-- **Warm-up:** low surprise, slowly rising uncertainty
+### 4.2 Expectation Map (Set screen; replaces `DevelopmentChart.tsx`)
+Lanes for surprise, uncertainty, saturation and tension, with release markers, over the rendered mix of the
+accepted revision. Click any point to play from 8 bars before it. Hovering explains the cause per stream. Before a
+render exists, the estimated map is shown with a dashed line and labelled "estimate".
 
-The planner adds the corridor distance to the journey penalty, the same way it already adds the novelty target
-(ADR-051). After that, nothing changes: it proposes, validates independently, renders for audition, and
-applies only when the user accepts. Locks are respected.
+### 4.3 Drawing the shape (Set Maker brief and Journey Engine)
+The user draws a **target line** for surprise and, optionally, uncertainty, directly on the map: drag points, or
+start from a preset shape (hypnotic, journey, exploratory, warm-up). The presets are only starting points.
+Internally the line becomes per-chapter corridors (JOURNEY_ENGINE.md), and the planner adds the corridor distance
+to the journey penalty, as it already does for the novelty target (ADR-051). After that, nothing changes: propose,
+validate independently, render, audition, accept. Locks are respected, and a drawn line never changes locked
+sections.
 
-### 4.3 Transitions: designing the reveal
-A new transition parameter, **reveal timing**, controls when the incoming track's defining element (its bass, its
-lead hat pattern, or its motif) becomes audible. The options are "early blend", "on the phrase" and "held back
-until after a build". The engine predicts the surprise curve for each variant across the overlap. The Transition
-lab renders the two most different variants side by side ("reveal on bar 1" against "reveal on bar 17"), so the
-user hears the difference the model claims. Implemented as EQ/fader automation offsets inside the existing recipes
-in `transitions.rs`. No new DSP.
+### Deferred to version 2 (designs kept from revision 1)
+- Transition **reveal timing** (early, on the phrase, after a build) with A/B renders
+- **Refresh layers** when saturation runs long
+- **"Surprise it well"** discovery mode
+- Per-track map in the Library inspector
+- Learn lessons on expectation
 
-### 4.4 Layers that refresh (extends `layering.rs`)
-When saturation stays high longer than the chapter allows, the layering pass considers a **refresh layer**: a
-percussion or texture passage that raises uncertainty without a large surprise, and that passes the existing
-complement and risk gates (critical-band masking, density, key). The reverse also applies: a hypnotic chapter
-rejects layers that add surprise.
+## 5. User control (applies to everything above)
+- **Influence slider** per project: 0 (off; the map is shown but the planner ignores it) to 1. Default 0.5. At 0
+  the planner output is identical to today's (tested).
+- **Stream weights:** advanced settings let the user turn streams down or off, e.g. ignore harmony for percussive
+  techno.
+- **Why panel:** every planner choice the model influenced lists the model's numbers, the stream behind them, and
+  what the second-best option would have scored. "Use the other one" swaps it as a normal proposal.
+- **Locks and painted ranges:** a range of the drawn line can be pinned. Regenerating elsewhere never changes it.
+- **Disagree button** on the map: "this moment felt more or less surprising than shown". The feedback is stored
+  locally as preference observations (A5 infrastructure). It is not used for learning in v1, but it is kept for
+  calibration.
 
-### 4.5 Discovery: "surprise it well" (extends `retrieval.rs`)
-A new discovery mode ranks candidates by how much expected surprise they would add **at this point of this set**,
-within the chapter's corridor. It is not novelty against the whole library. It answers "what would move this set
-on without breaking it".
+## 6. Data and contracts
+- `ExpectationMap(source: live|estimated|rendered, key: render_plan_hash|session_id, analyser_version,
+  model_version, bars[], per_stream{ic,h}[], surprise[], uncertainty[], saturation[], tension[], releases[],
+  confidence[])`. Rendered maps are stored as content-addressed blobs linked to the revision.
+- `Brief.expectation_target { points: [(set_fraction, surprise, uncertainty?)], pinned_ranges, influence }`
+  (serde default: none, so existing projects are unchanged).
+- `ExpectationSettings { stream_weights }` per project.
+- IPC: `booth_expectation()` (latest lens snapshot), `get_expectation_map(revision)`,
+  `estimate_expectation(brief)`, `record_expectation_feedback(...)`. Inputs are validated like the other commands.
 
-### 4.6 Library inspector: how a track is built
-The same model runs over a single track (its own map, with no set context). It shows where the producer builds
-expectation and where they pay it off, which makes cue and entry choices faster: "the track's biggest reveal is at
-bar 97; entering at bar 65 keeps it intact."
-
-### 4.7 Booth lens (later)
-In live play, a small meter shows saturation of the current groove and the predicted surprise of each loaded deck's
-cue now versus in 8 or 16 bars. It runs on the host from precomputed per-bar features and deck telemetry, never in
-the audio callback. It is advisory and never touches the master.
-
-### 4.8 Learn
-Add A/B lessons (ADR-057 infrastructure) built from the user's library: "same transition, two reveal timings",
-"hypnotic vs exploratory chapter", "a refresh layer vs none". The goal is to teach expectation as a craft skill.
-
-## 5. Data and contracts
-- `MixAnalysis(render_plan_hash, analyser_version, model_version, bars[], streams{ic,h}[], saturation[], tension[],
-  releases[], confidence[])`. It is stored as a content-addressed blob, linked to the immutable revision, and
-  recomputed when the model version changes.
-- `Brief.chapters[].corridors.surprise|uncertainty` (serde default: none, so existing projects are unchanged).
-- `TransitionRecipe.reveal: Early|Phrase|AfterBuild` (default `Phrase` reproduces today's behaviour).
-- IPC: `get_expectation_map(revision)`, `predict_reveal(junction)`; inputs are validated like the other commands.
-
-## 6. Verification plan (one focused test per behaviour, plus the smoke)
+## 7. Verification (one focused test per behaviour, plus the smoke)
 Can be verified here, with synthetic fixtures:
 1. A pattern repeated for 32 bars, then a new pattern: surprise peaks at the change, then falls as the new pattern
    repeats. Saturation rises while it repeats.
 2. Random-pattern bars produce higher uncertainty than a fixed loop.
-3. Determinism: the same render plan gives an identical map (hash).
-4. The fast estimate correlates with the rendered map on fixture sets. Report the actual value; don't choose a
-   threshold after seeing it.
-5. A planner with a hypnotic corridor chooses lower-surprise material than one with an exploratory corridor (an
-   oracle test like `novelty_pacing_steers_material_choice`).
-6. Reveal timing moves the predicted surprise peak to the chosen bar, and the rendered audio differs.
-7. App smoke: the Expectation Map renders for an accepted revision.
+3. Determinism: the same plan gives an identical map.
+4. Booth lens: with two scripted decks, the "enter on 16" option for a contrasting track scores higher surprise
+   than for a similar one, and a live snapshot matches the estimated stream for the same positions and gains.
+5. Influence 0 gives a plan identical to the existing planner. A hypnotic shape chooses lower-surprise material
+   than an exploratory one.
+6. Pinned ranges survive regenerating elsewhere.
+7. Estimated against rendered agreement on fixture sets: report the actual value; don't choose a threshold
+   after seeing it.
+8. App smoke: the lens shows on the Booth, and the map renders for an accepted revision.
 
-Not verifiable here (label as *implemented, not fully verified*): whether the model's surprise matches what DJs
-and listeners hear, the corridor presets, and the stream weights. R41 listening comparisons (blind, loudness
-matched, against the existing planner without this engine) are desirable before any marketing claim of better
-sets. They don't block implementation.
+Not verifiable here (*implemented, not fully verified*): whether the model's surprise matches what DJs and
+listeners hear, the preset shapes and the stream weights. R41 blind listening comparisons are desirable before
+any "better sets" claim. They don't block implementation.
 
-## 7. Build order (dependency-driven)
+## 8. Build order
 | Step | Work | Depends on |
 |---|---|---|
-| E1 | `mix_analysis` job: analyse the rendered WAV, keyed by plan hash | renderer, analyser v2 |
-| E2 | `expectation.rs`: tokenisers, PPM and Gaussian predictors, IC/entropy, saturation, resolution, tests 1–3 | E1 |
-| E3 | Expectation Map in the Set screen, with explanations and click-to-audition; smoke test 7 | E2 |
-| E4 | Fast schedule-based estimate, test 4 | E2 |
-| E5 | Journey corridors and presets, planner penalty, test 5 | E4 |
-| E6 | Reveal timing in transitions and the lab A/B, test 6 | E4 |
-| E7 | Refresh layers; "surprise it well" discovery; per-track map in the inspector | E5 |
-| E8 | Learn lessons; Booth lens | E6, E7 |
+| E1 | `expectation.rs` core: tokenisers, PPM and Gaussian predictors, surprise, uncertainty, saturation, release; tests 1–3 | analysis v2 |
+| E2 | Live bar stream from deck telemetry + Booth lens panel; test 4, smoke | E1 |
+| E3 | Estimated stream along a schedule; rendered `mix_analysis` job; Expectation Map with click-to-hear and why; test 7, smoke | E1 |
+| E4 | Drawn target line, presets, influence slider, pinned ranges, planner penalty; tests 5–6 | E3 |
+| E5 | Stream weights, why panel with second-best swap, disagree feedback | E4 |
+| v2 | Reveal timing, refresh layers, discovery mode, inspector map, Learn lessons | E4 |
 
 No new third-party dependencies are expected; PPM and vector quantisation are small and written in-house.

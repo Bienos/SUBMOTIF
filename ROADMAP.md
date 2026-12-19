@@ -34,9 +34,9 @@ all feasible advanced functionality sequentially; external verification gaps are
 10. **A10 Cross-platform** — DONE as far as practical here: Windows (GNU) cross-build of engine, host, tests and
     desktop crate; manual-dispatch CI matrix (ADR-059). Pending: first CI dispatch, macOS/Windows runtime.
 
-11. **A11 Expectation Engine** — PROPOSED (ADR-068, SPECIFICATIONS/EXPECTATION_ENGINE.md): listener-expectation
-    model (surprise, uncertainty, saturation, release) on the rendered mix; Expectation Map, journey corridors,
-    reveal timing, refresh layers, discovery mode. Build order E1–E8 in the spec.
+11. **A11 Expectation Engine** — PROPOSED rev 2 (ADR-068, SPECIFICATIONS/EXPECTATION_ENGINE.md): listener-expectation
+    model (surprise, uncertainty, saturation, release). v1 = Booth lens first, Expectation Map, drawn target line with
+    influence slider; v2 = reveal timing, refresh layers, discovery, inspector, Learn. Build order E1–E5.
 
 Commercial release gates (signing, hardware, legal, WCAG) stay in COMMERCIAL/RELEASE_READINESS.md and do not
 block this work.
