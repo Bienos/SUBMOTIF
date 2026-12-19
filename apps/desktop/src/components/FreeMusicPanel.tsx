@@ -19,7 +19,7 @@ export function LicenceBadge({ l }: { l: Licence }) {
   return <span className={`badge ${strict ? "warn" : "ok"}`} title={conditions(l).join("; ")}>{l.name}</span>;
 }
 
-/** Free, openly licensed music (ADR-068): search Internet Archive, ccMixter or Jamendo, add a track to the
+/** Free, openly licensed music (ADR-108): search Internet Archive, ccMixter or Jamendo, add a track to the
  *  library (download + import + analysis) and play it on a deck. Off until the user turns it on. */
 export default function FreeMusicPanel() {
   const { notify, go } = useApp();

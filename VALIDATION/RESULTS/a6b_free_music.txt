@@ -1,4 +1,4 @@
-# A6b free music libraries (ADR-068) — 19 Dec 2026, Linux x86_64 container, null audio device
+# A6b free music libraries (ADR-108) — 19 Dec 2026, Linux x86_64 container, null audio device
 Jamendo runs used the owner's client ID from the environment (JAMENDO_CLIENT_ID); it is not recorded here.
 
 ## Live host tests: JAMENDO_CLIENT_ID=<id> cargo test --release --test freemusic_live -- --ignored --nocapture

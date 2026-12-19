@@ -337,7 +337,7 @@ fn store_links(app: State<'_, App>, id: String) -> R<Vec<(String, String)>> {
     Ok(submotif_host::providers::store_links(t.artist.as_deref(), &t.title).into_iter().map(|(n, u)| (n.to_string(), u)).collect())
 }
 
-// ------------------------------------------------------------------ free music libraries (ADR-068)
+// ------------------------------------------------------------------ free music libraries (ADR-108)
 
 use submotif_host::freemusic::{self, FreeTrack};
 const FREE_KEY: &str = "online_free_music";
