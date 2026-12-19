@@ -176,11 +176,17 @@ def main():
     if os.path.isdir(dist):
         marks = ("CDJ-3000X", "CDJ-2000NXS2", "DJM-A9", "DJM-V10", "DJM-900NXS2", "DJM-S11", "XONE:96", "XONE:92", "MODEL 1",
                  "SL-1200MK7", "SC6000", "DDJ-FLX", "XDJ-RX3", "OPUS-QUAD", "MIXSTREAM", "KONTROL S4", "licensed skin")
+        # Owner exception (19 Dec 2026, ADR-069 addendum 2): the landing-page club set — CDJ-3000X and DJM-900NXS2 —
+        # ships in every build from its own chunk heroPioneer-*. Only those two marks, only in that chunk; reported
+        # on every run because it stays a release blocker until Pioneer DJ / AlphaTheta give written permission.
+        hero_ok = ("CDJ-3000X", "DJM-900NXS2")
         for fn in os.listdir(dist):
             if fn.startswith("licensed-"): leaks.append(f"apps/desktop/dist/assets/{fn} (licensed skin chunk)"); continue
             txt = open(os.path.join(dist, fn), errors="replace").read()
+            hero = fn.startswith("heroPioneer-")
             for m in marks:
-                if m in txt: leaks.append(f"apps/desktop/dist/assets/{fn} contains '{m}'")
+                if m in txt and not (hero and m in hero_ok): leaks.append(f"apps/desktop/dist/assets/{fn} contains '{m}'")
+            if hero: print(f"OWNER EXCEPTION: {fn} ships the CDJ-3000X / DJM-900NXS2 landing hero — release blocker until licensed (COMMERCIAL/LICENSED_SKINS.md)")
 
     # ---------------------------------------------------------------- classify + write
     rows, counts, blocked = [], {"allow": 0, "review": 0, "block": 0}, []

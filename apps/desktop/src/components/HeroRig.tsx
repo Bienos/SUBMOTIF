@@ -1,14 +1,9 @@
 // Landing-page rig: the same player and mixer faces the Booth uses, driven by a simulated deck state (no engine,
 // no transport: every callback is a no-op), shown non-interactive inside the perspective booth (HeroBooth).
 import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { DeckView, EqProfile, Telemetry, TrackSummary } from "../api";
-import { useApp } from "../ctx";
-import { HwDefs } from "./hardware/Hw";
-import { PlayerFace } from "./hardware/PlayerFace";
-import { MixerFace } from "./hardware/MixerFace";
+import { DeckView, Telemetry, TrackSummary } from "../api";
 
 export const DECK_COLORS = ["var(--deck-a)", "var(--deck-b)", "var(--deck-c)", "var(--deck-d)"];
-const noop = () => {};
 
 /** Two playing decks at the same tempo, positions advancing in real time; meters breathe. Uses real library
  *  tracks when there are any (so the screens show their waveforms), otherwise named demo tracks. */
@@ -59,19 +54,4 @@ export function FitRig({ children }: { children: ReactNode }) {
   useEffect(() => { rig.current?.setAttribute("inert", ""); }, []);
   return <div ref={wrap} className="hb-rigwrap" style={{ height: fit.h || undefined }}>
     <div ref={rig} className="hb-rig" aria-hidden style={{ transform: `scale(${fit.z})`, transformOrigin: "0 0" }}>{children}</div></div>;
-}
-
-/** Default build: SUBMOTIF's own club-style media players and digital club mixer (no manufacturer design). */
-export function GenericHeroRig({ tracks }: { tracks: TrackSummary[] | null }) {
-  const { info } = useApp();
-  const { decks, t, v } = useDemoRig(tracks);
-  const profile: EqProfile = info?.eq_profiles.find((p) => p.id === 2) ?? info?.eq_profiles[0] ?? { id: 0, name: "", summary: "", bands: [] };
-  return <FitRig>
-    <HwDefs />
-    <div className="hw-rig two">
-      <PlayerFace n={0} d={decks[0]} tr={noop} color={DECK_COLORS[0]} />
-      <MixerFace model="sm-c9" n={2} v={v} set={noop} t={t} profile={profile} deckColors={DECK_COLORS} />
-      <PlayerFace n={1} d={decks[1]} tr={noop} color={DECK_COLORS[1]} />
-    </div>
-  </FitRig>;
 }

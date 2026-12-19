@@ -3,11 +3,11 @@ import { api, errText, TrackSummary } from "../api";
 import { useApp } from "../ctx";
 import { Icon } from "../components/Icon";
 import { HeroBooth } from "../components/HeroBooth";
-import { GenericHeroRig } from "../components/HeroRig";
 import { UnitBoundary } from "../components/UnitBoundary";
 
-// Licensed builds (SUBMOTIF_LICENSED_SKINS=1, written licences required) show the real club set in the hero.
-const LicHeroRig = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.LicensedHeroRig }))) : null;
+// The real club set (two CDJ-3000X + DJM-900NXS2) in every build — owner decision, ADR-069 addendum 2.
+const PioneerHeroRig = lazy(() => import("../components/licensed/heroPioneer"));
+const PioneerCredit = lazy(() => import("../components/licensed/heroPioneer").then((m) => ({ default: m.PioneerCredit })));
 
 const WORDS = ["Plan it.", "Hear it.", "Play it."];
 
@@ -50,7 +50,8 @@ export default function Home() {
           </div>
           {ready.length > 0 && <p className="muted" style={{ marginTop: 10 }}>{ready.length} tracks ready · {Math.round(minutes)} min of music{pending ? ` · ${pending} analysing` : ""}</p>}
         </div>
-        <HeroBooth rig={LicHeroRig ? <UnitBoundary name="hero"><Suspense fallback={null}><LicHeroRig tracks={tracks} /></Suspense></UnitBoundary> : <GenericHeroRig tracks={tracks} />} />
+        <HeroBooth rig={<UnitBoundary name="hero"><Suspense fallback={null}><PioneerHeroRig tracks={tracks} /></Suspense></UnitBoundary>} />
+        <Suspense fallback={null}><PioneerCredit /></Suspense>
       </section>
 
       <section aria-label="How it works" className="how">

@@ -9,7 +9,7 @@ PASS grid correction creates verified revision
 PASS discovery modes rank mixable ideas (complement)  [top: Shaker]
 PASS online lookups are off by default (default deny)
 PASS release build: research stems off and refused
-PASS rendered preview plays  [pos 7.41s]
+PASS rendered preview plays  [pos 7.42s]
 PASS A/B comparison recorded and the preference model reports its status  [needs at least 12 comparisons (have 1)]
 PASS Learn: A/B lessons built from the library and an example plays  [bass: Band collision A 0.50 B 0.00; phrase: Phrase fit A 1.00 B 0.67; filter: Outgoing presence A 0.53 B 0.41; groove: High-band collision A 0.12 B 0.99, Combined density A 5.09 B 4.34; tempo: Tempo change (%) A 0.00 B 2.38, Pitch shift (semitones) A 0.00 B 0.41]
 PASS accepting a set feeds the set-preference model  [2 pairs, needs at least 12 comparisons (have 2)]
@@ -22,12 +22,12 @@ PASS full set renders and passes gates  [611s peak -0.50 dBFS]
 PASS cue sheet exported
 PASS portable project exports and re-imports as a new project  [4 tracks, 3011059 bytes, locks re-hashed 1]
 PASS malformed project file refused  [import_project: {'retryable': False, 'code': 'invalid_input', 'message': 'not a ]
-PASS deck plays on engine clock  [1.53s advanced]
+PASS deck plays on engine clock  [1.51s advanced]
 PASS key lock engages on a playing deck  [150 ms look-ahead]
-PASS deck loop IN/OUT sets a manual loop  [1.62 s loop]
-PASS hot cue pad A stores a cue and jumps back to it  [cue 2.07s, now 2.51s]
-PASS jog scratch moves a paused deck forward and leaves it paused  [moved +1.71s, playing False]
-PASS REV plays backwards; with SLIP it resumes where playback would have been  [4.78s → reversed to 3.78s → resumed at 6.12s]
+PASS deck loop IN/OUT sets a manual loop  [1.53 s loop]
+PASS hot cue pad A stores a cue and jumps back to it  [cue 2.02s, now 2.42s]
+PASS jog scratch moves a paused deck forward and leaves it paused  [moved +1.70s, playing False]
+PASS REV plays backwards; with SLIP it resumes where playback would have been  [4.73s → reversed to 3.72s → resumed at 6.08s]
 PASS 4-deck Booth: deck 3 loads and plays  [Delta]
 PASS club mixer model: 3-band EQ/ISO switch and per-channel colour filter drive the engine  [colour ch1 -0.25]
 PASS turntable model: 45 plays 35% faster, 33 back to normal  [45 → 1.35, 33 → 1]
@@ -42,7 +42,7 @@ PASS taste profile reset deletes profile and recorded choices
 PASS exports can never overwrite the live library
 PASS invalid export destinations are refused
 PASS restore refused while a deck is playing
-PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261219T103414Z-3278d48e.sqlite]
+PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261219T104430Z-3eddad34.sqlite]
 PASS notifications expire on their own
 PASS no uncaught UI errors
 47 passed, 0 failed
