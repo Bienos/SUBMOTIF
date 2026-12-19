@@ -43,9 +43,9 @@ h1 em { position: relative; font-style: italic; color: var(--go); padding-right:
 <script>
 const pl = location.search.includes("pl");
 const T = pl
-  ? { chip: "Beta · macOS i Windows", tag: "wymiana basu", h: 'Dalej niż<span class="l2"><span class="hl">następny</span> <em>drop.</em></span>',
+  ? { chip: "Beta · macOS i Windows", tag: "wymiana basu", h: 'Dalej niż<span class="l2"><span class="hl">następny</span> <em>utwór.</em></span>',
       da: "128 BPM · 8A · WYCHODZI", db: "WCHODZI · 9A · 128 BPM", steps: ["Zaplanuj", "Odsłuchaj", "Przećwicz"] }
-  : { chip: "Beta · macOS & Windows", tag: "bass exchange", h: 'Beyond the<span class="l2"><span class="hl">next</span> <em>drop.</em></span>',
+  : { chip: "Beta · macOS & Windows", tag: "bass exchange", h: 'Beyond the<span class="l2"><span class="hl">next</span> <em>track.</em></span>',
       da: "128 BPM · 8A · LEAVING", db: "ARRIVING · 9A · 128 BPM", steps: ["Plan", "Preview", "Rehearse"] };
 const $ = (id) => document.getElementById(id);
 $("chip").textContent = T.chip; $("tag").textContent = T.tag; $("h").innerHTML = T.h; $("da").textContent = T.da; $("db").textContent = T.db;
