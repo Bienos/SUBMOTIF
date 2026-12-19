@@ -202,3 +202,6 @@ The owner requested rolling tribal hardgroove with realistic drums. The EN/PL lo
 
 ## 19 Dec · ADR-111 (loop maker performance and drops)
 Done on branch `claude/focused-cannon-rrsbj5` after merging `claude/magical-euler-ogpuc6` (the Render branch). Verified: `node tools/hardgroove_test.cjs`, offline renders of every style's drop (no clipping), headless load/playback timings in ADR-111. Not verified: listening, real devices, the deployed Render site. Render serves from `claude/magical-euler-ogpuc6`, so this branch must be merged there to go live.
+
+### Hardgroove guide alignment (loop maker)
+Implemented: guide bass and hat placements, bar-alternating high percussion, seeded performance variation. Verified: `node tools/hardgroove_test.cjs` passed over 16 bars (13.14 ms ghost delay, seed reproducibility, placements); offline Chromium render of 16 bars: peak −2.3 dB, 0 clipped samples. Not verified: listening, comparison with reference tracks (none available), live playback in this change. Not done: separate low/high percussion lanes, lock UI for generated steps.
