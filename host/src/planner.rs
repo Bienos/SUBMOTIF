@@ -87,6 +87,9 @@ pub struct Brief {
     /// Expectation model stream weights (rhythm, timbre, density, harmony), E5. None = model defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream_weights: Option<[f64; 4]>,
+    /// Optional chapters (intent + lane corridors on the output clock). Empty = the classic planner path, unchanged.
+    #[serde(default)]
+    pub chapters: Vec<crate::chapters::Chapter>,
 }
 
 /// Largest distance between the two decks' beats over a tempo-ride overlap (output frames; ≈ 0.04 ms at 48 kHz).
@@ -204,6 +207,9 @@ pub struct Candidate {
     pub transition_mean: f64,
     pub worst_transition: f64,
     pub journey_penalty: f64,
+    /// chapter lane results for this candidate (empty without chapters) and the penalty used to re-rank alternatives
+    pub chapter_lanes: Vec<crate::chapters::LaneResult>,
+    pub chapter_penalty: f64,
     pub score: f64,
     pub schedule: Schedule,
     pub issues: Vec<Issue>,
@@ -556,6 +562,7 @@ pub fn plan_with_locks(models: &[TrackModel], brief: &Brief, islands: &[Island])
     let mut diag = Vec::new();
     if !(brief.duration_s >= 60.0 && brief.duration_s <= 6.0 * 3600.0) { return Err(HostError::invalid("duration must be 1 min to 6 h")); }
     if !(0.0..=0.16).contains(&brief.max_rate_change) { return Err(HostError::invalid("max rate change must be 0..16%")); }
+    crate::chapters::validate(&brief.chapters, ((brief.duration_s + brief.tolerance_s) * brief.project_rate as f64) as i64)?;
     if brief.lead_overlap_max_s.is_some_and(|x| !(x.is_finite() && x >= 0.0)) { return Err(HostError::invalid("the vocal/lead overlap limit must be a number of seconds ≥ 0 (or null for no veto)")); }
     if !(brief.tempo_ride.is_finite() && brief.tempo_ride.abs() <= MAX_TEMPO_RIDE) { return Err(HostError::invalid(format!("tempo ride must be within ±{MAX_TEMPO_RIDE} BPM per transition"))); }
     if islands.iter().skip(1).any(|i| i.at_start) || islands.iter().rev().skip(1).any(|i| i.at_end) || islands.iter().any(|i| i.steps.is_empty()) {
@@ -689,6 +696,22 @@ pub fn plan_with_locks(models: &[TrackModel], brief: &Brief, islands: &[Island])
         diag.push(format!("{} junction candidate(s) dropped: lead/vocal-like lines would sound together for more than {max:.1} s (lead_overlap_max_s = null lifts the veto)", cx.vetoed));
     }
     complete.sort_by(|a, b| q(b).partial_cmp(&q(a)).unwrap());
+    // With chapters, build the best few complete sequences, re-rank them by score minus the chapter penalty, then apply
+    // the usual alternative rules. This re-ranks the beam's results; it does not change the search itself.
+    let mut pre: HashMap<usize, Candidate> = HashMap::new();
+    if !brief.chapters.is_empty() {
+        complete.truncate(12);
+        let mut built: Vec<Option<Candidate>> = Vec::new();
+        for (i, c) in complete.iter().enumerate() { built.push(build_candidate(&mut cx, c, i, brief, islands).ok()); }
+        let mut idx: Vec<usize> = (0..complete.len()).collect();
+        let key = |i: usize| q(&complete[i]) - built[i].as_ref().map_or(f64::INFINITY, |c| c.chapter_penalty);
+        idx.sort_by(|&a, &b| key(b).partial_cmp(&key(a)).unwrap_or(std::cmp::Ordering::Equal));
+        let mut taken: Vec<Option<St>> = complete.drain(..).map(Some).collect();
+        for (new, i) in idx.into_iter().enumerate() {
+            complete.push(taken[i].take().unwrap());
+            if let Some(c) = built[i].take() { pre.insert(new, c); }
+        }
+    }
     // Alternatives are different sets, not re-timings of one: each must differ from every option already
     // chosen in at least a third of its tracks. Only when the pool cannot supply that (small crates) do
     // other orders of largely the same tracks fill the remaining places — never the same order twice.
@@ -727,7 +750,9 @@ pub fn plan_with_locks(models: &[TrackModel], brief: &Brief, islands: &[Island])
     }
     let mut candidates = Vec::new();
     for (k, &i) in chosen.iter().enumerate() {
-        let mut c = build_candidate(&mut cx, &complete[i], k, brief, islands)?;
+        // reuse the candidate built for the chapter re-rank (id renumbered), otherwise build it now
+        let mut c = match pre.remove(&i) { Some(c) => c, None => build_candidate(&mut cx, &complete[i], k, brief, islands)? };
+        c.id = format!("cand-{k}");
         if k > 0 {
             let first = &complete[chosen[0]];
             c.shared_with_first = complete[i].steps.iter().filter(|x| first.steps.iter().any(|y| y.0 == x.0)).count() as f64 / complete[i].steps.len() as f64;
@@ -953,16 +978,35 @@ fn build_candidate(cx: &mut Ctx, s: &St, k: usize, brief: &Brief, islands: &[Isl
     }).sum::<f64>() / s.steps.len() as f64;
     let starts: Vec<f64> = steps.iter().map(|x| x.start_s).collect();
     let anticipation: Vec<Option<StepWhy>> = (0..s.steps.len()).map(|i| if i == 0 { None } else { cx.step_why(&s.steps, i, &starts) }).collect();
+    let (lanes, cpen) = if brief.chapters.is_empty() { (vec![], 0.0) } else {
+        let pl: Vec<(String, &TrackModel)> = s.steps.iter().enumerate().map(|(i, x)| (format!("p{i}"), &m[x.0])).collect();
+        let r = crate::chapters::evaluate(&brief.chapters, &sched, &pl);
+        let p = crate::chapters::penalty(&r);
+        (r, p)
+    };
     Ok(Candidate {
         id: format!("cand-{k}"), status: if schedule::has_errors(&issues) { "failed" } else { "estimated" },
         duration_s: sched.total_frames as f64 / fs, master_bpm: cx.master, end_master_bpm: cx.master_at(steps.len() - 1),
-        transition_mean: s.tsum / n, worst_transition: s.worst, journey_penalty: jp, score: q(s), schedule: sched, issues, steps, development, layers,
+        transition_mean: s.tsum / n, worst_transition: s.worst, journey_penalty: jp, chapter_lanes: lanes, chapter_penalty: cpen, score: q(s), schedule: sched, issues, steps, development, layers,
         ending, shared_with_first: 0.0, mean_play_bars, anticipation,
     })
 }
 
 /// Builds the output schedule for an ordered list of steps (alternating decks).
 pub use crate::transitions::{auto_trim_db, TARGET_LUFS, TRUE_PEAK_CEILING_DBTP};
+
+/// The ending a built schedule uses, so a rebuild (repair of a middle region) keeps it: a fade-out is recovered from
+/// the "end" automation on the last main segment, counted back from its end at its steady rate, to the nearest bars.
+pub fn ending_of(models: &[TrackModel], sched: &Schedule) -> Ending {
+    let Some(t0) = sched.automation.iter().filter(|a| a.owner == "end").map(|a| a.frame).min() else { return Ending::PlayOut };
+    let Some(seg) = sched.segments.iter().filter(|s| s.deck < 2).max_by_key(|s| s.out_end) else { return Ending::PlayOut };
+    let Some(t) = models.iter().find(|m| m.id == seg.asset_id) else { return Ending::PlayOut };
+    let per_out = seg.rate * seg.source_rate / sched.rate_hz.max(1) as f64;
+    let f0 = seg.source_end - (seg.out_end - t0) as f64 * per_out;
+    let near = |f: f64| (0..=t.bar_count()).filter_map(|b| t.bar_frame(b).map(|x| (b, (x - f).abs()))).min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0).unwrap_or(0);
+    let (bar, end) = (near(f0), near(seg.source_end));
+    Ending::FadeOut { bar, bars: (end - bar).max(1) as u32 }
+}
 
 pub fn build_schedule(m: &[TrackModel], steps: &[Step], fs: u32, ending: Ending) -> Result<Schedule> {
     let fsf = fs as f64;
@@ -1048,7 +1092,7 @@ pub(crate) mod tests {
             alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8,
             // the SET_MAKER.md counterexample assumes tracks play out (a fade ending would rescue the dead end)
             target_play_bars: None, fade_end: false, tools_in_main: false, tempo_ride: 0.0, lead_overlap_max_s: Some(crate::models::LEAD_OVERLAP_MAX_S), layer_loops: true,
-            expectation_target: None, stream_weights: None,
+            expectation_target: None, stream_weights: None, chapters: vec![],
         };
         (vec![a, b, z], brief)
     }
@@ -1090,6 +1134,31 @@ pub(crate) mod tests {
         let (none, zero) = (run(&brief), run(&shaped("exploratory", 0.0)));
         assert_eq!(serde_json::to_string(&none.steps).unwrap(), serde_json::to_string(&zero.steps).unwrap(), "influence 0 = no shape");
         assert_eq!(none.score, zero.score);
+    }
+
+    #[test]
+    fn chapters_rerank_alternatives_without_breaking_the_classic_path() {
+        use crate::chapters::{Chapter, Goal, Intent};
+        let segs: &[(i64, i64, &str)] = &[(0, 16, "intro"), (16, 48, "core"), (48, 64, "outro")];
+        let cues: &[(i64, &str, f64)] = &[(0, "entry", 0.9), (48, "exit", 0.9)];
+        let mut ms = Vec::new();
+        for (k, name) in ["A", "B", "C", "D", "E"].iter().enumerate() {
+            let mut t = synth(name, 64, segs, cues);
+            t.bars.low_db = (0..64).map(|i| 40.0 + ((i + k * 7) % 16) as f64).collect();
+            ms.push(t);
+        }
+        let mut brief = counterexample().1;
+        brief.end = None; brief.start = None; brief.duration_s = 230.0; brief.tolerance_s = 40.0; brief.beam_width = 8; brief.alternatives = 3; brief.recipes = None;
+        let classic = plan(&ms, &brief).unwrap();
+        assert!(classic.candidates.iter().all(|c| c.chapter_lanes.is_empty() && c.chapter_penalty == 0.0), "no chapters: classic path unchanged");
+        brief.chapters = vec![Chapter { id: "c1".into(), from_frame: 0, until_frame: 44100 * 100, intent: Intent::Hold,
+            goals: [("low_pulse".to_string(), Goal { min: 0.4, max: 0.6, weight: 1.0 })].into(), reference_placement_id: None, fixed_landing_frame: None }];
+        let r = plan(&ms, &brief).unwrap();
+        assert!(!r.candidates.is_empty());
+        assert!(r.candidates.iter().all(|c| !c.chapter_lanes.is_empty() && c.chapter_penalty.is_finite()));
+        let key = |c: &Candidate| c.score - c.chapter_penalty;
+        assert!(r.candidates.windows(2).all(|w| key(&w[0]) >= key(&w[1]) - 1e-12), "ordered by score minus chapter penalty");
+        assert_eq!(r.candidates.iter().map(|c| c.id.clone()).collect::<Vec<_>>(), (0..r.candidates.len()).map(|k| format!("cand-{k}")).collect::<Vec<_>>());
     }
 
     #[test]

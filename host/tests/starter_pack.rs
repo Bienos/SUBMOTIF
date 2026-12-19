@@ -29,7 +29,7 @@ fn starter_pack_analyses_and_plans() {
         energy_corridor: planner::journey_preset("warm_up"), seed: 1, beam_width: 24, alternatives: 3, min_play_bars: 32, time_budget_ms: 8000, project_rate: 48000,
         favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8,
         target_play_bars: None, fade_end: true, tools_in_main: false, tempo_ride: 0.0, lead_overlap_max_s: Some(submotif_host::models::LEAD_OVERLAP_MAX_S), layer_loops: true,
-        expectation_target: None, stream_weights: None,
+        expectation_target: None, stream_weights: None, chapters: vec![],
     };
     let r = planner::plan(&models, &brief).unwrap();
     let c = r.candidates.first().unwrap_or_else(|| panic!("no set: {:?}", r.diagnostics));

@@ -431,7 +431,57 @@ pub struct Development {
     pub familiarity: Vec<Option<f64>>,
     /// per placement: mean track-relative tension over the bars it plays
     pub tension: Vec<Option<f64>>,
+    /// per placement: recurrence of the upper-accent pattern 1, 2 and 4 bars apart over the bars it plays (None = unknown)
+    pub repeat_1: Vec<Option<f64>>,
+    pub repeat_2: Vec<Option<f64>>,
+    pub repeat_4: Vec<Option<f64>>,
     pub notes: Vec<String>,
+}
+
+/// Minimum number of valid bar pairs, and share of the possible pairs, before a repeat value is reported.
+/// Initial engineering guards, not calibrated.
+pub const REPEAT_MIN_PAIRS: usize = 4;
+pub const REPEAT_MIN_SHARE: f64 = 0.75;
+
+pub fn row_cosine(a: &[f32; 16], b: &[f32; 16]) -> Option<f64> {
+    let (mut dot, mut na, mut nb) = (0f64, 0f64, 0f64);
+    for i in 0..16 {
+        let (x, y) = (a[i] as f64, b[i] as f64);
+        if !x.is_finite() || !y.is_finite() { return None; }
+        dot += x * y; na += x * x; nb += y * y;
+    }
+    (na > 1e-12 && nb > 1e-12).then(|| (dot / (na.sqrt() * nb.sqrt())).clamp(0.0, 1.0))
+}
+
+/// Order-sensitive recurrence of the upper (high-band) 16-step accent rows: the mean cosine of rows `lag` bars apart
+/// within bars [from, to). Zero or invalid rows are skipped; needs REPEAT_MIN_PAIRS valid pairs and REPEAT_MIN_SHARE of
+/// the possible pairs, else None. Unlike the averaged groove pattern this distinguishes X Y X Y from X X Y Y.
+/// Different from the analyser's whole-track recurrence (which also uses lows and Bark spectra).
+pub fn upper_repeat(rows: &[[f32; 16]], from: usize, to: usize, lag: usize) -> Option<f64> {
+    let to = to.min(rows.len());
+    if lag == 0 || to <= from + lag { return None; }
+    let possible = to - from - lag;
+    let vals: Vec<f64> = (from..to - lag).filter_map(|i| row_cosine(&rows[i], &rows[i + lag])).collect();
+    (vals.len() >= REPEAT_MIN_PAIRS && vals.len() as f64 >= REPEAT_MIN_SHARE * possible as f64).then(|| vals.iter().sum::<f64>() / vals.len() as f64)
+}
+
+/// Per-step evidence for one aligned bar pair: sum(min)/sum(max) of the two accent rows (None when both are silent)
+/// and the steps whose accent differs by more than `step_tol`.
+pub fn bar_overlap(a: &[f32; 16], b: &[f32; 16], step_tol: f32) -> (Option<f64>, Vec<usize>) {
+    let (mut mn, mut mx) = (0f64, 0f64);
+    for i in 0..16 { mn += a[i].min(b[i]) as f64; mx += a[i].max(b[i]) as f64; }
+    ((mx > 1e-12).then(|| mn / mx), (0..16).filter(|&i| (a[i] - b[i]).abs() > step_tol).collect())
+}
+
+/// Median and worst supported bar overlap across aligned bars, plus the steps that changed in the worst bar.
+pub fn upper_overlap_summary(a: &[[f32; 16]], b: &[[f32; 16]]) -> Option<(f64, f64, Vec<usize>)> {
+    let per: Vec<(f64, Vec<usize>)> = a.iter().zip(b).filter_map(|(x, y)| { let (o, ch) = bar_overlap(x, y, 0.25); o.map(|v| (v, ch)) }).collect();
+    if per.is_empty() { return None; }
+    let mut v: Vec<f64> = per.iter().map(|p| p.0).collect();
+    v.sort_by(|x, y| x.partial_cmp(y).unwrap());
+    let median = if v.len() % 2 == 1 { v[v.len() / 2] } else { 0.5 * (v[v.len() / 2 - 1] + v[v.len() / 2]) };
+    let worst = per.iter().min_by(|x, y| x.0.partial_cmp(&y.0).unwrap()).unwrap();
+    Some((median, worst.0, worst.1.clone()))
 }
 
 /// Long-form development of a sequence: novelty against the recent past, familiarity (recurrence of
@@ -446,6 +496,11 @@ pub fn development(tracks: &[&TrackModel], played_bars: &[(i64, i64)]) -> Develo
         };
         d.novelty.push(if i == 0 { Some(0.0) } else { sim_to(i.saturating_sub(3)..i).map(|s| 1.0 - s) });
         d.familiarity.push(if i > 3 { sim_to(0..i - 3) } else { None });
+        let (pa, pb) = played_bars.get(i).copied().unwrap_or((0, tracks[i].bars.accent_high.len() as i64));
+        let (pa, pb) = (pa.max(0) as usize, pb.max(0) as usize);
+        d.repeat_1.push(upper_repeat(&tracks[i].bars.accent_high, pa, pb, 1));
+        d.repeat_2.push(upper_repeat(&tracks[i].bars.accent_high, pa, pb, 2));
+        d.repeat_4.push(upper_repeat(&tracks[i].bars.accent_high, pa, pb, 4));
         d.tension.push(Some(tracks[i].tension.clone()).filter(|c| !c.is_empty()).and_then(|c| {
             let (a, b) = played_bars.get(i).copied().unwrap_or((0, c.len() as i64));
             let (a, b) = (a.max(0) as usize, (b.max(0) as usize).min(c.len()));
@@ -551,6 +606,50 @@ mod tests {
         let mut bad = with_lead("B", &[]); bad.bars.lead_mask.truncate(10);
         assert!(lead_overlap(&a, &bad, &core(), 1.0).is_none());
         assert!(lead_overlap(&a, &b, &Junction { exit_bar: 24, entry_bar: 24, ..core() }, 1.0).is_none());
+    }
+
+    fn row(steps: &[usize]) -> [f32; 16] { let mut r = [0f32; 16]; for &s in steps { r[s] = 1.0; } r }
+
+    #[test]
+    fn upper_repeat_distinguishes_order_that_the_average_hides() {
+        let (x, y) = (row(&[2, 6, 11, 14]), row(&[3, 7, 10, 15]));
+        let xyxy: Vec<[f32; 16]> = (0..8).map(|i| if i % 2 == 0 { x } else { y }).collect();
+        let xxyy: Vec<[f32; 16]> = (0..8).map(|i| if (i / 2) % 2 == 0 { x } else { y }).collect();
+        // same bars used the same number of times: the averaged pattern is identical
+        let avg = |r: &[[f32; 16]]| (0..16).map(|s| r.iter().map(|b| b[s]).sum::<f32>()).collect::<Vec<_>>();
+        assert_eq!(avg(&xyxy), avg(&xxyy));
+        // golden values from this fixture
+        assert_eq!(upper_repeat(&xyxy, 0, 8, 2), Some(1.0));
+        assert_eq!(upper_repeat(&xyxy, 0, 8, 1), Some(0.0));
+        assert!((upper_repeat(&xxyy, 0, 8, 2).unwrap() - 0.0).abs() < 1e-9, "X X Y Y: bars two apart always differ");
+        assert!((upper_repeat(&xxyy, 0, 8, 1).unwrap() - 4.0 / 7.0).abs() < 1e-9);
+        assert!(upper_repeat(&xxyy, 0, 8, 4) == Some(1.0) && upper_repeat(&xyxy, 0, 8, 4) == Some(1.0));
+    }
+
+    #[test]
+    fn upper_repeat_guards() {
+        let x = row(&[2, 6]);
+        let few = vec![x; 5];
+        assert_eq!(upper_repeat(&few, 0, 5, 2), None, "only three pairs");
+        let silent = vec![[0f32; 16]; 10];
+        assert_eq!(upper_repeat(&silent, 0, 10, 1), None, "silent rows are skipped, not read as repetition");
+        let mut half = vec![x; 10];
+        for i in 0..5 { half[i] = [0f32; 16]; }
+        assert_eq!(upper_repeat(&half, 0, 10, 1), None, "fewer than 75% of the possible pairs");
+        assert_eq!(upper_repeat(&vec![x; 10], 0, 10, 0), None);
+        let mut bad = vec![x; 10]; bad[3][0] = f32::NAN;
+        assert!(upper_repeat(&bad, 0, 10, 1).is_some(), "an invalid row is skipped, the rest still counts");
+    }
+
+    #[test]
+    fn bar_overlap_names_the_changed_steps() {
+        let (a, b) = (row(&[0, 4, 8, 12]), row(&[0, 5, 9, 13]));
+        let (o, ch) = bar_overlap(&a, &b, 0.25);
+        assert!((o.unwrap() - 1.0 / 7.0).abs() < 1e-9);
+        assert_eq!(ch, vec![4, 5, 8, 9, 12, 13]);
+        assert_eq!(bar_overlap(&[0f32; 16], &[0f32; 16], 0.25).0, None, "both silent is unknown");
+        let (med, worst, steps) = upper_overlap_summary(&[a, a, b], &[a, b, b]).unwrap();
+        assert!((med - 1.0).abs() < 1e-9 && (worst - 1.0 / 7.0).abs() < 1e-9 && steps.len() == 6);
     }
 
     #[test]

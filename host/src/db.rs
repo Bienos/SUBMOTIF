@@ -157,7 +157,7 @@ ALTER TABLE cues ADD COLUMN loop_end_frame REAL CHECK(loop_end_frame IS NULL OR 
 "#), (5, r#"
 ALTER TABLE cues ADD COLUMN active INTEGER NOT NULL DEFAULT 0 CHECK(active IN (0,1));
 "#), (6, r#"
-CREATE TABLE asset_licences(
+CREATE TABLE IF NOT EXISTS asset_licences(
   asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
   provider TEXT NOT NULL,
   item_id TEXT NOT NULL,
@@ -171,6 +171,53 @@ CREATE TABLE asset_licences(
   retrieved_at TEXT NOT NULL,
   PRIMARY KEY(asset_id, provider, item_id)
 );
+"#), (7, r#"
+CREATE TABLE IF NOT EXISTS transfer_trials(
+  id TEXT PRIMARY KEY,
+  from_id TEXT NOT NULL,
+  to_id TEXT NOT NULL,
+  advance_beats INTEGER NOT NULL CHECK(advance_beats IN (4,8)),
+  kind TEXT NOT NULL CHECK(kind IN ('exposure','repeat')),
+  answer TEXT,
+  correct INTEGER CHECK(correct IN (0,1)),
+  created_at TEXT NOT NULL
+);
+"#), (8, r#"
+-- branches of the 0.x betas numbered different tables 6 and 7; this brings any of their libraries to the same schema
+CREATE TABLE IF NOT EXISTS asset_licences(
+  asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  page_url TEXT NOT NULL,
+  download_url TEXT NOT NULL,
+  title TEXT NOT NULL,
+  creator TEXT NOT NULL,
+  licence TEXT NOT NULL CHECK(licence IN ('cc0','pd','cc-by','cc-by-sa')),
+  licence_url TEXT NOT NULL,
+  licence_label TEXT NOT NULL,
+  retrieved_at TEXT NOT NULL,
+  PRIMARY KEY(asset_id, provider, item_id)
+);
+CREATE TABLE IF NOT EXISTS transfer_trials(
+  id TEXT PRIMARY KEY,
+  from_id TEXT NOT NULL,
+  to_id TEXT NOT NULL,
+  advance_beats INTEGER NOT NULL CHECK(advance_beats IN (4,8)),
+  kind TEXT NOT NULL CHECK(kind IN ('exposure','repeat')),
+  answer TEXT,
+  correct INTEGER CHECK(correct IN (0,1)),
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS drum_marks(
+  id TEXT PRIMARY KEY,
+  asset_sha256 TEXT NOT NULL,
+  grid_id TEXT NOT NULL,
+  start_frame INTEGER NOT NULL,
+  end_frame INTEGER NOT NULL CHECK(end_frame > start_frame),
+  label TEXT NOT NULL CHECK(label IN ('kick','no_kick','clap','hat','bass_only')),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS drum_marks_asset ON drum_marks(asset_sha256, grid_id);
 "#)];
 
 pub struct Db {

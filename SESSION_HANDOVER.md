@@ -391,3 +391,8 @@ bar with A/B (another technique for the same two tracks). New: `components/SetSt
 reloads (E2E asserts hash unchanged). Smoke updated and extended (hear a join, A/B, finish step): 50/50.
 Layout fixes found by the smoke: primary actions moved above long lists; toasts above the audition bar;
 motion off under WebDriver. Not verified: usability with DJs, macOS/Windows WebViews, audible A/B.
+### 19 Dec 2026 — Set Maker research-spec build (branch `claude/laughing-bell-nwewoy`)
+Implemented (see FEATURE_STATUS F19–F25, ADR-097): Keep the landing (all four editable techniques, level-matched mode, repeat guard), transfer step + unheard-pair repeat, five controlled lessons, upper-accent repeat descriptor, chapters + planner re-rank, bounded repair, drum marks + "Why this moment?", personalisation hold-out fixes, validation tooling, gated generation architecture.
+Verified: `cargo test --lib` 51 passed; `set_maker` end-to-end passed (~104 s; needs `engine/build` fixtures built with cmake); `tsc` and `npm run build` pass; Tauri `cargo check` passes.
+Not verified: nothing was run in the live app, no listening, no human study, no real provider. Since built: chapter editor, repair panel with steering, marks panel, learning versioning/shadow/events. Not built: real generation provider.
+No PR was opened.

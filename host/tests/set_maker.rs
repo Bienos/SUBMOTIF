@@ -5,6 +5,7 @@ mod common;
 use common::fixture_tool;
 use std::path::Path;
 use std::sync::Mutex;
+use submotif_host::landing::Mode;
 use submotif_host::{analysis, db::Db, features::TrackModel, library, planner, project, retrieval, transitions};
 
 
@@ -83,11 +84,97 @@ fn set_maker_end_to_end() {
     assert_eq!(pv2.cache_key, pv.cache_key);
     assert_eq!(pv2.metrics.peak_dbfs, pv.metrics.peak_dbfs);
 
+    // Return-lesson transfer: eligible real transitions are found, deterministic, one per outgoing track
+    let tc = submotif_host::landing::transfer_candidates(&models, 3);
+    assert!(!tc.is_empty(), "fixtures contain tempo-compatible tracks");
+    assert!(tc.iter().all(|c| c.proposal.junction.recipe == transitions::Recipe::BassSwap && !c.advance_beats.is_empty() && !c.limits.is_empty()));
+    assert_eq!(tc.iter().map(|c| &c.from_id).collect::<std::collections::HashSet<_>>().len(), tc.len());
+    assert_eq!(tc.iter().map(|c| if c.from_id <= c.to_id { (&c.from_id, &c.to_id) } else { (&c.to_id, &c.from_id) }).collect::<std::collections::HashSet<_>>().len(), tc.len(), "no pair in both directions");
+    assert_eq!(submotif_host::landing::transfer_candidates(&models, 3).iter().map(|c| (&c.from_id, &c.to_id, c.proposal.junction)).collect::<Vec<_>>(), tc.iter().map(|c| (&c.from_id, &c.to_id, c.proposal.junction)).collect::<Vec<_>>());
+    eprintln!("transfer candidates: {:?}", tc.iter().map(|c| (&c.from_title, &c.to_title, &c.advance_beats)).collect::<Vec<_>>());
+
+    // unheard-pair repeat: gated on an exposure, never repeats a heard pair or (preferably) heard tracks
+    {
+        let d = db.lock().unwrap();
+        assert!(submotif_host::transfer::repeat_candidate(&d, &models).unwrap().is_none(), "no repeat before an exposure");
+        submotif_host::transfer::record(&d, &tc[0].from_id, &tc[0].to_id, 4, "exposure", None).unwrap();
+        let r = submotif_host::transfer::repeat_candidate(&d, &models).unwrap().expect("a fresh pair exists among six fixtures");
+        let heard = [&tc[0].from_id, &tc[0].to_id];
+        assert!(!heard.contains(&&r.from_id) && !heard.contains(&&r.to_id), "prefers tracks not met before");
+        eprintln!("repeat candidate: {} -> {}", r.from_title, r.to_title);
+        submotif_host::transfer::reset(&d).unwrap();
+    }
+
+    // Keep the landing: two approaches to the same bass-exchange arrival
+    if let Some(bs) = props.iter().find(|p| p.junction.recipe == transitions::Recipe::BassSwap) {
+        let c = submotif_host::landing::compare(&db, &cache, &a, &b, bs, 48000, 4, Mode::Context).unwrap();
+        eprintln!("landing {} same_from {:?} same_suffix {} warnings {:?}", c.landing_frame, c.same_from_frame, c.same_suffix, c.warnings);
+        assert_ne!(c.versions[0].cache_key, c.versions[1].cache_key);
+        assert_eq!(c.changed_controls.len(), 1);
+        assert!(c.changed_controls[0].from_frame < c.changed_controls[0].baseline_from_frame);
+        assert!(c.same_from_frame.unwrap_or(i64::MAX) > 0, "the approaches must actually differ");
+        assert!(c.versions.iter().all(|v| v.metrics.nonfinite_samples == 0 && Path::new(&v.path).exists()));
+        let again = submotif_host::landing::compare(&db, &cache, &a, &b, bs, 48000, 4, Mode::Context).unwrap();
+        assert_eq!(again.versions[1].cache_key, c.versions[1].cache_key, "repeatable");
+        assert!(submotif_host::landing::compare(&db, &cache, &a, &b, bs, 48000, 3, Mode::Context).is_err());
+
+        // Keep path on a saved two-track set built from this exact bass exchange
+        let j = bs.junction;
+        let steps = vec![
+            planner::Step { asset_id: a.id.clone(), title: a.title.clone(), entry_bar: 0, junction: None, estimate: None, rate: bs.rate_out, start_s: 0.0, locked_id: None },
+            planner::Step { asset_id: b.id.clone(), title: b.title.clone(), entry_bar: j.entry_bar, junction: Some(j), estimate: Some(bs.estimate.clone()), rate: bs.rate_in, start_s: 0.0, locked_id: None },
+        ];
+        let sched = planner::build_schedule(&models, &steps, 48000, planner::Ending::PlayOut).unwrap();
+        let d = db.lock().unwrap();
+        let (kpid, krev0) = project::create(&d, "Keep set", 48000).unwrap();
+        let (_, kbase) = project::head(&d, &kpid).unwrap();
+        let mut ks = kbase.clone();
+        ks.placements = steps.iter().enumerate().map(|(i, st)| project::Placement { id: format!("p{i}"), asset_id: st.asset_id.clone(), sha256: models.iter().find(|m| m.id == st.asset_id).unwrap().sha256.clone(),
+            grid_id: None, analysis_id: None, entry_bar: st.entry_bar, junction: st.junction, rate: st.rate, title: st.title.clone(), start_s: st.start_s }).collect();
+        ks.duration_frames = sched.total_frames; ks.schedule = sched.clone(); ks.master_bpm = a.bpm; ks.render_status = "estimated".into();
+        let krev1 = project::commit(&d, &kpid, Some(&krev0), &ks, "user", "accept").unwrap();
+        drop(d);
+        let cmp = submotif_host::landing::compare_saved(&db, &cache, &ks, &models, "p1", 4, Mode::Context).unwrap();
+        eprintln!("saved-set landing {} same_from {:?} same_suffix {} warnings {:?}", cmp.landing_frame, cmp.same_from_frame, cmp.same_suffix, cmp.warnings);
+        assert!(cmp.same_from_frame.unwrap() > cmp.window_start_frame, "the approaches must differ in the window");
+        assert!(cmp.versions.iter().all(|v| v.metrics.nonfinite_samples == 0));
+        assert!(cmp.same_suffix, "{:?}", cmp.warnings);
+        let lm = submotif_host::landing::compare_saved(&db, &cache, &ks, &models, "p1", 4, Mode::LevelMatched).unwrap();
+        eprintln!("level matched gains {:?} {:?} warnings {:?}", lm.versions[0].gain_db, lm.versions[1].gain_db, lm.warnings);
+        assert!(lm.versions[1].gain_db.abs() <= 6.0 + 1e-9 && lm.versions.iter().all(|v| v.gain_db <= 0.0 + 6.0));
+        assert_eq!(cmp.versions[0].gain_db, 0.0);
+        {
+            let d = db.lock().unwrap();
+            // stale base is rejected
+            assert!(submotif_host::landing::keep(&d, &models, &kpid, &krev0, "p1", 4).is_err());
+            assert!(submotif_host::landing::keep(&d, &models, &kpid, &krev1, "p0", 4).is_err(), "the opening has no incoming exchange");
+            assert!(submotif_host::landing::keep(&d, &models, &kpid, &krev1, "p1", 3).is_err());
+            let krev2 = submotif_host::landing::keep(&d, &models, &kpid, &krev1, "p1", 4).unwrap();
+            let (_, after) = project::head(&d, &kpid).unwrap();
+            let moved: Vec<_> = after.schedule.automation.iter().zip(ks.schedule.automation.iter()).filter(|(x, y)| x != y).collect();
+            assert!(!moved.is_empty() && moved.iter().all(|(x, y)| x.owner == "t1" && x.control == y.control && x.frame < y.frame), "only the outgoing low-EQ events of t1 moved, earlier");
+            assert_eq!(after.schedule.segments, ks.schedule.segments);
+            assert_eq!(after.placements.len(), ks.placements.len());
+            // a second Keep on the same transition is refused rather than shifting the exit again
+            assert!(submotif_host::landing::keep(&d, &models, &kpid, &krev2, "p1", 4).is_err());
+            assert!(submotif_host::landing::edit_saved(&project::head(&d, &kpid).unwrap().1, "p1", 8).is_err());
+            // undo restores exactly the previous schedule
+            assert_eq!(project::undo(&d, &kpid, &krev2).unwrap(), krev1);
+            let (_, back) = project::head(&d, &kpid).unwrap();
+            assert_eq!(project::snapshot_hash(&back), project::snapshot_hash(&ks));
+            // a locked neighbour blocks the edit
+            let (rid, mut lk) = project::head(&d, &kpid).unwrap();
+            project::add_lock(&mut lk, vec!["p0".into()]).unwrap();
+            let rid = project::commit(&d, &kpid, Some(&rid), &lk, "user", "lock").unwrap();
+            assert!(submotif_host::landing::keep(&d, &models, &kpid, &rid, "p1", 4).is_err());
+        }
+    }
+
     // Set Maker: ~9 minutes, start/end anchors, beam vs greedy
     let brief = planner::Brief {
         duration_s: 540.0, tolerance_s: 45.0, pool: None, start: Some(a.id.clone()), end: Some(by("Epsilon").id.clone()), exclude: vec![],
         master_bpm: None, max_rate_change: 0.06, recipes: None, energy_corridor: planner::journey_preset("warm_up"), seed: 42,
-        beam_width: 24, alternatives: 3, min_play_bars: 32, time_budget_ms: 8000, project_rate: 48000, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8, target_play_bars: None, fade_end: true, tools_in_main: false, tempo_ride: 0.0, lead_overlap_max_s: Some(submotif_host::models::LEAD_OVERLAP_MAX_S), layer_loops: true, expectation_target: None, stream_weights: None,
+        beam_width: 24, alternatives: 3, min_play_bars: 32, time_budget_ms: 8000, project_rate: 48000, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8, target_play_bars: None, fade_end: true, tools_in_main: false, tempo_ride: 0.0, lead_overlap_max_s: Some(submotif_host::models::LEAD_OVERLAP_MAX_S), layer_loops: true, expectation_target: None, stream_weights: None, chapters: vec![],
     };
     let t = std::time::Instant::now();
     let r = planner::plan(&models, &brief).unwrap();
