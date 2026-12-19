@@ -3,7 +3,7 @@ Reconciled 19 Dec 2026. Branches had reused the same ADR numbers for different d
 number everywhere; renamed files keep their old number in this table ("was").
 
 **Rule:** ADR numbers are global across branches. Before writing an ADR, take the next free number below and add a row
-here in the same commit. Next free number: **ADR-109**.
+here in the same commit. Next free number: **ADR-111**.
 
 ADR-001 … ADR-064: unchanged, common to all branches.
 
@@ -53,3 +53,5 @@ ADR-001 … ADR-064: unchanged, common to all branches.
 | ADR-106 | Per-track Anticipation map in the Library inspector (Anticipation v2, item 4) | dreamy-tesla-ukxwq2 | ADR-072 on dreamy-tesla-ukxwq2 |
 | ADR-107 | Expectation lessons in Learn (Anticipation v2, item 5) | dreamy-tesla-ukxwq2 | ADR-073 on dreamy-tesla-ukxwq2 |
 | ADR-108 | Free, openly licensed music libraries (search, add, play) | lucid-wright-pldyhj | ADR-068 on lucid-wright-pldyhj |
+| ADR-109 | Landing page: a two-deck DJ booth of researched hard techno, as a second view of the loop maker | magical-euler-ogpuc6 | ADR-090 on magical-euler-ogpuc6 (before the registry) |
+| ADR-110 | Hardgroove journey, listening exercise and browser comparison | serene-wright-27agbu, magical-euler-ogpuc6 | — |

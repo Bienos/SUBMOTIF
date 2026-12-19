@@ -25,3 +25,6 @@ Psychoacoustics, auditory masking, frequency compatibility, groove, anticipation
 
 ## Working method
 Inspect code and contracts, pick the next dependency, implement a vertical slice, run the smallest relevant tests plus the affected smoke, fix failures, record actual commands/outputs, commit coherent work and push. ADR numbers are global across branches: take the next free number from `DECISIONS/ADR_REGISTRY.md` and add your row there in the same commit. Maintain STATUS.md, ROADMAP.md, FEATURE_STATUS.md, ADRs, known issues, test results and SESSION_HANDOVER.md. Never force push or reset unrelated work. End each session with an honest handover of verified vs implemented-unverified state.
+
+## Hardgroove production and selection (ADR-110)
+When working on Hardgroove, use the reference in DECISIONS/ADR-110.md. Keep the low pulse clear, let percussion answer in the gaps, vary accents and introduce small changes over 8 or 16 bars. For new synthetic examples compare straight timing with selective swing on hats and percussion. Audition around 52–62% and try a 5–15 ms delay on ghost hats. Those are starting points, not cumulative requirements. Keep a straight alternative and preserve manual edits. Use measurements to rank imported tracks without moving their individual hits. Keep the browser example and the desktop learning exercise comparable.

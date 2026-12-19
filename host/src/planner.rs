@@ -56,6 +56,9 @@ pub struct Brief {
     /// None = no pacing preference (monotony and abrupt jumps are still discouraged).
     #[serde(default)]
     pub novelty_target: Option<f64>,
+    /// Opt-in rhythmic preference. Omit false to preserve serialized legacy briefs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hardgroove: bool,
     /// Optional chapters (intent + lane corridors on the output clock). Empty = the classic planner path, unchanged.
     #[serde(default)]
     pub chapters: Vec<crate::chapters::Chapter>,
@@ -80,6 +83,7 @@ pub fn journey_preset(name: &str) -> Vec<(f64, f64, f64)> {
         "warm_up" => vec![(0.0, 0.0, 0.45), (0.5, 0.2, 0.65), (1.0, 0.4, 0.85)],
         "peak_time" => vec![(0.0, 0.4, 0.8), (0.4, 0.6, 1.0), (0.8, 0.7, 1.0), (1.0, 0.5, 0.9)],
         "wave" => vec![(0.0, 0.2, 0.6), (0.33, 0.5, 1.0), (0.55, 0.1, 0.5), (0.8, 0.6, 1.0), (1.0, 0.3, 0.7)],
+        "hardgroove" => vec![(0.0, 0.25, 0.65), (0.45, 0.45, 0.85), (0.62, 0.3, 0.7), (0.85, 0.55, 0.95), (1.0, 0.35, 0.75)],
         "hypnotic" => vec![(0.0, 0.3, 0.7), (0.5, 0.4, 0.8), (1.0, 0.4, 0.8)],
         _ => vec![(0.0, 0.0, 1.0), (1.0, 0.0, 1.0)],
     }
@@ -87,7 +91,49 @@ pub fn journey_preset(name: &str) -> Vec<(f64, f64, f64)> {
 
 /// Novelty pacing per journey (models::development): hypnotic sets change material slowly, waves more.
 pub fn journey_novelty(name: &str) -> Option<f64> {
-    match name { "hypnotic" => Some(0.12), "warm_up" => Some(0.25), "peak_time" => Some(0.3), "wave" => Some(0.45), _ => None }
+    match name { "hardgroove" => Some(0.20), "hypnotic" => Some(0.12), "warm_up" => Some(0.25), "peak_time" => Some(0.3), "wave" => Some(0.45), _ => None }
+}
+
+/// ADR-110. Relative accents, not stem labels. Missing evidence is neutral.
+/// Positive scores are small tie-breakers. Never impose the demonstration tempo.
+fn hardgroove_fit(t: &TrackModel) -> Option<f64> {
+    let g = t.groove.as_ref()?;
+    let bpm = t.bpm?;
+    if !t.grid_qualified() || !bpm.is_finite() || bpm <= 0.0 { return None; }
+    for pat in [&g.low_pattern, &g.high_pattern] {
+        if !pat.iter().all(|x| (0.0..=1.0).contains(x)) || !pat.iter().any(|&v| v > 0.0) { return None; }
+    }
+    let pulse = (0..16).step_by(4).map(|i| g.low_pattern[i]).sum::<f64>() / 4.0;
+    let mut answers = 0.0;
+    let mut roll = 0.0;
+    for i in 0..16 {
+        if i % 4 == 0 { continue; }
+        let low = g.low_pattern[i];
+        let high = g.high_pattern[i];
+        // Bright accents in low-band gaps. Uniform noise should not win.
+        answers += high * (1.0 - low) * (1.0 - g.high_pattern[(i + 1) % 16]);
+        roll += low;
+    }
+    let movement = (1.0 - (roll / 12.0 - 0.30).abs() / 0.30).max(0.0);
+    // Odd minus even sixteenth delays in ms, relative to a source eighth note.
+    let swing = g.swing_ms.filter(|x| x.is_finite()).map_or(0.0, |ms| {
+        let ratio = 0.5 + ms * bpm / 30_000.0;
+        (1.0 - (ratio - 0.57).abs() / 0.05).clamp(0.0, 1.0)
+    });
+    let repeat = g.recurrence[3..].iter().copied().filter(|x| x.is_finite()).fold(0.0_f64, f64::max).min(1.0);
+    Some(pulse * (0.35 * (answers / 4.0).min(1.0) + 0.25 * movement + 0.20 * swing + 0.20 * repeat))
+}
+
+/// Reward accents in the previous pattern's gaps, with continuity in the lows.
+fn hardgroove_pair(a: &TrackModel, b: &TrackModel) -> f64 {
+    let (Some(x), Some(y)) = (&a.groove, &b.groove) else { return 0.0 };
+    let mut answer = 0.0;
+    let mut drift = 0.0;
+    for i in 0..16 {
+        if i % 4 != 0 { answer += y.high_pattern[i] * (1.0 - x.high_pattern[i]); }
+        drift += (x.low_pattern[i] - y.low_pattern[i]).abs();
+    }
+    0.04 * (answer / 4.0).min(1.0) * (1.0 - drift / 16.0)
 }
 
 fn corridor_at(c: &[(f64, f64, f64)], x: f64) -> Option<(f64, f64)> {
@@ -301,6 +347,12 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
     let es: Vec<f64> = pool.iter().filter_map(|&i| models[i].mean_energy()).collect();
     let emin = es.iter().cloned().fold(f64::INFINITY, f64::min);
     let emax = es.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let mut groove = vec![None; models.len()];
+    if brief.hardgroove {
+        for &i in &pool { groove[i] = hardgroove_fit(&models[i]); }
+        let count = groove.iter().flatten().count();
+        diag.push(format!("Hardgroove · {count}/{} eligible tracks have usable rhythm patterns. Tracks without measurements get no groove bonus.", pool.len()));
+    }
     let sigs = models.iter().map(crate::models::signature).collect();
     let mut cx = Ctx { m: models, brief, master, emin, erange: (emax - emin).max(1.0), cache: HashMap::new(), sigs, cap: vec![0.0; models.len()], pool_cap: 0.0 };
     for &i in &pool {
@@ -322,7 +374,7 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
         used[s] = true;
         let entry = prefix.first().map(|p| p.1).unwrap_or_else(|| transitions::entry_bars(&models[s], 16).first().copied().unwrap_or(0));
         let fav0 = if brief.favourites.contains(&models[s].id) { PREFERENCE_BONUS } else { 0.0 };
-        let mut st = St { steps: vec![(s, entry, None)], last_start: 0.0, used, tsum: 0.0, worst: 0.0, jpen: 0.0, jn: 0.0, pref: fav0, used_cap: cx.cap[s] };
+        let mut st = St { steps: vec![(s, entry, None)], last_start: 0.0, used, tsum: 0.0, worst: 0.0, jpen: 0.0, jn: 0.0, pref: fav0 + 0.08 * groove[s].unwrap_or_default(), used_cap: cx.cap[s] };
         // replay locked prefix transitions exactly
         let mut ok = true;
         for p in prefix.iter().skip(1) {
@@ -376,6 +428,10 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
                     n.used[c] = true;
                     n.used_cap += cx.cap[c];
                     n.tsum += est.score;
+                    if let Some(fit) = groove[c] {
+                        n.pref += 0.08 * fit;
+                        if groove[l].is_some() { n.pref += hardgroove_pair(lt, &models[c]); }
+                    }
                     n.worst = n.worst.max(est.worst);
                     if brief.favourites.contains(&models[c].id) { n.pref += PREFERENCE_BONUS; }
                     if brief.preferred_recipes.contains(&j.recipe) { n.pref += PREFERENCE_BONUS; }
@@ -572,7 +628,7 @@ pub(crate) mod tests {
         let brief = Brief {
             duration_s: 300.0, tolerance_s: 10.0, pool: None, start: Some("A".into()), end: Some("Z".into()), exclude: vec![], master_bpm: None,
             max_rate_change: 0.06, recipes: Some(vec![Recipe::BassSwap, Recipe::Blend]), energy_corridor: vec![], seed: 7, beam_width: 1,
-            alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8, chapters: vec![],
+            alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, hardgroove: false, max_decks: 2, max_layers: 8, chapters: vec![],
         };
         (vec![a, b, z], brief)
     }
@@ -610,6 +666,53 @@ pub(crate) mod tests {
         let key = |c: &Candidate| c.score - c.chapter_penalty;
         assert!(r.candidates.windows(2).all(|w| key(&w[0]) >= key(&w[1]) - 1e-12), "ordered by score minus chapter penalty");
         assert_eq!(r.candidates.iter().map(|c| c.id.clone()).collect::<Vec<_>>(), (0..r.candidates.len()).map(|k| format!("cand-{k}")).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn hardgroove_uses_evidence_without_forcing_tempo_or_changing_legacy_plans() {
+        let (mut m, mut b) = counterexample();
+        b.beam_width = 8;
+        let old = serde_json::to_string(&b).unwrap();
+        assert!(!old.contains("hardgroove"));
+        assert!(!serde_json::from_str::<Brief>(&old).unwrap().hardgroove);
+        let classic = plan(&m, &b).unwrap();
+        b.hardgroove = true;
+        let neutral = plan(&m, &b).unwrap();
+        assert_eq!(classic.candidates[0].score, neutral.candidates[0].score);
+        for t in &mut m { *t = with_groove(t.clone(), &[2, 6, 10, 14]); }
+        let mut reply = with_groove(m[0].clone(), &[1, 5, 9, 13]);
+        assert!(hardgroove_pair(&m[0], &reply) > hardgroove_pair(&m[0], &m[0]));
+        let base = hardgroove_fit(&reply).unwrap();
+        reply.groove.as_mut().unwrap().swing_ms = Some(0.07 * 30000.0 / reply.bpm.unwrap());
+        assert!(hardgroove_fit(&reply).unwrap() > base);
+        reply.groove.as_mut().unwrap().high_pattern[0] = f64::NAN;
+        assert!(hardgroove_fit(&reply).is_none());
+        let ranked = plan(&m, &b).unwrap();
+        assert!(ranked.diagnostics.iter().any(|s| s.starts_with("Hardgroove")));
+        b.hardgroove = false;
+        let plain = plan(&m, &b).unwrap();
+        assert!(ranked.candidates[0].score > plain.candidates[0].score);
+        assert_eq!(ranked.candidates[0].master_bpm, plain.candidates[0].master_bpm);
+    }
+
+    #[test]
+    fn hardgroove_prefers_a_swung_candidate_on_a_tie_and_respects_exclusions() {
+        let segs = &[(0, 16, "intro"), (16, 48, "core"), (48, 64, "outro")];
+        let cues = &[(0, "entry", 0.9), (48, "exit", 0.9)];
+        let mut m = ["A", "STRAIGHT", "SWUNG"].map(|name| with_groove(synth(name, 64, segs, cues), &[1, 5, 9, 13]));
+        m[2].groove.as_mut().unwrap().swing_ms = Some(0.06 * 30000.0 / m[2].bpm.unwrap());
+        let mut b = counterexample().1;
+        b.end = None;
+        b.duration_s = 230.0;
+        b.tolerance_s = 30.0;
+        b.beam_width = 8;
+        b.hardgroove = true;
+        b.energy_corridor = journey_preset("hardgroove");
+        b.novelty_target = journey_novelty("hardgroove");
+        let pick = |b: &Brief| plan(&m, b).unwrap().candidates[0].steps[1].asset_id.clone();
+        assert_eq!(pick(&b), "SWUNG");
+        b.exclude = vec!["SWUNG".into()];
+        assert_eq!(pick(&b), "STRAIGHT");
     }
 
     #[test]

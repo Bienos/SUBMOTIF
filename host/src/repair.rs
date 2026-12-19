@@ -229,7 +229,7 @@ mod tests {
         let ms: Vec<TrackModel> = ["A", "B", "C", "D", "E", "F", "G"].iter().map(|n| synth(n, 64, segs, cues)).collect();
         let brief = planner::Brief { duration_s: 520.0, tolerance_s: 60.0, pool: None, start: Some("A".into()), end: None, exclude: vec![], master_bpm: None,
             max_rate_change: 0.06, recipes: None, energy_corridor: vec![], seed: 7, beam_width: 8, alternatives: 1, min_play_bars: 32, time_budget_ms: 5000,
-            project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8, chapters: vec![] };
+            project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, hardgroove: false, max_decks: 2, max_layers: 8, chapters: vec![] };
         let r = planner::plan(&ms, &brief).unwrap();
         let base = Snapshot { schema_version: project::SCHEMA_VERSION, project_id: "p".into(), name: "t".into(), project_rate_hz: 44100, master_bpm: None, brief: None,
             placements: vec![], locks: vec![], schedule: Schedule { rate_hz: 44100, ..Default::default() }, duration_frames: 0, generator: serde_json::json!(null), render_status: "empty".into(), layers: vec![] };

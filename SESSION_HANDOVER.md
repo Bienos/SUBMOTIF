@@ -74,3 +74,6 @@ Implemented (see FEATURE_STATUS F19–F25, ADR-097): Keep the landing (all four 
 Verified: `cargo test --lib` 51 passed; `set_maker` end-to-end passed (~104 s; needs `engine/build` fixtures built with cmake); `tsc` and `npm run build` pass; Tauri `cargo check` passes.
 Not verified: nothing was run in the live app, no listening, no human study, no real provider. Since built: chapter editor, repair panel with steering, marks panel, learning versioning/shadow/events. Not built: real generation provider.
 No PR was opened.
+
+## 19 Dec · Hardgroove (ADR-110)
+Set brief → Journey → Hardgroove applies a soft rhythm preference. The saved brief keeps the preference for regeneration. Learn → Controlled exercises isolates swing on quiet hats. The public loop and energy examples are on the Render branch. See VALIDATION/RESULTS/hardgroove.md for coverage. Existing public installers are separate builds.

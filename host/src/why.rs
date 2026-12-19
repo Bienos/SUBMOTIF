@@ -97,7 +97,7 @@ mod tests {
         let cues: &[(i64, &str, f64)] = &[(0, "entry", 0.9), (48, "exit", 0.9)];
         let ms: Vec<TrackModel> = ["A", "B", "C"].iter().map(|n| { let mut t = synth(n, 64, segs, cues); t.bars.kick_on = vec![false; 64]; t.bars.low_db = (0..64).map(|i| if i % 2 == 0 { 30.0 } else { 44.0 }).collect(); t }).collect();
         let brief = crate::planner::Brief { duration_s: 300.0, tolerance_s: 60.0, pool: None, start: Some("A".into()), end: None, exclude: vec![], master_bpm: None, max_rate_change: 0.06,
-            recipes: None, energy_corridor: vec![], seed: 1, beam_width: 4, alternatives: 1, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8, chapters: vec![] };
+            recipes: None, energy_corridor: vec![], seed: 1, beam_width: 4, alternatives: 1, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, hardgroove: false, max_decks: 2, max_layers: 8, chapters: vec![] };
         let r = crate::planner::plan(&ms, &brief).unwrap();
         let base = crate::project::Snapshot { schema_version: crate::project::SCHEMA_VERSION, project_id: "p".into(), name: "t".into(), project_rate_hz: 44100, master_bpm: None, brief: None, placements: vec![], locks: vec![],
             schedule: Default::default(), duration_frames: 0, generator: serde_json::json!(null), render_status: "empty".into(), layers: vec![] };

@@ -36,3 +36,6 @@ all feasible advanced functionality sequentially; external verification gaps are
 
 Commercial release gates (signing, hardware, legal, WCAG) stay in COMMERCIAL/RELEASE_READINESS.md and do not
 block this work.
+
+## Hardgroove · ADR-110
+Implemented rhythm ranking, an isolated hat timing exercise and a bilingual site demonstration. Next evaluation is a blind comparison of the journey with and without the rhythmic bonus on the same authorised library, with identical constraints and seeds.

@@ -35,3 +35,6 @@ Close release blockers that need the owner or hardware (COMMERCIAL/RELEASE_READI
 macOS build + Developer ID signing/notarisation on a Mac, audio interface / MIDI controller qualification,
 key lock listening test, counsel review (MPL components, missing licence texts, rights wording, name),
 real icons, WCAG audit. Phase 10 (optional advanced work) only after those or by explicit choice.
+
+## 19 Dec 2026 · Hardgroove
+The Set Maker journey and the sixth controlled exercise are implemented. The web demo has a separate synth and an illustrative energy planner. See ADR-110 and VALIDATION/RESULTS/hardgroove.md.

@@ -30,3 +30,4 @@ Verification is on Linux with synthetic fixtures and the null audio device unles
 | F24 | Validation programme | tooling only: protocol, CSV metrics script and test | `tools/test_validation_metrics.py` | no human study run |
 | F25 | Generated material (Suno-style) | architecture only, default off, fake provider | `generation::tests` | no real provider; needs agreement, developer docs and rights decision (owner) |
 
+| F26 | Hardgroove | Opt-in rhythm ranking and blind hats exercise (ADR-110) | planner and controlled lesson tests | real-library preference and hardware playback unverified |

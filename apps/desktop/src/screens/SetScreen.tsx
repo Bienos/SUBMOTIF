@@ -13,7 +13,7 @@ import { RepairPanel } from "../components/RepairPanel";
 import { MarksPanel } from "../components/MarksPanel";
 import { WhyPanel } from "../components/WhyPanel";
 
-const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["open", "Open (no energy goal)"]];
+const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["hardgroove", "Hardgroove (rolling, syncopated)"], ["open", "Open (no energy goal)"]];
 
 export default function SetScreen() {
   const { notify } = useApp();
@@ -73,7 +73,10 @@ function Project({ id }: { id: string }) {
   const load = () => api.getProject(id).then(setPv).catch((e) => notify(errText(e), "err"));
   useEffect(() => { load(); api.listTracks("").then((t) => setTracks(t.filter((x) => x.status === "ready"))); api.listCrates().then(setCrates); }, [id]);
   useEffect(() => { const un = listen<number>("render-progress", (e) => setProgress(e.payload)); return () => { un.then((f) => f()); }; }, []);
-  useEffect(() => { if (pv?.snapshot.brief) setBrief(pv.snapshot.brief); }, [pv?.snapshot.brief]);
+  useEffect(() => { if (pv?.snapshot.brief) {
+    setBrief(pv.snapshot.brief);
+    setJourney(prev => pv.snapshot.brief?.hardgroove ? "hardgroove" : prev === "hardgroove" ? "warm_up" : prev);
+  } }, [pv?.snapshot.brief]);
   useEffect(() => {
     setInsight(null);
     if (pv && pv.snapshot.placements.length > 0) api.setInsight(id).then(setInsight).catch(() => setInsight(null));
@@ -171,6 +174,7 @@ function Project({ id }: { id: string }) {
           <label className="field">Seed<input type="number" value={brief.seed} onChange={(e) => setBrief({ ...brief, seed: Number(e.target.value) })} /></label>
           <button className="btn primary" disabled={!!busy || tracks.length < 2} onClick={() => generate(false)}>Generate</button>
         </div>
+        {journey === "hardgroove" && <p className="text2">Listen for a steady kick, bass between beats and percussion that answers the previous track. Set Maker favours these patterns, a little swing and recurring 8 or 16 bar phrases. Tempo follows your music. Try the hats exercise in Learn.</p>}
         <ChapterEditor brief={brief} setBrief={setBrief} rate={brief.project_rate} />
         <p className="muted" style={{ marginTop: 6 }}>Energy journeys are engineering presets over each track's relative level, not emotion science. All tracks play at one master tempo; tracks outside the tempo range are excluded.</p>
       </details>
@@ -179,6 +183,7 @@ function Project({ id }: { id: string }) {
 
       {plan && <section className="panel" aria-label="Generated alternatives">
         <div className="row"><h2 style={{ margin: 0 }}>Proposals</h2><span className="muted">{plan.result.expanded_states} options evaluated in {plan.result.elapsed_ms} ms · nothing changes until you accept</span></div>
+        {plan.result.diagnostics.filter(d => d.startsWith("Hardgroove")).map(d => <p key={d} className="text2">{d}</p>)}
         {plan.profile && <p className="text2" style={{ margin: "4px 0" }}>{plan.profile.neutral ? "Taste profile: neutral (not applied)." :
           `Taste profile v${plan.profile.version} applied: ${plan.profile.favourites} favourite(s) preferred on ties` +
           (plan.profile.excluded ? ` · ${plan.profile.excluded} avoided track(s) excluded` : "") +
