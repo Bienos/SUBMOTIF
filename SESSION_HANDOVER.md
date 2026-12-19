@@ -12,8 +12,11 @@ no Windows host (Wine broken here).
 - Checked: headless Chromium EN 1440 / PL 390, no console errors or page overflow; sync phase, loops, hot cues, kills, crossfader curves, all six FX,
   track loading, a full auto-mix (swap exactly on the bar line), switching views stops the other view's audio; `landing_graphics.py --check`,
   `landing_legal.py --check`, `make_download_manifest.py --check` pass. Measurements in ADR-109 and `VALIDATION/RESULTS/booth_sound.md`.
-- Not verified: listening on speakers, Safari/Firefox, phones (CPU). Not deployed: production still serves 720e01b; deploy only on the owner's word
-  and merge first (production is not tied to one branch).
+- Not verified: listening on speakers, Safari/Firefox, phones (CPU).
+- Owner: "Deploy to production". Branch merged `funny-ramanujan` (production's 720e01b + the ADR registry; ADR-090 renumbered ADR-109) and pushed
+  as da76884. The production deploy (redeploy of dpl_3wa6rBSefQw3f4PLFM3UJXreHMBS with this commit) was refused by Vercel: 402
+  `api-deployments-free-per-day` (free plan, 100 deployments a day, used up mostly by automatic builds of other `claude/*` branches that fail).
+  Production still serves 720e01b. Retry the same call after the limit resets; nothing else is needed.
 
 ## 19 Dec 2026 — landing page realism pass (ADR-087), branch `claude/funny-ramanujan-q83dqw`
 - Fast-forwarded from `pensive-cray-raea1d` (the latest landing work), then: `site/wave.js` + `site/real.js` + `site/real.css` (generated waveforms,
