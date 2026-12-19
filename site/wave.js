@@ -6,33 +6,35 @@
 (() => {
   "use strict";
   // ------------------------------------------------------------------------------------------- example library
-  // Invented artists and titles in the shape of a real techno library. Tempo, key and energy are the values the
-  // demonstrations use; the page labels them as an example library.
+  // Real techno tracks used as examples (ADR-085 addendum). Tempo, key (major/minor, written in the app's wheel
+  // notation) and length are as SongBPM (songbpm.com, data from Spotify) lists them for the streaming versions, read on
+  // 19 Dec 2026; DJ or vinyl versions can differ. Energy (1-10) and the waveforms are illustrative, not measured: the
+  // waveform is generated from a beat pattern, never from the recording. None of these artists is involved with SUBMOTIF.
   const LIB = [
-    { id: 1, a: "Halden", t: "Low Tide", m: "Original Mix", bpm: 124, key: "8A", e: 3, len: 402, g: "Deep techno", st: "rumble", seed: 11 },
-    { id: 2, a: "Ilse Varga", t: "Night Bus", m: "Original Mix", bpm: 125, key: "8A", e: 4, len: 377, g: "Hypnotic", st: "rolling", seed: 23 },
-    { id: 3, a: "Nils Arvo", t: "Static Bloom", m: "Extended Mix", bpm: 126, key: "9A", e: 4, len: 431, g: "Hypnotic", st: "rumble", seed: 37 },
-    { id: 4, a: "Ostra", t: "Dark Matter", m: "Original Mix", bpm: 127, key: "9A", e: 5, len: 395, g: "Techno", st: "offbeat", seed: 41 },
-    { id: 5, a: "Teodora K", t: "Velvet Pulse", m: "Dub Mix", bpm: 127, key: "10A", e: 5, len: 448, g: "Dub techno", st: "rumble", seed: 53 },
-    { id: 6, a: "Kessler Daum", t: "Concrete Garden", m: "Original Mix", bpm: 128, key: "10A", e: 6, len: 386, g: "Techno", st: "offbeat", seed: 67 },
-    { id: 7, a: "Phase Department", t: "Signal Rooms", m: "Original Mix", bpm: 128, key: "11A", e: 6, len: 412, g: "Techno", st: "rolling", seed: 71 },
-    { id: 8, a: "Vera Lind", t: "Pressure System", m: "Original Mix", bpm: 129, key: "11A", e: 7, len: 369, g: "Peak time", st: "offbeat", seed: 83 },
-    { id: 9, a: "Marek Sol", t: "Glass Run", m: "Original Mix", bpm: 130, key: "12A", e: 7, len: 354, g: "Peak time", st: "rolling", seed: 97 },
-    { id: 10, a: "Ruhr Assembly", t: "Furnace 3", m: "Original Mix", bpm: 131, key: "12A", e: 8, len: 341, g: "Hard techno", st: "offbeat", seed: 101 },
-    { id: 11, a: "Ana Ferro", t: "Echo Engine", m: "Original Mix", bpm: 132, key: "1A", e: 8, len: 362, g: "Peak time", st: "rolling", seed: 113 },
-    { id: 12, a: "Brut Club", t: "Hammer Ritual", m: "Original Mix", bpm: 134, key: "1A", e: 9, len: 328, g: "Hard techno", st: "offbeat", seed: 127 },
-    { id: 13, a: "Kalt", t: "Substation", m: "Original Mix", bpm: 126, key: "7A", e: 4, len: 418, g: "Hypnotic", st: "rumble", seed: 131 },
-    { id: 14, a: "Yuna Hale", t: "Northern Line", m: "Original Mix", bpm: 128, key: "8A", e: 5, len: 397, g: "Techno", st: "rolling", seed: 149 },
-    { id: 15, a: "Mono Archive", t: "Cold Storage", m: "Original Mix", bpm: 129, key: "9A", e: 6, len: 380, g: "Techno", st: "rumble", seed: 151 },
-    { id: 16, a: "Dorne", t: "Lunar Drive", m: "Original Mix", bpm: 130, key: "10A", e: 7, len: 366, g: "Peak time", st: "rolling", seed: 163 },
-    { id: 17, a: "Selin Aras", t: "Afterhours Prayer", m: "Original Mix", bpm: 125, key: "6A", e: 3, len: 455, g: "Deep techno", st: "rumble", seed: 173 },
-    { id: 18, a: "Ostra", t: "Moth Theory", m: "Original Mix", bpm: 131, key: "11A", e: 8, len: 350, g: "Peak time", st: "offbeat", seed: 181 },
-    { id: 19, a: "Kessler Daum", t: "Tunnel Vision", m: "Original Mix", bpm: 133, key: "12A", e: 9, len: 334, g: "Hard techno", st: "rolling", seed: 191 },
-    { id: 20, a: "Vera Lind", t: "Five AM Light", m: "Original Mix", bpm: 127, key: "8B", e: 5, len: 423, g: "Melodic techno", st: "offbeat", seed: 197 },
-    { id: 21, a: "Halden", t: "Granite", m: "Original Mix", bpm: 129, key: "10A", e: 6, len: 391, g: "Techno", st: "offbeat", seed: 211 },
-    { id: 22, a: "Nils Arvo", t: "Breathing Walls", m: "Original Mix", bpm: 126, key: "9A", e: 4, len: 440, g: "Hypnotic", st: "rolling", seed: 223 },
-    { id: 23, a: "Teodora K", t: "Iron Lung", m: "Original Mix", bpm: 132, key: "12A", e: 8, len: 357, g: "Peak time", st: "offbeat", seed: 227 },
-    { id: 24, a: "Marek Sol", t: "Parallel Rain", m: "Original Mix", bpm: 128, key: "7A", e: 5, len: 404, g: "Techno", st: "rumble", seed: 233 },
+    { id: 1, a: "Stephan Bodzin", t: "Ariel", m: "", bpm: 125, key: "9B", e: 3, len: 511, g: "Melodic techno", st: "rumble", seed: 11 },
+    { id: 2, a: "Stephan Bodzin", t: "Ataraxia", m: "", bpm: 125, key: "9B", e: 3, len: 439, g: "Melodic techno", st: "rolling", seed: 23 },
+    { id: 3, a: "Joris Voorn", t: "A House", m: "Original Mix", bpm: 124, key: "5A", e: 3, len: 315, g: "Techno", st: "offbeat", seed: 37 },
+    { id: 4, a: "Len Faki", t: "B-PAX", m: "", bpm: 124, key: "3B", e: 4, len: 435, g: "Techno", st: "rumble", seed: 41 },
+    { id: 5, a: "Enrico Sangiuliano", t: "Alone With The Bitch", m: "", bpm: 125, key: "8B", e: 4, len: 438, g: "Techno", st: "rolling", seed: 53 },
+    { id: 6, a: "Ben Klock", t: "Back", m: "", bpm: 126, key: "9B", e: 4, len: 392, g: "Techno", st: "rumble", seed: 67 },
+    { id: 7, a: "Marcel Dettmann", t: "Afterimage", m: "", bpm: 126, key: "3A", e: 4, len: 326, g: "Techno", st: "offbeat", seed: 71 },
+    { id: 8, a: "Ben Klock", t: "Before One", m: "Original Mix", bpm: 127, key: "8A", e: 5, len: 314, g: "Techno", st: "rolling", seed: 83 },
+    { id: 9, a: "Len Faki", t: "Black Jack", m: "", bpm: 127, key: "3B", e: 5, len: 351, g: "Techno", st: "offbeat", seed: 97 },
+    { id: 10, a: "Ben Klock", t: "Bear", m: "", bpm: 128, key: "6B", e: 5, len: 318, g: "Techno", st: "rumble", seed: 101 },
+    { id: 11, a: "Ben Klock", t: "Big Time", m: "", bpm: 128, key: "3B", e: 6, len: 440, g: "Techno", st: "rolling", seed: 113 },
+    { id: 12, a: "Len Faki", t: "Abroad", m: "", bpm: 128, key: "3A", e: 6, len: 423, g: "Techno", st: "offbeat", seed: 127 },
+    { id: 13, a: "Adam Beyer", t: "Antistius", m: "", bpm: 128, key: "11B", e: 6, len: 482, g: "Techno", st: "rolling", seed: 131 },
+    { id: 14, a: "Charlotte de Witte", t: "Actually", m: "", bpm: 128, key: "3B", e: 6, len: 548, g: "Techno", st: "rumble", seed: 149 },
+    { id: 15, a: "Enrico Sangiuliano", t: "A Further Existence", m: "Bonus Track", bpm: 129, key: "10B", e: 7, len: 484, g: "Techno", st: "rolling", seed: 151 },
+    { id: 16, a: "Adam Beyer", t: "Alto", m: "Extended Mix", bpm: 129, key: "11A", e: 7, len: 300, g: "Techno", st: "offbeat", seed: 163 },
+    { id: 17, a: "Ben Klock", t: "Arjuna", m: "", bpm: 130, key: "11A", e: 7, len: 378, g: "Techno", st: "rumble", seed: 173 },
+    { id: 18, a: "Marcel Dettmann", t: "Activator", m: "", bpm: 130, key: "9B", e: 7, len: 373, g: "Techno", st: "offbeat", seed: 181 },
+    { id: 19, a: "Marcel Dettmann", t: "Allies", m: "", bpm: 130, key: "3B", e: 7, len: 362, g: "Techno", st: "rolling", seed: 191 },
+    { id: 20, a: "Marcel Dettmann", t: "Aim", m: "", bpm: 130, key: "7B", e: 8, len: 356, g: "Techno", st: "offbeat", seed: 197 },
+    { id: 21, a: "Len Faki", t: "Asua", m: "", bpm: 131, key: "9A", e: 8, len: 476, g: "Techno", st: "rolling", seed: 211 },
+    { id: 22, a: "Amelie Lens", t: "Access", m: "", bpm: 131, key: "9B", e: 8, len: 301, g: "Peak time", st: "offbeat", seed: 223 },
+    { id: 23, a: "Amelie Lens", t: "Affection", m: "", bpm: 132, key: "3B", e: 9, len: 422, g: "Peak time", st: "rolling", seed: 227 },
+    { id: 24, a: "Len Faki", t: "Astra", m: "", bpm: 134, key: "9B", e: 9, len: 347, g: "Peak time", st: "offbeat", seed: 233 },
   ];
   const byId = (id) => LIB.find((x) => x.id === id);
   const name = (x) => `${x.a} – ${x.t}`;

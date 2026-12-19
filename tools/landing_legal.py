@@ -59,9 +59,9 @@ PAGES["terms"] = {
 <h2>6. Liability</h2>
 <p>To the extent the law allows, we are not liable for indirect or consequential loss, such as a lost booking, lost income or lost data, arising from the beta or this site. Nothing in these terms limits liability that cannot be limited by law, including for death or personal injury caused by negligence, or for fraud.</p>
 <h2>7. This website</h2>
-<p>The site explains the software. Its demonstrations are illustrations: the tracks, artists and titles in them are invented, and their waveforms are drawn from a beat pattern, not from audio. The loop maker uses your browser&rsquo;s own sound engine, not SUBMOTIF&rsquo;s.</p>
+<p>The site explains the software. Its demonstrations are illustrations. They name real tracks as examples of music you might own; tempo, key and length are as SongBPM (Spotify data) lists them, energy values are estimates, and the waveforms are drawn from a beat pattern, not from the recordings. The artists and labels are not involved with SUBMOTIF and do not endorse it. If you are a rights holder and want a track removed from these examples, open an issue and we will remove it. The loop maker uses your browser&rsquo;s own sound engine, not SUBMOTIF&rsquo;s.</p>
 <h2>8. Names and trademarks</h2>
-<p>Product and company names mentioned on this site belong to their owners and are used only to describe compatibility or file formats. Their mention does not mean they endorse SUBMOTIF.</p>
+<p>Product, company, artist and track names mentioned on this site belong to their owners and are used only to describe compatibility, file formats or example music. Their mention does not mean they endorse SUBMOTIF.</p>
 <h2>9. Changes</h2>
 <p>We will update these terms when the beta, the licence or the operator details change, and change the date at the top. The version on this page is the one that applies.</p>
 """),
@@ -83,9 +83,9 @@ PAGES["terms"] = {
 <h2>6. Odpowiedzialność</h2>
 <p>W granicach dozwolonych przez prawo nie odpowiadamy za szkody pośrednie ani wynikowe, takie jak utracony występ, utracony dochód czy utracone dane, wynikające z bety albo tej strony. Nic w tych warunkach nie ogranicza odpowiedzialności, której prawo nie pozwala ograniczyć, w tym za śmierć lub uszkodzenie ciała z powodu zaniedbania albo za oszustwo.</p>
 <h2>7. Ta strona</h2>
-<p>Strona wyjaśnia oprogramowanie. Jej demonstracje są ilustracjami: utwory, artyści i tytuły są zmyślone, a przebiegi są rysowane ze schematu beatów, nie z nagrania. Narzędzie do pętli używa silnika dźwięku Twojej przeglądarki, nie silnika SUBMOTIF.</p>
+<p>Strona wyjaśnia oprogramowanie. Jej demonstracje są ilustracjami. Wymieniają prawdziwe utwory jako przykłady muzyki, którą możesz mieć; tempo, tonacja i długość pochodzą z SongBPM (dane Spotify), wartości energii są szacunkowe, a przebiegi są rysowane ze schematu beatów, nie z nagrań. Artyści i wytwórnie nie są związani z SUBMOTIF i go nie popierają. Jeśli jesteś właścicielem praw i chcesz, żeby utwór zniknął z tych przykładów, załóż zgłoszenie, a usuniemy go. Narzędzie do pętli używa silnika dźwięku Twojej przeglądarki, nie silnika SUBMOTIF.</p>
 <h2>8. Nazwy i znaki towarowe</h2>
-<p>Nazwy produktów i firm wymienione na tej stronie należą do ich właścicieli i służą tylko do opisania zgodności albo formatów plików. Ich wymienienie nie oznacza, że popierają SUBMOTIF.</p>
+<p>Nazwy produktów, firm, artystów i utworów wymienione na tej stronie należą do ich właścicieli i służą tylko do opisania zgodności, formatów plików albo przykładowej muzyki. Ich wymienienie nie oznacza, że popierają SUBMOTIF.</p>
 <h2>9. Zmiany</h2>
 <p>Zaktualizujemy te warunki, gdy zmieni się beta, licencja albo dane wydawcy, i zmienimy datę na górze. Obowiązuje wersja z tej strony.</p>
 """),

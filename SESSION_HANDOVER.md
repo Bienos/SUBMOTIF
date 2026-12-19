@@ -9,8 +9,7 @@ no Windows host (Wine broken here).
   and footer, legal pages from `tools/landing_legal.py` (EN/PL). Old hero HUD, orbit words, marquee and journeys demo removed.
 - Checked: `landing_graphics.py --check`, `make_download_manifest.py --check`, `landing_legal.py --check` pass; headless Chromium 1440/390 px EN/PL with
   no errors or overflow; planner, explorer and loop-maker interactions scripted (results in ADR-085).
-- Open for the owner: operator name/address and governing law for the legal pages; lawyer review; whether to use real artist/track names (deliberately
-  not done); deploy (Vercel project `submotif`).
+- Open for the owner: operator name/address and governing law for the legal pages; lawyer review; real track names now in use (sourced from SongBPM, ADR-085 addendum) need a lawyer's view; deploy (Vercel project `submotif`).
 
 ## 16 Dec 2026 — branch consolidation (landing page)
 - Seven `claude/*` branches existed with no `main`; the default branch is `claude/serene-wright-27agbu` (ADR-067 head). The two landing-page branches

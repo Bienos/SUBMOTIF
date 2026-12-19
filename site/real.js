@@ -1,6 +1,6 @@
 // SUBMOTIF landing page: the realistic views (ADR-085). Deck waveforms in the hero, the six feature tiles, the deck
 // view and mixer of the transition explorer, and the set planner. Everything is drawn from wave.js (an example
-// library with invented artists and titles, waveforms generated from each track's beat structure, not decoded audio)
+// library of real tracks with their published tempo and key, waveforms generated from each track's beat structure, not decoded audio)
 // and from the app's own transition curves, which tools/landing_graphics.py writes into the page from host/src.
 // Progressive enhancement: without this file the page keeps its simpler pictures. CSP: no inline styles.
 (() => {
@@ -96,7 +96,7 @@
     const host = $(".schematic .decks");
     const rc = recipes.bass_swap;
     if (!host || !rc) return;
-    const ORDER = [4, 6, 7, 8, 9, 11, 16, 21];
+    const ORDER = [7, 9, 12, 11, 14, 19, 23, 22];
     const BPM = 128, OV = rc.bars, SOLO = 16, CYCLE = SOLO + OV, LEAD = 0;
     const plan = ORDER.map((id, i) => {
       const meta = W.byId(id);
@@ -195,7 +195,7 @@
     // 1 · folder to set: a library list, analysed row by row when it scrolls into view
     const fold = tile("fold");
     if (fold) {
-      const rows = [17, 2, 13, 4, 6, 8].map(W.byId);
+      const rows = [1, 3, 5, 8, 11, 16].map(W.byId);
       fold.innerHTML = `<div class="lb-top"><span class="lb-path">${T.folder}</span><span class="lb-cnt"><b>248</b> ${T.tracks} · <b class="lb-n">236</b> ${T.analysed}</span></div>
         <div class="lb-h"><span></span><span>${T.h.track}</span><span>${T.h.bpm}</span><span>${T.h.key}</span><span>${T.h.en}</span><span>${T.h.time}</span></div>` +
         rows.map((x) => `<div class="lb-r"><canvas class="lb-w"></canvas><span class="lb-t"><b>${esc(x.t)}</b><small>${esc(x.a)}</small></span>
@@ -214,7 +214,7 @@
     const hear = tile("hear");
     const rc = recipes.bass_swap;
     if (hear && rc) {
-      const A = W.byId(4), B = W.byId(6), n = rc.bars, lead = 4, tail = 4, total = (lead + n + tail) * 4;
+      const A = W.byId(7), B = W.byId(9), n = rc.bars, lead = 4, tail = 4, total = (lead + n + tail) * 4;
       const ta = W.render(A, [["main", lead + n / 2], ["outro", n / 2 + tail]]), tb = W.render(B, [["intro", n / 2], ["groove", n / 2 + tail]]);
       const pct = (A.bpm / B.bpm - 1) * 100;
       hear.innerHTML = `<div class="tx-top"><span class="tx-pair"><i class="ca">A</i>${esc(A.t)} <em>→</em> <i class="cb">B</i>${esc(B.t)}</span></div>
@@ -240,7 +240,7 @@
     // 3 · energy of the night: a four-hour set, track by track, inside the warm-up-to-peak corridor
     const arc = tile("arc");
     if (arc) {
-      const ids = [17, 1, 2, 13, 3, 22, 4, 5, 14, 6, 7, 21, 15, 8, 16, 9, 18, 10, 23, 11, 19, 12];
+      const ids = [1, 3, 2, 4, 5, 6, 7, 8, 9, 10, 12, 11, 13, 14, 16, 15, 17, 18, 20, 21, 23, 24];
       arc.innerHTML = `<canvas class="en-cv"></canvas><div class="en-x"><span>23:00</span><span>00:00</span><span>01:00</span><span>02:00</span><span>03:00</span></div><span class="en-y">${T.night}</span>`;
       const cv = $(".en-cv", arc);
       const paint = () => {
@@ -256,7 +256,7 @@
           ctx.fillStyle = g; ctx.globalAlpha = 0.18; ctx.fillRect(x - bw / 2, y, bw, h - y); ctx.globalAlpha = 1;
           ctx.fillStyle = i % 2 ? "#ffcb78" : "#9ebeff"; ctx.fillRect(x - bw / 2, y - 2, bw, 4); });
         ctx.font = "600 10px system-ui, sans-serif"; ctx.fillStyle = "rgba(233,235,228,.8)";
-        [[0, 17], [6, 4], [13, 8], [N - 1, 12]].forEach(([i, id]) => { const [x, y] = pts[i]; const s = W.byId(id).t; const tw = ctx.measureText(s).width; ctx.fillText(s, Math.min(w - tw - 2, Math.max(2, x - tw / 2)), y - 8); });
+        [[0, 1], [6, 7], [13, 14], [N - 1, 24]].forEach(([i, id]) => { const [x, y] = pts[i]; const s = W.byId(id).t; const tw = ctx.measureText(s).width; ctx.fillText(s, Math.min(w - tw - 2, Math.max(2, x - tw / 2)), y - 8); });
       };
       paint(); window.addEventListener("resize", paint, { passive: true });
     }
@@ -264,7 +264,7 @@
     // 4 · keep what you love: version 4 of a set, two tracks locked, the open slots refilled
     const lock = tile("lock");
     if (lock) {
-      const rows = [[17, 1, 0], [2, 0, 1, 13], [4, 1, 0], [5, 0, 1, 22], [6, 0, 1, 14]];
+      const rows = [[1, 1, 0], [3, 0, 1, 2], [8, 1, 0], [10, 0, 1, 6], [12, 0, 1, 9]];
       let t = 0;
       lock.innerHTML = `<div class="sl-top"><span>${T.lock(4, 2)}</span><span class="sl-v"><i>v1</i><i>v2</i><i>v3</i><i class="on">v4</i></span></div>` + rows.map(([id, locked, fresh, old], i) => {
         const x = W.byId(id), s = hms(t); t += x.len - 30;
@@ -276,7 +276,7 @@
     const layer = tile("layer");
     const rcb = recipes.blend || rc;
     if (layer && rc) {
-      const lanes = [[4, "main"], [6, "in"], [7, "loop"], [3, "tex"]];
+      const lanes = [[7, "main"], [9, "in"], [14, "loop"], [2, "tex"]];
       layer.innerHTML = lanes.map(([id, k], i) => `<div class="fd fd-${i + 1}"><span class="fd-n">${i + 1}</span><span class="fd-t">${k === "loop" || k === "tex" ? `<em>${T.loop}</em> ` : ""}${esc(W.byId(id).t)}${k === "loop" || k === "tex" ? ` <small>${T.lowcut}</small>` : ""}</span><canvas></canvas></div>`).join("");
       const paint = () => {
         const VIS = 64;
@@ -304,7 +304,7 @@
     // 6 · rehearse, then export: the render dialog, and the start of the cue sheet the app writes
     const take = tile("take");
     if (take) {
-      const set = [17, 2, 13, 4, 5];
+      const set = [1, 3, 6, 8, 10];
       let t = 0;
       const lines = set.map((id, i) => { const x = W.byId(id), l = `${String(i + 1).padStart(2, " ")}. ${String(Math.floor(t / 3600)).padStart(2, "0")}:${String(Math.floor(t / 60) % 60).padStart(2, "0")}:${String(Math.floor(t) % 60).padStart(2, "0")}  ${x.t}  [${((128 / x.bpm - 1) * 100 >= 0 ? "+" : "-")}${Math.abs((128 / x.bpm - 1) * 100).toFixed(1)}%]`; t += x.len - 30; return l; });
       take.innerHTML = `<div class="rx-d"><div class="rx-h"><b>${T.render}</b><span>Friday warm-up</span></div>
@@ -319,7 +319,7 @@
   (function explorerDecks() {
     const root = $("#explorer");
     if (!root || !Object.keys(recipes).length) return;
-    const A = W.byId(4), B = W.byId(6);
+    const A = W.byId(7), B = W.byId(9);
     const view = document.createElement("div");
     view.className = "xd";
     view.setAttribute("aria-hidden", "true");
