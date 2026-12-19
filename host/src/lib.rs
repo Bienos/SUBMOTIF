@@ -16,6 +16,7 @@ pub mod models;
 pub mod expectation;
 pub mod anticipation;
 pub mod setmap;
+pub mod shape;
 pub mod musicbrainz;
 pub mod planner;
 pub mod profile;

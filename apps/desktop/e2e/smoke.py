@@ -177,6 +177,22 @@ try:
     pl = wait(lambda: (lambda t: t if t["preview_playing"] else None)(invoke("telemetry")), 15, 0.3)
     check("clicking a moment plays the rendered mix from there", pl, pl and f"{'listed moment' if moment else 'direct call (no moment listed)'}, preview at {pl['preview_position_s']:.1f}s")
     invoke("audition_stop")
+    # E4: draw a target shape (preset, keyboard edit, pin), plan with it, then discard (keeps the flow below unchanged)
+    click(av + "//*[@aria-label='Target shape']//button[normalize-space()='Hypnotic']")
+    find(av + "//*[@aria-label='Target shape']//button[normalize-space()='Plan with this shape']", 10)
+    pt = "(" + av + "//*[name()='circle' and @role='slider'])[2]"
+    v0 = js("return document.evaluate(arguments[0], document, null, 9, null).singleNodeValue.getAttribute('aria-valuenow')", pt)
+    js("""const el = document.evaluate(arguments[0], document, null, 9, null).singleNodeValue; el.focus();
+      for (const k of ['ArrowUp', 'ArrowUp', 'p']) el.dispatchEvent(new KeyboardEvent('keydown', {key: k, bubbles: true}));""", pt)
+    time.sleep(0.3)
+    v1 = js("return document.evaluate(arguments[0], document, null, 9, null).singleNodeValue.getAttribute('aria-valuenow')", pt)
+    pinned = js("return document.evaluate(arguments[0], document, null, 9, null).singleNodeValue.getAttribute('aria-label')", pt)
+    check("shape: preset applies, a point moves with the keyboard and pins", v0 is not None and int(v1) == int(v0) + 10 and "pinned" in pinned, f"{v0} → {v1}, {pinned}")
+    shot("06c-set-shape")
+    click(av + "//*[@aria-label='Target shape']//button[normalize-space()='Plan with this shape']")
+    planned = find("//button[normalize-space()='Accept this option']", 90)
+    check("planning with the shape offers options", planned)
+    click("//button[normalize-space()='Discard proposals']")
     shot("06b-set-anticipation")
     shot("06-set-accepted")
     for i in (1, 2):

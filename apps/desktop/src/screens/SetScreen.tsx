@@ -6,6 +6,7 @@ import { useApp } from "../ctx";
 import { Timeline } from "../components/Timeline";
 import { DevelopmentChart } from "../components/DevelopmentChart";
 import { AnticipationView } from "../components/AnticipationView";
+import { SHAPES } from "../api";
 import { PreviewPanel } from "./Lab";
 
 const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["open", "Open (no energy goal)"]];
@@ -157,6 +158,13 @@ function Project({ id }: { id: string }) {
           <label className="field">Opening track<select value={brief.start ?? ""} onChange={(e) => setBrief({ ...brief, start: e.target.value || null })}><option value="">Any</option>{tracks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select></label>
           <label className="field">Closing track<select value={brief.end ?? ""} onChange={(e) => setBrief({ ...brief, end: e.target.value || null })}><option value="">Any</option>{tracks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select></label>
           <label className="field">Journey<select value={journey} onChange={(e) => setJourney(e.target.value)}>{JOURNEYS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+          <label className="field" title="Anticipation shape: the model surprise you want over the set (draw it on the Anticipation view once a set exists)">Surprise shape
+            <select value="" onChange={(e) => { const k = e.target.value; if (k === "none") setBrief({ ...brief, expectation_target: null }); else if (k) api.shapePreset(k, brief.expectation_target ?? null).then((t) => setBrief((b) => ({ ...b, expectation_target: t }))).catch((er) => notify(errText(er), "err")); }}>
+              <option value="">{brief.expectation_target ? `Custom (${brief.expectation_target.points.length} points)` : "None"}</option>
+              {SHAPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}{brief.expectation_target && <option value="none">Remove shape</option>}</select></label>
+          {brief.expectation_target && <label className="field" title="0 = shown only, plans unchanged">Shape influence
+            <input type="range" min={0} max={1} step={0.05} value={brief.expectation_target.influence} aria-label="Shape influence (brief)"
+              onChange={(e) => setBrief({ ...brief, expectation_target: { ...brief.expectation_target!, influence: Number(e.target.value) } })} /></label>}
           <label className="field">Decks<select value={brief.max_decks ?? 2} onChange={(e) => setBrief({ ...brief, max_decks: Number(e.target.value) })}
             title="3–4 decks: adds percussion/texture layers from unused tracks where they complement the playing track">
             <option value={2}>2 (classic)</option><option value={3}>3 (+ layers)</option><option value={4}>4 (+ layers)</option></select></label>
@@ -198,7 +206,8 @@ function Project({ id }: { id: string }) {
         <div style={{ minWidth: 0 }}>
           <Timeline label="Accepted set timeline" schedule={snap.schedule} titles={segTitle} locked={new Set([...locked].map((p) => snap.schedule.segments[snap.placements.findIndex((x) => x.id === p)]?.id))} selected={sel} onSelect={setSel} />
           {insight?.development && <DevelopmentChart dev={insight.development} titles={snap.placements.map((p) => p.title)} />}
-          {pv && <AnticipationView projectId={id} revisionId={pv.revision_id} handovers={snap.placements.slice(1).map((p) => p.start_s)} master={master} notify={notify} />}
+          {pv && <AnticipationView projectId={id} revisionId={pv.revision_id} handovers={snap.placements.slice(1).map((p) => p.start_s)} master={master} notify={notify}
+            target={brief.expectation_target ?? null} setTarget={(t) => setBrief((b) => ({ ...b, expectation_target: t }))} onPlan={() => generate(false)} planning={!!busy} />}
           <table className="data" style={{ marginTop: 8 }}>
             <thead><tr><th>Lock</th><th>#</th><th>Start</th><th>Track</th><th>Transition in</th><th>Tempo</th><th /></tr></thead>
             <tbody>{snap.placements.map((p, i) => <tr key={p.id} className={snap.schedule.segments[i]?.id === sel ? "sel" : ""} onClick={() => setSel(snap.schedule.segments[i]?.id)}>

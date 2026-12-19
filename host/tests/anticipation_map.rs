@@ -30,7 +30,9 @@ fn set_map_estimated_and_rendered() {
     let brief: planner::Brief = serde_json::from_value(serde_json::json!({
         "duration_s": 420.0, "tolerance_s": 90.0, "pool": null, "start": by("Alpha"), "end": by("Gamma"),
         "master_bpm": null, "recipes": null, "alternatives": 1, "seed": 7 })).unwrap();
+    let t_plan = std::time::Instant::now();
     let c = planner::plan(&models, &brief).unwrap().candidates.into_iter().next().expect("a plan");
+    eprintln!("unshaped plan in {:?}", t_plan.elapsed());
     assert!(c.issues.is_empty(), "{:?}", c.issues);
     let snap = {
         let d = db.lock().unwrap();
@@ -71,5 +73,14 @@ fn set_map_estimated_and_rendered() {
     let again = setmap::render_and_hear(&db, &snap, &models, &cache, &|| false).unwrap();
     assert_eq!(again.bars, r.bars, "cached map");
     assert!(t1.elapsed().as_secs_f64() < 2.0, "served from cache");
+
+    // E4: a drawn shape steers the plan within the time budget; influence 0 changes nothing
+    let shaped = |infl: f64, name: &str| { let mut b = brief.clone(); b.expectation_target = Some(submotif_host::shape::ExpectationTarget { points: submotif_host::shape::preset(name).unwrap(), pinned: vec![], influence: infl }); b };
+    let t2 = std::time::Instant::now();
+    let rs = planner::plan(&models, &shaped(1.0, "exploratory")).unwrap();
+    eprintln!("shaped plan: {} in {:?} ({} states; unshaped plan for comparison above)", rs.status, t2.elapsed(), rs.expanded_states);
+    assert_eq!(rs.status, "estimated");
+    let r0 = planner::plan(&models, &shaped(0.0, "exploratory")).unwrap();
+    assert_eq!(serde_json::to_string(&r0.candidates[0].steps).unwrap(), serde_json::to_string(&c.steps).unwrap(), "influence 0 = no shape");
     std::fs::remove_dir_all(&dir).ok();
 }

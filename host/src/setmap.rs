@@ -216,3 +216,39 @@ pub fn render_and_hear(db: &Mutex<Db>, s: &Snapshot, models: &[TrackModel], dir:
     std::fs::rename(&tmp, &json)?;
     Ok(m)
 }
+
+// ------------------------------------------------------------------ handovers for the planner (E4)
+
+/// Bars of the outgoing track the planner's model hears before a handover (a short memory: the planner cannot
+/// afford a full-set listener per beam state).
+pub const HANDOVER_MEMORY_BARS: i64 = 32;
+
+/// The model after hearing the outgoing track's last bars before `exit_bar`. None without analysis v2 data.
+pub fn outgoing_memory(a: &TrackModel, exit_bar: i64) -> Option<Listener> {
+    let mut l = Listener::new();
+    for i in (exit_bar - HANDOVER_MEMORY_BARS).max(0)..exit_bar.max(0) {
+        if let Some(o) = BarObs::from_track(a, i as usize) { l.observe(&o); }
+    }
+    (l.bars_heard() >= crate::expectation::WARM_UP_BARS).then_some(l)
+}
+
+/// Model (surprise, uncertainty) of a handover heard after `memory`: the incoming track enters with its low end
+/// cut for the first half of the overlap, then the low ends swap (the same approximation the Booth uses).
+/// Surprise = the largest of the entry, the bar after it and the swap; uncertainty = at the entry.
+pub fn handover(memory: &Listener, a: &TrackModel, exit_bar: i64, b: &TrackModel, entry_bar: i64, overlap: u32) -> Option<(f64, f64)> {
+    let n = (overlap as i64).clamp(2, 16);
+    let half = n / 2;
+    let mut pr = memory.probe();
+    let mut st = Vec::new();
+    for i in 0..n {
+        let Some(bo) = BarObs::from_track(b, (entry_bar + i).max(0) as usize) else { break };
+        let ao = BarObs::from_track(a, (exit_bar + i).max(0) as usize);
+        let mut ch = vec![Channel { obs: &bo, gain: if i < half { 0.8 } else { 1.0 }, eq_db: [if i < half { -80.0 } else { 0.0 }, 0.0, 0.0, 0.0] }];
+        if let Some(ao) = &ao { ch.push(Channel { obs: ao, gain: 1.0, eq_db: [if i < half { 0.0 } else { -80.0 }, 0.0, 0.0, 0.0] }); }
+        let Some(m) = mix(&ch) else { break };
+        st.push(memory.step(&mut pr, &m));
+    }
+    if st.len() < 2 { return None; }
+    let s = [0, 1, half as usize].iter().filter_map(|&i| st.get(i)).map(|x| x.surprise).fold(0.0, f64::max);
+    Some((s, st[0].uncertainty))
+}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, errText, ExpectationMap, fmtTime, MapBar } from "../api";
+import { api, errText, ExpectationMap, ExpectationTarget, fmtTime, MapBar, SHAPES, TargetPoint } from "../api";
 
 const STREAMS = ["rhythm", "timbre", "density", "key"];
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -18,9 +18,27 @@ const why = (b: MapBar) => b.warming_up ? "warming up" : b.cause === "settled" ?
 
 /** Anticipation view of an accepted set (ADR-068 E3): the expectation model over the whole mix, estimated from the
  *  schedule or heard from the rendered audio. Click a point (or a listed moment) to hear it from 8 bars before. */
-export function AnticipationView({ projectId, revisionId, handovers, master, notify }: {
+export function AnticipationView({ projectId, revisionId, handovers, master, notify, target, setTarget, onPlan, planning }: {
   projectId: string; revisionId: string; handovers: number[]; master: boolean; notify: (m: string, k?: "err" | "warn" | "ok") => void;
+  /** drawn shape (E4): shown over the map; editable in shape mode */
+  target: ExpectationTarget | null; setTarget: (t: ExpectationTarget | null) => void; onPlan: () => void; planning: boolean;
 }) {
+  const [editing, setEditing] = useState(false);
+  const [drag, setDrag] = useState<number | null>(null);
+  const [focusPt, setFocusPt] = useState<number | null>(null);
+  const applyPreset = (name: string) => api.shapePreset(name, target).then((t) => { setTarget(t); setEditing(true); }).catch((e) => notify(errText(e), "err"));
+  const pinnedAt = (x: number) => !!target?.pinned.some(([a, b]) => x >= a - 1e-9 && x <= b + 1e-9);
+  const setPoints = (pts: TargetPoint[]) => target && setTarget({ ...target, points: [...pts].sort((a, b) => a.x - b.x) });
+  const movePoint = (i: number, surprise: number) => {
+    if (!target || pinnedAt(target.points[i].x)) return;
+    setPoints(target.points.map((p, k) => (k === i ? { ...p, surprise: Math.min(1, Math.max(0, surprise)) } : p)));
+  };
+  const togglePin = (i: number) => {
+    if (!target) return;
+    const x = target.points[i].x, r: [number, number] = [Math.max(0, x - 0.05), Math.min(1, x + 0.05)];
+    const has = target.pinned.findIndex(([a, b]) => x >= a && x <= b);
+    setTarget({ ...target, pinned: has >= 0 ? target.pinned.filter((_, k) => k !== has) : [...target.pinned, r] });
+  };
   const [map, setMap] = useState<ExpectationMap | null>(null);
   const [busy, setBusy] = useState(false);
   const [hover, setHover] = useState<MapBar | null>(null);
@@ -57,8 +75,18 @@ export function AnticipationView({ projectId, revisionId, handovers, master, not
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} role="img" style={{ cursor: "pointer" }}
         aria-label={`Anticipation map: model surprise, uncertainty, saturation and tension over ${fmtTime(T)}${est ? " (estimate)" : ""}`}
-        onMouseMove={(e) => setHover(pick(e.clientX, e.currentTarget))} onMouseLeave={() => setHover(null)}
-        onClick={(e) => play(pick(e.clientX, e.currentTarget))}>
+        onMouseMove={(e) => {
+          setHover(pick(e.clientX, e.currentTarget));
+          if (drag != null) { const r = e.currentTarget.getBoundingClientRect(); movePoint(drag, (H - 18 - ((e.clientY - r.top) / r.height) * H) / (H - 30)); }
+        }}
+        onMouseLeave={() => { setHover(null); setDrag(null); }} onMouseUp={() => setDrag(null)}
+        onClick={(e) => {
+          if (!editing || !target) { play(pick(e.clientX, e.currentTarget)); return; }
+          // shape mode: a click on empty space adds a point there (never inside a pinned range)
+          const r = e.currentTarget.getBoundingClientRect(), xf = Math.min(1, Math.max(0, ((e.clientX - r.left) / r.width * W - P) / (W - 2 * P)));
+          const sv = Math.min(1, Math.max(0, (H - 18 - ((e.clientY - r.top) / r.height) * H) / (H - 30)));
+          if (!pinnedAt(xf) && target.points.length < 64) setPoints([...target.points, { x: xf, surprise: sv, uncertainty: null }]);
+        }}>
         <line x1={P} x2={W - P} y1={y(0)} y2={y(0)} stroke="var(--line)" />
         {Array.from({ length: Math.floor(T / 60) + 1 }, (_, m) => <g key={m}>
           <line x1={x(m * 60)} x2={x(m * 60)} y1={y(0)} y2={y(0) + 3} stroke="var(--line)" />
@@ -69,17 +97,46 @@ export function AnticipationView({ projectId, revisionId, handovers, master, not
         <polyline points={line((b) => b.uncertainty)} fill="none" stroke="var(--deck-c)" strokeWidth={1} />
         <polyline points={line((b) => b.surprise)} fill="none" stroke="var(--deck-a)" strokeWidth={2} strokeDasharray={est ? "5 3" : undefined} />
         {map.bars.filter((b) => b.release).map((b) => <path key={`r${b.bar}`} d={`M${x(b.time_s)},${y(0) - 1} l-3,-6 h6 z`} fill="var(--deck-b)"><title>{`release at ${fmtTime(b.time_s)}`}</title></path>)}
+        {target && target.pinned.map(([a, b], k) => <rect key={`p${k}`} x={x(a * T)} width={Math.max(1, x(b * T) - x(a * T))} y={y(1)} height={y(0) - y(1)} fill="var(--accent)" opacity={0.08} />)}
+        {target && target.points.length > 0 && <>
+          <polyline points={target.points.filter((p) => p.uncertainty != null).map((p) => `${x(p.x * T)},${y(p.uncertainty!)}`).join(" ")} fill="none" stroke="#fff" strokeWidth={1} strokeDasharray="1 3" opacity={0.5} />
+          <polyline points={[{ x: 0, surprise: target.points[0].surprise }, ...target.points, { x: 1, surprise: target.points[target.points.length - 1].surprise }].map((p) => `${x(p.x * T)},${y(p.surprise)}`).join(" ")}
+            fill="none" stroke="#fff" strokeWidth={editing ? 2 : 1.5} opacity={0.85} />
+          {editing && target.points.map((p, i) => <circle key={`t${i}`} cx={x(p.x * T)} cy={y(p.surprise)} r={focusPt === i ? 7 : 5} tabIndex={0} role="slider"
+            aria-label={`Shape point at ${Math.round(p.x * 100)}% of the set${pinnedAt(p.x) ? " (pinned)" : ""}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p.surprise * 100)}
+            fill={pinnedAt(p.x) ? "var(--accent)" : "#fff"} stroke="#000" style={{ cursor: pinnedAt(p.x) ? "not-allowed" : "ns-resize" }}
+            onMouseDown={(e) => { e.stopPropagation(); setDrag(i); }} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => { e.stopPropagation(); togglePin(i); }}
+            onFocus={() => setFocusPt(i)} onBlur={() => setFocusPt(null)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); movePoint(i, p.surprise + (e.key === "ArrowUp" ? 0.05 : -0.05)); }
+              if (e.key === "p" || e.key === "P") { e.preventDefault(); togglePin(i); }
+              if ((e.key === "Delete" || e.key === "Backspace") && !pinnedAt(p.x) && target.points.length > 1) { e.preventDefault(); setPoints(target.points.filter((_, k) => k !== i)); }
+            }}><title>{`${Math.round(p.x * 100)}%: surprise ${pct(p.surprise)}${pinnedAt(p.x) ? " — pinned" : ""}`}</title></circle>)}
+        </>}
         {hover && <line x1={x(hover.time_s)} x2={x(hover.time_s)} y1={y(1)} y2={y(0)} stroke="#fff" opacity={0.6} />}
       </svg>
       <div className="muted" style={{ fontSize: 12 }}>
         <span style={{ color: "var(--deck-a)" }}>━ surprise</span> · <span style={{ color: "var(--deck-c)" }}>━ uncertainty</span> · <span style={{ color: "var(--deck-b)" }}>━ tension</span> ·
-        shading = saturation (how long the groove has run) · ▲ release · dashed lines = handovers. Model estimates of musical expectation, not listener measurements.
+        shading = saturation (how long the groove has run) · ▲ release · dashed lines = handovers{target ? " · white = your target shape" : ""}. Model estimates of musical expectation, not listener measurements.
       </div>
+      <div className="row ant-shape" role="group" aria-label="Target shape">
+        <b style={{ fontSize: 13 }}>Shape</b>
+        {SHAPES.map(([k, l]) => <button key={k} className="btn small" title={l} onClick={() => applyPreset(k)}>{l.split(" (")[0]}</button>)}
+        {target && <>
+          <button className="btn small" aria-pressed={editing} onClick={() => setEditing((v) => !v)}>{editing ? "Done editing" : "Edit shape"}</button>
+          <label className="row text2" title="How strongly the planner follows the shape: 0 = shown only, plans unchanged">Influence
+            <input type="range" min={0} max={1} step={0.05} value={target.influence} aria-label="Shape influence"
+              onChange={(e) => setTarget({ ...target, influence: Number(e.target.value) })} /> <span className="num">{target.influence.toFixed(2)}</span></label>
+          <button className="btn small" onClick={() => { setTarget(null); setEditing(false); }}>Clear</button>
+          <button className="btn small primary" disabled={planning} onClick={onPlan} title="Plan new options that follow this shape; you hear and accept them as usual">Plan with this shape</button>
+        </>}
+      </div>
+      {editing && <p className="muted" style={{ fontSize: 12, margin: "2px 0" }}>Drag a point (or focus it and use ↑/↓). Click empty space to add a point; Delete removes one. Double-click or press P to pin a range: presets and drawing leave pinned parts unchanged. Dotted line = wanted uncertainty from the preset.</p>}
       <div className="ant-hover" aria-live="off">{hover
         ? <><b className="num">{fmtTime(hover.time_s)}</b> bar {hover.bar + 1} · {hover.tracks.join(" + ") || "silence"} · surprise <b>{pct(hover.surprise)}</b> ({why(hover)}) ·
           uncertainty {pct(hover.uncertainty)} · groove {hover.groove_bars} bars{hover.tension != null && <> · tension {pct(hover.tension)}</>}
           <span className="muted"> · per stream: {hover.streams.map((s, i) => `${STREAMS[i]} ${pct(s.surprise)}`).join(", ")}</span></>
-        : <span className="muted">Point at the map to see why; click to listen from 8 bars before.</span>}</div>
+        : <span className="muted">{editing ? "Shape editing: clicks add points. Use Done editing to click-to-listen again." : "Point at the map to see why; click to listen from 8 bars before."}</span>}</div>
       {peaks.length > 0 && <div style={{ marginTop: 6 }}><span className="text2" style={{ fontSize: 12 }}>Biggest moments:</span>
         <ul className="ant-moments">{peaks.map((b) => <li key={b.bar}><button className="btn small" onClick={() => play(b)} title="Listen from 8 bars before">▶ {fmtTime(b.time_s)}</button>
           {" "}{why(b)}: {b.tracks.join(" + ")} — surprise {pct(b.surprise)}</li>)}</ul></div>}

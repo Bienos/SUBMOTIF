@@ -1,7 +1,7 @@
 # Session handover — 19 Dec 2026
 Branch `claude/dreamy-tesla-ukxwq2`.
 
-## 19 Dec 2026 — Anticipation (Expectation Engine) E1–E3
+## 19 Dec 2026 — Anticipation (Expectation Engine) E1–E4
 - Design: SPECIFICATIONS/EXPECTATION_ENGINE.md (rev 3), ADR-068 (E1–E2 accepted, E3–E5 proposed).
 - Code: `host/src/expectation.rs` (model core), `host/src/anticipation.rs` (Booth logic), IPC `booth_anticipation` /
   `set_booth_intent` / `reset_anticipation`, UI `AnticipationPanel` (above the rig), `AnticipationNext` (below it) and
@@ -14,8 +14,11 @@ Branch `claude/dreamy-tesla-ukxwq2`.
 - E3: `host/src/setmap.rs` (estimated + rendered set maps, cache in `<data>/anticipation/`), IPC `anticipation_map` /
   `anticipation_play`, UI `AnticipationView` on the Set screen. Test: `cargo test -q --test anticipation_map` (needs engine/build).
   Estimate↔render agreement r = 0.54 (test) and 0.39 (smoke set): the rendered map is the one to read.
-- App smoke now 53/53.
-- Next: E4 (draw the target shape on the Anticipation view, presets, influence slider, pinned ranges, planner penalty).
+- E4: `host/src/shape.rs` (target shape, presets, pinned-preserving presets), planner penalty `Ctx::shape_penalty`
+  using `setmap::handover`, IPC `shape_preset`, shape editing on the Anticipation view + preset/influence in the brief.
+- App smoke 55/55. One run of the same build failed 3 Booth mixer checks (a deck still playing at the EQ switch), and the re-run
+  passed: a timing flake in the Booth part of `e2e/smoke.py`, root cause not found (log `a11_anticipation_smoke_flaky_run.txt`).
+- Next: E5 (stream weights, why panel with second-best swap, disagree feedback), or the v2 items (reveal timing, refresh layers).
 
 # Earlier handover — 14 Dec 2026
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,

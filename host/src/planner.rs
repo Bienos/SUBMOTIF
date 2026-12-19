@@ -56,6 +56,10 @@ pub struct Brief {
     /// None = no pacing preference (monotony and abrupt jumps are still discouraged).
     #[serde(default)]
     pub novelty_target: Option<f64>,
+    /// Drawn Anticipation shape (ADR-068 E4): handovers whose model surprise follows the line are preferred,
+    /// weighted by its influence. None or influence 0 = no effect (plans identical to having no shape).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expectation_target: Option<crate::shape::ExpectationTarget>,
 }
 
 /// Preference bonus per favourite track / preferred technique. Small on purpose: it reorders
@@ -170,6 +174,10 @@ struct Ctx<'a> {
     /// admissible upper bound of output seconds each pool track can add (full length, minus an 8-bar overlap)
     cap: Vec<f64>,
     pool_cap: f64,
+    /// model after hearing the outgoing track before an exit bar, per (track, exit bar)
+    memory: HashMap<(usize, i64), Option<crate::expectation::Listener>>,
+    /// model (surprise, uncertainty) per handover (from, exit, to, entry)
+    handovers: HashMap<(usize, i64, usize, i64), Option<(f64, f64)>>,
 }
 
 impl Ctx<'_> {
@@ -235,6 +243,21 @@ impl Ctx<'_> {
         self.cache.insert(key, v.clone());
         v
     }
+    /// Anticipation-shape penalty for a handover at `t` seconds: influence × distance between the model's
+    /// surprise (and uncertainty, where the shape has one) and the drawn line. 0 without a shape or influence.
+    fn shape_penalty(&mut self, from: usize, to: usize, j: &Junction, t: f64) -> f64 {
+        let Some(tg) = self.brief.expectation_target.as_ref().filter(|t| t.influence > 0.0 && !t.points.is_empty()) else { return 0.0 };
+        let Some((ws, wu)) = tg.at((t / self.brief.duration_s.max(1.0)).clamp(0.0, 1.0)) else { return 0.0 };
+        let infl = tg.influence;
+        let key = (from, j.exit_bar, to, j.entry_bar);
+        if !self.handovers.contains_key(&key) {
+            let mem = self.memory.entry((from, j.exit_bar)).or_insert_with(|| crate::setmap::outgoing_memory(&self.m[from], j.exit_bar)).clone();
+            let h = mem.and_then(|l| crate::setmap::handover(&l, &self.m[from], j.exit_bar, &self.m[to], j.entry_bar, j.overlap_bars));
+            self.handovers.insert(key, h);
+        }
+        let Some((s, u)) = self.handovers[&key] else { return 0.0 };
+        infl * ((s - ws).abs() + wu.map(|w| 0.5 * (u - w).abs()).unwrap_or(0.0))
+    }
     fn end_of(&self, i: usize, entry: i64) -> f64 {
         let t = &self.m[i];
         self.dur(i, t.bar_frame(entry).unwrap_or(0.0), t.frames)
@@ -295,7 +318,7 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
     let emin = es.iter().cloned().fold(f64::INFINITY, f64::min);
     let emax = es.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     let sigs = models.iter().map(crate::models::signature).collect();
-    let mut cx = Ctx { m: models, brief, master, emin, erange: (emax - emin).max(1.0), cache: HashMap::new(), sigs, cap: vec![0.0; models.len()], pool_cap: 0.0 };
+    let mut cx = Ctx { m: models, brief, master, emin, erange: (emax - emin).max(1.0), cache: HashMap::new(), sigs, cap: vec![0.0; models.len()], pool_cap: 0.0, memory: HashMap::new(), handovers: HashMap::new() };
     for &i in &pool {
         let full = cx.dur(i, 0.0, models[i].frames);
         let ov = cx.dur(i, 0.0, models[i].bar_frames() * 8.0);
@@ -372,7 +395,7 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
                     n.worst = n.worst.max(est.worst);
                     if brief.favourites.contains(&models[c].id) { n.pref += PREFERENCE_BONUS; }
                     if brief.preferred_recipes.contains(&j.recipe) { n.pref += PREFERENCE_BONUS; }
-                    n.jpen += cx.journey(l, le, j.exit_bar + j.overlap_bars as i64, s.last_start, t_exit) + cx.development_penalty(&s.steps, c);
+                    n.jpen += cx.journey(l, le, j.exit_bar + j.overlap_bars as i64, s.last_start, t_exit) + cx.development_penalty(&s.steps, c) + cx.shape_penalty(l, c, &j, t_exit);
                     n.jn += 1.0;
                     n.steps.push((c, j.entry_bar, Some((j, est))));
                     n.last_start = t_exit;
@@ -537,7 +560,7 @@ pub(crate) mod tests {
         let brief = Brief {
             duration_s: 300.0, tolerance_s: 10.0, pool: None, start: Some("A".into()), end: Some("Z".into()), exclude: vec![], master_bpm: None,
             max_rate_change: 0.06, recipes: Some(vec![Recipe::BassSwap, Recipe::Blend]), energy_corridor: vec![], seed: 7, beam_width: 1,
-            alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8,
+            alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8, expectation_target: None,
         };
         (vec![a, b, z], brief)
     }
@@ -550,6 +573,24 @@ pub(crate) mod tests {
         t.groove = Some(crate::features::Groove { low_pattern: low, high_pattern: high, recurrence: [0.9; 5], ..Default::default() });
         t.bars.bark_db = vec![[40.0; 24]; n];
         t
+    }
+
+    #[test]
+    fn anticipation_shape_steers_material_and_influence_zero_changes_nothing() {
+        use crate::shape::{preset, ExpectationTarget};
+        let segs: &[(i64, i64, &str)] = &[(0, 16, "intro"), (16, 48, "core"), (48, 64, "outro")];
+        let cues: &[(i64, &str, f64)] = &[(0, "entry", 0.9), (48, "exit", 0.9)];
+        let m = vec![with_groove(synth("A", 64, segs, cues), &[2, 6, 10, 14]), with_groove(synth("SAME", 64, segs, cues), &[2, 6, 10, 14]),
+                     with_groove(synth("DIFF", 64, segs, cues), &[1, 3, 5, 7, 9, 11, 13, 15])];
+        let mut brief = counterexample().1;
+        brief.end = None; brief.duration_s = 230.0; brief.tolerance_s = 30.0; brief.beam_width = 8; brief.alternatives = 1;
+        let run = |b: &Brief| plan(&m, b).unwrap().candidates.into_iter().next().unwrap();
+        let shaped = |name: &str, influence: f64| { let mut b = brief.clone(); b.expectation_target = Some(ExpectationTarget { points: preset(name).unwrap(), pinned: vec![], influence }); b };
+        assert_eq!(run(&shaped("hypnotic", 1.0)).steps[1].asset_id, "SAME", "a hypnotic shape keeps the groove");
+        assert_eq!(run(&shaped("exploratory", 1.0)).steps[1].asset_id, "DIFF", "an exploratory shape brings in the new groove");
+        let (none, zero) = (run(&brief), run(&shaped("exploratory", 0.0)));
+        assert_eq!(serde_json::to_string(&none.steps).unwrap(), serde_json::to_string(&zero.steps).unwrap(), "influence 0 = no shape");
+        assert_eq!(none.score, zero.score);
     }
 
     #[test]

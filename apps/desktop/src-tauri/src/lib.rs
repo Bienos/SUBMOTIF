@@ -252,6 +252,7 @@ async fn generate_set(app: State<'_, App>, project_id: String, base_rev: String,
         brief.energy_corridor = planner::journey_preset(&j);
         if brief.novelty_target.is_none() { brief.novelty_target = planner::journey_novelty(&j); }
     }
+    brief.expectation_target = brief.expectation_target.take().map(|t| t.sanitised()).filter(|t| !t.points.is_empty());
     brief.beam_width = brief.beam_width.clamp(1, 128);
     brief.alternatives = brief.alternatives.clamp(1, 5);
     brief.time_budget_ms = brief.time_budget_ms.min(30000);
@@ -625,6 +626,13 @@ async fn anticipation_play(app: State<'_, App>, project_id: String, from_s: f64,
     l.preview_play(from_s.max(0.0))
 }
 
+/// Applies a preset to the drawn Anticipation shape, keeping its pinned ranges (none = a fresh preset).
+#[tauri::command]
+fn shape_preset(name: String, current: Option<submotif_host::shape::ExpectationTarget>) -> R<submotif_host::shape::ExpectationTarget> {
+    let cur = current.map(|c| c.sanitised()).unwrap_or(submotif_host::shape::ExpectationTarget { points: vec![], pinned: vec![], influence: 0.5 });
+    cur.apply_preset(&name).ok_or_else(|| HostError::invalid("unknown shape preset"))
+}
+
 #[tauri::command]
 fn list_devices() -> Vec<engine::DeviceInfo> { engine::list_devices(false) }
 
@@ -772,7 +780,7 @@ pub fn run() {
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
             import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding,
-            booth_anticipation, set_booth_intent, reset_anticipation, anticipation_map, anticipation_play
+            booth_anticipation, set_booth_intent, reset_anticipation, anticipation_map, anticipation_play, shape_preset
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

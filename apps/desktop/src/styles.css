@@ -329,3 +329,4 @@ table.data td .why { white-space: normal; line-height: 1.35; margin-top: 2px; }
 .ant-hover { font-size: 12px; min-height: 18px; margin-top: 4px; }
 .ant-moments { margin: 2px 0 0; padding-left: 0; list-style: none; font-size: 12px; }
 .ant-moments li { padding: 2px 0; }
+.ant-shape { gap: 6px; flex-wrap: wrap; margin-top: 6px; font-size: 12px; }
