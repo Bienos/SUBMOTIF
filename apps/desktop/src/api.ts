@@ -142,7 +142,7 @@ export const api = {
   compareLanding: (from_id: string, to_id: string, proposal: Proposal, advance_beats: 4 | 8, mode: LandingMode = "context") => invoke<LandingComparison>("compare_landing", { from_id, to_id, proposal, advance_beats, mode }),
   compareLandingInSet: (project_id: string, placement_id: string, advance_beats: 4 | 8, mode: LandingMode = "context") => invoke<{ base_rev: string; comparison: LandingComparison }>("compare_landing_in_set", { project_id, placement_id, advance_beats, mode }),
   keepLanding: (project_id: string, base_rev: string, placement_id: string, advance_beats: 4 | 8) => invoke<string>("keep_landing", { project_id, base_rev, placement_id, advance_beats }),
-  repairOptions: (project_id: string, from: number, to: number, spec?: RepairSpec) => invoke<[string, { id: string; titles: string[]; mean_estimate: number; duration_delta_s: number }[]]>("repair_options", { project_id, from, to, spec }),
+  repairOptions: (project_id: string, from: number, to: number, spec?: RepairSpec) => invoke<[string, { id: string; titles: string[]; detail: string; mean_estimate: number; duration_delta_s: number }[]]>("repair_options", { project_id, from, to, spec }),
   applyRepair: (project_id: string, base_rev: string, from: number, to: number, option_id: string, spec?: RepairSpec) => invoke<string>("apply_repair", { project_id, base_rev, from, to, option_id, spec }),
   evaluateChapters: (project_id: string) => invoke<LaneResult[]>("evaluate_chapters", { project_id }),
   whyThisMoment: (project_id: string, idx: number) => invoke<WhyClaim[]>("why_this_moment", { project_id, idx }),

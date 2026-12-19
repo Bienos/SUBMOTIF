@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, Recipe, RepairSpec } from "../api";
 
-type Opt = { id: string; titles: string[]; mean_estimate: number; duration_delta_s: number };
+type Opt = { id: string; titles: string[]; detail: string; mean_estimate: number; duration_delta_s: number };
 
 /** Replace up to 3 middle tracks. Everything before stays identical; everything after only moves in time. Nothing changes until you apply. */
 export function RepairPanel({ projectId, titles, tracks, usedIds, locked, onApplied, onError }: { projectId: string; titles: string[]; tracks: { id: string; title: string }[]; usedIds: string[]; locked: Set<number>; onApplied: () => void; onError: (e: unknown) => void }) {
@@ -46,7 +46,7 @@ export function RepairPanel({ projectId, titles, tracks, usedIds, locked, onAppl
     {lockedInRange && <div className="muted">A locked track is in or right after this range; unlock it first.</div>}
     <button className="btn small" disabled={busy || lockedInRange} onClick={find}>{busy ? "Working…" : "Find alternatives"}</button>
     {state && state.opts.map((o) => <div key={o.id} className="row" style={{ justifyContent: "space-between", gap: 6, marginTop: 6 }}>
-      <span>{o.titles.join(" → ")} <span className="muted num">({o.duration_delta_s >= 0 ? "+" : ""}{o.duration_delta_s.toFixed(0)} s)</span></span>
+      <span>{o.detail} <span className="muted num">({o.duration_delta_s >= 0 ? "+" : ""}{o.duration_delta_s.toFixed(0)} s)</span></span>
       <button className="btn small" disabled={busy} onClick={() => apply(o)}>Apply</button>
     </div>)}
     <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>Applied as a new revision; use undo to go back. Tracks before the range are untouched and those after only shift in time.</div>

@@ -171,6 +171,7 @@ function Project({ id }: { id: string }) {
           <label className="field">Seed<input type="number" value={brief.seed} onChange={(e) => setBrief({ ...brief, seed: Number(e.target.value) })} /></label>
           <button className="btn primary" disabled={!!busy || tracks.length < 2} onClick={() => generate(false)}>Generate</button>
         </div>
+        <ChapterEditor brief={brief} setBrief={setBrief} rate={brief.project_rate} />
         <p className="muted" style={{ marginTop: 6 }}>Energy journeys are engineering presets over each track's relative level, not emotion science. All tracks play at one master tempo; tracks outside the tempo range are excluded.</p>
       </details>
 
@@ -224,7 +225,6 @@ function Project({ id }: { id: string }) {
           </div>
         </div>
         <aside>
-          <ChapterEditor brief={brief} setBrief={setBrief} rate={brief.project_rate} />
           {snap && <RepairPanel projectId={id} titles={snap.placements.map((p) => p.title)} tracks={tracks} usedIds={snap.placements.map((p) => p.asset_id)} locked={new Set(snap.placements.map((p, i) => (locked.has(p.id) ? i : -1)).filter((i) => i >= 0))}
             onApplied={() => { load(); notify("Repaired as a new revision"); }} onError={(e) => notify(errText(e), "err")} />}
           <ChaptersPanel projectId={id} revision={pv.revision_id} />
