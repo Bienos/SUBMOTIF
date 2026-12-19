@@ -1046,6 +1046,21 @@ const EUROPEANA_PROJECT_KEY: Option<&str> = option_env!("SUBMOTIF_EUROPEANA_PROJ
 const FREESOUND_PROJECT_KEY: Option<&str> = option_env!("SUBMOTIF_FREESOUND_PROJECT_KEY");
 const JAMENDO_PROJECT_ID: Option<&str> = option_env!("SUBMOTIF_JAMENDO_CLIENT_ID");
 fn europeana_project_key() -> Option<&'static str> { EUROPEANA_PROJECT_KEY.map(str::trim).filter(|k| freemusic::valid_token(k)) }
+/// Spotify's client ID is a public identifier (PKCE sign-in; no secret exists). SoundCloud's app needs a client secret.
+const SPOTIFY_PROJECT_ID: Option<&str> = option_env!("SUBMOTIF_SPOTIFY_CLIENT_ID");
+const SOUNDCLOUD_PROJECT_ID: Option<&str> = option_env!("SUBMOTIF_SOUNDCLOUD_CLIENT_ID");
+const SOUNDCLOUD_PROJECT_SECRET: Option<&str> = option_env!("SUBMOTIF_SOUNDCLOUD_CLIENT_SECRET");
+fn builtin_spotify_id() -> Option<&'static str> { SPOTIFY_PROJECT_ID.map(str::trim).filter(|c| submotif_host::spotify::valid_client_id(c)) }
+fn builtin_soundcloud() -> Option<(&'static str, &'static str)> {
+    let ok = |v: &'static str| { let v = v.trim(); (!v.is_empty() && v.len() <= 128 && v.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))).then_some(v) };
+    Some((ok(SOUNDCLOUD_PROJECT_ID?)?, ok(SOUNDCLOUD_PROJECT_SECRET?)?))
+}
+const OPENVERSE_PROJECT_ID: Option<&str> = option_env!("SUBMOTIF_OPENVERSE_CLIENT_ID");
+const OPENVERSE_PROJECT_SECRET: Option<&str> = option_env!("SUBMOTIF_OPENVERSE_CLIENT_SECRET");
+fn builtin_openverse() -> Option<freemusic::OpenverseClient> {
+    let ok = |v: Option<&'static str>| v.map(str::trim).filter(|k| freemusic::valid_token(k)).map(String::from);
+    Some(freemusic::OpenverseClient { client_id: ok(OPENVERSE_PROJECT_ID)?, client_secret: ok(OPENVERSE_PROJECT_SECRET)? })
+}
 /// The build's default credential for `provider`, if any. The user's own key always takes precedence over it.
 fn builtin_credential(provider: &str) -> Option<&'static str> {
     match provider {
@@ -1090,7 +1105,7 @@ fn credential(app: &App, d: &Db, provider: &str) -> Result<Cred> {
             let k = keychain(app)?;
             match (k.get("openverse_client_id")?, k.get("openverse_client_secret")?) {
                 (Some(client_id), Some(client_secret)) => Cred::Openverse(freemusic::OpenverseClient { client_id, client_secret }),
-                _ => Cred::None,
+                _ => builtin_openverse().map(Cred::Openverse).unwrap_or(Cred::None),   // user's own client wins
             }
         }
         _ => Cred::None,
@@ -1132,7 +1147,7 @@ fn free_view(app: &App, d: &Db) -> FreeMusicView {
     let jamendo = d.setting(JAMENDO_KEY).and_then(|v| v.as_str().map(String::from)).is_some_and(|c| freemusic::valid_client_id(&c));
     let funkwhale_pod = d.setting(FUNKWHALE_KEY).and_then(|v| v.as_str().map(String::from)).filter(|p| freemusic::valid_pod(p));
     FreeMusicView { enabled, jamendo_client_id_set: jamendo, funkwhale_pod, europeana_builtin_key: europeana_project_key().is_some(),
-        builtin_keys: freemusic::PROVIDERS.iter().copied().filter(|p| builtin_credential(p).is_some()).collect(), libraries: freemusic::PROVIDERS.iter().map(|p| {
+        builtin_keys: freemusic::PROVIDERS.iter().copied().filter(|p| builtin_credential(p).is_some() || (*p == "openverse" && builtin_openverse().is_some())).collect(), libraries: freemusic::PROVIDERS.iter().map(|p| {
         let needs_cred = submotif_host::providers::allowed_with_credential(p, "catalogue_search", true, true) && !submotif_host::providers::allowed(p, "catalogue_search", true);
         let has = !needs_cred || matches!(credential(app, d, p), Ok(Cred::Value(_)) | Ok(Cred::Openverse(_)));
         FreeLibrary { id: p, name: freemusic::provider_name(p), ready: enabled && has,
@@ -1305,6 +1320,10 @@ async fn discover_surprise(app: State<'_, App>, seed_id: String, target: f64, ex
 /// and are not stored.
 #[tauri::command(rename_all = "snake_case")]
 async fn soundcloud_import(app: State<'_, App>, client_id: String, client_secret: String, url: String) -> R<wishlist::Report> {
+    // the user's own app wins; otherwise this build's SoundCloud app, if it has one
+    let (client_id, client_secret) = if client_id.trim().is_empty() || client_secret.trim().is_empty() {
+        builtin_soundcloud().map(|(i, s)| (i.to_string(), s.to_string())).unwrap_or((client_id, client_secret))
+    } else { (client_id, client_secret) };
     if !submotif_host::providers::allowed_with_credential("soundcloud", "library_import", online(&app.db.lock().unwrap()), !client_id.trim().is_empty() && !client_secret.trim().is_empty()) {
         return Err(HostError::invalid("enter the Client ID and Client Secret of your SoundCloud app"));
     }
@@ -1372,14 +1391,15 @@ fn provider_ok(app: &App, provider: &str, cap: &str) -> R<()> {
     else { Err(HostError::invalid("not available from this source")) }
 }
 #[derive(Serialize)]
-struct SourcesView { online: bool, jamendo_client_id: Option<String>, spotify_client_id: Option<String>, spotify_connected: bool, spotify_redirect: String }
+struct SourcesView { online: bool, jamendo_client_id: Option<String>, spotify_client_id: Option<String>, spotify_connected: bool, spotify_redirect: String, builtin: Vec<&'static str> }
 
 #[tauri::command]
 fn sources_config(app: State<'_, App>) -> SourcesView {
     let d = app.db.lock().unwrap();
     let s = |k| d.setting(k).and_then(|v| v.as_str().map(String::from));
-    SourcesView { online: online(&d), jamendo_client_id: s(JAMENDO_KEY), spotify_client_id: s(SPOTIFY_KEY), spotify_connected: app.spotify.lock().unwrap().is_some(),
-                  spotify_redirect: submotif_host::spotify::registered_redirect() }
+    SourcesView { online: online(&d), jamendo_client_id: s(JAMENDO_KEY), spotify_client_id: s(SPOTIFY_KEY).or_else(|| builtin_spotify_id().map(String::from)), spotify_connected: app.spotify.lock().unwrap().is_some(),
+                  spotify_redirect: submotif_host::spotify::registered_redirect(),
+                  builtin: [("spotify", builtin_spotify_id().is_some()), ("soundcloud", builtin_soundcloud().is_some())].into_iter().filter(|(_, on)| *on).map(|(n, _)| n).collect() }
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1489,7 +1509,8 @@ fn playlist_crate(app: State<'_, App>, id: String) -> R<String> {
 #[tauri::command]
 fn spotify_begin(app: State<'_, App>) -> R<String> {
     provider_ok(&app, "spotify", "playlist_metadata")?;
-    let cid = app.db.lock().unwrap().setting(SPOTIFY_KEY).and_then(|v| v.as_str().map(String::from)).ok_or_else(|| HostError::invalid("add your Spotify client id first"))?;
+    let cid = app.db.lock().unwrap().setting(SPOTIFY_KEY).and_then(|v| v.as_str().map(String::from))
+        .or_else(|| builtin_spotify_id().map(String::from)).ok_or_else(|| HostError::invalid("add your Spotify client id first"))?;
     *app.spotify_pending.lock().unwrap() = None;   // frees the port of an abandoned attempt
     let (p, url) = submotif_host::spotify::begin(&cid)?;
     *app.spotify_pending.lock().unwrap() = Some(p);
