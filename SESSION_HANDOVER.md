@@ -3,6 +3,18 @@ Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no au
 no Windows host (Wine broken here).
 
 
+## 19 Dec 2026 — landing DJ booth (ADR-090), branch `claude/magical-euler-ogpuc6`
+- Branch fast-forwarded to `claude/funny-ramanujan-q83dqw` (720e01b, the commit production serves), then: `site/booth.js` + `site/booth.css`, a two-deck booth
+  as a second view of `#jam` ("Loop maker | DJ booth"; owner: "added as extra view, not replace"; the loop maker is unchanged and stays the default).
+  Markup from `tools/landing_booth.py` (EN/PL). Research `RESEARCH/R45_HARD_TECHNO_REFERENCES.md` (Chlär, Yanamaste, Dax J, Alarico, "phill beerg" = Phil Berg).
+- Sixteen original tracks in four styles; mixer after Xone/DJM conventions; beat FX; auto bass swap. `tools/booth_render.js` renders tracks offline;
+  `tools/jam_compare.py` now also reads booth renders. 16 CC reference tracks (R45 section 5) were downloaded to the session scratchpad for analysis only.
+- Checked: headless Chromium EN 1440 / PL 390, no console errors or page overflow; sync phase, loops, hot cues, kills, crossfader curves, all six FX,
+  track loading, a full auto-mix (swap exactly on the bar line), switching views stops the other view's audio; `landing_graphics.py --check`,
+  `landing_legal.py --check`, `make_download_manifest.py --check` pass. Measurements in ADR-090 and `VALIDATION/RESULTS/booth_sound.md`.
+- Not verified: listening on speakers, Safari/Firefox, phones (CPU). Not deployed: production still serves 720e01b; deploy only on the owner's word
+  and merge first (production is not tied to one branch).
+
 ## 19 Dec 2026 — landing page realism pass (ADR-087), branch `claude/funny-ramanujan-q83dqw`
 - Fast-forwarded from `pensive-cray-raea1d` (the latest landing work), then: `site/wave.js` + `site/real.js` + `site/real.css` (generated waveforms,
   invented example library, hero decks, tiles, explorer deck view + mixer, set planner table), loop-maker controls in `jam.js`/`jam.css`, new header

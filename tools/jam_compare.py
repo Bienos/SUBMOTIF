@@ -4,7 +4,7 @@
 Usage:
   python3 -I tools/jam_compare.py <reference-dir> <render-dir> [<render-dir> ...]
 <reference-dir> holds WAV excerpts of real tracks named seg-<style>-<anything>.wav (44.1 kHz stereo); <render-dir> holds the output
-of tools/jam_render.js (jam-<style>.wav). Each render is compared with the references of its own style (and, for styles without
+of tools/jam_render.js (jam-<style>.wav) or tools/booth_render.js (booth-<style>-<id>-main.wav, ADR-090). Each render is compared with the references of its own style (and, for styles without
 references, with all of them). Everything is normalised to -13 dB RMS first.
 
 Measures (all heuristics for comparison, not standards):
@@ -97,15 +97,16 @@ def main():
     allm = [m for v in refs.values() for _, m in v]
     print("%-30s %4s | " % ("clip", "bpm") + " ".join("%6s" % k for k in COLS))
     for d in sys.argv[2:]:
-        for p in sorted(glob.glob(os.path.join(d, "jam-*.wav"))):
+        for p in sorted(glob.glob(os.path.join(d, "jam-*.wav"))) + sorted(glob.glob(os.path.join(d, "booth-*-main.wav"))):
             if "drop" in p: continue
-            style = os.path.basename(p)[4:-4]; group = [m for _, m in refs.get(style, [])] or allm
+            b = os.path.basename(p); style = b.split("-")[1] if b.startswith("booth-") else b[4:-4]; group = [m for _, m in refs.get(style, [])] or allm
             print("=" * 150); print("%s (%d reference excerpts)" % (style.upper(), len(group)))
             for rp, rm in refs.get(style, []): row("  " + os.path.basename(rp)[4 + len(style) + 1:-4], rm)
             med = {k: float(np.median([g[k] for g in group])) for k in COLS}; lo = {k: min(g[k] for g in group) for k in COLS}; hi = {k: max(g[k] for g in group) for k in COLS}
             row("  reference median", med); row("  reference min", lo); row("  reference max", hi)
             m = measure(p, True); out = [k for k in COLS if m[k] < lo[k] or m[k] > hi[k]]
-            row("> " + os.path.basename(d.rstrip("/")) + ":" + style, m, "   outside: " + (",".join(out) or "-"))
+            tag = b[6:-9] if b.startswith("booth-") else style
+            row("> " + os.path.basename(d.rstrip("/")) + ":" + tag, m, "   outside: " + (",".join(out) or "-"))
 
 if __name__ == "__main__":
     main()
