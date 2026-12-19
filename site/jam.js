@@ -1,15 +1,15 @@
-// SUBMOTIF landing page. Live Web Audio synthesis and bundled percussion recordings (ADR-116).
+// SUBMOTIF landing page. Live Web Audio synthesis.
 // Voices scheduled ahead on the audio clock. Simple view: style, XY "light" pad, part
 // toggles, Drop. Step-grid view: the same pattern as seven lanes of 16 steps. A browser sketch, not SUBMOTIF's audio engine.
 // CSP: no inline styles; positions go through CSSOM custom properties.
 //
-// Eight styles, each a kit as well as a pattern (research: RESEARCH/R44_TECHNO_SOUND_REFERENCES.md). Common to all of them:
+// Seven styles, each a kit as well as a pattern (research: RESEARCH/R44_TECHNO_SOUND_REFERENCES.md). Common to all of them:
 //  - kick: 909-style sine with a fast drop and then a slower sweep through 100-60 Hz (the "knock"), tuned to A, driven before
 //    the decay so the tail stays clean, a noise click; own bus with a resonant boost at its pitch. It sidechains the rest.
 //  - rumble: the kick fed into a long dark mono reverb, low-passed, saturated, pumped by the kick; lane steps add bass notes
 //    (rolling saw, dub sub or a distorted off-beat "tok", depending on the style).
 //  - hats: a 6-bit metallic source (the 909's cymbals are 6-bit samples), closed 16ths with a groove, open hats choked by the
-//    next closed hat, ride when driving, crash on phrase turns. Hardgroove swings only hats and percussion. Detroit swings the whole grid.
+//    next closed hat, ride when driving, crash on phrase turns. Presets can use distinct swing timing.
 //  - clap/snare and perc go through a bit crusher whose depth depends on the style (none, 12-bit-like grit, 6-bit dub).
 //  - acid: one persistent TB-303-like voice (saw, two resonant low-passes, accent, real glides, overdrive).
 //  - synth lane: the voice depends on the style: band-passed dub chord into a long tape-style echo, a cold mono riff, an FM bell
@@ -48,12 +48,6 @@
   // echo feedback and tape wobble (0-1); hatNoise (noisier hat source), wide (stereo spread of hats and clap, 0-1) and grit (parallel
   // drive above the low end) were set by measuring real tracks of each style with tools/jam_compare.py (ADR-089).
   const VIBES = {
-    hardgroove: { bpm: 137, x: 0.53, y: 0.61, swing: 0.56, on: ["kick", "rumble", "hats", "clap", "perc"],
-      kit: { wide: 0.55, hatLv: 0.72, trim: 3.4, kStart: 255, kEnd: 54, kBody: 0.035, kDrive: 1.48, kLp: 11500, boom: 3, rum: 0.045, rumDrive: 2, bass: "muted", clap: "hands", clapLv: 0.34,
-             crush: 16, sCrush: 16, synth: "chop", fb: 0.25, wow: 0.12 },
-      sh: { kick: 0.31, rumble: 0.5, hats: 0.29, clap: 0.25, perc: 0.21, acid: 0.5, stab: 0.25 },
-      p: { kick: "x...x...x...x...", rumble: "..Xx..X..x.x..x.", hats: "xxXxxxXxxxXxxxXx", clap: "....x.......x...",
-           perc: ".x.X.x.x.xXx.X.x", acid: "x..x..x..x...x..", stab: ".......x........" } },
     warehouse: { bpm: 130, x: 0.36, y: 0.6, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc", "stab"],
       kit: { hatNoise: 1, wide: 0.4, hatLv: 1, trim: 2.5, kStart: 210, kEnd: 50, kBody: 0.04, kDrive: 1.1, kLp: 20000, boom: 3, rum: 0.55, rumDrive: 2.4, bass: "tok", clap: "clap", clapLv: 0.9,
              crush: 16, sCrush: 16, synth: "cold", fb: 0.45, wow: 0.3 },
@@ -103,23 +97,31 @@
     playing: false, phase: "loop", phaseStep: 0, step: 0, n: 0,
     vol: 0.75, res: 0.2, rev: 0.4, dly: 0.4, pv: { kick: 0.8, rumble: 0.8, hats: 0.8, clap: 0.8, perc: 0.8, acid: 0.8, stab: 0.8 },
   };
+  // Each style builds and lands differently, and every trigger picks one of two variants (`alt` overrides the base), so a drop is never the same twice.
+  // roll: what the last bars of the build do (claps/hands, kick roll, rising toms, or nothing but the riser); gap: silent steps before the hit;
+  // late: build step where kick and low end leave; riser: noise level, tone level/wave, tone sweep Hz; hit: sub sweep Hz, length s, level, noise boom level, crash level.
+  const DROPS = {
+    warehouse: { roll: "none", gap: 3, late: 32, riser: { n: 0.2, t: 0.03, w: "sawtooth", f: [55, 220] }, hit: { f: [70, 30], len: 1.6, lv: 0.5, boom: 0.6, crash: 1.1 },
+      alt: { roll: "claps", gap: 4, late: 40, hit: { f: [66, 28], len: 1.9, lv: 0.46, boom: 0.8, crash: 0.9 } } },
+    hypnotic: { roll: "none", gap: 4, late: 24, riser: { n: 0.06, t: 0.07, w: "sine", f: [110, 440] }, hit: { f: [78, 42], len: 0.9, lv: 0.3, boom: 0.15, crash: 0.6 },
+      alt: { roll: "tom", gap: 2, late: 48, riser: { n: 0.08, t: 0.05, w: "triangle", f: [82, 330] } } },
+    dub: { roll: "none", gap: 3, late: 32, riser: { n: 0.08, t: 0.02, w: "sine", f: [70, 140] }, hit: { f: [64, 30], len: 1.5, lv: 0.46, boom: 0.5, crash: 0.5 },
+      alt: { roll: "claps", gap: 4, hit: { f: [60, 28], len: 1.8, lv: 0.4, boom: 0.7, crash: 0.4 } } },
+    acid: { roll: "claps", gap: 2, late: 40, riser: { n: 0.12, t: 0.07, w: "sawtooth", f: [220, 1760] }, hit: { f: [92, 40], len: 0.6, lv: 0.4, boom: 0.25, crash: 1 },
+      alt: { roll: "kick", gap: 1, late: 56, riser: { n: 0.1, t: 0.09, w: "square", f: [165, 1320] } } },
+    detroit: { roll: "tom", gap: 2, late: 40, riser: { n: 0.1, t: 0.05, w: "triangle", f: [130, 520] }, hit: { f: [88, 42], len: 0.8, lv: 0.4, boom: 0.3, crash: 1 },
+      alt: { roll: "claps", gap: 3, late: 32, hit: { f: [84, 40], len: 1, lv: 0.42, boom: 0.4, crash: 1.2 } } },
+    peak: { roll: "kick", gap: 2, late: 48, riser: { n: 0.2, t: 0.08, w: "sawtooth", f: [110, 880] }, hit: { f: [100, 34], len: 1, lv: 0.6, boom: 0.5, crash: 1.4 },
+      alt: { roll: "claps", gap: 4, late: 32, hit: { f: [96, 32], len: 1.3, lv: 0.6, boom: 0.7, crash: 1.5 } } },
+    hard: { roll: "kick", gap: 1, late: 56, riser: { n: 0.24, t: 0.06, w: "square", f: [73, 586] }, hit: { f: [110, 28], len: 0.75, lv: 0.62, boom: 0.5, crash: 1.5 },
+      alt: { roll: "tom", gap: 2, late: 48, hit: { f: [104, 30], len: 0.9, lv: 0.6, boom: 0.35, crash: 1.7 } } },
+  };
+  let dropAlt = false;
+  const DR = () => { const d = DROPS[S.vibe] || DROPS.peak; return dropAlt ? { ...d, ...d.alt, riser: { ...d.riser, ...(d.alt && d.alt.riser) }, hit: { ...d.hit, ...(d.alt && d.alt.hit) } } : d; };
   const BUILD = 64, DROP = 128; // four bars of build, eight bars of drop
 
   // ------------------------------------------------------------------ audio graph (built on first Play)
   let ctx = null, G = null, offline = false;
-  // One short PCM buffer per articulation, shared by every hit in this audio graph.
-  function decodeKit(c) {
-    const buffers = {};
-    for (const [name, data] of Object.entries(window.SUBMOTIF_DRUMS || {})) {
-      const bytes = atob(data), b = c.createBuffer(1, bytes.length / 2, 24000), samples = b.getChannelData(0);
-      for (let i = 0; i < samples.length; i++) {
-        const word = bytes.charCodeAt(2*i) | (bytes.charCodeAt(2*i+1) << 8);
-        samples[i] = (word >= 32768 ? word - 65536 : word) / 32768;
-      }
-      buffers[name] = b;
-    }
-    return buffers;
-  }
   function build(c) {
     ctx = c;
     const gain = (v = 1) => { const n = ctx.createGain(); n.gain.value = v; return n; };
@@ -173,7 +175,7 @@
     // shared sources
     const sr = ctx.sampleRate;
     const noiseBuf = ctx.createBuffer(1, sr * 3, sr); const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-    G = { kitBuffers: decodeKit(c), grit, gritWet, room, mix, master, an, kbus, kLp, kBoom, bass, bassDuck, rumIn, rumSh, rumDuck, music, buildHp, drums, topDuck, lofi, crush, synth, sCrushIn, sCrush,
+    G = { grit, gritWet, room, mix, master, an, kbus, kLp, kBoom, bass, bassDuck, rumIn, rumSh, rumDuck, music, buildHp, drums, topDuck, lofi, crush, synth, sCrushIn, sCrush,
           synLp, synDuck, fxDuck, revIn, revRet, dRet, dIn, dL, dR, fb, wowAmt, aOsc, aF1, aF2, aVca, noiseBuf, lastOpen: null,
           hatBuf: metal([205.3, 304.4, 369.6, 522.7, 540, 800].map((f) => f * 1.6), 2, 0.08),      // metallic (Hypnotic, Detroit, Dub ...)
           hatBufN: metal([205.3, 304.4, 369.6, 522.7, 540, 800].map((f) => f * 1.6), 2, 0.2),     // noisier (Warehouse, Hard)                 // the 808/909 six-square cluster
@@ -209,10 +211,13 @@
     const sr = ctx.sampleRate, len = Math.floor(sr * sec), b = ctx.createBuffer(channels, len, sr), pre = Math.floor(sr * 0.012);
     for (let c = 0; c < channels; c++) {
       const d = b.getChannelData(c); let y = 0;
+      // cheap on first Play: the decay and the closing low-pass advance by a constant ratio per sample (no exp/pow in the loop)
+      const n = len - pre, dec = Math.exp(-6.9 / n), ratio = (dark / bright) ** (1 / n); let env = 1, fc = bright;
       for (let i = pre; i < len; i++) {
-        const t = (i - pre) / (len - pre), fc = bright * (dark / bright) ** t, a = 1 - Math.exp((-2 * Math.PI * fc) / sr);
+        const t = (i - pre) / n, a = 1 - Math.exp((-2 * Math.PI * fc) / sr);
         y += a * ((Math.random() * 2 - 1) - y);
-        d[i] = y * Math.exp(-6.9 * t) * (1 + 0.6 * (1 - t));
+        d[i] = y * env * (1 + 0.6 * (1 - t));
+        env *= dec; fc *= ratio;
       }
     }
     return b;
@@ -244,7 +249,7 @@
   const osc = (type, f) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; return o; };
   let PART = null; // the mixer channel of the voice being played, so its effect sends follow its fader
   const send = (from, to, v) => { const g = ctx.createGain(); g.gain.value = v * (PART ? partGain(PART) : 1); from.connect(g).connect(to); };
-  // Seeded variation (ADR-116): the same seed gives the same takes, velocities and pitch drift. A new seed gives another performance of the same pattern.
+  // Seeded variation (ADR-110): the same seed gives the same takes, velocities and pitch drift. A new seed gives another performance of the same pattern.
   let seedState = 1;
   const reseed = (n) => { seedState = (n >>> 0) || 1; };
   const rnd = () => { seedState = (seedState + 0x6D2B79F5) >>> 0; let x = seedState; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
@@ -271,7 +276,7 @@
     o.connect(vca).connect(drv).connect(sh).connect(out).connect(G.pg.kick); o.start(t); o.stop(t + 0.03 + tau * 7);
     // the click: a tiny high-passed noise burst so the kick reads on laptop speakers
     const n = src(G.noiseBuf, t, 0.02), nf = bq("highpass", 2200), ng = g0();
-    ng.gain.setValueAtTime(S.vibe === "hardgroove" ? 0.21 : 0.32, t); ng.gain.setTargetAtTime(0, t + 0.0005, 0.0025);
+    ng.gain.setValueAtTime(0.32, t); ng.gain.setTargetAtTime(0, t + 0.0005, 0.0025);
     n.connect(nf).connect(ng).connect(G.pg.kick);
     if (feed) send(vca, G.rumIn, 1);
     // everything else makes room for the kick
@@ -283,26 +288,7 @@
   }
   function bassNote(t, acc, st) {
     const K = S.kit, f = A1 * 2 ** (BASS_NOTES[st] / 12), vca = g0(), sd = stepDur();
-    if (K.bass === "muted") {
-      // A short, damped string-like attack. Keep the low voice on the root,
-      // with one approach note on the way back from the answering phrase.
-      const turn = Math.floor(S.n / 16) % 4;
-      const root = A1 * (st === 11 && turn % 2 ? 2 ** (3/12) : st === 14 && turn === 3 ? 0.75 : 1);
-      const level = (acc ? 0.34 : st === 3 || st === 9 ? 0.15 : 0.235) * (0.78 + 0.36 * S.y);
-      const length = sd * (acc ? 1.15 : 0.84) * (0.8 + 0.4 * S.shape.rumble);
-      vca.gain.setValueAtTime(0, t);
-      vca.gain.linearRampToValueAtTime(level, t + 0.005);
-      vca.gain.setTargetAtTime(0, t + length * 0.26, length * 0.32);
-      vca.gain.linearRampToValueAtTime(0, t + length + 0.025);
-      vca.connect(G.pg.rumble);
-      for (const [h, amt] of [[1,1], [2,0.36], [3,0.32], [5,0.09 + S.x * 0.22]]) {
-        const o = osc("sine", root * h * 1.09), g = g0();
-        o.frequency.setTargetAtTime(root * h, t, 0.006);
-        g.gain.setValueAtTime(amt, t);
-        if (h > 1) g.gain.setTargetAtTime(0, t + 0.006, h === 5 ? 0.014 : 0.046);
-        o.connect(g).connect(vca); o.start(t); o.stop(t + length + 0.03);
-      }
-    } else if (K.bass === "sub") { // dub: a round sine sub that sustains a little
+    if (K.bass === "sub") { // dub: a round sine sub that sustains a little
       const o = osc("sine", f), o2 = osc("triangle", f * 2), m = ctx.createGain(); m.gain.value = 0.18;
       o2.connect(m).connect(vca); o.connect(vca);
       const lv = (acc ? 0.38 : 0.3) * (0.8 + S.y * 0.3);
@@ -407,18 +393,6 @@
   // the synth lane: one of four voices, chosen by the style
   function stab(t, acc, st) {
     const v = S.kit.synth;
-    if (v === "chop") {
-      const env = g0(), lp = bq("lowpass", 1900, 1.6);
-      lp.frequency.setTargetAtTime(500, t, 0.025);
-      env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(acc ? 0.092 : 0.063, t + 0.002);
-      env.gain.setTargetAtTime(0, t + 0.012, 0.024);
-      for (const n of [3, 10, 14]) {
-        const o = osc("sawtooth", A3 * 2 ** (n/12));
-        o.connect(lp); o.start(t); o.stop(t + 0.22);
-      }
-      lp.connect(env).connect(G.pg.stab); send(env, G.dIn, S.shape.stab * 0.7); send(env, G.room, 0.17);
-      return;
-    }
     if (v === "cold") return coldNote(t, acc, st);
     if (v === "bell") return bellNote(t, acc, st);
     return chord(t, acc, v === "dub");
@@ -459,19 +433,32 @@
     car.connect(env).connect(G.pg.stab); for (const x of [car, mod]) { x.start(t); x.stop(t + 1.5); }
     send(env, G.dIn, 0.25 + S.shape.stab * 0.5); send(env, G.revIn, 0.35); send(env, G.room, 0.4);
   }
-  function riser(t, dur) { // filtered noise sweep that swells into the drop
-    const n = ctx.createBufferSource(); n.buffer = G.noiseBuf; n.loop = true;
+  function riser(t, dur) { // the build: a noise sweep and a rising tone (shape per style, see DROPS)
+    const D = DR().riser, n = ctx.createBufferSource(); n.buffer = G.noiseBuf; n.loop = true;
     const bp = bq("bandpass", 400, 1.8), env = g0();
     bp.frequency.setValueAtTime(350, t); bp.frequency.exponentialRampToValueAtTime(9000, t + dur);
-    env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(0.13, t + dur); env.gain.setTargetAtTime(0, t + dur, 0.01);
+    env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(D.n * 1.4, t + dur); env.gain.setTargetAtTime(0, t + dur, 0.01);
     n.connect(bp).connect(env).connect(G.mix); send(env, G.revIn, 0.3);
     n.start(t); n.stop(t + dur + 0.1);
+    const lp = bq("lowpass", 500, 2), te = g0();
+    lp.frequency.setValueAtTime(500, t); lp.frequency.exponentialRampToValueAtTime(5200, t + dur);
+    te.gain.setValueAtTime(0.0001, t); te.gain.exponentialRampToValueAtTime(D.t, t + dur * 0.97); te.gain.setTargetAtTime(0, t + dur, 0.01);
+    for (const det of [-9, 9]) {
+      const o = osc(D.w, D.f[0]); o.detune.value = det;
+      o.frequency.setValueAtTime(D.f[0], t); o.frequency.exponentialRampToValueAtTime(D.f[1], t + dur);
+      o.connect(lp); o.start(t); o.stop(t + dur + 0.1);
+    }
+    lp.connect(te).connect(G.mix); send(te, G.revIn, 0.25);
   }
-  function subDrop(t) { // a short, low sine sweep under the first kick of the drop
-    const o = osc("sine", 90), env = g0();
-    o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.6);
-    env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(0.35, t + 0.004); env.gain.setTargetAtTime(0, t + 0.05, 0.22);
-    o.connect(env).connect(G.kbus); o.start(t); o.stop(t + 1.5);
+  function subDrop(t) { // the impact: a sub sweep, and a low noise boom into the reverb (length and weight per style)
+    const H = DR().hit, o = osc("sine", H.f[0]), env = g0();
+    o.frequency.setValueAtTime(H.f[0], t); o.frequency.exponentialRampToValueAtTime(H.f[1], t + H.len);
+    env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(H.lv, t + 0.004); env.gain.setTargetAtTime(0, t + 0.1, H.len * 0.38);
+    o.connect(env).connect(G.kbus); o.start(t); o.stop(t + H.len * 2.5 + 0.3);
+    const nb = ctx.createBufferSource(); nb.buffer = G.noiseBuf; const nl = bq("lowpass", 700, 0.8), ne = g0();
+    nl.frequency.setValueAtTime(900, t); nl.frequency.exponentialRampToValueAtTime(90, t + 1.2);
+    ne.gain.setValueAtTime(0, t); ne.gain.linearRampToValueAtTime(H.boom, t + 0.003); ne.gain.setTargetAtTime(0, t + 0.04, 0.3);
+    nb.connect(nl).connect(ne).connect(G.mix); send(ne, G.revIn, 0.55); nb.start(t); nb.stop(t + 1.8);
   }
 
   // ------------------------------------------------------------------ the sequencer
@@ -479,83 +466,17 @@
   const onPart = (l, fn) => (...a) => { const prev = PART; PART = l; try { return fn(...a); } finally { PART = prev; } };
   kick = onPart("kick", kick); bassNote = onPart("rumble", bassNote); hat = onPart("hats", hat); ride = onPart("hats", ride); crash = onPart("hats", crash);
   clap = onPart("clap", clap); snare = onPart("clap", snare); rim = onPart("perc", rim); tom = onPart("perc", tom); stab = onPart("stab", stab);
-  function sample(t, lane, name, velocity, rate, pan) {
-    const buffer = G.kitBuffers[name];
-    if (!buffer) { // keep the sequencer playable if the separate kit script fails to load
-      if (lane === "perc") rim(t, velocity);
-      else if (lane === "clap") clap(t, velocity * 0.45);
-      else hat(t, velocity, false, pan);
-      return;
-    }
-    const source = ctx.createBufferSource(), level = g0();
-    source.buffer = buffer;
-    source.playbackRate.value = rate * (0.992 + rnd() * 0.016);
-    level.gain.value = human(velocity);
-    source.connect(level).connect(panner(pan)).connect(G.pg[lane]);
-    const fader = partGain(lane);
-    send(level, G.room, fader * (lane === "hats" ? 0.065 : 0.14));
-    if (lane === "clap") send(level, G.revIn, fader * S.shape.clap * 0.68);
-    if (lane === "perc") send(level, G.dIn, fader * S.shape.perc * 0.46);
-    source.start(t);
-  }
-
-  // ADR-116. At 137 BPM the 56% position trails the grid by 13.1 ms.
-  // Hands lead the ghost hats a little. Both offsets vanish in the straight comparison.
-  function feelTimes(st, t, offset, selective) {
-    if (!selective) return { base: t + offset, hat: t + offset, perc: t + offset };
-    return { base: t, hat: t + offset, perc: t + offset * 0.72 };
-  }
-  // The downbeat stays open. A low tumbao answers a dry slap, then the
-  // second half of each bar changes the answer. Edits still own all 16 gates.
-  const HANDS = ["palm","palm","bongo","low", "slap","high","palm","slap",
-                 "palm","bongo","open","palm", "slap","high","bongo","open"];
-  const TOUCH = [0.18,0.14,0.21,0.235, 0.24,0.205,0.13,0.35,
-                 0.14,0.205,0.205,0.145, 0.25,0.202,0.195,0.195];
-  const POSITION = { low:-0.12, open:0.13, high:0.28, palm:-0.15, bongo:-0.34, slap:0.18 };
-  function handPattern(t, st, bar, accent, fill) {
-    const answer = bar % 2, turn = bar % 4 === 3;
-    if ((st === 9 && answer) || (st === 11 && !answer)) return;
-    let drum = HANDS[st], vel = TOUCH[st] * (accent ? 1.32 : 1);
-    if (st === 5 && answer) drum = "bongo";
-    if (st === 9 && answer) { drum = "palm"; vel *= 0.66; }
-    if (st === 11 && answer) { drum = "slap"; vel *= 1.65; }
-    if (st === 13 && turn) drum = "open";
-    if (st === 15) {
-      drum = fill ? "low" : turn ? "slap" : answer ? "bongo" : "open";
-      vel *= fill ? 1.5 : turn ? 1.4 : answer ? 0.78 : 1;
-    }
-    const take = drum === "bongo" && st !== 9 ? 3 : 1 + ((bar + (st >> 1) + (bar >> 1)) % 2);
-    const rate = drum === "palm" ? 1.38 : drum === "bongo" ? 1.13 : drum === "slap" ? 0.94 : 1;
-    sample(t, "perc", drum + take, vel, rate, POSITION[drum]);
-    if (st === 7 && bar % 4 === 2) sample(t + 0.014, "perc", "wood", 0.115, 0.89, -0.4);
-    if (st === 13 && turn) sample(t + stepDur() * 0.49, "perc", "bongo3", 0.145, 1.19, -0.34);
-    if (st === 15 && fill) sample(t + stepDur() * 0.45, "perc", bar % 16 === 7 ? "high1" : "slap2", 0.19, 1.04, 0.22);
-  }
-  function tops(t, st, bar, open) {
-    const index = st % 4, take = 1 + ((st + bar) % 3);
-    const level = [0.075,0.135,0.155,0.105][index] * (take === 2 ? 0.71 : 1);
-    sample(t, "hats", "shaker" + take, level, 0.94 + S.shape.hats * 0.23, index % 2 ? 0.32 : -0.23);
-    if (open) {
-      sample(t, "hats", "tamb" + (1 + ((bar + (st >> 2)) % 2)), 0.155, 1, -0.28);
-      hat(t, human(0.85), true, 0.13);
-    }
-  }
-  function handClap(t, vel, bar, st) {
-    const flip = (bar + (st >> 2)) % 2;
-    sample(t, "clap", flip ? "clap1" : "clap2", vel, 0.89, -0.15);
-    sample(t + 0.011, "clap", flip ? "clap2" : "clap1", vel * 0.67, 1.01, 0.22);
-  }
-  function scheduleStep(st, times) {
-    const t = times.base, hg = S.vibe === "hardgroove";
+  function scheduleStep(st, t) {
     const p = S.pat, at = (l) => p[l][st];
     const build = S.phase === "build", drop = S.phase === "drop", k = S.phaseStep;
     const bar = Math.floor(S.n / 16);
     const on = (l) => S.on.has(l) || (drop && ["kick", "rumble", "hats", "clap", "perc"].includes(l));
-    const late = build && k >= 32;       // bars 3-4 of the build: the kick and the low end are out
-    const gap = build && k >= BUILD - 2; // the last eighth before the drop is silent
+    const D = DR();
+    const late = build && k >= D.late;       // the kick and the low end leave the build (step per style)
+    const gap = build && k >= BUILD - D.gap; // the last steps before the drop are silent
     if (gap) return;
     const fill8 = !build && bar % 8 === 7 && st >= 13;   // tom fill into every 8-bar phrase
-    const breath = !hg && !build && bar % 16 === 15 && st === 12; // the kick drops for one beat before each 16-bar turn
+    const breath = !build && bar % 16 === 15 && st === 12; // the kick drops for one beat before each 16-bar turn
     // kick
     if (on("kick") && at("kick") && !late && !breath) kick(t, at("kick") === 2, on("rumble") && !build);
     // low end
@@ -564,28 +485,25 @@
     const y = drop ? Math.max(S.y, 0.75) : S.y;
     if (on("hats")) {
       const v = at("hats");
-      if (hg && v) tops(times.hat, st, bar, v === 2 && st === 14 && bar % 2 === 1);
-      else if (v) hat(times.hat, human(v === 2 ? 0.9 : GROOVE[st % 4]), v === 2, v === 2 ? -0.15 : 0.3 - Math.random() * 0.6);
-      else if (!hg && !late && ((st % 2 === 1 && y > 0.45) || (st % 2 === 0 && y > 0.3))) hat(t, human(GROOVE[st % 4] * 0.7), false, st % 4 === 1 ? -0.45 : 0.45);
-      if ((!hg || v) && !build && y > 0.72 && st % 2 === 0) ride(t, human(st % 4 === 2 ? 1 : 0.55));
-      if (st === 0 && ((drop && k === 0) || (!hg && !build && bar % 16 === 0 && bar > 0 && y > 0.55))) crash(t, drop && k === 0 ? 1.2 : 0.8);
+      if (v) hat(t, human(v === 2 ? 0.9 : GROOVE[st % 4]), v === 2, v === 2 ? -0.15 : 0.3 - Math.random() * 0.6);
+      else if (!late && ((st % 2 === 1 && y > 0.45) || (st % 2 === 0 && y > 0.3))) hat(t, human(GROOVE[st % 4] * 0.7), false, st % 4 === 1 ? -0.45 : 0.45);
+      if (!build && y > 0.72 && st % 2 === 0) ride(t, human(st % 4 === 2 ? 1 : 0.55));
+      if (st === 0 && ((drop && k === 0) || (!build && bar % 16 === 0 && bar > 0 && y > 0.55))) crash(t, drop && k === 0 ? D.hit.crash : 0.8);
     }
     // clap/snare, or the build's roll: quarters, eighths, sixteenths, then thirty-seconds
     if (build) {
       const every = k < 16 ? 4 : k < 32 ? 2 : 1, vel = 0.22 + 0.7 * (k / BUILD);
-      const roll = (time, v) => hg ? handClap(time, v * S.kit.clapLv, bar, st) : clap(time, v, k < 32 ? 4 : 2);
-      if (k % every === 0) roll(t, vel);
-      if (k >= 48) roll(t + stepDur() / 2, vel * 0.9);
+      const roll = (time, v) => clap(time, v, k < 32 ? 4 : 2);
+      if (D.roll === "claps") { if (k % every === 0) roll(t, vel); if (k >= 48) roll(t + stepDur() / 2, vel * 0.9); }
+      else if (D.roll === "kick") { if (k >= 32 && k % every === 0) kick(t, k >= 56, false); if (k >= 56) roll(t, vel * 0.8); }
+      else if (D.roll === "tom") { if (k >= 32 && k % (k < 48 ? 2 : 1) === 0) tom(t, human(0.5 + 0.5 * (k / BUILD)), Math.min(16, Math.floor((k - 32) / 2))); }
     } else if (on("clap") && at("clap")) {
       const vel = human(at("clap") === 2 ? 1 : 0.85) * S.kit.clapLv;
-      if (hg) handClap(t, vel, bar, st);
-      else if (S.kit.clap === "snare") { snare(t, vel); clap(t, vel * 0.3); } else clap(t, vel);
+      if (S.kit.clap === "snare") { snare(t, vel); clap(t, vel * 0.3); } else clap(t, vel);
     }
     // perc
     if (on("perc") && !late) {
-      if (hg) {
-        if (at("perc")) handPattern(times.perc, st, bar, at("perc") === 2, fill8);
-      } else if (fill8) tom(t, human(0.95), [12, 7, 0][st - 13]); // descending fill
+      if (fill8) tom(t, human(0.95), [12, 7, 0][st - 13]); // descending fill
       else if (at("perc") === 2) tom(t, human(0.85), TOM_NOTES[st]); else if (at("perc")) rim(t, human(st % 4 === 2 ? 1 : 0.75));
     }
     // acid and the synth lane
@@ -599,18 +517,19 @@
   function advance() { // schedule one 16th at nextT, then move the clock and the phase on
     const st = S.step, sd = stepDur(), swingOff = st % 2 === 1 ? (S.swing - 0.5) * 2 * sd : 0;
     if (S.phase === "build" && S.phaseStep === 0) {
-      riser(nextT, sd * (BUILD - 2));
+      dropAlt = Math.random() < 0.5; const gapN = DR().gap;
+      riser(nextT, sd * (BUILD - gapN));
       G.buildHp.frequency.cancelScheduledValues(nextT); G.buildHp.frequency.setValueAtTime(20, nextT);
-      G.buildHp.frequency.exponentialRampToValueAtTime(650, nextT + sd * (BUILD - 2));
+      G.buildHp.frequency.exponentialRampToValueAtTime(650, nextT + sd * (BUILD - gapN));
       G.rumIn.gain.setTargetAtTime(0, nextT, 0.2);
     }
     if (S.phase === "drop" && S.phaseStep === 0) {
       G.buildHp.frequency.cancelScheduledValues(nextT); G.buildHp.frequency.setValueAtTime(20, nextT);
       subDrop(nextT); rumbleLevel(nextT, true);
     }
-    const times = feelTimes(st, nextT, swingOff, S.vibe === "hardgroove");
-    scheduleStep(st, times);
-    if (!offline) queue.push({ st, t: times.base });
+    const t = nextT + swingOff;
+    scheduleStep(st, t);
+    if (!offline) queue.push({ st, t });
     nextT += sd; S.step = (st + 1) % 16; S.n++;
     if (S.phase !== "loop") {
       S.phaseStep++;
@@ -699,10 +618,6 @@
   $("#jam-play").addEventListener("click", () => (S.playing ? stop() : start()));
   const tempo = (d) => { S.bpm = Math.min(150, Math.max(110, S.bpm + d)); setTempoFx(); render(); };
   $(".jt-dn").addEventListener("click", () => tempo(-1)); $(".jt-up").addEventListener("click", () => tempo(1));
-  $$("[data-feel]").forEach(b => b.addEventListener("click", () => {
-    S.swing = Number(b.dataset.feel) / 100;
-    drawGrid();
-  }));
   $(".j-swing").addEventListener("input", (e) => { S.swing = e.target.value / 100; drawGrid(); });
   $(".j-key").addEventListener("change", (e) => { setKey(e.target.value); drawGrid(); });
   $(".j-vol").addEventListener("input", (e) => { S.vol = e.target.value / 100; applyFx(); });
@@ -768,8 +683,6 @@
         c.textContent = !v ? "" : l === "acid" ? nm(ACID_NOTES[i]) : l === "stab" && mono ? nm(mono[i]) : "";
       });
     }
-    $(".j-feel").hidden = S.vibe !== "hardgroove";
-    $$("[data-feel]").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.feel) === Math.round(S.swing * 100))));
     if (swingIn) { swingIn.value = String(Math.round(S.swing * 100)); swingOut.textContent = `${Math.round(S.swing * 100)}%`; }
   }
 
@@ -787,20 +700,25 @@
   }
   const cv = $(".pad-viz"), c2 = cv.getContext("2d"); let fft = null, lastSt = -1;
   let onScreen = false; new IntersectionObserver((es) => { onScreen = es.some((e) => e.isIntersecting); }).observe(box); // no layout read per frame (ADR-109)
+  let partEls = null, cellEls = null, cvDirty = true;
+  if (window.ResizeObserver) new ResizeObserver(() => { cvDirty = true; }).observe(cv); else addEventListener("resize", () => { cvDirty = true; });
   function frame() {
     requestAnimationFrame(frame);
     if (!onScreen) return;
-    const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
-    if (cv.width !== Math.round(r.width * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
+    if (cvDirty) { // size is read only when the canvas was resized, not on every frame
+      const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1); cvDirty = false;
+      if (cv.width !== Math.round(r.width * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
+    }
+    const dpr = Math.min(2, devicePixelRatio || 1);
     const w = cv.width, h = cv.height; c2.clearRect(0, 0, w, h);
     if (S.playing && ctx) {
       while (queue.length && queue[0].t <= ctx.currentTime) {
         const q = queue.shift();
         if (q.st !== lastSt) {
           stepLights.forEach((s, i) => s.classList.toggle("now", i === q.st)); lastSt = q.st;
-          $$(".part").forEach((b) => { const l = b.dataset.part; if (S.on.has(l) && S.pat[l][q.st]) { b.classList.remove("hit"); void b.offsetWidth; b.classList.add("hit"); } });
-          $$(".g-cells").forEach((cells) => cells.children[q.st]?.classList.add("play"));
-          $$(".g-cells").forEach((cells) => cells.children[(q.st + 15) % 16]?.classList.remove("play"));
+          partEls = partEls || $$(".part"); cellEls = cellEls || $$(".g-cells");
+          partEls.forEach((b) => { const l = b.dataset.part; if (S.on.has(l) && S.pat[l][q.st]) { b.classList.remove("hit"); void b.offsetWidth; b.classList.add("hit"); } });
+          cellEls.forEach((cells) => { cells.children[q.st]?.classList.add("play"); cells.children[(q.st + 15) % 16]?.classList.remove("play"); });
           if (q.st % 4 === 0) { pad.classList.remove("kick"); void pad.offsetWidth; pad.classList.add("kick"); }
         }
       }
@@ -869,5 +787,5 @@
     }
     window.__jam = { S, setVibe, G: () => G, render: async (vibe, bars, withDrop, only) => { const b = await renderOffline(vibe, bars, withDrop, only); return { metrics: await measure(b), wav: wav(b) }; } };
   }
-  setVibe("hardgroove"); buildGrid(); drawGrid(); render(); requestAnimationFrame(frame);
+  setVibe("warehouse"); buildGrid(); drawGrid(); render(); requestAnimationFrame(frame);
 })();

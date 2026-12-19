@@ -64,38 +64,9 @@ download cards. The page leads with scenarios (`#do`), `#different` and `#flow`;
 without JavaScript and under `prefers-reduced-motion`.
 
 ## Techno sketch (ADR-084)
-`jam.js` / `jam.css`: the playable groovebox in `#jam`. The browser mixes Web Audio synthesis and bundled one-shots. Its labels live in both pages and in the `W` table at the top of `jam.js`. How each part is built and why: ADR-085; the eight styles and their kits: ADR-086, ADR-088, ADR-089, ADR-116 and `RESEARCH/R44_TECHNO_SOUND_REFERENCES.md`. To hear and measure it without a browser session, run
+`jam.js` / `jam.css`: the playable groovebox in `#jam`. The browser synthesises everything in Web Audio. Its labels live in both pages and in the `W` table at the top of `jam.js`. How each part is built and why: ADR-085; the seven styles and their kits: ADR-086, ADR-088, ADR-089 and `RESEARCH/R44_TECHNO_SOUND_REFERENCES.md`. To hear and measure it without a browser session, run
 `node tools/jam_render.js <out-dir>`: it renders every vibe and the Drop offline to WAV through the page's own code and prints peak, RMS, clipping and
 per-band levels (results in `VALIDATION/RESULTS/jam_sound.md`).
-
-### Hardgroove recordings
-
-`tribal-kit.js` contains 21 short, mono, 24 kHz signed 16-bit PCM hits from [FreePats World Percussion](https://freepats.zenvoid.org/Percussion/world-and-rare-percussion.html) (CC0 1.0).
-Thanks to the FreePats contributors and Versilian Studios for the recordings. The hits were trimmed, high-passed, levelled and faded. The sequencer plays individual hits, with no external sample requests. Run `node tools/hardgroove_test.cjs` to check the samples and the 16-bar pattern.
-
-Source paths under `samples/` in [freepats/world-percussion](https://github.com/freepats/world-percussion)
-
-- `low1` from `LowConga/v4_01_01.flac`
-- `low2` from `LowConga/v4_01_02.flac`
-- `open1` from `Conga/v3_01_01.flac`
-- `open2` from `Conga/v3_02_01.flac`
-- `high1` from `HighConga/v3_02_01.flac`
-- `high2` from `HighConga/v3_01_01.flac`
-- `palm1` from `MutedConga/v2_02_01.flac`
-- `palm2` from `MutedConga/v2_02_02.flac`
-- `bongo1` from `Bongos/2_11.flac`
-- `bongo2` from `Bongos/2_14.flac`
-- `bongo3` from `Bongos/1_11.flac`
-- `slap1` from `Darbuka/pa_03_02.flac`
-- `slap2` from `Darbuka/pa_03_04.flac`
-- `shaker1` from `EggShaker/fast_02.flac`
-- `shaker2` from `EggShaker/fast_04.flac`
-- `shaker3` from `EggShaker/fast_09.flac`
-- `clap1` from `HandClap/01_05.flac`
-- `clap2` from `HandClap/02_02.flac`
-- `tamb1` from `Tambourine/fast_04.wav`
-- `tamb2` from `Tambourine/fast_10.wav`
-- `wood` from `Claves/02.flac`
 
 ## DJ booth (ADR-109)
 `booth.js` / `booth.css`: a two-deck booth with a club-style mixer, shown as a second view of `#jam` behind the "Loop maker | DJ booth" switch
