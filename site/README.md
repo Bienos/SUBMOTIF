@@ -4,7 +4,7 @@ A static page in two languages: `index.html` (English), `pl/index.html` (Polish)
 framework, no web fonts, no analytics, and no request to any other site (the page's Content-Security-Policy forbids
 it). Copy the folder to any static host, or open `index.html` in a browser.
 
-Hosted on Render (owner, 19 Dec 2026): static site `submotif` serves `site/` from branch `claude/magical-euler-ogpuc6` at https://submotif.onrender.com and redeploys automatically on every commit that changes `site/` (no build step). `submotif.vercel.app` is a Vercel alias that redirects (307, paths kept) to it; Vercel was dropped as the host because its free plan refused new deployments (100 a day, used up by other branches). See SESSION_HANDOVER.md.
+Hosted on Render (owner, 19 Dec 2026): static site `submotif` serves `site/` from branch `claude/magical-euler-ogpuc6` at https://submotif.onrender.com and redeploys automatically on every commit that changes `site/` (no build step). `submotif.vercel.app` is a Vercel alias that redirects (307, paths kept) to it; Vercel was dropped as the host because its free plan refused new deployments (100 a day, used up by other branches). See SESSION_HANDOVER.md, ADR-077 and
 `COMMERCIAL/RELEASE_READINESS.md` for what still blocks a commercial release: provisional name, counsel review of MPL components.
 
 ## Preview
