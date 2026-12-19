@@ -5,8 +5,10 @@
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
   const pl = document.documentElement.lang === "pl";
   const words = pl
-    ? { yours: "Twój system", mac: "Pobierz na macOS", win: "Pobierz na Windowsa" }
-    : { yours: "Your system", mac: "Download for macOS", win: "Download for Windows" };
+    ? { yours: "Twój system", mac: "Pobierz na macOS", win: "Pobierz na Windowsa", details: "Szczegóły", hide: "Ukryj szczegóły",
+        also: { mac: "Także na macOS", win: "Także na Windowsa" } }
+    : { yours: "Your system", mac: "Download for macOS", win: "Download for Windows", details: "Details", hide: "Hide details",
+        also: { mac: "Also for macOS", win: "Also for Windows" } };
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
@@ -211,7 +213,9 @@
     }
   }
 
-  // ---------------------------------------------------------------- your system: highlight and lead with the right card
+  // ---------------------------------------------------------------- your system: one main download, the other platform as a small option
+  // Without this script both cards show in full. With it, the visitor's system leads (and the hero button downloads straight away when that
+  // build is signed: the generator only writes data-dl-<os> for a signed or notarised file) and the other platform shrinks to one row.
   const ua = navigator.userAgent || "", plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
   const mobile = /Android|iPhone|iPad|iPod/i.test(ua) || (navigator.userAgentData && navigator.userAgentData.mobile);
   const os = mobile ? null : /Mac/i.test(plat) || /Mac OS X/.test(ua) ? "mac" : /Win/i.test(plat) || /Windows/.test(ua) ? "win" : null;
@@ -222,8 +226,27 @@
       const tag = document.createElement("span");
       tag.className = "yours-tag"; tag.textContent = words.yours;
       card.prepend(tag);
+      const cards = $$(".cards > .card");
       const heroBtn = $(".hero .cta .btn");
-      if (heroBtn && $$(".cards > .card").length > 1) heroBtn.textContent = words[os];
+      if (heroBtn && cards.length > 1) heroBtn.textContent = words[os];
+      const direct = heroBtn && heroBtn.getAttribute(`data-dl-${os}`);
+      if (direct) { heroBtn.setAttribute("href", direct); heroBtn.setAttribute("download", ""); }
+      const otherOs = os === "mac" ? "win" : "mac", rest = $(`.card[data-os="${otherOs}"]`);
+      if (rest && cards.length > 1) {
+        card.parentElement.classList.add("focus");
+        rest.classList.add("other");
+        const toggle = document.createElement("button");
+        toggle.type = "button"; toggle.className = "other-toggle"; toggle.textContent = words.details; toggle.setAttribute("aria-expanded", "false");
+        const open = (on) => { rest.classList.toggle("open", on); toggle.setAttribute("aria-expanded", String(on)); toggle.textContent = on ? words.hide : words.details; };
+        toggle.addEventListener("click", () => open(!rest.classList.contains("open")));
+        rest.append(toggle);
+        if (heroBtn && heroBtn.parentElement) {
+          const alt = document.createElement("a");
+          alt.className = "alt alt-dl"; alt.href = "#download"; alt.textContent = words.also[otherOs];
+          alt.addEventListener("click", () => open(true));
+          heroBtn.parentElement.append(alt);
+        }
+      }
     }
   }
 

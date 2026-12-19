@@ -96,3 +96,6 @@ python3 -I tools/landing_legal.py            # terms, privacy, security, licence
 python3 -I tools/landing_legal.py --check    # exits 1 if a page is out of date
 ```
 Edit the texts in the tool, not in the HTML. Re-run it after `tools/sbom.py` changes the SBOM.
+
+## Download section: one main download
+`motion.js` leads with the visitor's system (macOS or Windows) and shrinks the other platform to one row with a small button and a "Details" toggle. Other systems and phones see both cards, and without JavaScript both show in full. A card is a title, one line, the button and, for an unsigned build, one warning sentence; the checksum, file facts and install steps sit in a collapsed section. When a build is signed and notarised the generator drops the warning and the macOS workarounds, adds a badge, and the hero button downloads that file directly. That state comes only from the manifest. Run `python3 -I tools/make_download_manifest.py <dmg> --notarised` after you have checked the build log or a Mac (`spctl --assess --type execute -vv` must say `source=Notarized Developer ID`); never set it by hand.

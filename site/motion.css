@@ -359,3 +359,21 @@ body { overflow-x: hidden; }
 .viz-take:not(.rich) span:nth-child(3) { width: 52px; height: 52px; background: conic-gradient(var(--deck-a) 0 50%, var(--deck-b) 50% 100%); box-shadow: 0 0 40px rgba(255, 203, 120, 0.35); animation: spin2 1.875s linear infinite; }
 .viz-take:not(.rich)::before { content: ""; position: absolute; z-index: 3; right: calc(50% - 118px); top: 26px; width: 6px; height: 110px; border-radius: 3px; background: linear-gradient(180deg, #d8dcd2, #8d9289); transform-origin: 50% 6px; transform: rotate(24deg); box-shadow: 0 6px 16px rgba(0,0,0,.6); }
 @media (prefers-reduced-motion: reduce) { .viz-hear:not(.rich)::before, .viz-layer:not(.rich)::before, .viz-fold:not(.rich)::before { display: none; } }
+
+/* Download section: one main card for the visitor's system, the other platform as a slim row with a small button (motion.js adds .focus and .other;
+   without the script both cards show in full). A signed and notarised build also gets a badge, written by the generator. */
+.cards.focus { grid-template-columns: minmax(0, 1fr) !important; width: min(100%, 46rem); margin-inline: auto; gap: 0.9rem; }
+.card.other:not(.open) { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.8rem 1.25rem; background: transparent; }
+.card.other:not(.open) h3 { flex: 1 1 14rem; margin: 0; font-size: 1rem; font-weight: 600; color: var(--ink-2); letter-spacing: 0; }
+.card.other:not(.open) .sub, .card.other:not(.open) .facts, .card.other:not(.open) .more, .card.other:not(.open) .trust, .card.other:not(.open) .warn { display: none; }
+.card .warn { margin: 0.9rem 0 0; color: var(--ink-2); font-size: 0.92rem; }
+.card.other:not(.open) .btn { width: auto; font-size: 0.92rem; padding: 0.6rem 1.1rem; background: transparent; color: var(--ink); border: 1px solid var(--line-strong); box-shadow: none; }
+.card.other:not(.open) .btn:hover { background: var(--panel); border-color: var(--go); }
+.card.other.open .other-toggle { margin-top: 1rem; }
+.other-toggle { font: 600 0.88rem/1 var(--sans); background: none; border: 0; color: var(--ink-2); padding: 0.6rem 0.2rem; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.other-toggle:hover { color: var(--ink); }
+.cta .alt-dl { text-decoration: underline; text-underline-offset: 3px; }
+.cta .alt-dl:hover { color: var(--ink); }
+.card .trust { margin: 0 0 1.1rem; }
+.card .trust span { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.3rem 0.65rem; border-radius: 999px; border: 1px solid var(--go); color: var(--go); font: 700 0.78rem/1 var(--mono); letter-spacing: 0.04em; }
+.card .trust span::before { content: "\2713"; }

@@ -291,27 +291,25 @@
         <div class="cards">
         <div class="card" data-os="mac">
           <h3>SUBMOTIF 0.1.0 beta na macOS</h3>
-          <p class="sub">Dla Maców z procesorem Apple silicon (M1 i nowszych). Niepodpisana i bez notaryzacji.</p>
+          <p class="sub">Dla Maców z procesorem Apple silicon (M1 i nowszych).</p>
           <a class="btn" href="../downloads/SUBMOTIF_0.1.0_aarch64.dmg" download>Pobierz plik .dmg (7,2 MB)</a>
+          <p class="warn">Jeszcze niepodpisana przez Apple, więc przy pierwszym otwarciu macOS poprosi o potwierdzenie. Kroki są niżej.</p>
+          <details class="more">
+          <summary>Instalacja i dane pliku</summary>
           <dl class="facts">
             <div><dt>Plik</dt><dd><code>SUBMOTIF_0.1.0_aarch64.dmg</code></dd></div>
             <div><dt>Wersja</dt><dd>0.1.0, zbudowana 19 grudnia 2026</dd></div>
             <div><dt>SHA-256</dt><dd class="hash"><code id="sha-dmg"><span>2c2c444a69dbe8885d1951298394c457</span><span>406cf6f38d3c65d625a0ac4c000a661a</span></code><button class="copy" type="button" data-copy="sha-dmg" hidden>Kopiuj</button></dd></div>
             <div><dt>Wymaga</dt><dd>Mac z procesorem Apple silicon. Maców z procesorem Intel ta wersja nie obsługuje.</dd></div>
           </dl>
-          <details class="more">
-          <summary>Instalacja, suma kontrolna i usuwanie</summary>
           <div class="cmds">
             <h4>Sprawdź pobrany plik</h4>
             <div class="cmd"><code id="c-sum-dmg">shasum -a 256 SUBMOTIF_0.1.0_aarch64.dmg</code><button class="copy" type="button" data-copy="c-sum-dmg" hidden>Kopiuj</button></div>
             <h4>Instalacja</h4>
             <p class="step-note">Otwórz plik .dmg i przeciągnij SUBMOTIF do folderu Programy.</p>
-            <h4>Albo zainstaluj z Terminala</h4>
-            <p class="step-note">Pobrania wykonane przez Terminal nie są oznaczane przez macOS, więc aplikacja otworzy się bez komunikatu opisanego poniżej. Najpierw usuń stare SUBMOTIF z folderu Programy, potem wklej polecenie. Nie testowaliśmy tego na Macu.</p>
-            <div class="cmd"><code id="c-term">cd ~/Downloads &amp;&amp; curl -fLO https://submotif.vercel.app/downloads/SUBMOTIF_0.1.0_aarch64.dmg &amp;&amp; MNT=$(mktemp -d) &amp;&amp; hdiutil attach -nobrowse -readonly -mountpoint &quot;$MNT&quot; SUBMOTIF_0.1.0_aarch64.dmg &amp;&amp; cp -R &quot;$MNT/SUBMOTIF.app&quot; /Applications/ &amp;&amp; hdiutil detach &quot;$MNT&quot; &amp;&amp; open /Applications/SUBMOTIF.app</code><button class="copy" type="button" data-copy="c-term" hidden>Kopiuj</button></div>
             <h4>Pierwsze uruchomienie</h4>
-            <p class="step-note">Aplikacja nie jest podpisana przez dewelopera Apple ani notaryzowana, więc macOS blokuje ją przy pierwszym uruchomieniu i pisze, że Apple nie mogło jej zweryfikować. Zatwierdzasz ją raz: otwórz SUBMOTIF z folderu Programy i zamknij komunikat, potem otwórz Ustawienia systemowe, Prywatność i ochrona, przewiń do sekcji Zabezpieczenia, wybierz Otwórz mimo to przy informacji o zablokowaniu SUBMOTIF i potwierdź hasłem. W macOS 14 i starszych możesz zamiast tego kliknąć SUBMOTIF z wciśniętym klawiszem Control, wybrać Otwórz, a potem jeszcze raz Otwórz. Rób to tylko z oprogramowaniem, któremu ufasz. Nie potwierdziliśmy jeszcze, że ta wersja uruchamia się na Macu, więc daj znać, jeśli te kroki różnią się w Twojej wersji macOS.</p>
-            <p class="step-note">Albo pomiń ten komunikat: skopiuj SUBMOTIF do folderu Programy, uruchom raz to polecenie w Terminalu i otwórz aplikację. Pomaga ono także, gdy macOS pisze, że SUBMOTIF jest &bdquo;uszkodzony i nie można go otworzyć&rdquo;. To ta sama blokada, a nie uszkodzony plik (porównaj SHA-256 powyżej):</p>
+            <p class="step-note">macOS napisze, że nie może zweryfikować SUBMOTIF. Otwórz Ustawienia systemowe, Prywatność i ochrona, przewiń do sekcji Zabezpieczenia, wybierz Otwórz mimo to przy informacji o SUBMOTIF i potwierdź. W macOS 14 i starszych możesz zamiast tego kliknąć SUBMOTIF z wciśniętym klawiszem Control, wybrać Otwórz, a potem jeszcze raz Otwórz. Nie potwierdziliśmy jeszcze, że ta wersja uruchamia się na Macu, więc daj znać, jeśli kroki się różnią.</p>
+            <p class="step-note">Jeśli macOS pisze, że SUBMOTIF jest &bdquo;uszkodzony&rdquo;, to ta sama blokada, a nie zepsuty plik (porównaj SHA-256). Uruchom raz to polecenie w Terminalu i otwórz aplikację:</p>
             <div class="cmd"><code id="c-xattr">xattr -cr /Applications/SUBMOTIF.app</code><button class="copy" type="button" data-copy="c-xattr" hidden>Kopiuj</button></div>
             <h4>Usuwanie</h4>
             <p class="step-note">Przeciągnij SUBMOTIF do Kosza. Twoja biblioteka zostaje w <code>~/Library/Application Support/app.submotif.desktop</code>, dopóki nie usuniesz tego folderu.</p>
@@ -320,21 +318,22 @@
         </div>
         <div class="card" data-os="win">
           <h3>SUBMOTIF 0.1.0 beta na Windowsa</h3>
-          <p class="sub">Dla 64-bitowego Windowsa 10 i 11. Niepodpisana.</p>
+          <p class="sub">Dla 64-bitowego Windowsa 10 i 11.</p>
           <a class="btn" href="../downloads/SUBMOTIF_0.1.0_x64-setup.exe" download>Pobierz plik .exe (5,9 MB)</a>
+          <p class="warn">Jeszcze niepodpisana, więc przy pierwszym uruchomieniu Windows może pokazać ostrzeżenie. Kroki są niżej.</p>
+          <details class="more">
+          <summary>Instalacja i dane pliku</summary>
           <dl class="facts">
             <div><dt>Plik</dt><dd><code>SUBMOTIF_0.1.0_x64-setup.exe</code></dd></div>
             <div><dt>Wersja</dt><dd>0.1.0, zbudowana 19 grudnia 2026</dd></div>
             <div><dt>SHA-256</dt><dd class="hash"><code id="sha-exe"><span>b17d3196319ed751ee298205caf07996</span><span>8fdf00302d3b5061902f4cca9ea9425c</span></code><button class="copy" type="button" data-copy="sha-exe" hidden>Kopiuj</button></dd></div>
             <div><dt>Wymaga</dt><dd>Windows 10 lub 11, 64-bitowy. Dwa środowiska Microsoftu: WebView2, które instalator pobierze, jeśli go brakuje (więc raz potrzebne jest połączenie z internetem), oraz Visual C++ Redistributable 2015&ndash;2022 (x64), którego instalator <em>nie</em> zawiera. Jeśli SUBMOTIF się nie uruchamia, a Windows wymienia <code>MSVCP140.dll</code> lub <code>VCRUNTIME140.dll</code>, zainstaluj je ze <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">strony Microsoftu</a>.</dd></div>
           </dl>
-          <details class="more">
-          <summary>Instalacja, suma kontrolna i usuwanie</summary>
           <div class="cmds">
             <h4>Sprawdź pobrany plik</h4>
             <div class="cmd"><code id="c-sum-exe">Get-FileHash .\SUBMOTIF_0.1.0_x64-setup.exe</code><button class="copy" type="button" data-copy="c-sum-exe" hidden>Kopiuj</button></div>
             <h4>Instalacja</h4>
-            <p class="step-note">Uruchom instalator. Ponieważ nie jest podpisany, Windows SmartScreen może pokazać &bdquo;System Windows ochronił ten komputer&rdquo;. Wybierz Więcej informacji, a potem Uruchom mimo to. Rób to tylko z oprogramowaniem, któremu ufasz. Nie uruchamialiśmy tej wersji na Windowsie, więc daj znać, jeśli te kroki różnią się w Twojej wersji.</p>
+            <p class="step-note">Uruchom instalator. Jeśli Windows SmartScreen pokaże &bdquo;System Windows ochronił ten komputer&rdquo;, wybierz Więcej informacji, a potem Uruchom mimo to. Nie uruchamialiśmy tej wersji na Windowsie, więc daj znać, jeśli kroki się różnią.</p>
             <h4>Usuwanie</h4>
             <p class="step-note">Otwórz Ustawienia, Aplikacje, Zainstalowane aplikacje, znajdź SUBMOTIF i wybierz Odinstaluj. Twoja biblioteka jest w <code>%APPDATA%\app.submotif.desktop</code>; deinstalator może zaproponować jej usunięcie. Nie sprawdzaliśmy tego na Windowsie.</p>
           </div>
