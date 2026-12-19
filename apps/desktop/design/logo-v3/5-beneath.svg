@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs>
+<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#222522"/><stop offset="1" stop-color="#0b0c0b"/></linearGradient>
+<linearGradient id="lime" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ecff9e"/><stop offset=".55" stop-color="#c9fa36"/><stop offset="1" stop-color="#8fcc0a"/></linearGradient>
+<linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset=".3" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="18"/></filter>
+<filter id="sh" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#000" flood-opacity=".55"/></filter>
+<linearGradient id="fg" x1="0" y1="0" x2="0" y2="1"><stop offset=".53" stop-color="#fff" stop-opacity=".75"/><stop offset=".85" stop-color="#fff" stop-opacity="0"/></linearGradient><mask id="fade"><rect width="512" height="512" fill="url(#fg)"/></mask></defs>
+<rect width="512" height="512" rx="114" fill="url(#tile)"/>
+<rect x="1.5" y="1.5" width="509" height="509" rx="112.5" fill="none" stroke="url(#edge)" stroke-width="3"/>
+<g filter="url(#glow)" opacity=".4"><rect x="104" y="212" width="64" height="32" rx="16" fill="url(#lime)"/><rect x="176" y="160" width="48" height="32" rx="16" fill="url(#lime)"/><rect x="232" y="188" width="64" height="32" rx="16" fill="url(#lime)"/><rect x="304" y="124" width="40" height="32" rx="16" fill="url(#lime)"/><rect x="352" y="180" width="56" height="32" rx="16" fill="url(#lime)"/></g><g filter="url(#sh)"><rect x="104" y="212" width="64" height="32" rx="16" fill="url(#lime)"/><rect x="176" y="160" width="48" height="32" rx="16" fill="url(#lime)"/><rect x="232" y="188" width="64" height="32" rx="16" fill="url(#lime)"/><rect x="304" y="124" width="40" height="32" rx="16" fill="url(#lime)"/><rect x="352" y="180" width="56" height="32" rx="16" fill="url(#lime)"/></g>
+<g mask="url(#fade)"><rect x="104" y="300" width="64" height="32" rx="16" fill="#9ebeff"/><rect x="176" y="352" width="48" height="32" rx="16" fill="#9ebeff"/><rect x="232" y="324" width="64" height="32" rx="16" fill="#9ebeff"/><rect x="304" y="388" width="40" height="32" rx="16" fill="#9ebeff"/><rect x="352" y="332" width="56" height="32" rx="16" fill="#9ebeff"/></g>
+<line x1="84" y1="272" x2="428" y2="272" stroke="#e9ebe4" stroke-opacity=".55" stroke-width="4" stroke-linecap="round"/></svg>
