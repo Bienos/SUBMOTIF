@@ -190,7 +190,7 @@ try:
     shot("07-regenerated")
     click("//button[normalize-space()='Undo']")
     check("undo moves head back", wait(lambda: invoke("get_project", {"project_id": pid})["revision_id"] != p2["revision_id"], 10))
-    # lock a track in the middle (ADR-065): regenerate around it, accept, then undo back to this revision
+    # lock a track in the middle (ADR-090): regenerate around it, accept, then undo back to this revision
     # so the steps below see the same project
     head = invoke("get_project", {"project_id": pid})
     base_rev, pl = head["revision_id"], head["snapshot"]["placements"]

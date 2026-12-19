@@ -70,7 +70,7 @@ Verified here: `cargo test -q --lib` 26/26 (new `project::tests` ×2, both faili
 multideck locked-layer assertion fails when kept layers are withheld (negative check); desktop crate
 `cargo check` clean. Not run: app UI smoke (Xvfb + tauri-driver), 2 h soak — the UI was not changed.
 
-### 14 Dec 2026 — Set Maker: locks anywhere in the set (ADR-065)
+### 14 Dec 2026 — Set Maker: locks anywhere in the set (ADR-090)
 "Regenerate after locks" now works with locks at the start, middle or end. Consecutive locked tracks form a
 run (`planner::Island`) replayed exactly (tracks, passages, tempo, transitions between locked neighbours);
 everything between runs is regenerated, and runs may move in time (penalised by distance from their
@@ -101,7 +101,7 @@ information kept. Verified: tsc, vite build, release build, app smoke 48/48 (sel
 screenshots reviewed at 1600×1000. Not verified: narrow windows below ~860 px beyond the CSS breakpoints,
 macOS/Windows WebViews.
 
-### 14 Dec 2026 — Set Maker guided flow (ADR-066)
+### 14 Dec 2026 — Set Maker guided flow (ADR-091)
 The Set screen is now the round-3 design from the Set Maker mockups canvas: Describe (brief as a
 sentence, journey shapes), Choose (options on one time axis vs the target, tags, lowest join, hear it),
 Shape (set strip with analysed sections, crossfade curves, phrase grid, join scores; animated mix

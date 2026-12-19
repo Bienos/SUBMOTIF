@@ -1,4 +1,4 @@
-# App smoke after the guided Set Maker flow (ADR-066) — 14 Dec 2026
+# App smoke after the guided Set Maker flow (ADR-091) — 14 Dec 2026
 # Linux x86_64 cloud VM, Xvfb 1600x1000x24, webkit2gtk 4.1 + WebKitWebDriver 2.52.6, tauri-driver 2.2.0, no audio/MIDI hardware.
 # Build: (apps/desktop) npm run build; (src-tauri) CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --release --features tauri/custom-protocol
 # Fixtures (engine/build/sm_fixture <out.wav> ...; .truth.json removed), 7 files:
