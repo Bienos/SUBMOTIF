@@ -13,3 +13,7 @@ apps/desktop/src-tauri/gen/
 *.sqlite-shm
 .env
 apps/desktop/src-tauri/binaries/
+
+# landing page: the .dmg and .exe in site/downloads/ ARE committed, because the host deploys from Git and has nowhere else to serve them from (ADR-081).
+# Linux is not offered, so a .deb is never published.
+site/downloads/*.deb

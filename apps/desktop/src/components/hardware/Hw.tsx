@@ -50,19 +50,19 @@ export function HwKnob(p: {
         {/* scale ticks */}
         {Array.from({ length: 11 }, (_, i) => -135 + i * 27).map((a) => {
           const [x0, y0] = pt(c, c, rOut, a), [x1, y1] = pt(c, c, rOut - 2.5, a);
-          return <line key={a} x1={x0} y1={y0} x2={x1} y2={y1} stroke="#5d625c" strokeWidth={1} />;
+          return <line key={a} x1={x0} y1={y0} x2={x1} y2={y1} stroke="#5e5e5e" strokeWidth={1} />;
         })}
-        <path d={arc(rOut - 1, -135, 135)} stroke="#1a1c1a" strokeWidth={2.5} fill="none" />
+        <path d={arc(rOut - 1, -135, 135)} stroke="#1b1b1b" strokeWidth={2.5} fill="none" />
         {s1 - s0 > 0.5 && <path d={arc(rOut - 1, s0, s1)} stroke="var(--hw-led, #c9fa36)" strokeWidth={2.5} fill="none" />}
         {/* skirt + knurled cap */}
-        <circle cx={c} cy={c} r={rCap + 3} fill="#0b0c0b" />
+        <circle cx={c} cy={c} r={rCap + 3} fill="#0b0b0b" />
         <circle cx={c} cy={c} r={rCap + 2} fill="url(#hw-skirt)" />
         <circle cx={c} cy={c} r={rCap} fill={capFill} stroke="#000" strokeWidth={0.6} />
         {Array.from({ length: 24 }, (_, i) => i * 15).map((a) => {
           const [x0, y0] = pt(c, c, rCap - 0.2, a), [x1, y1] = pt(c, c, rCap - 1.6, a);
           return <line key={a} x1={x0} y1={y0} x2={x1} y2={y1} stroke="rgba(255,255,255,0.08)" strokeWidth={0.8} />;
         })}
-        <line x1={px0} y1={py0} x2={px1} y2={py1} stroke="#f2f4ee" strokeWidth={2} strokeLinecap="round" />
+        <line x1={px0} y1={py0} x2={px1} y2={py1} stroke="#f1f1f1" strokeWidth={2} strokeLinecap="round" />
       </svg>
       {!p.hideLabel && <span className="hw-label">{p.label}</span>}
       <span className="hw-val num">{fmt(p.value)}</span>
@@ -75,12 +75,12 @@ export function HwDefs() {
   return (
     <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden>
       <defs>
-        <radialGradient id="hw-cap-black" cx="40%" cy="35%" r="70%"><stop offset="0" stopColor="#4a4e49" /><stop offset="0.55" stopColor="#262825" /><stop offset="1" stopColor="#121312" /></radialGradient>
-        <radialGradient id="hw-cap-silver" cx="40%" cy="35%" r="70%"><stop offset="0" stopColor="#f3f4f1" /><stop offset="0.6" stopColor="#a9ada6" /><stop offset="1" stopColor="#5d605b" /></radialGradient>
+        <radialGradient id="hw-cap-black" cx="40%" cy="35%" r="70%"><stop offset="0" stopColor="#4b4b4b" /><stop offset="0.55" stopColor="#262626" /><stop offset="1" stopColor="#121212" /></radialGradient>
+        <radialGradient id="hw-cap-silver" cx="40%" cy="35%" r="70%"><stop offset="0" stopColor="#f3f3f3" /><stop offset="0.6" stopColor="#a9a9a9" /><stop offset="1" stopColor="#5d5d5d" /></radialGradient>
         <radialGradient id="hw-cap-accent" cx="40%" cy="35%" r="70%"><stop offset="0" stopColor="#e8ffa0" /><stop offset="0.6" stopColor="#9ec22a" /><stop offset="1" stopColor="#4d5f12" /></radialGradient>
-        <linearGradient id="hw-skirt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#3a3d39" /><stop offset="1" stopColor="#151615" /></linearGradient>
-        <radialGradient id="hw-platter" cx="50%" cy="45%" r="60%"><stop offset="0" stopColor="#2b2e2a" /><stop offset="0.8" stopColor="#151715" /><stop offset="1" stopColor="#0c0d0c" /></radialGradient>
-        <linearGradient id="hw-ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#8d918a" /><stop offset="0.5" stopColor="#3b3e3a" /><stop offset="1" stopColor="#9a9e97" /></linearGradient>
+        <linearGradient id="hw-skirt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#3b3b3b" /><stop offset="1" stopColor="#151515" /></linearGradient>
+        <radialGradient id="hw-platter" cx="50%" cy="45%" r="60%"><stop offset="0" stopColor="#2c2c2c" /><stop offset="0.8" stopColor="#161616" /><stop offset="1" stopColor="#0c0c0c" /></radialGradient>
+        <linearGradient id="hw-ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#8d8d8d" /><stop offset="0.5" stopColor="#3c3c3c" /><stop offset="1" stopColor="#9a9a9a" /></linearGradient>
       </defs>
     </svg>
   );

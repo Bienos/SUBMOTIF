@@ -3,13 +3,13 @@
 // user guide's vector top-panel drawing, 1328 × 1931 px ⇒ 4.66 px/mm, and confirmed on the official top-down render,
 // 626 × 912 px), with the front panel's control band (MIC 2, contour knobs, reverse switches, split cue, headphones)
 // drawn underneath at the same scale from the official front render (1328 px = 285 mm).
-// Behaviour follows the SEVENTY User Guide v1.3 (table: scratchpad behaviour/lic-rane70.md): deck LEVEL / HIGH / MID / LOW
+// Behaviour follows the SEVENTY User Guide v1.3 (table: VALIDATION/RESULTS/skins/lic-rane70.md): deck LEVEL / HIGH / MID / LOW
 // (full kill) / LP-HP, the CUE slider (deck 1 / both / deck 2), faders with REVERSE, crossfader with contour and REVERSE,
 // MAIN, BOOTH (interface outputs 5/6), CUE LEVEL / CUE MIX, SPLIT CUE; loop controls (LOOP ON/OFF, x1/2, x2, SHIFT =
 // RELOOP / LOOP IN / LOOP OUT); pads in Hot Cue, Pitch Play, Saved Loop, Roll and Transport modes; INSTANT DOUBLES (normal /
 // sync / silent cue); SCROLL-LOAD (double press = instant doubles), BACK, LOAD PREP ("Prepare" crate); the effects section
 // (FX MODE flex / software, six FX keys, LOCK FX paddles latch / momentary, parameter knob = FX tempo, joystick = focus /
-// beat division, DEPTH, TAP with 3-s hold = auto, SHIFT + TAP = main menu; MULTI FX / MIX FLEX FX stacking) on the engine's two beat-FX units; the display shows
+// beat division, DEPTH, TAP with 3-s hold = auto, SHIFT + TAP = main menu; MULTI FX / MIX FLEX FX stacking) on the engine's eight beat-FX units (deck 1 software effects units 0–2, deck 2 units 3–5, Flex FX units 6 / 7, each with its own tempo: AUTO follows the deck, TAP / the knob set the unit's own tempo; ECHO HOLD at 100 % feedback recirculates for ever; BRAKE = the engine's one-shot brake); the display shows
 // the Flex FX / Software FX pages, the secondary-parameter page, the browser line and the main menu.
 // Mic, session I/O, deck source, sampler, Flip / custom pad sets and device-only menu settings are drawn but disabled.
 // The crossfader on this mixer always acts on both channels (no THRU), so a channel left on THRU is put on its side.
@@ -227,7 +227,7 @@ const nearest = (l: { b: number }[], b: number) => l.reduce((bi, x, i) => (Math.
 const HPF = ["OFF", "100 Hz", "200 Hz", "400 Hz", "800 Hz", "1.6 kHz"], HPF_HZ = [0, 100, 200, 400, 800, 1600];
 const hpfVal = (k: number) => (HPF_HZ[k] ? Math.log(HPF_HZ[k] / 20) / Math.log(400) : 0);
 /** Echo TYPE: SIMPLE = ECHO; DUCK = the engine's DUCKING ECHO (the echo hides under the deck's audio, heard once the
- *  fader / crossfader takes the deck away); HOLD = ECHO with extra feedback (FEEDBACK 0…100 % → 0.4…1 of the engine's). */
+ *  fader / crossfader takes the deck away); HOLD = ECHO with beat_fx_freeze (extra feedback; FEEDBACK 100 % recirculates for ever, as the guide says). */
 const ECHO_TYPES = ["SIMPLE", "DUCK", "HOLD"];
 type FxDeck = { div: number; bpm: number; depth: number; decay: number };
 const FXD0: FxDeck = { div: 1 / 2, bpm: 0, depth: 0.5, decay: 0.5 };
@@ -496,14 +496,9 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
   const fxUpd = (c: number, p: Partial<FxDeck>) => setFxd((a) => a.map((x, i) => (i === c ? { ...x, ...p } : x)));
   const [focus, setFocus] = useState(0);
   const [paddle, setPaddle] = useState([0, 0]);          // 0 centre, 1 latched (pushed away), 2 momentary (pulled)
-  const [paddleAt, setPaddleAt] = useState([0, 0]);
-  const setPad = (c: number, p: number) => { upd(setPaddle, c, p); upd(setPaddleAt, c, Date.now()); };
+  const setPad = (c: number, p: number) => upd(setPaddle, c, p);
   const soft = fxMode === "soft";
   const effOf = (c: number) => (soft ? (softSel[c].length ? softTypes[c][softSel[c][softSel[c].length - 1]] : null) : flexSel >= 0 ? FLEX[flexSel].type : null);
-  /** Every effect a deck's LOCK FX toggle engages, in signal order: the software (bank) effects first, then the Flex
-   *  effect (the mixer's internal effect sits after the software's deck audio). Without MIX FLEX FX only one mode holds
-   *  selections (switching the mode clears the other). */
-  const chainOf = (c: number): { type: number; soft: boolean }[] => [...softSel[c].map((s) => ({ type: softTypes[c][s], soft: true })), ...(flexSel >= 0 ? [{ type: FLEX[flexSel].type, soft: false }] : [])];
   const autoBpm = (c: number) => { const d = dk(c); return d?.bpm ? d.bpm * (d.rate || 1) : 0; };
   const fxBpm = (c: number) => fxd[c].bpm || autoBpm(c);
   const dl = divList(beatsMode, soft);
@@ -515,43 +510,46 @@ export function Rane70Unit({ n, v, set, t, profile }: MixerProps) {
     if (type === 14) return 2 ** (-2 + x.depth * 6);                                                  // brake: LENGTH 1/4 … 16 beats
     return l[nearest(l, x.div)].b;
   };
-  // Two engine beat-FX units (FX 1, FX 2). Each engaged deck asks for its chain; identical effects (same type and
-  // settings) on both decks share one unit (target bits OR-ed), otherwise each needs its own. Units are filled newest
-  // toggle first; within a deck FX 1 comes before FX 2 (stacked: FX 1's output runs through FX 2). More than two
-  // different effects at once: the newest two sound. The FX tempo is one engine value: the newest deck's tempo.
-  type Req = { c: number; at: number; vals: { type: number; time: number; depth: number; param: number; hpf: number; pol: number } };
-  const reqs: Req[] = [];
+  // Engine mapping (eight beat-FX units): a deck whose LOCK FX toggle is engaged puts its software effects (selection order = stack
+  // order, up to three: MULTI FX) on units 3·deck + k and its Flex effect on unit 6 + deck, each with beat_fx_target = that
+  // deck's channel bit. Unit order is chain order, so deck 1 runs units 0 → 1 → 2 → 6 and deck 2 units 3 → 4 → 5 → 7. Flex FX is
+  // "one effect applied to both decks", but the beat division, depth and tempo are per deck, so each deck has its own Flex unit.
+  // The FX tempo is per deck: AUTO = the unit follows that deck's tempo (beat_fx_tempo_deck), a tapped / turned tempo is the unit's own
+  // (beat_fx_unit_bpm).
+  type Vals = { type: number; time: number; depth: number; param: number; hpf: number; pol: number; hold: number; name: string; bpm: number };
+  const slots: ({ vals: Vals; deck: number } | null)[] = Array(8).fill(null);
   for (const c of [0, 1]) {
     if (!live(c) || !paddle[c]) continue;
-    chainOf(c).forEach((e, k) => {
-      const flexEcho = !e.soft && e.type === 1, fb = e.soft ? -1 : flexFb[e.type] ?? -1;
-      reqs.push({ c, at: paddleAt[c] * 4 + k, vals: {
-        type: flexEcho && echoType === 1 ? 18 : e.type, time: fxTime(e.type, c, e.soft), depth: e.type === 14 ? 1 : fxd[c].depth,
-        param: flexEcho && echoType === 2 ? 0.4 + 0.6 * (fb < 0 ? 0.5 : fb) : fb,
-        hpf: e.soft ? 0 : e.type === 1 ? hpfVal(echoHpf) : e.type === 4 ? hpfVal(revHpf) : 0, pol: !e.soft && e.type === 6 ? flPol : 0 } });
+    softSel[c].slice(0, 3).forEach((sl, k) => {
+      const type = softTypes[c][sl];
+      slots[3 * c + k] = { deck: c, vals: { type, time: fxTime(type, c, true), depth: fxd[c].depth, param: -1, hpf: 0, pol: 0, hold: 0, name: FX_NAMES[type], bpm: fxd[c].bpm } };
     });
+    if (flexSel >= 0) {
+      const ft = FLEX[flexSel].type, echo = ft === 1, brake = ft === 14, fb = flexFb[ft] ?? -1;
+      // BRAKE: the track stops over the Length and stays stopped while the toggle is on → the engine's one-shot brake (the VINYL BRAKE 14 is cyclic)
+      slots[6 + c] = { deck: c, vals: {
+        type: echo && echoType === 1 ? 18 : brake ? 35 : ft, time: fxTime(ft, c, false), depth: brake ? 1 : fxd[c].depth,
+        param: fb, hold: echo && echoType === 2 ? 1 : 0,     // ECHO HOLD = echo + beat_fx_freeze (feedback 100 % recirculates for ever)
+        hpf: ft === 1 ? hpfVal(echoHpf) : ft === 4 ? hpfVal(revHpf) : 0, pol: ft === 6 ? flPol : 0, name: FLEX[flexSel].name, bpm: fxd[c].bpm } };
+    }
   }
-  const newestDeck = reqs.length ? [...reqs].sort((a, b) => b.at - a.at)[0].c : 0;
-  const units: { key: string; vals: Req["vals"]; target: number; at: number }[] = [];
-  for (const r of [...reqs].sort((a, b) => (a.c === newestDeck ? 0 : 1) - (b.c === newestDeck ? 0 : 1) || a.at - b.at)) {
-    const key = JSON.stringify(r.vals), u = units.find((x) => x.key === key);
-    if (u) u.target |= 1 << r.c; else if (units.length < 2) units.push({ key, vals: r.vals, target: 1 << r.c, at: r.at });
-  }
-  units.sort((a, b) => a.at % 4 - b.at % 4);                 // a deck's earlier chain position goes to FX 1
-  const fxBpmNow = reqs.length ? Math.round(fxBpm(newestDeck) * 10) / 10 : 0;
-  const lastKey = useRef(["off", "off"]);
-  const sendUnit = (u: number) => {
-    const x = units[u], key = x ? `${x.key}|${x.target}|${fxBpmNow}` : "off";
-    if (key === lastKey.current[u]) return;
-    if (!x) { set("beat_fx_on", u, 0); lastKey.current[u] = "off"; return; }
-    const e = x.vals;
-    set("beat_fx_type", u, e.type); set("beat_fx_time", u, e.time); set("beat_fx_depth", u, e.depth); set("beat_fx_bpm", 0, fxBpmNow); set("beat_fx_param", u, e.param);
-    set("beat_fx_bands", u, 7); set("beat_fx_hpf", u, e.hpf); set("beat_fx_polarity", u, e.pol); set("beat_fx_target", u, x.target); set("beat_fx_on", u, 1);
-    lastKey.current[u] = key;
-  };
-  const unitsKey = `${units.map((x) => `${x.key}|${x.target}`).join("/")}|${fxBpmNow}`;
-  useEffect(() => { sendUnit(0); sendUnit(1); }, [unitsKey]);
-  const soundsOn = (c: number) => units.filter((x) => x.target & (1 << c)).map((x) => FX_NAMES[x.vals.type]);
+  const slotKey = (x: (typeof slots)[number]) => (x ? `${JSON.stringify(x.vals)}|${1 << x.deck}|${x.deck}` : "off");
+  const lastKey = useRef<string[]>(Array(8).fill("off"));
+  const unitsKey = slots.map(slotKey).join("/");
+  useEffect(() => {
+    slots.forEach((x, u) => {
+      const key = slotKey(x);
+      if (key === lastKey.current[u]) return;
+      lastKey.current[u] = key;
+      if (!x) { set("beat_fx_on", u, 0); return; }
+      const e = x.vals;
+      set("beat_fx_type", u, e.type); set("beat_fx_time", u, e.time); set("beat_fx_depth", u, e.depth); set("beat_fx_param", u, e.param);
+      set("beat_fx_bands", u, 7); set("beat_fx_hpf", u, e.hpf); set("beat_fx_polarity", u, e.pol); set("beat_fx_freeze", u, e.hold);
+      if (e.bpm > 0) { set("beat_fx_unit_bpm", u, e.bpm); set("beat_fx_tempo_deck", u, -1); } else { set("beat_fx_unit_bpm", u, 0); set("beat_fx_tempo_deck", u, x.deck); }
+      set("beat_fx_target", u, 1 << x.deck); set("beat_fx_on", u, 1);
+    });
+  }, [unitsKey]);
+  const soundsOn = (c: number) => slots.filter((x) => x && x.deck === c).map((x) => x!.vals.name);
 
   const fxKey = (i: number) => {
     const s = sh(); if (s) used();

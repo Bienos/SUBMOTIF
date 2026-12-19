@@ -17,6 +17,8 @@ constexpr int kMaxDecks = 4;
 constexpr int kControlTick = 32;  // control-rate decisions happen at absolute multiples of this frame count
 constexpr int kNumFilters = 2;
 constexpr int kMaxPending = 512;
+constexpr int kFxUnits = 8;  // beat FX units: FX 1/2 plus six more for multi-effect chains (ADR-092)
+constexpr int kParamTargets = 8;  // widest `target` of any parameter (channels 4, filters 2, FX units 8)
 
 enum class Cmd : uint16_t {
   Nop = 0,
@@ -45,6 +47,10 @@ enum class Cmd : uint16_t {
   // ACTIVE LOOP: arm a saved loop (value = start, value2 = end source frames); it engages when playback reaches its
   // start. value2 <= value disarms.
   LoopArm,
+  // preview A/B (ADR-115): ptr = the other version (same rate); value = boundary period in its source frames (e.g. one
+  // bar; 0 = now), value2 = crossfade ms. While playing, it crossfades in at the next boundary at the same position;
+  // when stopped it replaces the preview and keeps the position. A newer swap replaces a pending one.
+  PreviewSwap,
 };
 
 enum class Param : uint16_t {
@@ -122,6 +128,12 @@ enum class Param : uint16_t {
   SendCue,  // send/return effect into the headphone cue 0/1
   BeatFxPitch,  // TIMEWARP pitch shift in semitones (-12..12)
   BeatFxPattern,  // BEAT BREAK step pattern: 16-bit mask of the bar's 16ths
+  BeatFxLpf,       // beat FX wet low-pass 0..1 (0 = off, 1 = 200 Hz); DISTORTION: its LPF
+  BeatFxFine,      // HP/LP FILTER fine-fluctuation cycle 0..1 (< 0 = none)
+  BeatFxScale,     // FADER SYNTH / FADER PITCH scale index (fx::scaleNotes)
+  BeatFxUnitBpm,   // this unit's own tempo in BPM (0 = follow the shared tempo)
+  BeatFxTempoDeck, // this unit follows the tempo and phase of deck N (-1 = shared tempo)
+  BeatFxFocus,     // RESO GATE resonator frequency 0..1
   Count
 };
 
@@ -169,11 +181,12 @@ struct Telemetry {
   uint32_t sampleRate, outputChannels;
   uint64_t lastAppliedCommand;
   uint64_t commandOverflows, lateCommands, retireLeaks, nonFiniteSamples;
-  int32_t masterDeck, outputMode, previewPlaying, pad;
+  int32_t masterDeck, outputMode, previewPlaying, previewSwapPending;
   double previewPosition, previewFrames;
   float masterPeakL, masterPeakR, cuePeakL, cuePeakR;
   float submixPeakL, submixPeakR;
   DeckTelemetry decks[kMaxDecks];
+  float mixPeakL, mixPeakR, cueBusPeakL, cueBusPeakR;  // ABI 4: pre-master mix bus, cue bus before CUE/MIX and phones level
 };
 
 struct EngineConfig {
@@ -276,6 +289,7 @@ class Engine {
     dsp::Smoother mute;                 // 1 = audible, 0 = muted (ramped)
     bool submix = false;                // post-fader into the submix bus instead of the main mix
     int colorFxSel = -1;                // own sound-colour type (-1 = global)
+    double gateEnv = 1.0;               // TIME GATER smoothed gain
   };
   dsp::Smoother colorRes_;
   int colorFx_ = 0, faderCurve_ = 0;
@@ -329,18 +343,21 @@ class Engine {
   DeckRt decks_[kMaxDecks];
   ChannelRt ch_[kMaxDecks];
   FilterRt filters_[kNumFilters];
-  double params_[int(Param::Count)][kMaxDecks] = {};
+  double params_[int(Param::Count)][kParamTargets] = {};
   int masterDeck_ = -1;
   int xfCurve_ = 0;
   int eqProfile_ = 0, eqProfileApplied_ = 0;
   dsp::Smoother xfPos_, masterGain_, cueGain_, cueMix_, previewGain_;
   OutputMode outputMode_ = OutputMode::Auto;
   // effects and master/booth processing (buffers sized in the constructor)
-  // two beat FX units: every BeatFx* parameter's target selects the unit (0 = FX 1, 1 = FX 2)
-  fx::BeatFx beatFx_[2];
+  // beat FX units: every BeatFx* parameter's target selects the unit (0 = FX 1, 1 = FX 2, 2..7 = more modules / chain slots)
+  fx::BeatFx beatFx_[kFxUnits];
   fx::ColorTail colorTail_[kMaxDecks];
   fx::SendFx sendFx_;
-  int beatTarget_[2] = {1 << 6, 0};   // per unit: bits 0-3 channels, 4 CF.A, 5 CF.B, 6 master
+  int beatTarget_[kFxUnits] = {1 << 6, 0, 0, 0, 0, 0, 0, 0};   // per unit: bits 0-3 channels, 4 CF.A, 5 CF.B, 6 master
+  double fxUnitBpm_[kFxUnits] = {};     // per unit own tempo (0 = shared)
+  int fxTempoDeck_[kFxUnits] = {-1, -1, -1, -1, -1, -1, -1, -1};  // per unit: follow this deck (-1 = shared)
+  double gatePhase_ = 0, gateInc_ = 0;  // master beat phase for the TIME GATER sound colour
   int sendType_ = 0, sendTail_ = 0;
   double sendSize_ = 0.5, sendTime_ = 0.5, sendTone_ = 0.0;
   dsp::Smoother sendReturn_;
@@ -362,7 +379,7 @@ class Engine {
   dsp::Biquad boothLo_, boothHi_;
   double fxBpm_ = 120.0, fxManualBpm_ = 0.0;
   int previewRoute_ = 0;
-  bool fxCue_[2] = {false, false};
+  bool fxCue_[kFxUnits] = {};
   // submix bus: assigned channels, own three-band isolator, one-knob filter, level and cue
   dsp::Smoother subGain_, subLo_, subMid_, subHi_, subColor_;
   dsp::Biquad subLoLP_[2], subLoHP_[2], subHiLP_[2], subHiHP_[2];
@@ -379,10 +396,13 @@ class Engine {
   int colorFxOf(int c) const { return ch_[c].colorFxSel >= 0 ? ch_[c].colorFxSel : colorFx_; }
 
   PcmBuffer* preview_ = nullptr;
+  PcmBuffer* previewNext_ = nullptr;  // pending A/B swap
+  double previewSwapAt_ = 0;
+  int previewXfadeLen_ = 0, previewXfadePos_ = -1;
   double previewPos_ = 0;
   bool previewPlaying_ = false;
 
-  dsp::PeakMeter mMasterL_, mMasterR_, mCueL_, mCueR_;
+  dsp::PeakMeter mMasterL_, mMasterR_, mCueL_, mCueR_, mMixL_, mMixR_, mCueBusL_, mCueBusR_;
   double meterDecay_;
 
   uint64_t lastApplied_ = 0, overflows_ = 0, late_ = 0, retireLeaks_ = 0, nonFinite_ = 0;

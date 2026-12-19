@@ -36,12 +36,22 @@ const PADSIZES = [1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16];
 const ROLLS = [1 / 8, 1 / 6, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 1, 2]; // 1/8, 1/4T, 1/4, 1/2T, 1/2, 1T, 1, 2 (user guide)
 // BPM FX of the guide's appendix that the engine's beat-FX units implement. FX 1 and FX 2 are identical BPM FX units
 // (guide: "FX Select: … the active effect for FX 1 and FX 2"), on the engine's two beat-FX units (target 0 / 1).
+// 4th field = variant of the engine type: 1 = HOLD ECHO (ECHO + `beat_fx_freeze`), 2 = FLANGER (—) (FLANGER + `beat_fx_polarity` 1).
+// HOLD ECHO has no FEEDBACK parameter: its guide parameter "Amount / Feedback" is the wet/dry knob (see holdAmt / holdSet).
 type Kind = "beats" | "size" | "pitch" | "none";
-const FX1: [string, number, Kind][] = [["ECHO", 1, "beats"], ["ECHO OUT", 19, "beats"], ["DELAY", 0, "beats"], ["PING PONG", 2, "beats"], ["REVERB", 4, "size"], ["FLANGER", 6, "beats"],
-  ["PHASER", 7, "beats"], ["ROLL", 11, "beats"], ["BEATBREAK", 31, "none"], ["LFO FILTER", 8, "beats"], ["GATE", 10, "beats"], ["BRAKE", 14, "beats"], ["BACKSPIN", 25, "beats"], ["CRUSH", 29, "none"],
+const FX1: [string, number, Kind, (1 | 2)?][] = [["ECHO", 1, "beats"], ["ECHO OUT", 19, "beats"], ["HOLD ECHO", 1, "beats", 1], ["DELAY", 0, "beats"], ["PING PONG", 2, "beats"], ["REVERB", 4, "size"], ["FLANGER", 6, "beats"],
+  ["FLANGER (—)", 6, "beats", 2], ["PHASER", 7, "beats"], ["ROLL", 11, "beats"], ["BEATBREAK", 31, "none"], ["LFO FILTER", 8, "beats"], ["GATE", 10, "beats"], ["BRAKE", 14, "beats"], ["BACKSPIN", 25, "beats"], ["CRUSH", 29, "none"],
   ["PITCH", 13, "pitch"]];
-// BeatBreak PATTERN (FX Parameter knob): the guide has 10 patterns but prints only these three (16 steps, block = hit,
-// line = rest) → the engine's BEAT BREAK mask (bit k = strike on 16th k of the bar).
+const fxIdx = (type: number, freeze: number, pol: number) =>
+  Math.max(0, FX1.findIndex((x) => x[1] === type && (x[3] === 1) === (type === 1 && freeze > 0.5) && (x[3] === 2) === (type === 6 && pol > 0.5)));
+// HOLD ECHO "Amount / Feedback" (guide, 0–100 %) on one knob a: 0 not heard; a < 50 % mixed with the programme (wet = 2a);
+// 50 % = 100 % wet; above that wet stays 100 % and the feedback rises to "no decay" at 100 % (engine: the sub-parameter
+// beat_fx_param 0 → 1 = feedback 0.4 → exactly 1.0). Implemented, not fully verified: the engine's loop keeps taking
+// new input while the guide's effect grabs one chunk and holds it, and a = 0 does not clear the buffer.
+const holdAmt = (depth: number, par: number) => (depth < 0.999 ? depth / 2 : 0.5 + Math.max(0, par) / 2);
+// BeatBreak PATTERN (FX Parameter knob): the guide has 10 patterns ("as shown in the second display") but prints only these
+// three (16 steps, block = hit, line = rest) → the engine's BEAT BREAK mask (bit k = strike on 16th k of the bar). Patterns 4–10
+// are NOT published in the guide, so they are not offered (not invented); the knob and the OLED say "of 10".
 const BB_PATTERNS = ["███_███_███_███_", "█_█_█_█_█_█_█_█_", "█__██__██__██__█"];
 const bbMask = (p: string) => [...p].reduce((m, ch, k) => (ch === "█" ? m | (1 << k) : m), 0);
 const FXBEATS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 3, 1 / 2, 3 / 4, 1, 3 / 2, 2, 3, 4, 8, 16, 32, 64];
@@ -51,7 +61,7 @@ const SWEEP: [string, number][] = [["FILTER", 0], ["ECHO", 5], ["WASH", 6], ["NO
 // FX 1 PARAMETER for the timed types the guide gives a second parameter the engine has (beat_fx_param; appendix "FX Parameters").
 // BACKSPIN "Speed" (High / Medium / Low) is the engine's spin speed `beat_fx_rate` (0.25 ×0.5, 0.5 ×1, 0.75 ×2).
 // CRUSH "Crush 0–100 %" = the engine's bit depth (beat_fx_param).
-const FX1PAR: Record<number, string> = { 1: "FEEDBACK", 6: "FEEDBACK", 7: "FEEDBACK", 8: "RESONANCE", 25: "SPEED", 29: "CRUSH" };
+const FX1PAR: Record<number, string> = { 1: "FEEDBACK", 6: "FEEDBACK", 7: "FEEDBACK", 8: "RESONANCE", 25: "SPEED", 29: "CRUSH" }; // (HOLD ECHO: none, see FX1)
 const fx1PId = (code: number) => (code === 25 ? "beat_fx_rate" : "beat_fx_param");
 const SPEEDS = ["LOW", "MEDIUM", "HIGH"];
 const speedIdx = (y: number) => (y < 0.375 ? 0 : y < 0.625 ? 1 : 2);
@@ -837,21 +847,25 @@ export function Prime4Unit({ n, v, set, t, profile, decks, tr, colors }: Control
   // ---- FX 1 / FX 2 (engine beat-FX units 0 / 1) ----
   const [fxFreq, setFxFreq] = useState([0, 0]);
   const fxS = (u: number) => {
-    const ti = Math.max(0, FX1.findIndex((x) => x[1] === v("beat_fx_type", u, 1)));
-    const [name, code, kind] = FX1[ti];
+    const ti = fxIdx(v("beat_fx_type", u, 1), v("beat_fx_freeze", u, 0), v("beat_fx_polarity", u, 0));
+    const [name, code, kind, variant] = FX1[ti];
     const time = v("beat_fx_time", u, 1);
-    const par = FX1PAR[code];
-    return { ti, name, code, kind, time, par, speed: code === 25, pval: v(fx1PId(code), u, -1), on: v("beat_fx_on", u, 0) > 0.5, target: v("beat_fx_target", u, 64),
+    const hold = variant === 1;
+    const par = hold ? undefined : FX1PAR[code];
+    return { ti, name, code, kind, time, par, hold, speed: code === 25, pval: v(fx1PId(code), u, -1), on: v("beat_fx_on", u, 0) > 0.5, target: v("beat_fx_target", u, 64),
+      amt: holdAmt(v("beat_fx_depth", u, 0.5), v("beat_fx_param", u, -1)),
       beatIdx: FXBEATS.reduce((b, x, i) => (Math.abs(x - time) < Math.abs(FXBEATS[b] - time) ? i : b), 0),
       bb: Math.max(0, BB_PATTERNS.findIndex((p) => bbMask(p) === v("beat_fx_pattern", u, 4369))) };
   };
   const fxDef = (k: Kind) => (k === "size" ? 0.5 : k === "pitch" ? 0 : 1);
   const pickFx = (u: number, i: number) => {
-    const [, code, k] = FX1[i], cur = fxS(u);
+    const [, code, k, variant] = FX1[i], cur = fxS(u);
     set("beat_fx_type", u, code); set("beat_fx_param", u, -1); set("beat_fx_rate", u, -1);
+    set("beat_fx_freeze", u, variant === 1 ? 1 : 0); set("beat_fx_polarity", u, variant === 2 ? 1 : 0);
     if (code === 31) set("beat_fx_pattern", u, bbMask(BB_PATTERNS[0]));
     if (k !== cur.kind) set("beat_fx_time", u, fxDef(k));
   };
+  const holdSet = (u: number, a: number) => { set("beat_fx_depth", u, Math.min(1, 2 * a)); set("beat_fx_param", u, Math.max(0, 2 * a - 1)); };
   const stepFx = (u: number, st: number) => set("beat_fx_time", u, FXBEATS[Math.max(0, Math.min(FXBEATS.length - 1, fxS(u).beatIdx + st))]);
   const setFreq = (u: number, x: number) => { setFxFreq((a) => a.map((y, i) => (i === u ? x : y))); set("beat_fx_bands", u, freqBands(x)); };
 
@@ -1021,13 +1035,13 @@ export function Prime4Unit({ n, v, set, t, profile, decks, tr, colors }: Control
     const k0 = (i: number, aria: string, p: KnobX & { value: number; min: number; max: number; def: number }) => knob(xs[i], 428, 15, { aria, pointer: "none", ...p }); // rubber encoders: read-out on the OLED
     const bx = (x: number, l: string, extra: KeyX) => key(x - 15, 460, x + 15, 474, l, { size: 2.4, ...extra });
     const F = fxS(u), N = `FX ${u + 1}`, bb = F.code === 31;
-    const pv = bb ? F.bb / (BB_PATTERNS.length - 1) : F.par ? (F.pval < 0 ? 0.5 : F.pval) : F.kind === "size" ? F.time : F.kind === "pitch" ? (F.time + 1) / 2 : F.kind === "beats" ? F.beatIdx / (FXBEATS.length - 1) : 0;
+    const pv = bb ? F.bb / (BB_PATTERNS.length - 1) : F.hold ? F.amt : F.par ? (F.pval < 0 ? 0.5 : F.pval) : F.kind === "size" ? F.time : F.kind === "pitch" ? (F.time + 1) / 2 : F.kind === "beats" ? F.beatIdx / (FXBEATS.length - 1) : 0;
     const [bl, br] = u ? [1356, 1390] : [441, 474];
     return <g>
-      <Oled xs={xs} type={F.name} pname={bb ? `PATTERN ${F.bb + 1}` : F.par ?? (F.kind === "size" ? "ROOM SIZE" : F.kind === "pitch" ? "PITCH" : F.kind === "beats" ? "TIME" : "—")} pval={pv} freq={fxFreq[u]}
+      <Oled xs={xs} type={F.name} pname={bb ? `PATTERN ${F.bb + 1}/10` : F.hold ? "AMOUNT" : F.par ?? (F.kind === "size" ? "ROOM SIZE" : F.kind === "pitch" ? "PITCH" : F.kind === "beats" ? "TIME" : "—")} pval={pv} freq={fxFreq[u]}
         beats={bb ? BB_PATTERNS[F.bb] : F.kind === "beats" ? `${beatsTxt(FXBEATS[F.beatIdx])} BEAT` : F.kind === "size" ? `${Math.round(F.time * 100)}%` : F.kind === "pitch" ? `${F.time >= 0 ? "+" : ""}${Math.round(F.time * 100)}%` : "—"} />
       {k0(0, `${N} select`, { value: F.ti, min: 0, max: FX1.length - 1, def: 0, format: (y) => FX1[Math.round(y)][0], onChange: (y) => pickFx(u, Math.round(y)) })}
-      {bb ? k0(1, `${N} parameter (pattern)`, { value: F.bb, min: 0, max: BB_PATTERNS.length - 1, def: 0, format: (y) => `pattern ${Math.round(y) + 1}: ${BB_PATTERNS[Math.round(y)]}`, onChange: (y) => set("beat_fx_pattern", u, bbMask(BB_PATTERNS[Math.round(y)])) })
+      {bb ? k0(1, `${N} parameter (pattern)`, { value: F.bb, min: 0, max: BB_PATTERNS.length - 1, def: 0, format: (y) => `pattern ${Math.round(y) + 1} of 10: ${BB_PATTERNS[Math.round(y)]}`, title: "BeatBreak has 10 patterns; the guide prints only these 3 (4-10 are not published, so not offered)", onChange: (y) => set("beat_fx_pattern", u, bbMask(BB_PATTERNS[Math.round(y)])) })
         : k0(1, `${N} parameter (${F.par ? F.par.toLowerCase() : F.kind === "size" ? "room size" : F.kind === "pitch" ? "pitch" : F.kind === "beats" ? "time in beats" : "none"})`, F.par
         ? F.speed ? { value: F.pval < 0 ? 0.5 : F.pval, min: 0, max: 1, def: 0.5, format: (y) => SPEEDS[speedIdx(y)], onChange: (y) => set("beat_fx_rate", u, [0.25, 0.5, 0.75][speedIdx(y)]) }
           : { value: F.pval < 0 ? 0.5 : F.pval, min: 0, max: 1, def: 0.5, format: (y) => `${Math.round(y * 100)}%`, onChange: (y) => set("beat_fx_param", u, y) }
@@ -1036,7 +1050,8 @@ export function Prime4Unit({ n, v, set, t, profile, decks, tr, colors }: Control
         : F.kind === "beats" ? { value: F.beatIdx, min: 0, max: FXBEATS.length - 1, def: FXBEATS.indexOf(1), format: (y) => `${beatsTxt(FXBEATS[Math.round(y)])} beat`, onChange: (y) => set("beat_fx_time", u, FXBEATS[Math.round(y)]) }
         : { value: 0, min: 0, max: 1, def: 0, disabled: true, title: "this effect has no parameter" })}
       {k0(2, `${N} frequency`, { value: fxFreq[u], min: -1, max: 1, def: 0, format: (y) => ["low", "low + mid", "all bands", "mid + high", "high"][[1, 3, 7, 6, 4].indexOf(freqBands(y))], onChange: (y) => setFreq(u, y) })}
-      {k0(3, `${N} wet/dry`, { value: v("beat_fx_depth", u, 0.5), min: 0, max: 1, def: 0.5, format: (y) => `${Math.round(y * 100)}%`, onChange: (y) => set("beat_fx_depth", u, y) })}
+      {F.hold ? k0(3, `${N} amount (hold echo)`, { value: F.amt, min: 0, max: 1, def: 0.5, format: (y) => `${Math.round(y * 100)}%`, title: "HOLD ECHO Amount / Feedback: below 50 % mixed with the programme, 50 % fully wet, above 50 % more feedback up to no decay (implemented, not fully verified)", onChange: (y) => holdSet(u, y) })
+        : k0(3, `${N} wet/dry`, { value: v("beat_fx_depth", u, 0.5), min: 0, max: 1, def: 0.5, format: (y) => `${Math.round(y * 100)}%`, onChange: (y) => set("beat_fx_depth", u, y) })}
       {bx(xs[0], "FX ON", { aria: `${N} on`, lit: F.on, color: "#2a6cff", litText: "#fff", onClick: () => set("beat_fx_on", u, F.on ? 0 : 1) })}
       {bx(xs[1], "PARAM", { aria: `${N} parameter reset`, onClick: () => (bb ? set("beat_fx_pattern", u, bbMask(BB_PATTERNS[0])) : F.par ? set(fx1PId(F.code), u, -1) : set("beat_fx_time", u, fxDef(F.kind))) })}
       {bx(xs[2], "RESET", { aria: `${N} reset frequency (SHIFT: effect default, wet/dry 0)`, onClick: () => { setFreq(u, 0); if (anyShift) { set("beat_fx_time", u, fxDef(F.kind)); set("beat_fx_param", u, -1); set("beat_fx_rate", u, -1); if (bb) set("beat_fx_pattern", u, bbMask(BB_PATTERNS[0])); set("beat_fx_depth", u, 0); clearShift(); } } })}

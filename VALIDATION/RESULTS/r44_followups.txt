@@ -1,0 +1,259 @@
+R44 follow-ups (ADR-070 …) — verification log, started 14 Dec 2026
+Environment: Linux x86_64 container, no audio hardware (null device), synthetic sm_fixture tracks only (no listening value).
+Everything below is "implemented, not fully verified": nothing has been listened to, no real music was analysed.
+
+## Setup (fresh container)
+apt-get install libasound2-dev pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev webkit2gtk-driver
+cargo install tauri-driver --version 2.2.0 --locked
+cmake -S engine -B engine/build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build engine/build
+cd apps/desktop && npm ci && npx tsc --noEmit -p . && npm run build
+cd apps/desktop/src-tauri && CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --release --features tauri/custom-protocol
+Smoke fixtures (sm_fixture, default 105-bar layout unless noted): Alpha 126 BPM root 9 minor seed 1; Beta 127/4m s2; Gamma 128/2m s3;
+Delta 128/7m s4 --layout intro:16,groove:48,outro:16; Epsilon 129/0 major s5; Zeta 127/9m s7; "Tool - Shaker" 127/9m s11 --style perc.
+Smoke run: xvfb-run -a -s "-screen 0 1600x1000x24" with tauri-driver --port 4444 and
+SUBMOTIF_ANALYZER=engine/build/submotif-analyze python3 -I apps/desktop/e2e/smoke.py <release binary> <fixtures> <out>, XDG_DATA_HOME = empty dir.
+
+## Item 0 — main-pool role filter (ADR-070)
+Finding (real analyser output, shaker vs Alpha): the analyser's kick flag is relative to the track's own loudest low band, so
+the kick-less shaker is "kick on" in 99 % of bars (Alpha 84 %); per-bar low−rms is −56 dB (shaker) vs −0.5 dB (Alpha); track
+low_share 0.00 vs 0.88; passage foundation role 0.0 for the shaker AND 0.0 for Alpha's whole-track passage (it spans a breakdown).
+Evidence per fixture (bass-bearing bars / gated kick bars / low-band share), printed by tests/multideck.rs:
+  Alpha 85% / 84% / 88% Main      Beta 85% / 58% / 91% Main      Gamma 100% / 95% / 91% Main      Delta 85% / 84% / 91% Main
+  Shaker 0% / 0% / 0% LayerTool   Rims 1% / 0% / 0% LayerTool
+cargo test -q --lib: 31 passed (30 + layer_tools_stay_off_the_main_sequence)
+cargo test -q --test multideck: 2 passed (role assertions on real analyser output; no-pool plan never contains a tool)
+cargo test -q --test set_maker --test library_analysis --test security --test live: 1 + 1 + 4 + 1 passed (library_analysis 112.5 s)
+Probe (SUBMOTIF_SOAK_JOURNEY=wave SUBMOTIF_SOAK_PACE=112 SUBMOTIF_SOAK_PROBE=1 …, 40 full-style fixtures): unchanged vs R44 §2
+  [probe] 30 min: tracks 12, mean play 87.0 bars, expanded 108454, shared 0.1667
+  [probe] 60 min: tracks 23, mean play 87.0 bars, expanded 162676, shared 0.5769
+App smoke (release build, Xvfb, tauri-driver 2.2.0):
+  run 1: 23 passed, 1 failed — "scenario completed": Library → Load deck 1 (Gamma) → Booth never showed Gamma on deck 1 (screenshot: deck
+         empty, no error visible). Step is independent of the planner. Not reproduced.
+  run 2 (same binary, same fixtures, fresh XDG_DATA_HOME): 46 passed, 0 failed.
+  The accepted-set step changed as expected: 4 tracks / 489 s (R44 baseline, shaker in the main sequence) → 5 tracks / 702 s with
+  the shaker excluded; the three-deck brief still layers it ("1 layer(s): Shaker deck 3"); discovery "complement" still ranks Shaker first.
+  Open item: the Booth load flake (1 of 2 runs) is not explained; treat the smoke as 46/46 on re-run, flaky once.
+
+## Item 1 — optional tempo ride (ADR-071)
+Design: Brief.tempo_ride (BPM per transition, default 0, |x| <= 2 else refused). The master moves linearly across each overlap, per beat; both
+decks get one SET_RATE step per beat (cumulative integer-rounded output beat lengths, source beat boundaries from each track's grid) and the
+incoming deck returns to its steady rate at the end. Constant tempo (0) is bit-identical: rate_steps is not serialised when empty.
+Unit tests (cargo test -q --lib): 35 passed (31 + 4 new):
+  schedule::ride_tests::stepped_segments_keep_an_exact_clock, rate_steps_from_untrusted_projects_are_bounded (7 invalid-step cases refused),
+  planner::tests::tempo_ride_moves_the_master_with_both_decks_locked, tempo_ride_respects_the_rate_limit.
+  Beat error between the decks over every overlap (44.1 kHz synthetic tracks), closed form AND independent per-frame integration of each deck's
+  rate from its own segment start: 0.000 – 0.380 frames (+1 BPM) and 0.000 – 0.356 frames (−1 BPM); limit 2 frames. 0.38 frame = 0.009 ms.
+Integration (tests/set_maker.rs, real analyser, 6 fixtures; ride +1 BPM, Alpha→Epsilon anchors, 540 s ± 45):
+  plan: 4 tracks (Alpha, Beta, Delta, Epsilon), 529.7 s, master 126.0 → 129.0 BPM, issues []
+  render: 25425061 frames == snapshot duration_frames, peak −1.50 dBFS, clipped 0, status full_render_verified
+  rendered kick lag between the two decks of each overlap (each deck rendered alone through the same engine and rate commands; lag of the
+  kick-band envelope cross-correlation over the overlap, 0.5 ms resolution + parabolic refinement):
+    ride:    transition 1 (FilterOut 16 bars)        +0.28 ms (corr 0.97)
+             transition 2 (PercussionFirst 16 bars)  +0.37 ms (corr 0.98)
+             transition 3 (FilterOut 16 bars)        +0.33 ms (corr 0.84)
+    control (the constant-tempo plan of the same test, same method): +0.60 ms (corr 0.92), −0.36 ms (corr 0.97); two overlaps without usable kick correlation.
+  So the ride's decks sit within the same sub-millisecond range the method reads on the constant-tempo control (fixture grid accuracy).
+  test result: set_maker 1 passed in 144 s.
+cargo test -q --test multideck --test security --test live --test library_analysis: 2 + 4 + 1 + 1 passed (library_analysis 6.9 s, multideck 64.6 s).
+Probe, ride OFF (same command as item 0): unchanged — 30 min: 12 tracks, 87.0 bars, expanded 108454, shared 0.1667; 60 min: 23 tracks, 87.0 bars,
+  expanded 162676, shared 0.5769 (planning 4.7 s / 7.0 s).
+Probe, ride ON (SUBMOTIF_SOAK_RIDE=0.5, same fixtures; new env var in tests/soak.rs):
+  30 min: 10 tracks, mean play 99 bars, expanded 54448, 9.0 s, candidate issues [], master 127.0 → 131.5 BPM, 1161 rate steps
+  60 min: 21 tracks, mean play 99 bars, expanded 127596, 16.4 s, candidate issues [], master 127.0 → 137.0 BPM, 2516 rate steps
+  Planning is ≈ 2.3× slower with a ride (junction cache keyed by placement). Track counts differ from the constant-tempo plan because the
+  reachable pool and the rate limit differ along the ride; no claim that the ride set is better, only that it validates and renders.
+Not covered: no listening; real DJ-style tempo drift on real music; the in-overlap pitch drift is not part of the risk estimate; the Set screen
+  "Transition preview" renders one junction at constant rates (documented in ADR-071); bridge layers are not offered while a ride is active.
+App smoke (UI changed: "Tempo" select, tempo ride badge) — rebuilt release binary, same fixtures, fresh XDG_DATA_HOME: 46 passed, 0 failed
+  (the Booth "Load deck 1" step passed this time; the item-0 flake was not seen again, still unexplained).
+
+## Item 2 — key judged on the overlapping bars (ADR-072)
+Design: analyser 0.3.0 writes per-bar chroma (12 values, tonal-peak chroma averaged over frames that carry pitched material) and tonal_share
+(share of frames with tonal peaks). models::overlap_tonal weights the overlapping bars of each side by tonal share into a pitch-class profile,
+transposes the incoming profile by 12·log2(rate) semitones (a rate change is a transposition; no keylock), and scores the pair by expected
+interval-class dissonance (excess over the two tracks alone). risk = rank of the actual alignment among the 12 transpositions (0 = most
+consonant, 1 = least). Abstains (Tonal::Weak) when either side has < 30 % tonal frames or the 12 alignments differ by < 0.02. Analyses made
+before 0.3 (no per-bar chroma) fall back to the whole-track Camelot label (tonal_basis = "whole_track_label"). The analyser version string
+changed, so libraries re-analyse in the background (outdated_analyses). Interval weights are engineering choices, not fitted to listening data.
+Unit tests (cargo test -q --lib): 37 passed (35 + 2 new): tonal_consonance_ranks_alignments_of_the_same_pair,
+  tonal_consonance_abstains_instead_of_guessing.
+Analyser fixtures: python3 -I engine/tests/analyzer_fixtures.py build → 5 passed, 0 failed (new checks chroma_rows, chroma_sum,
+  chroma_tonic_triad > 0.5, chroma_diatonic > 0.7; thresholds set from the values measured on the fixtures: tonic-triad share 0.58–0.87,
+  diatonic share 0.74–0.92, chance levels 0.25 / 0.58). engine/build/engine_tests: 38 passed. (Engine tests are not registered in ctest:
+  `ctest --test-dir engine/build` reports "No tests were found".)
+Integration (tests/tonal_overlap.rs, real analyser, 6 fixtures at 126 BPM, layout intro 16 / groove 48 / outro 16 bars; Alpha = A minor as
+outgoing, core overlap exit 24 / entry 24 / 16 bars, rate 1.0):
+  same key (Twin, A minor)                 position 0.000
+  Beta, E minor (fifth)                    0.332
+  Epsilon, C major (relative)              0.376
+  Delta, G minor                           0.465
+  Tritone, Eb minor                        1.000
+  Twin transposed +7 semitones by rate     0.102 (rate-as-transposition path)
+  intro/intro (bars 0–8)                   abstains: "only 8 % / 8 % of the overlapping frames carry pitched material (below 30 %)"
+  Whole-track labels of the same fixtures were wrong or low-confidence (Alpha read "A", Camelot 11B, confidence 0.092; Beta 9A; Delta 9B;
+  Epsilon 8B; Tritone 5B) — the reason the label was replaced. Without per-bar chroma and with a low-confidence key the family is missing.
+  test result: tonal_overlap 1 passed in 20.8 s.
+Suites after the change: library_analysis 1, live 1, multideck 2 (60.6 s), security 4, set_maker 1 (145.5 s) — all passed.
+Probe, ride off (same command as item 0). Numbers changed as expected because the tonal family now rests on overlap chroma; no claim of improvement:
+  30 min: 14 tracks, mean play 74.0 bars, expanded 118696, shared 0.0 (5.2 s), issues []
+  60 min: 23 tracks, 89 bars, expanded 156976, shared 0.1905 (6.6 s), issues []; soak render 4.8 min status full_render_verified, peak −1.67 dBFS
+Not covered: no listening; chroma is taken from the full mix (no stems), the recipe EQ of a transition is not applied to the chroma; the
+  per-bar chroma is a 12-bin pitch-class estimate (no chord recognition); fixtures are synthetic, real music not tested; intro/outro bars of
+  the fixtures read ≈ 8–10 % tonal because the kick sweep leaks into the tonal peaks, so tonal_share (not clarity) decides abstention.
+App smoke (UI changed: Lab "Key" column; analyser 0.3.0 binary; rebuilt release binary, fresh XDG_DATA_HOME): 46 passed, 0 failed.
+
+## Item 3 — lead/vocal-like activity per bar and the overlap veto (ADR-073)
+Design: analyser 0.4.0 writes bars.lead_mask (one 16-bit mask per bar, one bit per 16th). Per 10 ms frame, leadFrame() looks for one dominant
+harmonic line (f0 150-1200 Hz, >= 4 matched harmonics, dominance over any second series, audibility >= 12 % of the 150 Hz-4.5 kHz power, >= 25 % of
+its power above 400 Hz), then closes gaps <= 50 ms and drops runs < 80 ms. models::lead_over counts the 16ths in which both tracks have the bit set
+over the overlapping bars (output seconds at the playback rate). Brief.lead_overlap_max_s (default 2.0 s, null = no veto) drops junction candidates
+in the planner (diagnostic says how many) and layer / bridge passages in layering.rs; a locked prefix is never vetoed; manual proposals only warn.
+Heuristic, not a singing-voice detector; analyser version bump -> libraries re-analyse in the background.
+Fixture generator: sm_fixture --lead voice|synth|chords:FROM-TO[,FROM-TO]. voice = sung vowel (glottal tilt 1/h^1.2, formants 700/1200/2600 Hz,
+5.5 Hz vibrato 35 cents, breath noise); synth = saw lead (12 harmonics); chords = three sustained saw notes (the polyphonic negative control).
+Notes of 1.5 and 1 beats per half bar => 10 of 16 slots per voiced bar are expected.
+Detector development on the fixtures (what was tried; thresholds were set on these signals only):
+  first version (strict peaks only, no dominance test): voice/synth bars read 10/16 slots, but the chord pad was flagged in 11-15 slots per bar, and
+  the bass line (f0 up to 165 Hz) leaked 1-4 slots per bar once relaxed peaks were used. Fixes: a rival-series dominance test (second series must score
+  <= 35 % of the best), relaxed peak set within 25 dB for the power accounting (strict peaks only for f0), a harmonics-found weighting so a subharmonic
+  candidate that lands on a bass note does not beat the true f0 (voice at 3x the bass fundamental), and the presence share above 400 Hz.
+  Presence-share threshold sweep over twelve roots (voice+synth recall = slots on / 10 in the voiced bars; plain = no lead in the fixture):
+    0.40: synth recall 0.31-1.00  | 0.30: 0.79-1.00 | 0.25: 0.86-1.00 | 0.20 and 0.15: same as 0.25 | 0.10: bass leaks (up to 4 slots outside the lines)
+  chosen 0.25: the bass-only beds start to leak at 0.10, so the margin is a factor 2.5.
+  Final sweep (12 roots, major/minor, 126 BPM, intro16/groove48/outro16, lines in bars 24-32 and 48-56):
+    voice recall per root 0.82 0.86 0.93 0.99 1.00 1.00 1.00 1.00 1.00 1.01 1.00 1.00 (lowest roots read 8-9 of 10 slots)
+    synth recall per root 0.86 0.96 0.92 1.00 1.00 1.00 1.00 0.98 1.00 1.01 1.00 1.00 (lead f0 harmonically related to the bass lowers some bars)
+    slots set outside the lines, all roots, voice and synth fixtures: 0; lead-free fixtures: 0 (plain x 12 roots, perc-style tool, breakdown layout,
+    hats-sixteenths, 100 BPM, 140 BPM, 48 kHz); voice at 128 BPM 48 kHz: recall 1.00.
+Unit tests (cargo test -q --lib): 39 passed (37 + 2 new): models::tests::lead_overlap_counts_the_sixteenths_that_sound_together (hand-computed
+  slot counts 20 = 2.5 s at 120 BPM, rate 1.25 -> 2.0 s, shifted entry 12 slots = 1.5 s, missing/odd masks -> not assessed),
+  planner::tests::vocal_lead_veto_drops_clashing_junctions_and_can_be_lifted (a clashing B is replaced by its lead-free twin C; control without the veto
+  contains the clash; all-clash crate -> no plan + diagnostic; 40 s allowance lets it through; old analyses never vetoed; NaN / negative limits refused).
+Analyser fixtures: engine/build/engine_tests 38 passed; python3 -I engine/tests/analyzer_fixtures.py engine/build -> 8 passed, 0 failed (the five
+  baseline fixtures now also assert an all-zero lead mask; voice recall 1.00, synth 1.00, chord pad 0 slots, 0 slots outside the lines).
+Integration (tests/lead_overlap.rs, real analyser, 126 BPM): VoxA sings bars 24-32 and 64-80: 240 of 240 expected slots on, 0 elsewhere.
+  VoxA (bars 24-32) against VoxB (bars 28-36), overlap 16 bars from bar 24: both 4.76 s measured, 4.76 s from the fixture truth (4 bars x 10 slots);
+  each side 9.52 s over a 30.5 s overlap; a rate of 1.04 shortens it by exactly 1/1.04. Chord-pad and lead-free tracks: 0 slots / 0 s.
+  manual propose VoxA -> VoxB: 8 proposals, 3 above 2 s, each carries the lead_overlap warning (and only those).
+  Layering with decks 3: a singing layer source is placed over the instrumental Tail (source bar 8, independent clash 0.0 s) but not over the singing
+  VoxMain / VoxTail pair; with the veto lifted it is placed there and the independent mask count gives 19.05 s of lead-on-lead (16 bars x 10 slots).
+  A lead-free layer source is placed over the singing pair in the same brief (control). Finding: a melody on a kick-less percussion tool made the
+  analyser withhold its grid qualification in the fixtures (CleanTool qualified, VoxTool not), so such a tool is never layer material; the test uses
+  full tracks as layer sources. Layer material is any analysed track not excluded by the brief, not only the pool — the test excludes the others.
+  test result: lead_overlap 1 passed in 52.4 s.
+Other suites after the change: library_analysis 1 (6.9 s), live 1, security 4, multideck 2 (65.1 s), tonal_overlap 1 (21.9 s), set_maker 1 (148.4 s) — passed.
+Probe, ride off (same command as item 0; no lead anywhere in these fixtures, so the veto never fires): deterministic over three runs —
+  30 min: 14 tracks, mean play 74.0 bars, expanded 118696, shared 0.0 (4.7-4.8 s), issues []   (identical to item 2)
+  60 min: 23 tracks, 89 bars, expanded 157008, shared 0.1905 (6.2-6.3 s), issues []           (item 2: 156976; the 32-state difference is not isolated)
+  soak render 4.8 min status full_render_verified, peak -1.67 dBFS, 93.8x realtime.
+Not covered: no listening; no real vocals (the detector was set on a synthetic sung vowel, a saw lead, a chord pad and bass/drum beds — how it reads real
+  vocals, backing vocals under pads, chopped vocals or noisy/whispered voices is unknown); the recipe's fader/EQ automation is not applied to the overlap
+  seconds; the 2 s limit is a heuristic from the cited work, not calibrated; no soft risk term for overlaps below the limit; the key/tonal families do
+  not use the lead mask.
+App smoke (UI changed: Set screen "Vocals and leads" select, Lab "Leads" column; analyser 0.4.0 packaged binary; rebuilt release binary, fresh XDG_DATA_HOME, SUBMOTIF_ANALYZER=engine/build/submotif-analyze): 46 passed, 0 failed.
+
+## Item 4 — deck roles for four decks and short looped layers (ADR-074)
+Design: Layer gains role (percussion/texture/vocal) and loop_bars; DeckSegment gains repeats (not serialised at 1). commands() arms the engine loop (LOOP_ARM,
+source start/end) right after PLAY; validate() checks the clock as repeats x span / rate and refuses repeats 0 / > 256, a loop with rate steps, a loop under 4096
+source frames. layering.rs: role from the passage (vocal = no drums and >= 35 % lead-like sixteenths; else larger of percussion/texture >= 0.5); role -> deck
+(percussion 3, texture/vocal 4, other extra deck as fallback; three decks: deck 3); tonal roles need an assessable key with position <= 0.35 (vocal abstains
+otherwise, texture is accepted unjudged); loops of 1/2/4/8 bars from the first bars of each percussion/texture passage, seam cosine >= 0.7, must beat the best
+played-through passage by 0.05, vocal never looped, bridges played through. Brief.layer_loops (default true).
+cargo test -q --lib: 44 passed (41 after the schedule work, +3 layering tests; before this item 39). The layering tests were mutation-checked:
+  LOOP_SEAM_MIN 0.7 -> 0.0 makes the loop test fail (a 4-bar loop ending on the fill is chosen instead of the 2-bar one);
+  TONAL_ROLE_MAX_RISK 0.35 -> 2.0 makes the vocal/texture key test fail. Both restored.
+Loop through the real engine (tests/looped_layer.rs; synthetic 8-bar source, every bar different; loop = bars 2-3 x 4; reference = the same bars pre-tiled and
+  played straight through the same engine, same out_start 5000, same out_end):
+  rate 1.00 at 44.1 kHz: period 176400.000 frames, wraps 181400/357800/534200; max |loop - tiled| outside the wrap windows 2.98e-8, inside 3.40e-1 (rms 0.178)
+  rate 1.02 at 48 kHz (source 44.1 kHz): period 188235.294 frames, wraps 193235/381471/569706; outside 3.47e-5, inside 3.73e-1
+  The windows were widened after the first run: the differences after a wrap last ~336 frames (7.6 ms; the crossfade itself is 88 frames, the channel filters
+  ring on the step between bars) and fall under 1e-4 after ~1000 frames; the last 64 frames before out_end are excluded because the reference's interpolation
+  kernel runs off the end of its own audio. Nothing is audible before out_start or after out_end + 600 frames. 1 passed in 0.75 s.
+Real analyser (tests/multideck.rs, 3 passed in 64.0 s):
+  four-deck plan of the existing fixture library: same main sequence; one layer, Shaker, percussion, deck 3, played through (32 bars) — with loops on and off the same.
+  new test: "Tool - Loopbox" (kick-less percussion, 24 bars): analysed as 25 bars, grid estimated 0.68, role LayerTool, one passage (0-25, percussion 1.0, texture 0.984).
+  It is too short to play through for a 32-bar layer; the planner (4 decks) lays it as a 4-bar loop from bar 13, repeated 8x, on deck 3, 15.0-75.6 s; with
+  layer_loops=false it is not used. Both sets render full_render_verified; peak with the loop -0.18 dBFS, without -1.30 dBFS (the render's loudest sample moves
+  to 65.67 s, inside the layer window and 113210 frames from the nearest wrap, so it is added level, not a wrap click); layer window level -15.34 -> -14.75 dB (+0.59).
+  The cue sheet reads "(percussion) on deck 3 (bars 13-16 looped 8x for 32 bars, ...)".
+Other suites: library_analysis 1 (6.75 s), live 1, security 4, tonal_overlap 1 (22.9 s), lead_overlap 1 (53.7 s), set_maker 1 (141.1 s), engine_tests 38, analyzer fixtures 8/8 — passed.
+Probe (same command as items 0-3, decks 2): unchanged vs item 3 — 30 min: 14 tracks, 74.0 bars, expanded 118696, shared 0.0, issues [] (5.2 s); 60 min: 23 tracks, 89 bars,
+  expanded 157008, shared 0.1905, issues [] (6.1 s); soak render 4.8 min full_render_verified, peak -1.67 dBFS, 94.3x realtime. (Layering does not run with 2 decks.)
+Not covered: no listening; no real vocals/acapellas/stems (the vocal role is only unit-tested on synthetic masks; a drum-less vocal file may fail grid qualification, see item 3);
+  role boundaries, key limit 0.35, seam test, loop penalty and loop lengths are engineering choices; nothing models how repetitive a held loop sounds; bridge layers are not looped;
+  no fader/EQ movement inside a loop beyond the shared fades; the fixture library has no texture-role tool, so the texture path is covered by unit tests only.
+App smoke (UI/IPC changed: Set screen "Layer loops" select with 3-4 decks, role and loop in the layer list; two checks added to e2e/smoke.py — the option appears with 4 decks and
+  hides with 2; a four-deck brief with loops off plans validly with every layer naming its role, on deck 3 or 4, played through; rebuilt release binary, fresh XDG_DATA_HOME,
+  SUBMOTIF_ANALYZER=engine/build/submotif-analyze): 48 passed, 0 failed (46 earlier + 2 new). Four-deck brief on the smoke library: 1 layer, Shaker (percussion) deck 3.
+
+## Item 5 — staggered per-band handover and rendered flat-loudness check (ADR-075)
+Design: Recipe::Staggered (last in ALL; offered at 16 bars only): incoming highs traded over bars 0-6, mids (both mid bands) over 0-16, lows over the last 3 bars;
+incoming enters with lows/highs killed and mids at the -27 dB control floor, fader up over the first bar; mids/highs on equal-power curves (new Curve::GainPowerIn/Out:
+sine/cosine of the linear gain, emitted in dB), lows linear; no headroom factor. schedule::ramp now clamps every emitted value to the control's range. transitions::measure
+gains flatness_db and band_flatness_db (<220 Hz, 220-1760 Hz, >1760 Hz): largest |bar power - reference| over the overlap, the reference being the straight line in power between
+the mean of the 2 bars before and the 2 bars after; > 3 dB adds a "flatness" warning (never an error). Lab shows it. learning.rs: stored feature vectors short of the new recipe slot
+are upgraded on load (zero before the overlap element); estimate() counts the low-band overlap of Staggered as half of the last 3 bars; models::overlap_masking has a two-phase table.
+cargo test -q --lib: 47 passed (44 + flatness reading, staggered band windows/ranges at 16 and 32 bars, learning-vector upgrade). The staggered test was mutation-checked:
+  incoming lows on an equal-power instead of the linear curve -> fails ("lows at bar 13.5"); lows exchange starting at bar 0 -> fails ("lows at bar 0.5"). Both restored.
+  (The first run of the test failed because the outgoing's band ramps had their endpoints the wrong way round: fixed, the test caught it.)
+Rendered flatness (tests/flat_handover.rs; three 128 BPM fixtures, 16 bars intro + 80 groove; core into core: outgoing bar 40, incoming bar 16; 48 kHz production DSP;
+  1 passed, 61.8 s in the debug test profile, 21 s in release). Full-band flatness dB (low / mid / high band flatness), same key | a fifth apart:
+  Extended blend 16        2.02 (2.48/1.43/2.07) | 2.77 (3.07/1.44/1.22)
+  Bass exchange 16         1.91 (2.35/1.43/2.07) | 2.29 (2.51/1.37/1.22)
+  Percussion first 16      0.45 (0.29/1.20/2.58) | 0.25 (0.37/0.90/2.31)
+  Filter-assisted 16       2.94 (3.74/1.90/2.09) | 3.38 (3.88/1.47/1.25)  <- "flatness" warning in the second pair
+  Staggered 16             0.82 (0.85/1.26/1.46) | 1.17 (1.24/0.93/0.87)   dip -0.65 / -0.74 dB, peak -1.54 / -1.40 dBFS
+  Staggered 32 (not offered) 3.55 (3.71/3.91/1.59) | 3.93 (4.07/4.28/1.00) <- warning in both; dip -3.38 / -3.58 dB
+  two linear faders 16     0.03 (0.05/0.18/1.24) | 0.42 (0.35/0.82/2.02)
+  Read honestly: Staggered 16 is flatter than blend, bass exchange and filter-assisted in both pairs; it is NOT flatter than percussion first, nor than plain linear faders on these
+  fixtures (they share a kick pattern and generator, so two linear faders sum almost coherently; the expected sag of uncorrelated recordings is not reproduced here).
+  Why 32 bars is not offered: per-bar levels of the same-key pair show the whole overlap from bar ~16 on sitting at -18.8 dB against about -15.3 dB solo, and the band below 150 Hz at
+  -19.6 against -16.0 dB solo, while the outgoing's mid bands are at their -27 dB floor. The engine's four-band EQ has bells at 350 Hz and 1.1 kHz (Q 0.9), so the skirt of a deep 350 Hz cut
+  reaches the low band; this is read from the engine's filter definition, not isolated by an experiment.
+Other suites (cargo test -q, debug profile): library_analysis 1 (6.3 s), live 1, security 4, multideck 3 (57.7 s), tonal_overlap 1 (20.3 s), lead_overlap 1 (50.1 s), set_maker 1 (138.4 s),
+  looped_layer 1; engine_tests 38; analyzer fixtures 8/8 — passed.
+Probe (same command as items 0-4, decks 2): 30 min: 14 tracks, 74.0 bars, expanded 114702 (118696 before; the sixth recipe changes the candidate set), shared 0.0, issues [] (4.6 s);
+  60 min: 23 tracks, 89 bars, expanded 156890 (157008 before), shared 0.1905, issues [] (6.1 s); soak render 4.8 min full_render_verified, peak -1.67 dBFS, 99.8x realtime.
+  The planner did not pick Staggered in either probe plan (it used filter-assisted, percussion first and bass exchange): the estimate rarely separates recipes (STATUS known issue) and
+  no claim is made that it should.
+Not covered: no listening; fixtures only (two pairs, one junction each); the 6/16/3 bar windows, the 3 dB warning and the 2-bar reference are engineering choices; the recipe ignores where the
+  incoming's own mids/highs enter; EQ profiles other than the default four-band one have other band edges (measurement bands are fixed); masking table for Staggered is a coarse 16-bar approximation.
+App smoke (UI/IPC changed: sixth recipe in the Lab, "Level flatness" row in the preview metrics, flatness fields in the IPC metrics; two checks added to e2e/smoke.py — the Lab shows the
+  level-flatness figure of a rendered preview; `propose_transitions` with recipes ["staggered"] returns only 16-bar staggered proposals and app_info lists the recipe with overlaps [16];
+  rebuilt release binary, fresh XDG_DATA_HOME, SUBMOTIF_ANALYZER=engine/build/submotif-analyze): 50 passed, 0 failed (48 earlier + 2 new).
+
+## Item 6 — open-licence catalogue import: Internet Archive netlabels, ccMixter (ADR-076)
+Built: host/src/opencatalog.rs (licence-address parser, IA + ccMixter listing/item parsers, `Client` with host allowlist, manual redirects, 1.1 s pacing, Retry-After,
+size cap/exact size check, `fetch` (network) + `store` (database) + `import`), db migration 6 `asset_licences`, providers.rs (both open_licence_download capabilities NotBuilt -> OptIn),
+project.rs (credits in cue sheet / M3U / portable project / `<render>.credits.txt`), Tauri commands open_catalog_search / open_catalog_item / open_catalog_import / asset_credits
+(gated on the online switch; db lock not held while downloading), Library "Free music (open licences)" panel, inspector licence row, opener scope for archive.org/details, ccmixter.org, creativecommons.org.
+No new dependency (ureq, sha2, serde_json already pinned): no SBOM change. No Beatport / SoundCloud / Spotify / TIDAL adapter (partner agreements, R44 §3).
+cargo test -q --lib: 53 passed (47 + 6 opencatalog: licence acceptance/refusal incl. NC/ND/sampling/foreign host/malformed; search listing drops unusable licences and unsafe
+  identifiers and counts why; item lists only readable audio files and refuses an unusable item licence; ccMixter tolerance; query/filename safety; credits text) plus the
+  providers assertions (both capabilities opt-in, default deny).
+cargo test -q --test security: 4 passed (older-schema migration test now drops asset_licences and asserts migration 6).
+Loopback end to end (tests/open_catalog.rs, one test, std TcpListener serving both providers; 22.1-22.7 s debug profile): online off -> zero requests; 429 with Retry-After: 1 waited out;
+  Retry-After: 120 reported at once; User-Agent on every request; item-level licence refusal (NC) after a listing that looked fine; bad identifier refused; download one byte short refused and
+  removed ("short.wav: download is 52267916 bytes, expected 52267917"); redirect to another host refused ("address outside Internet Archive's own hosts refused"), relative redirect followed;
+  import stores lineage, title and artist; same bytes again recognised as a duplicate; ccMixter search/item/download through the same client; credits present in the cue sheet, M3U `# ` lines,
+  portable project and `.credits.txt`; a set without open-licence tracks unchanged. Mutations: host check disabled -> test fails (redirect refusal); Retry-After wait removed -> fails
+  ("Retry-After honoured"); both restored and re-run green.
+Live Internet Archive (tests/open_catalog_live.rs, #[ignore], `cargo test --release --test open_catalog_live -- --ignored --nocapture`, 5.5 s): search "ambient" in the netlabels collection
+  returned 20 usable hits, none refused; the test asserts every hit is CC0 / PD / CC BY / CC BY-SA (the first five printed: four CC BY-SA, one CC0 1.0, "gt458SteamFlow-WithTrainsAndBones"); item TAM033-Ronan_Dec read (4 audio files, CC BY-SA 2.0 DE); imported
+  TAM033-Ronan_Dec-3-Para.mp3 (8,248,258 bytes) into a throw-away library; lineage row stored; credit text printed with the CC BY-SA share-alike note; library removed afterwards.
+  Nothing from this download was analysed or listened to.
+ccMixter: ccmixter.org was NOT reachable from this container (agent proxy: connection closed mid-exchange; not a policy refusal). The adapter follows the documented query API
+  (`api/query?f=json`: upload_id, upload_name, user_name/user_real_name, license_url, file_page_url, files[download_url, file_rawsize]) and is verified only against the loopback server.
+  Not run against the live service; the field names are from documentation and could differ. Site terms not reviewed (owner item).
+App smoke (UI/IPC changed; two checks added to e2e/smoke.py: the four open_catalog commands refuse while online services are off and for an unknown provider, no `open_catalog` folder is created,
+  asset_credits is empty for an own file; the Library panel is present with the "Online services are off" notice and a disabled Search; rebuilt release binary, fresh XDG_DATA_HOME,
+  SUBMOTIF_ANALYZER=engine/build/submotif-analyze): 52 passed, 0 failed (50 earlier + 2 new). The first attempt (a restarted worker had killed the background build) ran a stale binary and failed
+  those two checks; it was rebuilt and re-run. The smoke does not go online: searching and importing from the UI were not exercised end to end in the app.
+npx tsc --noEmit: exit 0.
+Not covered: licence-address truthfulness (the app checks the address, not the uploader's right); BPM/key of downloaded material (no netlabel metadata; analysis is the normal local analyser's job,
+  not run on a downloaded file here); ccMixter live behaviour; an in-app online import; whether the credit text satisfies each licence in every publishing context (it states, it does not advise).
+Full suite re-run after item 6 (cargo test -q, debug profile unless noted; synthetic fixtures; nothing listened to): lib 53; open_catalog 1 (25.0 s); flat_handover 1 (66.5 s); looped_layer 1;
+  library_analysis 1 (7.0 s); live 1; security 4; multideck 3 (63.4 s); tonal_overlap 1 (21.7 s); lead_overlap 1 (53.1 s); set_maker 1 (146.7 s); engine_tests 38 passed; analyzer fixtures 8/8 — all passed.
+Probe (same command as items 0-5, decks 2; item 6 does not touch the planner): 30 min: 14 tracks, 74.0 bars, expanded 114702 (unchanged), shared 0.0, issues [] (4.8-4.9 s);
+  60 min: 23 tracks, 89 bars, shared 0.1905, issues [] (6.4 s), expanded 156816 in the suite run and 156890 on an immediate re-run of the identical build: the 60-minute count is not
+  stable to the last digit from run to run (cause not investigated; the 30-minute count was identical both times). Soak render 4.8 min, full_render_verified, peak -1.67 dBFS, 0 clipped, ~92x realtime.

@@ -29,15 +29,17 @@ pub struct RepairSpec {
     #[serde(default)] pub recipes: Option<Vec<Recipe>>,
     /// rank options by how little they change the set's length
     #[serde(default)] pub keep_length: bool,
+    /// what the region should do (ADR-115): options are ranked by how well the new tracks fit it, on the chapter lanes
+    #[serde(default)] pub intent: Option<crate::chapters::Intent>,
 }
 
 #[derive(Debug, Clone)]
-pub struct RepairOption { pub id: String, pub snapshot: Snapshot, pub titles: Vec<String>, pub detail: String, pub mean_estimate: f64, pub duration_delta_s: f64 }
+pub struct RepairOption { pub id: String, pub snapshot: Snapshot, pub titles: Vec<String>, pub detail: String, pub mean_estimate: f64, pub duration_delta_s: f64, pub intent_fit: Option<f64> }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct RepairSummary { pub id: String, pub titles: Vec<String>, /// each new track with the technique and overlap that brings it in (and the closing transition)
-    pub detail: String, pub mean_estimate: f64, pub duration_delta_s: f64 }
-impl From<&RepairOption> for RepairSummary { fn from(o: &RepairOption) -> Self { RepairSummary { id: o.id.clone(), titles: o.titles.clone(), detail: o.detail.clone(), mean_estimate: o.mean_estimate, duration_delta_s: o.duration_delta_s } } }
+    pub detail: String, pub mean_estimate: f64, pub duration_delta_s: f64, pub intent_fit: Option<f64> }
+impl From<&RepairOption> for RepairSummary { fn from(o: &RepairOption) -> Self { RepairSummary { id: o.id.clone(), titles: o.titles.clone(), detail: o.detail.clone(), mean_estimate: o.mean_estimate, duration_delta_s: o.duration_delta_s, intent_fit: o.intent_fit } } }
 
 #[derive(Clone)]
 struct Pick { model: usize, j: Junction, est: f64, rate_in: f64 }
@@ -48,7 +50,7 @@ fn junctions(a: &TrackModel, b: &TrackModel, ra: f64, rb: f64, recipes: &[Recipe
         for &n in transitions::info(r).overlaps {
             if only_overlap.is_some_and(|o| o != n) { continue; }
             for x in exits(n) { for e in entries(n) {
-                let j = Junction { recipe: r, exit_bar: x, entry_bar: e, overlap_bars: n };
+                let j = Junction { recipe: r, exit_bar: x, entry_bar: e, overlap_bars: n, reveal: crate::transitions::Reveal::Phrase };
                 if schedule::has_errors(&transitions::feasibility(a, b, &j, rb, max_rate)) { continue; }
                 out.push((j, transitions::estimate(a, b, &j, ra, rb, max_rate).score));
             } }
@@ -63,7 +65,7 @@ fn outside_ids(snap: &Snapshot, from: usize, to: usize) -> HashSet<&str> {
     snap.placements.iter().enumerate().filter(|(i, _)| *i < from || *i > to).map(|(_, p)| p.asset_id.as_str()).collect()
 }
 
-fn step_of(p: &Placement) -> Step { Step { asset_id: p.asset_id.clone(), title: p.title.clone(), entry_bar: p.entry_bar, junction: p.junction, estimate: None, rate: p.rate, start_s: p.start_s } }
+fn step_of(p: &Placement) -> Step { Step { asset_id: p.asset_id.clone(), title: p.title.clone(), entry_bar: p.entry_bar, junction: p.junction, estimate: None, rate: p.rate, start_s: p.start_s, locked_id: None } }
 
 /// Candidate replacements for placements [from..=to], best first. Errors name the reason a region cannot be repaired.
 pub fn repair_options(snap: &Snapshot, models: &[TrackModel], from: usize, to: usize, max_options: usize, spec: &RepairSpec) -> Result<Vec<RepairOption>> {
@@ -83,6 +85,7 @@ pub fn repair_options(snap: &Snapshot, models: &[TrackModel], from: usize, to: u
     let set_recipes: Vec<Recipe> = snap.brief.as_ref().and_then(|b| b.recipes.clone()).unwrap_or_else(|| transitions::ALL.to_vec());
     let recipes: Vec<Recipe> = match &spec.recipes { Some(r) => set_recipes.into_iter().filter(|x| r.contains(x)).collect(), None => set_recipes };
     if recipes.is_empty() { return Err(HostError::invalid("none of the chosen techniques are allowed in this set")); }
+    if spec.intent == Some(crate::chapters::Intent::Return) { return Err(HostError::invalid("bringing something back needs the earlier moment it should answer; use “Bring it back” on that track")); }
     for i in &spec.include { if !models.iter().any(|m| &m.id == i && m.grid_qualified()) { return Err(HostError::invalid("a required track is not available (needs a reliable beat grid)")); } if outside_ids(snap, from, to).contains(i.as_str()) { return Err(HostError::invalid("a required track already plays elsewhere in the set")); } }
     let find = |id: &str| models.iter().find(|m| m.id == id).ok_or_else(|| HostError::unavailable("a track of this set is not available"));
     let old_in = snap.placements[from].junction.ok_or_else(|| HostError::invalid("placement has no incoming transition"))?;
@@ -135,10 +138,10 @@ pub fn repair_options(snap: &Snapshot, models: &[TrackModel], from: usize, to: u
         for (jf, est) in junctions(a, s0_m, ra, s0.rate, &recipes, max_rate, &exits, &entries, None).into_iter().take(1) {
             if jf.exit_bar - last.j.entry_bar < min_play { continue; }
             let mut steps: Vec<Step> = snap.placements[..from].iter().map(step_of).collect();
-            for p in &state { let m = &models[p.model]; steps.push(Step { asset_id: m.id.clone(), title: m.title.clone(), entry_bar: p.j.entry_bar, junction: Some(p.j), estimate: None, rate: p.rate_in, start_s: 0.0 }); }
+            for p in &state { let m = &models[p.model]; steps.push(Step { asset_id: m.id.clone(), title: m.title.clone(), entry_bar: p.j.entry_bar, junction: Some(p.j), estimate: None, rate: p.rate_in, start_s: 0.0, locked_id: None }); }
             steps.push(Step { junction: Some(jf), ..step_of(s0) });
             steps.extend(snap.placements[to + 2..].iter().map(step_of));
-            let Ok(sched) = planner::build_schedule(models, &steps, snap.schedule.rate_hz) else { continue };
+            let Ok(sched) = planner::build_schedule(models, &steps, snap.schedule.rate_hz, planner::ending_of(models, &snap.schedule)) else { continue };
             let fs = sched.rate_hz as f64;
             let mut new = snap.clone();
             new.placements = steps.iter().enumerate().map(|(i, st)| {
@@ -163,14 +166,24 @@ pub fn repair_options(snap: &Snapshot, models: &[TrackModel], from: usize, to: u
             let mean = (state.iter().map(|p| p.est).sum::<f64>() + est) / (state.len() + 1) as f64;
             let detail = new.placements[from..=to + 1].iter().map(|p| match p.junction { Some(j) => format!("{} ({}, {} bars)", p.title, transitions::info(j.recipe).name, j.overlap_bars), None => p.title.clone() }).collect::<Vec<_>>().join(" → ");
             options.push(RepairOption { detail, id: crate::util::sha256_bytes(sig.as_bytes())[..16].to_string(), titles: new.placements[from..=to].iter().map(|p| p.title.clone()).collect(),
-                mean_estimate: mean, duration_delta_s: (new.duration_frames - snap.duration_frames) as f64 / fs, snapshot: new });
+                mean_estimate: mean, duration_delta_s: (new.duration_frames - snap.duration_frames) as f64 / fs, intent_fit: spec.intent.and_then(|it| region_fit(it, &new, models, from, to)), snapshot: new });
         }
     }
-    let key = |o: &RepairOption| o.mean_estimate - if spec.keep_length { o.duration_delta_s.abs() / 60.0 } else { 0.0 };
+    // with an intent, fit counts as much as transition quality; an unmeasured option ranks below a measured one
+    let key = |o: &RepairOption| o.mean_estimate - if spec.keep_length { o.duration_delta_s.abs() / 60.0 } else { 0.0 }
+        + if spec.intent.is_some() { o.intent_fit.unwrap_or(-0.5) } else { 0.0 };
     options.sort_by(|x, y| key(y).partial_cmp(&key(x)).unwrap().then_with(|| x.id.cmp(&y.id)));
     options.truncate(max_options.max(1));
     if options.is_empty() { return Err(HostError::new("infeasible", "no replacement kept the protected audio outside the region unchanged")); }
     Ok(options)
+}
+
+/// Intent fit of the replaced tracks, from the first replaced track's start to the last one's end on the output.
+fn region_fit(intent: crate::chapters::Intent, snap: &Snapshot, models: &[TrackModel], from: usize, to: usize) -> Option<f64> {
+    let seg = |i: usize| snap.schedule.segments.iter().find(|g| g.id == format!("p{i}"));
+    let (a, b) = (seg(from)?.out_start, seg(to)?.out_end);
+    let pl: Vec<(String, &TrackModel)> = snap.placements.iter().filter_map(|p| models.iter().find(|m| m.id == p.asset_id).map(|m| (p.id.clone(), m))).collect();
+    crate::chapters::intent_fit(intent, &snap.schedule, &pl, a, b)
 }
 
 fn shifted(e: &Automation, d: i64) -> Automation { Automation { frame: e.frame + d, ..e.clone() } }
@@ -229,7 +242,7 @@ mod tests {
         let ms: Vec<TrackModel> = ["A", "B", "C", "D", "E", "F", "G"].iter().map(|n| synth(n, 64, segs, cues)).collect();
         let brief = planner::Brief { duration_s: 520.0, tolerance_s: 60.0, pool: None, start: Some("A".into()), end: None, exclude: vec![], master_bpm: None,
             max_rate_change: 0.06, recipes: None, energy_corridor: vec![], seed: 7, beam_width: 8, alternatives: 1, min_play_bars: 32, time_budget_ms: 5000,
-            project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, hardgroove: false, max_decks: 2, max_layers: 8, chapters: vec![] };
+            project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, hardgroove: false, max_decks: 2, max_layers: 8, chapters: vec![], target_play_bars: None, fade_end: true, tools_in_main: false, tempo_ride: 0.0, lead_overlap_max_s: Some(crate::models::LEAD_OVERLAP_MAX_S), layer_loops: true, expectation_target: None, stream_weights: None };
         let r = planner::plan(&ms, &brief).unwrap();
         let base = Snapshot { schema_version: project::SCHEMA_VERSION, project_id: "p".into(), name: "t".into(), project_rate_hz: 44100, master_bpm: None, brief: None,
             placements: vec![], locks: vec![], schedule: Schedule { rate_hz: 44100, ..Default::default() }, duration_frames: 0, generator: serde_json::json!(null), render_status: "empty".into(), layers: vec![] };

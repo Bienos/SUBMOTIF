@@ -3,7 +3,7 @@ Reconciled 19 Dec 2026. Branches had reused the same ADR numbers for different d
 number everywhere; renamed files keep their old number in this table ("was").
 
 **Rule:** ADR numbers are global across branches. Before writing an ADR, take the next free number below and add a row
-here in the same commit. Next free number: **ADR-111**.
+here in the same commit. Next free number: **ADR-117**.
 
 ADR-001 … ADR-064: unchanged, common to all branches.
 
@@ -41,7 +41,7 @@ ADR-001 … ADR-064: unchanged, common to all branches.
 | ADR-094 | Free music search and download (Jamendo) | sharp-cannon-o3gkec | ADR-069 on sharp-cannon-o3gkec |
 | ADR-095 | Getting music, one-click sets, Booth browser and a friendlier shell | brave-shannon-9s7rvj | ADR-068 on brave-shannon-9s7rvj |
 | ADR-096 | More free sources, track designer, playlist shopping list, animated landing | brave-shannon-9s7rvj | ADR-069 on brave-shannon-9s7rvj |
-| ADR-097 | Set Maker research-spec implementation decisions | laughing-bell-nwewoy | ADR-070 on laughing-bell-nwewoy |
+| ADR-097 | Set Maker research-spec implementation decisions | laughing-bell-nwewoy, laughing-keller-lmwzkm (merged 91b5d7c4) | ADR-070 on laughing-bell-nwewoy |
 | ADR-098 | Talk: spoken and typed requests, generated takes with the user's own Google key | laughing-keller-lmwzkm | ADR-068 on laughing-keller-lmwzkm |
 | ADR-099 | Expectation Engine: a listener-expectation model over the rendered mix | dreamy-tesla-ukxwq2 | ADR-068 on dreamy-tesla-ukxwq2 |
 | ADR-100 | Usable span in a take, a take as a layer, editable takes | laughing-keller-lmwzkm | ADR-069 on laughing-keller-lmwzkm |
@@ -54,4 +54,10 @@ ADR-001 … ADR-064: unchanged, common to all branches.
 | ADR-107 | Expectation lessons in Learn (Anticipation v2, item 5) | dreamy-tesla-ukxwq2 | ADR-073 on dreamy-tesla-ukxwq2 |
 | ADR-108 | Free, openly licensed music libraries (search, add, play) | lucid-wright-pldyhj | ADR-068 on lucid-wright-pldyhj |
 | ADR-109 | Landing page: a two-deck DJ booth of researched hard techno, as a second view of the loop maker | magical-euler-ogpuc6 | ADR-090 on magical-euler-ogpuc6 (before the registry) |
-| ADR-110 | Hardgroove journey, listening exercise and browser comparison | serene-wright-27agbu, magical-euler-ogpuc6 | — |
+| ADR-110 | More free music libraries: Wikimedia Commons and Audius | lucid-wright-pldyhj | ADR-109 on lucid-wright-pldyhj (collided with magical-euler's ADR-109) |
+| ADR-111 | Europeana; free-music libraries reviewed and not added | lucid-wright-pldyhj | — |
+| ADR-112 | Funkwhale (a pod the user chooses) | lucid-wright-pldyhj | — |
+| ADR-113 | Secrets in the system keychain; Freesound and Openverse | lucid-wright-pldyhj | ADR-110 on lucid-wright-pldyhj (collided with the renumbered ADR-110 here) |
+| ADR-114 | Groove sketch, listening fixes, billing holds (guide revision of 19 Dec 2026) | laughing-keller-lmwzkm | ADR-109 on laughing-keller-lmwzkm (collided with magical-euler's ADR-109) |
+| ADR-115 | Swap at the next bar, tap my rhythm, try it in my loop, playback coverage gate, chapter intent words | laughing-keller-lmwzkm | — |
+| ADR-116 | Hardgroove journey, listening exercise and browser comparison | serene-wright-27agbu, magical-euler-ogpuc6 | ADR-110 on those branches (collided with lucid-wright-pldyhj ADR-110) |

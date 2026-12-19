@@ -37,7 +37,7 @@ Hold HPF/BPF/LPF on both filters 3 s | CUE setup mode: MIDI 1/2 blink, then pres
 ## USB / MIDI / meters
 USB 1 / USB 2 ACTIVE LEDs | blue when computer on USB port enabled | unlit | disabled (USB audio interface)
 MIDI 1 / MIDI 2 | MIDI out to USB 1/2 on/off | blink in CUE setup mode only | disabled (MIDI output)
-MIX/MONITOR meters L/R | LR MIX pre-MASTER 1; summed CUE level when any CUE on; SPLIT CUE: L = CUE, R = PRG | pre-master = master_peak / master gain; CUE = cue_peak / cue gain (CUE/MST at CUE) else sum of cued deck peaks; split L/R as manual; PK! = -1 dBFS | works (at MASTER 1 = -inf the pre-master level cannot be derived and reads 0)
+MIX/MONITOR meters L/R | LR MIX pre-MASTER 1; summed CUE level when any CUE on; SPLIT CUE: L = CUE, R = PRG | mix = t.mix_peak (mix bus before MASTER level / attenuator / balance / limiter / mono); CUE = t.cue_bus_peak (cue bus before CUE/MST blend and headphone level); split: L = max(cue L,R), R = max(mix L,R) (mono); PK! = -1 dBFS | works (telemetry ABI 4 taps; implemented, not fully verified)
 
 ## Master / booth / monitor
 MASTER 1 | MST 1 level, meters unaffected | master_db | works
@@ -51,8 +51,8 @@ CHANNEL FADER curve 1/2/3 | constant power / dipped / fast-cut | fader_curve 0/1
 XFADER curve 1/2/3 | constant power / transition / fast-cut | xf_curve 2 (constant) / 0 (smooth) / 1 (cut) — corrected mapping | works
 Cue ACTIVE LED | red when one or more CUE on | from cue states | works
 POST EQ | cue source pre/post EQ | lit = post-EQ (cue_pre_eq 0); off = pre-EQ (cue_pre_eq 1) | works
-SPLIT CUE | CUE left / LR MIX right, overrides CUE/MST | output_mode 3 / 0; CUE/MST shows "SPLIT CUE" | works
-CUE/MST | blend LR MIX into headphones | cue_mix 0..1 | works
+SPLIT CUE | CUE left / LR MIX right, overrides CUE/MST | output_mode 3 / 0; on entering split the engine cue_mix is set to 0 (pure cue bus) and the CUE/MST knob position is kept and restored when split goes off; the knob shows "SPLIT CUE" | works (override implemented, not fully verified; engine split puts cue mono on the left, programme mono on the right of the headphone pair / 2-channel output)
+CUE/MST | blend LR MIX into headphones | cue_mix 0..1 (held at 0 while SPLIT CUE is on, position kept) | works
 LEVEL (MONITOR) | headphone level | cue_db | works
 Phones jacks | outputs | artwork | n/a
 

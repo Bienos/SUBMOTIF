@@ -35,6 +35,8 @@ pub struct Studio<P: Provider> {
     pub enabled: bool,
     pub budget_cents: u32,
     pub spent_cents: u32,
+    /// money held for confirmed jobs whose charge is not settled (dispatch pending, or outcome unknown)
+    pub reserved_cents: u32,
     jobs: HashMap<String, Job>,
     next: u32,
     provider: P,
@@ -44,7 +46,7 @@ fn h(s: &str) -> String { crate::util::sha256_bytes(s.as_bytes())[..16].to_strin
 
 impl<P: Provider> Studio<P> {
     /// Default OFF: until the user enables the capability, every call is refused.
-    pub fn new(provider: P, budget_cents: u32) -> Self { Studio { enabled: false, budget_cents, spent_cents: 0, jobs: HashMap::new(), next: 0, provider } }
+    pub fn new(provider: P, budget_cents: u32) -> Self { Studio { enabled: false, budget_cents, spent_cents: 0, reserved_cents: 0, jobs: HashMap::new(), next: 0, provider } }
     fn gate(&self) -> Result<()> { if self.enabled { Ok(()) } else { Err(HostError::new("capability_off", "generated material is switched off")) } }
     fn job(&mut self, id: &str) -> Result<&mut Job> { self.jobs.get_mut(id).ok_or_else(|| HostError::invalid("unknown job")) }
     fn advance(j: &mut Job, to: State) -> Result<()> {
@@ -72,22 +74,29 @@ impl<P: Provider> Studio<P> {
         let j = self.job(id)?; Self::advance(j, State::Quoted)?; j.quote = Some(q.clone());
         Ok(q)
     }
-    /// The person confirms one exact quote. Over budget is refused here, before anything can be submitted.
+    /// The person confirms one exact quote. The cost is reserved here, in the same step as the check, so two
+    /// confirmations can never both fit a budget that holds one (ADR-114). Confirming the same quote again is a no-op.
     pub fn confirm(&mut self, id: &str, quote_id: &str) -> Result<()> {
         self.gate()?;
-        let (cost, left) = { let j = self.job(id)?; let q = j.quote.clone().ok_or_else(|| HostError::conflict("no quote"))?; if q.id != quote_id || q.prompt_hash != h(&j.prompt) { return Err(HostError::conflict("quote does not match")); } (q.cost_cents, 0) };
-        let _ = left;
-        if self.spent_cents + cost > self.budget_cents { return Err(HostError::new("budget", "this would exceed the budget you set")); }
+        let (cost, state) = { let j = self.job(id)?; let q = j.quote.clone().ok_or_else(|| HostError::conflict("no quote"))?; if q.id != quote_id || q.prompt_hash != h(&j.prompt) { return Err(HostError::conflict("quote does not match")); } (q.cost_cents, j.state) };
+        if state >= State::Confirmed && state != State::Cancelled { return Ok(()); }
+        if self.spent_cents + self.reserved_cents + cost > self.budget_cents { return Err(HostError::new("budget", "this would exceed the budget you set")); }
         let j = self.job(id)?; Self::advance(j, State::Confirmed)?; j.idempotency_key = Some(format!("idem-{}", h(&format!("{id}{quote_id}"))));
+        self.reserved_cents += cost;
         Ok(())
+    }
+    fn settle(&mut self, cost: u32, charged: bool) {
+        self.reserved_cents = self.reserved_cents.saturating_sub(cost);
+        if charged { self.spent_cents += cost; }
     }
     pub fn submit(&mut self, id: &str) -> Result<State> {
         self.gate()?;
         let (key, prompt, cost) = { let j = self.job(id)?; if j.state != State::Confirmed { return Err(HostError::conflict("confirm a quote first")); } (j.idempotency_key.clone().unwrap(), j.prompt.clone(), j.quote.as_ref().unwrap().cost_cents) };
         match self.provider.submit(&key, &prompt) {
-            Outcome::Accepted(_) => { self.spent_cents += cost; let j = self.job(id)?; Self::advance(j, State::Submitted)?; }
+            Outcome::Accepted(_) => { self.settle(cost, true); let j = self.job(id)?; Self::advance(j, State::Submitted)?; }
+            // the hold stays: the provider may have the job (it survives until reconciled)
             Outcome::Lost => { let j = self.job(id)?; Self::advance(j, State::UnknownSubmission)?; }
-            Outcome::Rejected(_) => { let j = self.job(id)?; Self::advance(j, State::Failed)?; }
+            Outcome::Rejected(_) => { self.settle(cost, false); let j = self.job(id)?; Self::advance(j, State::Failed)?; }
         }
         Ok(self.job(id)?.state)
     }
@@ -97,12 +106,18 @@ impl<P: Provider> Studio<P> {
         let (key, cost, st) = { let j = self.job(id)?; (j.idempotency_key.clone().unwrap_or_default(), j.quote.as_ref().map_or(0, |q| q.cost_cents), j.state) };
         if st != State::UnknownSubmission { return Err(HostError::conflict("nothing to reconcile")); }
         match self.provider.lookup(&key) {
-            Some(r) => { self.spent_cents += cost; let j = self.job(id)?; Self::advance(j, State::Submitted)?; j.result = Some(r); }
-            None => { let j = self.job(id)?; Self::advance(j, State::Failed)?; }
+            Some(r) => { self.settle(cost, true); let j = self.job(id)?; Self::advance(j, State::Submitted)?; j.result = Some(r); }
+            None => { self.settle(cost, false); let j = self.job(id)?; Self::advance(j, State::Failed)?; }
         }
         Ok(self.job(id)?.state)
     }
-    pub fn cancel(&mut self, id: &str) -> Result<()> { self.gate()?; let j = self.job(id)?; Self::advance(j, State::Cancelled) }
+    pub fn cancel(&mut self, id: &str) -> Result<()> {
+        self.gate()?;
+        let (was, cost) = { let j = self.job(id)?; (j.state, j.quote.as_ref().map_or(0, |q| q.cost_cents)) };
+        let j = self.job(id)?; Self::advance(j, State::Cancelled)?;
+        if was == State::Confirmed { self.settle(cost, false); }  // released before dispatch
+        Ok(())
+    }
     pub fn state(&self, id: &str) -> Option<State> { self.jobs.get(id).map(|j| j.state) }
 }
 
@@ -135,7 +150,7 @@ mod tests {
         s.confirm(&id, &q.id).unwrap();
         s.provider.lose_next = true;
         assert_eq!(s.submit(&id).unwrap(), State::UnknownSubmission);
-        assert_eq!(s.spent_cents, 0, "nothing is charged while the outcome is unknown");
+        assert_eq!((s.spent_cents, s.reserved_cents), (0, q.cost_cents), "nothing charged while unknown, but the money stays held");
         assert_eq!(s.reconcile(&id).unwrap(), State::Submitted);
         assert_eq!(s.provider.submits, 1, "reconcile asks, it does not resubmit");
         assert_eq!(s.spent_cents, q.cost_cents);
@@ -144,5 +159,35 @@ mod tests {
         let id2 = s.draft(&"x".repeat(150)).unwrap();
         let q2 = s.quote(&id2).unwrap();
         assert_eq!(s.confirm(&id2, &q2.id).unwrap_err().code, "budget");
+    }
+
+    #[test]
+    fn two_confirmations_cannot_both_fit_one_budget() {
+        // the guide's counterexample: a budget for one, two quotes, confirm A, confirm B, submit both
+        let mut s = Studio::new(Fake::default(), 110);
+        s.enabled = true;
+        let (a, b) = (s.draft("kick tool").unwrap(), s.draft("hat tool").unwrap());
+        let (qa, qb) = (s.quote(&a).unwrap(), s.quote(&b).unwrap());
+        assert!(qa.cost_cents <= 110 && qa.cost_cents + qb.cost_cents > 110);
+        s.confirm(&a, &qa.id).unwrap();
+        s.confirm(&a, &qa.id).unwrap();
+        assert_eq!(s.reserved_cents, qa.cost_cents, "replayed confirmation reserves once");
+        assert_eq!(s.confirm(&b, &qb.id).unwrap_err().code, "budget", "B is refused at confirmation");
+        assert!(s.submit(&b).is_err());
+        // a lost response keeps the hold across reconciliation attempts; one charge in the end
+        s.provider.lose_next = true;
+        assert_eq!(s.submit(&a).unwrap(), State::UnknownSubmission);
+        assert_eq!(s.confirm(&b, &qb.id).unwrap_err().code, "budget", "the held money still counts");
+        assert_eq!(s.reconcile(&a).unwrap(), State::Submitted);
+        assert!(s.reconcile(&a).is_err(), "second reconcile finds nothing to do");
+        assert_eq!((s.spent_cents, s.reserved_cents, s.provider.submits), (qa.cost_cents, 0, 1));
+        // cancelling a confirmed job before dispatch releases its hold
+        let mut t = Studio::new(Fake::default(), 500);
+        t.enabled = true;
+        let c = t.draft("pad").unwrap();
+        let qc = t.quote(&c).unwrap();
+        t.confirm(&c, &qc.id).unwrap();
+        t.cancel(&c).unwrap();
+        assert_eq!((t.reserved_cents, t.spent_cents), (0, 0));
     }
 }

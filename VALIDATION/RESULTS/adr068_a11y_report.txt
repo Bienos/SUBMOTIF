@@ -1,0 +1,30 @@
+## Library (track selected)
+contrast failures: 0 (texts on gradients/images left for manual check: 0)
+controls without an accessible name: 0
+targets under 24x24 px: 0; in hardware faces (manual spacing check): 0
+## Discover
+contrast failures: 0 (texts on gradients/images left for manual check: 0)
+controls without an accessible name: 0
+targets under 24x24 px: 0; in hardware faces (manual spacing check): 0
+## Set
+contrast failures: 0 (texts on gradients/images left for manual check: 0)
+controls without an accessible name: 0
+targets under 24x24 px: 0; in hardware faces (manual spacing check): 0
+## Transition lab
+contrast failures: 0 (texts on gradients/images left for manual check: 0)
+controls without an accessible name: 0
+targets under 24x24 px: 0; in hardware faces (manual spacing check): 0
+## Learn
+contrast failures: 0 (texts on gradients/images left for manual check: 0)
+controls without an accessible name: 0
+targets under 24x24 px: 0; in hardware faces (manual spacing check): 0
+## Settings
+contrast failures: 0 (texts on gradients/images left for manual check: 0)
+controls without an accessible name: 0
+targets under 24x24 px: 0; in hardware faces (manual spacing check): 0
+## Booth
+contrast failures: 0 (texts on gradients/images left for manual check: 103)
+controls without an accessible name: 0
+targets under 24x24 px: 0; in hardware faces (manual spacing check): 33
+
+TOTAL contrast 0 · unnamed 0 · small targets 0

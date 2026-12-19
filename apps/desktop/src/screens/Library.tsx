@@ -1,6 +1,8 @@
+import { TrackAnticipation } from "../components/TrackAnticipation";
 import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, Crate, errText, fmtTime, GridOp, Similar, TrackDetail, TrackSummary } from "../api";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { api, Crate, errText, fmtTime, GridOp, OpenCredit, Similar, TrackDetail, TrackSummary } from "../api";
 import { useApp } from "../ctx";
 import { useProfile } from "../components/useProfile";
 import IdentityPanel from "../components/IdentityPanel";
@@ -75,11 +77,13 @@ export default function Library() {
             <input aria-label="Crate name" placeholder={`Crate for ${checked.size} selected`} value={crateName} onChange={(e) => setCrateName(e.target.value)} />
             <button className="btn" type="submit" disabled={!crateName.trim()}>Create crate</button>
           </form>}
+          <button className="btn" onClick={() => go("get")}>Get music…</button>
           <button className="btn primary" onClick={doImport} disabled={importing}>{importing ? "Importing…" : "Import folder…"}</button>
         </div>
+        {tracks.length < 30 && !search && <div className="notice" style={{ marginTop: 8 }}>Not much music yet? <button className="btn small" onClick={() => go("get")}>Get music</button> — the starter pack, free Creative Commons libraries and your playlists.</div>}
         {tracks.length === 0 && !search ? (
-          <div className="empty"><p>No music yet.</p><p>Import a folder of WAV, AIFF, FLAC or MP3 files you are allowed to use. Files stay where they are; SUBMOTIF stores references and analysis only.</p>
-            <button className="btn primary" onClick={doImport}>Import folder…</button>
+          <div className="empty"><p>No music yet.</p><p>Import a folder of WAV, AIFF, FLAC or MP3 files you are allowed to use, install the free starter pack, or download Creative Commons tracks. Files stay where they are; SUBMOTIF stores references and analysis only.</p>
+            <div className="row" style={{ justifyContent: "center" }}><button className="btn primary" onClick={doImport}>Import folder…</button><button className="btn" onClick={() => go("get")}>Starter pack & free music…</button></div>
             <ol className="steps" aria-label="Getting started">
               <li><b>Import</b> a folder. Analysis runs in the background: tempo, beat grid, key, structure, groove.</li>
               <li><b>Check the grid</b> of a few tracks (select one, look at the green downbeats, confirm or nudge).</li>
@@ -93,7 +97,7 @@ export default function Library() {
               <tbody>
                 {rows.map((t) => (
                   <tr key={t.id} className={sel === t.id ? "sel" : ""} onClick={() => setSel(t.id)} draggable onDragStart={(e) => e.dataTransfer.setData("text/submotif-asset", t.id)}>
-                    <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={checked.has(t.id)} onChange={() => toggle(t.id)} aria-label={`Select ${t.title}`} style={{ minHeight: 0 }} /></td>
+                    <td onClick={(e) => e.stopPropagation()}><label className="hit"><input type="checkbox" checked={checked.has(t.id)} onChange={() => toggle(t.id)} aria-label={`Select ${t.title}`} style={{ minHeight: 0 }} /></label></td>
                     <td title={t.title}>{pv?.profile.favourites.includes(t.id) && <span aria-label="favourite" title="Favourite" style={{ color: "var(--accent)" }}>★ </span>}{pv?.profile.avoid.includes(t.id) && <span aria-label="avoided" title="Avoided by Set Maker" className="muted">⊘ </span>}{t.title}{t.stem_kind && <span className="badge" style={{ marginLeft: 6 }} title="Derived stem (research build): used only as a layer, never as a main track">stem · research</span>}</td>
                     <td className="text2">{t.artist ?? "–"}</td>
                     <td className="num">{t.bpm?.toFixed(2) ?? "–"}</td>
@@ -142,9 +146,10 @@ function Inspector({ id, onChanged, go }: { id: string; onChanged: () => void; g
   const [marker, setMarker] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [sim, setSim] = useState<Similar[] | null>(null);
+  const [credits, setCredits] = useState<OpenCredit[]>([]);
   const load = () => api.trackDetail(id).then((x) => setD((cur) => (x.summary.id === id ? x : cur))).catch((e) => notify(errText(e), "err"));
   // never show (or act on) the previous track's details while the selected one loads
-  useEffect(() => { setD(null); setSim(null); setMarker(null); load(); }, [id]);
+  useEffect(() => { setD(null); setSim(null); setMarker(null); setCredits([]); load(); api.assetCredits(id).then(setCredits).catch(() => {}); }, [id]);
   if (!d || d.summary.id !== id) return <div className="empty">Loading…</div>;
   const rate = d.sample_rate ?? 44100;
   const g = d.grid;
@@ -170,8 +175,14 @@ function Inspector({ id, onChanged, go }: { id: string; onChanged: () => void; g
         <dt>Key</dt><dd>{d.summary.key ?? "–"} {d.summary.camelot && `(${d.summary.camelot})`} <span className="muted">conf {d.summary.key_confidence?.toFixed(2) ?? "–"}</span></dd>
         <dt>Loudness</dt><dd className="num">{d.summary.lufs?.toFixed(1) ?? "–"} LUFS · LRA {d.analysis?.loudness?.lra_lu?.toFixed(1) ?? "–"} LU · TP {d.analysis?.loudness?.true_peak_dbtp?.toFixed(1) ?? "–"} dBTP</dd>
         <dt>Structure</dt><dd>{segs.map((s: any) => `${s.label} ${s.start_bar + 1}–${s.end_bar}`).join(" · ") || "–"}</dd>
+        {credits.length > 0 && <><dt>Licence</dt><dd>{credits.map((c) => <span key={c.page_url + c.licence_id} className="row" style={{ gap: 6 }}>
+          <button className="badge ok" style={{ cursor: "pointer" }} title={c.licence_url} onClick={() => openUrl(c.licence_url).catch((e) => notify(errText(e), "err"))}>{c.licence_label}</button>
+          <span className="text2">via {c.provider}</span>
+          <button className="btn small" onClick={() => openUrl(c.page_url).catch((e) => notify(errText(e), "err"))}>Source page</button></span>)}
+          <span className="muted">Credited automatically in cue sheets, playlists and exports.</span></dd></>}
         <dt>Marker</dt><dd className="num">{marker != null ? `${fmtTime(marker / rate)} (${(marker / rate).toFixed(3)} s)` : "none"}</dd>
       </dl>
+      <TrackAnticipation id={id} onMark={setMarker} version={g?.id} />
       <h3>Beat grid</h3>
       {!g ? <p className="muted">No grid. Analysis may still be running.</p> : <>
         <div className="row">

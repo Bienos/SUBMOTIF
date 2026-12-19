@@ -11,13 +11,14 @@
 extern "C" {
 #endif
 
-#define SM_ABI_VERSION 3
+#define SM_ABI_VERSION 4
 #define SM_MAX_DECKS 4
 
 typedef struct sm_engine sm_engine;
 typedef struct sm_pcm sm_pcm;
 typedef struct sm_grid sm_grid;
 typedef struct sm_device sm_device;
+typedef struct sm_capture sm_capture;
 
 enum sm_cmd_type {
   SM_CMD_NOP = 0, SM_CMD_LOAD, SM_CMD_UNLOAD, SM_CMD_SET_GRID, SM_CMD_PLAY, SM_CMD_PAUSE, SM_CMD_TOGGLE_PLAY,
@@ -29,7 +30,8 @@ enum sm_cmd_type {
   SM_CMD_SET_REVERSE, /* value > 0.5: play backwards at the current tempo */
   SM_CMD_SET_SLIP, /* value > 0.5: slip mode (scratch/reverse/loop resume where playback would have been) */
   SM_CMD_SLIP_JUMP, /* hot cue: value = frame; value2 > 0.5 pressed, <= 0.5 released (SLIP returns to the shadow playhead) */
-  SM_CMD_LOOP_ARM /* active loop: value = start, value2 = end; engages when playback reaches it; value2 <= value disarms */
+  SM_CMD_LOOP_ARM, /* active loop: value = start, value2 = end; engages when playback reaches it; value2 <= value disarms */
+  SM_CMD_PREVIEW_SWAP /* pcm = other version; value = boundary period (source frames, 0 = now), value2 = crossfade ms */
 };
 enum sm_param {
   SM_P_CH_TRIM_DB = 0, SM_P_CH_EQ_LO_DB, SM_P_CH_EQ_LOMID_DB, SM_P_CH_EQ_HIMID_DB, SM_P_CH_EQ_HI_DB, SM_P_CH_FADER,
@@ -99,7 +101,13 @@ enum sm_param {
   SM_P_SEND_CUE, /* send/return into the headphone cue 0/1 */
   SM_P_BEAT_FX_PITCH, /* TIMEWARP pitch shift semitones */
   SM_P_BEAT_FX_PATTERN, /* BEAT BREAK 16-step mask */
-  SM_P_COUNT /* note: every SM_P_BEAT_FX_* parameter's target selects the effect unit (0 or 1) */
+  SM_P_BEAT_FX_LPF, /* wet low-pass 0..1 (0 = off, 1 = 200 Hz); DISTORTION LPF */
+  SM_P_BEAT_FX_FINE, /* HP/LP FILTER fine-fluctuation cycle 0..1 (< 0 = none) */
+  SM_P_BEAT_FX_SCALE, /* FADER SYNTH / FADER PITCH scale index */
+  SM_P_BEAT_FX_UNIT_BPM, /* this unit's own tempo (0 = shared) */
+  SM_P_BEAT_FX_TEMPO_DECK, /* this unit follows deck N's tempo and phase (-1 = shared) */
+  SM_P_BEAT_FX_FOCUS, /* RESO GATE resonator frequency 0..1 */
+  SM_P_COUNT /* note: every SM_P_BEAT_FX_* parameter's target selects the effect unit (0..7) */
 };
 #define SM_FLAG_QUANTIZE 1u
 #define SM_FLAG_ABSOLUTE 2u
@@ -112,7 +120,7 @@ typedef struct sm_command {
   uint16_t target;   /* deck / channel / filter index */
   uint16_t param;    /* sm_param for SM_CMD_PARAM */
   double value, value2;
-  sm_pcm* pcm;       /* LOAD / PREVIEW_LOAD: ownership of one reference moves to engine on accept */
+  sm_pcm* pcm;       /* LOAD / PREVIEW_LOAD / PREVIEW_SWAP: ownership of one reference moves to engine on accept */
   sm_grid* grid;     /* LOAD / SET_GRID: same */
 } sm_command;
 
@@ -132,11 +140,14 @@ typedef struct sm_telemetry {
   uint32_t sample_rate, output_channels;
   uint64_t last_applied_command;
   uint64_t command_overflows, late_commands, retire_leaks, nonfinite_samples;
-  int32_t master_deck, output_mode, preview_playing, pad;
+  int32_t master_deck, output_mode, preview_playing, preview_swap_pending; /* was pad */
   double preview_position, preview_frames;
   float master_peak_l, master_peak_r, cue_peak_l, cue_peak_r;
   float submix_peak_l, submix_peak_r;
   sm_deck_telemetry decks[SM_MAX_DECKS];
+  /* ABI 4: pre-master mix-bus peak (after the master isolator/EQ/filter, before master level, attenuator, balance, limiter, mono)
+     and the cue-bus peak (before the CUE/MIX blend and the headphone level) */
+  float mix_peak_l, mix_peak_r, cue_bus_peak_l, cue_bus_peak_r;
 } sm_telemetry;
 
 typedef struct sm_engine_config {
@@ -198,6 +209,18 @@ int sm_device_start(sm_device* d, sm_engine* e);
 void sm_device_stop(sm_device* d);
 void sm_device_close(sm_device* d);
 void sm_device_stats_get(sm_device* d, sm_device_stats* out);
+
+/* Microphone capture for Talk (ADR-098): a separate input device, mono float at the device's native rate.
+ * The callback only fills a preallocated ring of max_seconds; read/stop/close are host-thread calls. */
+int sm_capture_list(sm_device_info* out, int max, int use_null_backend);
+sm_capture* sm_capture_open(int index, uint32_t max_seconds, int use_null_backend, sm_device_info* opened, char* err, size_t err_len);
+int sm_capture_start(sm_capture* c);
+void sm_capture_stop(sm_capture* c);
+size_t sm_capture_read(sm_capture* c, float* out, size_t max);
+uint32_t sm_capture_rate(sm_capture* c);
+uint64_t sm_capture_dropped(sm_capture* c);
+uint64_t sm_capture_captured(sm_capture* c);
+void sm_capture_close(sm_capture* c);
 
 #ifdef __cplusplus
 }

@@ -174,3 +174,54 @@ pub fn discover_mode(tracks: &[TrackModel], seed_id: &str, mode: Mode, max_rate_
     out.truncate(k);
     out
 }
+
+// ------------------------------------------------------------------ "surprise it well" (ADR-105)
+
+/// Ranks mixable tracks by how close the expectation model's surprise at the handover comes to `target` (0..1):
+/// the model hears the seed's 32 bars before `exit_bar` (default: its exit cue, else 32 bars before its end), then
+/// each candidate entering at its entry cue with a 16-bar bass swap. Same tempo and key gates as the other modes;
+/// tracks without analysis v2 data are skipped. Model estimates, not listener predictions.
+pub fn discover_surprise(tracks: &[TrackModel], seed_id: &str, target: f64, exit_bar: Option<i64>, max_rate_change: f64, exclude: &[String], k: usize) -> Vec<Discovery> {
+    use crate::transitions::{Junction, Recipe, Reveal};
+    let Some(seed) = tracks.iter().find(|t| t.id == seed_id) else { return vec![] };
+    let Some(sb) = seed.bpm else { return vec![] };
+    let target = if target.is_finite() { target.clamp(0.0, 1.0) } else { 0.5 };
+    let exit = exit_bar.unwrap_or_else(|| seed.cues.iter().filter(|c| c.role == "exit").map(|c| c.bar).max().unwrap_or(seed.bar_count() - 32)).max(0);
+    let Some(mem) = crate::setmap::outgoing_memory(seed, exit, None) else { return vec![] };
+    let sig = crate::models::signature(seed);
+    let mut out: Vec<Discovery> = tracks.iter().filter(|t| t.id != seed.id && !exclude.contains(&t.id) && t.stem_of.is_none()).filter_map(|t| {
+        let rate = sb / t.bpm?;
+        if (rate - 1.0).abs() > max_rate_change + 1e-9 { return None; }
+        let rel = crate::features::key_relation(crate::features::effective_key(seed, 1.0, 0.15), crate::features::effective_key(t, rate, 0.15));
+        if rel.risk().is_some_and(|r| r >= 0.9) { return None; }
+        let entry = t.cues.iter().filter(|c| c.role == "entry").map(|c| c.bar).min().unwrap_or(0).max(0);
+        let j = Junction { recipe: Recipe::BassSwap, exit_bar: exit, entry_bar: entry, overlap_bars: 16, reveal: Reveal::Phrase };
+        let h = crate::setmap::handover(&mem, seed, t, &j)?;
+        let similarity = sig.as_ref().zip(crate::models::signature(t)).map(|(a, b)| crate::models::similarity(a, &b)).unwrap_or(f64::NAN);
+        let reasons = vec![
+            format!("{:+.1}% tempo, key {:?}", (rate - 1.0) * 100.0, rel).to_lowercase(),
+            format!("model surprise at the handover {:.0}% (wanted {:.0}%){}", h.surprise * 100.0, target * 100.0, if h.cause != "settled" { format!(", change in {}", if h.cause == "harmony" { "key" } else { h.cause }) } else { String::new() }),
+        ];
+        Some(Discovery { id: t.id.clone(), title: t.title.clone(), artist: t.artist.clone(), score: 1.0 - (h.surprise - target).abs(), similarity, rate, key_relation: format!("{rel:?}").to_lowercase(), reasons })
+    }).collect();
+    out.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap().then(a.id.cmp(&b.id)));
+    out.truncate(k);
+    out
+}
+
+#[cfg(test)]
+mod surprise_tests {
+    use super::*;
+    use crate::planner::tests::{synth, with_groove};
+
+    #[test]
+    fn surprise_it_well_follows_the_wanted_surprise() {
+        let segs: &[(i64, i64, &str)] = &[(0, 64, "core")];
+        let m = vec![with_groove(synth("A", 64, segs, &[]), &[2, 6, 10, 14]), with_groove(synth("SAME", 64, segs, &[]), &[2, 6, 10, 14]),
+                     with_groove(synth("DIFF", 64, segs, &[]), &[1, 3, 5, 7, 9, 11, 13, 15])];
+        let ids = |t: f64| discover_surprise(&m, "A", t, None, 0.06, &[], 5).into_iter().map(|d| d.id).collect::<Vec<_>>();
+        assert_eq!(ids(0.05), vec!["SAME", "DIFF"], "little surprise wanted: the same groove first");
+        assert_eq!(ids(0.8), vec!["DIFF", "SAME"], "a big surprise wanted: the new groove first");
+        assert!(discover_surprise(&m, "A", 0.5, None, 0.06, &["DIFF".into()], 5).iter().all(|d| d.id != "DIFF"), "exclusions respected");
+    }
+}

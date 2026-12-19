@@ -23,6 +23,57 @@
         },
         {
           "url": "https://musicbrainz.org/*"
+        },
+        {
+          "url": "https://accounts.spotify.com/authorize*"
+        },
+        {
+          "url": "https://creativecommons.org/*"
+        },
+        {
+          "url": "https://devportal.jamendo.com/*"
+        },
+        {
+          "url": "https://developer.jamendo.com/*"
+        },
+        {
+          "url": "https://archive.org/details/*"
+        },
+        {
+          "url": "https://ccmixter.org/*"
+        },
+        {
+          "url": "https://www.jamendo.com/*"
+        },
+        {
+          "url": "http://creativecommons.org/*"
+        },
+        {
+          "url": "https://open.spotify.com/*"
+        },
+        {
+          "url": "https://developer.spotify.com/dashboard*"
+        },
+        {
+          "url": "https://ccmixter.org/files/*"
+        },
+        {
+          "url": "https://commons.wikimedia.org/wiki/*"
+        },
+        {
+          "url": "https://audius.co/*"
+        },
+        {
+          "url": "https://freesound.org/people/*"
+        },
+        {
+          "url": "https://openverse.org/*"
+        },
+        {
+          "url": "https://www.europeana.eu/item/*"
+        },
+        {
+          "url": "https://*/library/tracks/*"
         }
       ]
     }

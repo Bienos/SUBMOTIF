@@ -1,0 +1,95 @@
+/* SUBMOTIF landing page: premium pass for the lower sections (ADR-084 addendum). Loaded last; only restyles. */
+:root { --card-edge: linear-gradient(160deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.03) 40%, rgba(201, 250, 54, 0.28)); }
+.glass, .journey, .explorer, .ledger > section, .card, .faq details {
+  border: 1px solid transparent !important;
+  background: linear-gradient(180deg, #181a18, #0f100f) padding-box, var(--card-edge) border-box !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 40px 90px -50px #000; }
+
+/* ---------------- energy journeys */
+.journey { border-radius: 24px !important; padding: clamp(14px, 2vw, 24px) !important; }
+.jr-pick { gap: 6px; padding: 4px; border-radius: 999px; background: #0a0b0a; border: 1px solid var(--line); width: fit-content; max-width: 100%; overflow-x: auto; flex-wrap: nowrap; }
+.jr-pick button { border: 0 !important; border-radius: 999px !important; padding: 0.65rem 1rem !important; white-space: nowrap; transition: background-color 0.2s, color 0.2s; }
+.jr-pick button[aria-checked="true"] { background: var(--ink) !important; color: var(--carbon) !important; }
+.jr-main { margin-top: 1.25rem; }
+.jr-plot { height: 280px !important; border-radius: 14px !important; background: radial-gradient(90% 120% at 50% 120%, rgba(201, 250, 54, 0.08), transparent 60%), #0a0b0a !important; }
+.jr-plot .corr { fill: rgba(201, 250, 54, 0.07) !important; stroke: rgba(201, 250, 54, 0.45) !important; stroke-dasharray: 5 5; }
+.jr-plot .tr.a { fill: var(--deck-a); filter: drop-shadow(0 0 6px rgba(158, 190, 255, 0.6)); }
+.jr-plot .tr.b { fill: var(--deck-b); filter: drop-shadow(0 0 6px rgba(255, 203, 120, 0.6)); }
+.jr-plot .tr.is-locked { stroke: var(--go) !important; stroke-width: 2.5 !important; }
+.jr-locks { gap: 6px; margin-top: 0.7rem !important; }
+.jr-locks button { border: 1px solid var(--line) !important; border-radius: 10px; background: #121412 !important; padding: 0.55rem 0 0.5rem !important; transition: border-color 0.2s, background-color 0.2s; }
+.jr-locks button:hover { border-color: var(--line-strong) !important; }
+.jr-locks button[aria-pressed="true"] { border-color: var(--go) !important; background: rgba(201, 250, 54, 0.1) !important; color: var(--go) !important; box-shadow: 0 0 20px -8px rgba(201, 250, 54, 0.6); }
+.jr-actions button { border-radius: 999px !important; padding: 0.8rem 1.2rem !important; }
+.jr-actions .jr-regen { background: var(--go) !important; border-color: var(--go) !important; color: var(--carbon) !important; box-shadow: 0 10px 30px -10px rgba(201, 250, 54, 0.7); }
+
+/* ---------------- transition explorer + "how to read" */
+.howto { margin-top: clamp(1.8rem, 4vh, 2.6rem); }
+.howto-t { margin: 0 0 0.9rem; font: 700 0.75rem/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.howto ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1000px) { .howto ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .howto ol { grid-template-columns: minmax(0, 1fr); } }
+.howto li { display: flex; gap: 0.8rem; padding: 1rem 1.1rem; border-radius: 16px; background: #141614; border: 1px solid var(--line); }
+.ht-n { flex: none; display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: rgba(201, 250, 54, 0.12); color: var(--go); font: 800 0.85rem/1 var(--mono); }
+.howto h3 { font-size: 1.02rem; letter-spacing: -0.01em; line-height: 1.25; }
+.howto p { margin: 0.35rem 0 0; font-size: 0.9rem; line-height: 1.5; color: var(--ink-2); }
+.howto b { color: var(--ink); } .howto .ca { color: var(--deck-a); } .howto .cb { color: var(--deck-b); } .howto .cx { color: var(--clash); }
+.explorer { border-radius: 24px !important; padding: clamp(14px, 2vw, 24px) !important; margin-top: 14px !important; }
+.ex-tabs label { border-radius: 14px !important; background: #121412; transition: border-color 0.2s, background-color 0.2s; }
+.explorer > input:checked ~ .ex-tabs > label { }
+.stage { border-radius: 16px !important; background: radial-gradient(80% 120% at 50% 120%, rgba(158, 190, 255, 0.06), transparent 60%), #0a0b0a !important; border-color: var(--line) !important; }
+.ex-play { border-radius: 999px !important; background: var(--ink) !important; color: var(--carbon) !important; border-color: var(--ink) !important; padding: 0.75rem 1.3rem !important; }
+
+/* ---------------- where it stands */
+.ledger { gap: 14px !important; }
+.ledger > section { border-radius: 22px !important; padding: 1.5rem 1.4rem 0.6rem !important; position: relative; overflow: hidden; }
+.ledger > section::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--rule); box-shadow: 0 0 30px var(--rule); }
+.ledger h3 { display: flex; align-items: center; gap: 0.7rem; font-size: 1.45rem !important; }
+.ledger h3::before { content: ""; flex: none; width: 2rem; height: 2rem; border-radius: 50%; background: color-mix(in srgb, var(--rule) 16%, transparent); box-shadow: inset 0 0 0 1.5px var(--rule);
+  -webkit-mask: none; }
+.ledger .tested h3::before { background: radial-gradient(circle, var(--go) 0 26%, rgba(201, 250, 54, 0.16) 28%); }
+.ledger .unproven h3::before { background: conic-gradient(var(--deck-b) 0 50%, rgba(255, 203, 120, 0.16) 50%); }
+.ledger .missing h3::before { background: rgba(135, 141, 132, 0.16); }
+.ledger li { position: relative; padding-left: 1.1rem !important; }
+.ledger li::before { content: ""; position: absolute; left: 0; top: 1.35rem; width: 6px; height: 6px; border-radius: 50%; background: var(--rule); }
+
+/* ---------------- download */
+#download h2, #status h2, #faq h2 { font-size: clamp(2.4rem, 5.4vw, 4.2rem); }
+.dl { gap: 1.5rem !important; }
+.cards { gap: 14px !important; }
+.card { border-radius: 26px !important; padding: clamp(1.3rem, 2.4vw, 2rem) !important; display: flex; flex-direction: column; }
+.card.yours { background: radial-gradient(120% 60% at 50% 0%, rgba(201, 250, 54, 0.12), transparent 60%) padding-box, linear-gradient(180deg, #181a18, #0f100f) padding-box, linear-gradient(160deg, var(--go), rgba(201, 250, 54, 0.15) 50%, var(--go)) border-box !important; }
+.card h3 { font-size: clamp(1.5rem, 2.4vw, 1.9rem) !important; }
+.card .btn { border-radius: 999px !important; margin-top: 0.4rem; }
+.card .facts > div { border-top-color: rgba(255, 255, 255, 0.06) !important; }
+.card .more { margin-top: auto !important; padding-top: 0.4rem; }
+.others { border-radius: 22px; padding: 1.4rem 1.5rem; background: #121412; border: 1px solid var(--line); }
+.others li { border-top: 0 !important; padding: 0.4rem 0 !important; }
+
+/* ---------------- FAQ: heading on the left, answers on the right */
+#faq .wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem 4rem; }
+@media (min-width: 960px) { #faq .wrap { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); align-items: start; } #faq h2 { position: sticky; top: 6rem; } }
+.faq { max-width: none !important; display: grid; gap: 10px; margin-top: 0 !important; }
+.faq details { border-radius: 18px !important; padding: 0 1.3rem !important; transition: box-shadow 0.3s; }
+.faq details[open] { box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 30px 70px -40px rgba(201, 250, 54, 0.25); }
+.faq summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.15rem 0 !important; font-size: 1.08rem; font-weight: 650; border: 0 !important; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: "+"; flex: none; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: #222522; color: var(--ink); font: 500 1.3rem/1 var(--sans); transition: transform 0.3s var(--ease-out), background-color 0.2s, color 0.2s; }
+.faq details[open] summary::after { transform: rotate(45deg); background: var(--go); color: var(--carbon); }
+.faq details p { margin: 0 0 1.2rem !important; color: var(--ink-2); max-width: 52em; }
+
+/* ---------------- footer */
+.foot { position: relative; margin-top: clamp(6rem, 14vh, 9rem) !important; padding-block: 0 2.5rem !important; border-top: 0 !important; background: radial-gradient(60% 120% at 50% 0%, rgba(201, 250, 54, 0.06), transparent 60%); }
+.foot::before { content: ""; display: block; height: 1px; background: linear-gradient(90deg, transparent, var(--deck-a), var(--go), var(--deck-b), transparent); opacity: 0.6; }
+.foot-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 2rem; padding-block: clamp(2.5rem, 6vh, 4rem) 2rem; border-bottom: 1px solid var(--line); }
+.foot-brand .brand { font-size: clamp(1.8rem, 4vw, 3rem); letter-spacing: 0.22em; color: var(--ink); }
+.foot-brand p { margin: 0.8rem 0 0; max-width: 28em; color: var(--ink-2); font-size: 1rem; }
+.foot-nav { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.foot-nav a { padding: 0.6rem 1rem; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-2); text-decoration: none; font-size: 0.92rem; transition: border-color 0.2s, color 0.2s, background-color 0.2s; }
+.foot-nav a:hover { border-color: var(--go); color: var(--go); background: rgba(201, 250, 54, 0.06); }
+.foot .cols { padding-top: 2rem; }
+.foot .cols p { font-size: 0.86rem; line-height: 1.6; }
+
+/* ---------------- scenario tiles: drawn by real.js (real.css), which adds .rich so the no-JavaScript pictures switch off */
+.card .yours-tag { align-self: flex-start; }
+.cards { align-items: stretch !important; }

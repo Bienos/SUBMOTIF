@@ -5,6 +5,68 @@ use rusqlite::{params, Connection, OpenFlags};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
+/// Every table a 0.x beta library may lack, whichever branch built it (all IF NOT EXISTS; see migrations 8, 10, 11).
+macro_rules! catch_up { () => { r#"
+CREATE TABLE IF NOT EXISTS asset_licences(
+  asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  page_url TEXT NOT NULL,
+  download_url TEXT NOT NULL,
+  title TEXT NOT NULL,
+  creator TEXT NOT NULL,
+  licence TEXT NOT NULL CHECK(licence IN ('cc0','pd','cc-by','cc-by-sa')),
+  licence_url TEXT NOT NULL,
+  licence_label TEXT NOT NULL,
+  retrieved_at TEXT NOT NULL,
+  PRIMARY KEY(asset_id, provider, item_id)
+);
+CREATE TABLE IF NOT EXISTS transfer_trials(
+  id TEXT PRIMARY KEY,
+  from_id TEXT NOT NULL,
+  to_id TEXT NOT NULL,
+  advance_beats INTEGER NOT NULL CHECK(advance_beats IN (4,8)),
+  kind TEXT NOT NULL CHECK(kind IN ('exposure','repeat')),
+  answer TEXT,
+  correct INTEGER CHECK(correct IN (0,1)),
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS drum_marks(
+  id TEXT PRIMARY KEY,
+  asset_sha256 TEXT NOT NULL,
+  grid_id TEXT NOT NULL,
+  start_frame INTEGER NOT NULL,
+  end_frame INTEGER NOT NULL CHECK(end_frame > start_frame),
+  label TEXT NOT NULL CHECK(label IN ('kick','no_kick','clap','hat','bass_only')),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS drum_marks_asset ON drum_marks(asset_sha256, grid_id);
+CREATE TABLE IF NOT EXISTS music_jobs(
+  id TEXT PRIMARY KEY,
+  request_id TEXT NOT NULL UNIQUE,
+  model TEXT NOT NULL,
+  brief_json TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  price_usd REAL NOT NULL CHECK(price_usd >= 0),
+  status TEXT NOT NULL CHECK(status IN ('queued','running','succeeded','failed','blocked','unknown_submission','discarded')),
+  billed TEXT NOT NULL CHECK(billed IN ('no','yes','unknown')),
+  error TEXT,
+  provider_id TEXT,
+  plan_text TEXT,
+  wav_sha256 TEXT,
+  wav_info_json TEXT,
+  asset_id TEXT REFERENCES assets(id) ON DELETE SET NULL,
+  project_id TEXT,
+  created_at TEXT NOT NULL,
+  finished_at TEXT,
+  editable INTEGER NOT NULL DEFAULT 0 CHECK(editable IN (0,1)),
+  parent_id TEXT REFERENCES music_jobs(id),
+  instruction TEXT
+);
+CREATE INDEX IF NOT EXISTS music_jobs_created ON music_jobs(created_at);
+"# } }
+
 const MIGRATIONS: &[(i64, &str)] = &[(1, r#"
 CREATE TABLE assets(
   id TEXT PRIMARY KEY,
@@ -157,7 +219,22 @@ ALTER TABLE cues ADD COLUMN loop_end_frame REAL CHECK(loop_end_frame IS NULL OR 
 "#), (5, r#"
 ALTER TABLE cues ADD COLUMN active INTEGER NOT NULL DEFAULT 0 CHECK(active IN (0,1));
 "#), (6, r#"
-CREATE TABLE transfer_trials(
+CREATE TABLE IF NOT EXISTS asset_licences(
+  asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  page_url TEXT NOT NULL,
+  download_url TEXT NOT NULL,
+  title TEXT NOT NULL,
+  creator TEXT NOT NULL,
+  licence TEXT NOT NULL CHECK(licence IN ('cc0','pd','cc-by','cc-by-sa')),
+  licence_url TEXT NOT NULL,
+  licence_label TEXT NOT NULL,
+  retrieved_at TEXT NOT NULL,
+  PRIMARY KEY(asset_id, provider, item_id)
+);
+"#), (7, r#"
+CREATE TABLE IF NOT EXISTS transfer_trials(
   id TEXT PRIMARY KEY,
   from_id TEXT NOT NULL,
   to_id TEXT NOT NULL,
@@ -167,8 +244,33 @@ CREATE TABLE transfer_trials(
   correct INTEGER CHECK(correct IN (0,1)),
   created_at TEXT NOT NULL
 );
-"#), (7, r#"
-CREATE TABLE drum_marks(
+"#), (8, r#"
+-- branches of the 0.x betas numbered different tables 6 and 7; this brings any of their libraries to the same schema
+CREATE TABLE IF NOT EXISTS asset_licences(
+  asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  page_url TEXT NOT NULL,
+  download_url TEXT NOT NULL,
+  title TEXT NOT NULL,
+  creator TEXT NOT NULL,
+  licence TEXT NOT NULL CHECK(licence IN ('cc0','pd','cc-by','cc-by-sa')),
+  licence_url TEXT NOT NULL,
+  licence_label TEXT NOT NULL,
+  retrieved_at TEXT NOT NULL,
+  PRIMARY KEY(asset_id, provider, item_id)
+);
+CREATE TABLE IF NOT EXISTS transfer_trials(
+  id TEXT PRIMARY KEY,
+  from_id TEXT NOT NULL,
+  to_id TEXT NOT NULL,
+  advance_beats INTEGER NOT NULL CHECK(advance_beats IN (4,8)),
+  kind TEXT NOT NULL CHECK(kind IN ('exposure','repeat')),
+  answer TEXT,
+  correct INTEGER CHECK(correct IN (0,1)),
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS drum_marks(
   id TEXT PRIMARY KEY,
   asset_sha256 TEXT NOT NULL,
   grid_id TEXT NOT NULL,
@@ -177,8 +279,37 @@ CREATE TABLE drum_marks(
   label TEXT NOT NULL CHECK(label IN ('kick','no_kick','clap','hat','bass_only')),
   created_at TEXT NOT NULL
 );
-CREATE INDEX drum_marks_asset ON drum_marks(asset_sha256, grid_id);
-"#)];
+CREATE INDEX IF NOT EXISTS drum_marks_asset ON drum_marks(asset_sha256, grid_id);
+"#), (9, r#"
+CREATE TABLE IF NOT EXISTS drum_marks(
+  id TEXT PRIMARY KEY,
+  asset_sha256 TEXT NOT NULL,
+  grid_id TEXT NOT NULL,
+  start_frame INTEGER NOT NULL,
+  end_frame INTEGER NOT NULL CHECK(end_frame > start_frame),
+  label TEXT NOT NULL CHECK(label IN ('kick','no_kick','clap','hat','bass_only')),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS drum_marks_asset ON drum_marks(asset_sha256, grid_id);
+"#), (10, concat!(r#"
+-- the Talk line of the 0.x betas numbered 6-9 differently (6 transfer_trials, 7-8 music_jobs, 9 drum_marks);
+-- this and the column check in migrate() bring a library from either line to the same schema
+"#, catch_up!())), (11, concat!(r#"
+-- the Talk line used 10 for groove_takes; libraries from either line get every table
+CREATE TABLE IF NOT EXISTS groove_takes(
+  id TEXT PRIMARY KEY,
+  project_id TEXT,
+  parent_id TEXT REFERENCES groove_takes(id),
+  name TEXT NOT NULL,
+  groove_json TEXT NOT NULL,
+  pins_json TEXT NOT NULL,
+  change TEXT NOT NULL,
+  generator TEXT NOT NULL,
+  audio_sha256 TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS groove_takes_project ON groove_takes(project_id, created_at);
+"#, catch_up!()))];
 
 pub struct Db {
     pub conn: Connection,
@@ -215,6 +346,11 @@ impl Db {
             tx.execute("INSERT INTO schema_migrations(version, applied_at, migration_hash) VALUES (?1, ?2, ?3)",
                        params![v, now_utc(), sha256_bytes(sql.as_bytes())])?;
             tx.commit()?;
+        }
+        // a Talk-line beta library at schema 7 has music_jobs without the columns its migration 8 added
+        for (col, ddl) in [("editable", "editable INTEGER NOT NULL DEFAULT 0 CHECK(editable IN (0,1))"), ("parent_id", "parent_id TEXT REFERENCES music_jobs(id)"), ("instruction", "instruction TEXT")] {
+            let has: bool = self.conn.query_row("SELECT COUNT(*) FROM pragma_table_info('music_jobs') WHERE name = ?1", [col], |r| r.get::<_, i64>(0))? > 0;
+            if !has { self.conn.execute_batch(&format!("ALTER TABLE music_jobs ADD COLUMN {ddl};"))?; }
         }
         Ok(())
     }
@@ -347,3 +483,91 @@ pub struct RestoreReport {
     /// Waveform overview blobs referenced by the backup but absent on this machine (re-analyse to regenerate).
     pub missing_waveforms: usize,
 }
+
+#[cfg(test)]
+mod registry_tests {
+    use super::MIGRATIONS;
+
+    /// Every migration is in DECISIONS/MIGRATION_REGISTRY.md under its number with the same SQL fingerprint, and the
+    /// registry's next free number is above all of them (migration numbers are global across branches).
+    #[test]
+    fn migrations_match_registry() {
+        let reg = include_str!("../../DECISIONS/MIGRATION_REGISTRY.md");
+        let canon = &reg[reg.find("## Canonical sequence").expect("canonical section")..reg.find("## Older numberings").expect("older section")];
+        for (v, sql) in MIGRATIONS {
+            let fp = &crate::util::sha256_bytes(sql.as_bytes())[..12];
+            let row = canon.lines().find(|l| l.starts_with(&format!("| {v} |"))).unwrap_or_else(|| panic!("migration {v} is not in the registry"));
+            assert!(row.contains(&format!("`{fp}`")), "migration {v}: registry fingerprint differs from the SQL ({fp}); never edit an applied migration");
+        }
+        let next: i64 = reg.split("Next free number: **").nth(1).and_then(|r| r.split("**").next()).and_then(|n| n.parse().ok()).expect("next free number");
+        assert!(MIGRATIONS.iter().all(|m| m.0 < next), "next free number must be above every migration");
+    }
+    /// The library made by the 19 Dec 2026 test .dmg (Talk line, schema 8: 6 transfer_trials, 7 music_jobs,
+    /// 8 music_jobs columns) upgrades to the canonical sequence without losing a table or a column.
+    #[test]
+    fn talk_line_test_dmg_library_upgrades() {
+        const OLD_6: &str = r#"
+CREATE TABLE transfer_trials(
+  id TEXT PRIMARY KEY,
+  from_id TEXT NOT NULL,
+  to_id TEXT NOT NULL,
+  advance_beats INTEGER NOT NULL CHECK(advance_beats IN (4,8)),
+  kind TEXT NOT NULL CHECK(kind IN ('exposure','repeat')),
+  answer TEXT,
+  correct INTEGER CHECK(correct IN (0,1)),
+  created_at TEXT NOT NULL
+);
+"#;
+        const OLD_7: &str = r#"
+CREATE TABLE music_jobs(
+  id TEXT PRIMARY KEY,
+  request_id TEXT NOT NULL UNIQUE,
+  model TEXT NOT NULL,
+  brief_json TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  price_usd REAL NOT NULL CHECK(price_usd >= 0),
+  status TEXT NOT NULL CHECK(status IN ('queued','running','succeeded','failed','blocked','unknown_submission','discarded')),
+  billed TEXT NOT NULL CHECK(billed IN ('no','yes','unknown')),
+  error TEXT,
+  provider_id TEXT,
+  plan_text TEXT,
+  wav_sha256 TEXT,
+  wav_info_json TEXT,
+  asset_id TEXT REFERENCES assets(id) ON DELETE SET NULL,
+  project_id TEXT,
+  created_at TEXT NOT NULL,
+  finished_at TEXT
+);
+CREATE INDEX music_jobs_created ON music_jobs(created_at);
+"#;
+        const OLD_8: &str = r#"
+ALTER TABLE music_jobs ADD COLUMN editable INTEGER NOT NULL DEFAULT 0 CHECK(editable IN (0,1));
+ALTER TABLE music_jobs ADD COLUMN parent_id TEXT REFERENCES music_jobs(id);
+ALTER TABLE music_jobs ADD COLUMN instruction TEXT;
+"#;
+        let dir = std::env::temp_dir().join(format!("sm-mig-{}", crate::util::new_id()));
+        std::fs::create_dir_all(dir.join("blobs")).unwrap();
+        {
+            let c = rusqlite::Connection::open(dir.join("library.sqlite")).unwrap();
+            c.execute_batch("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL, migration_hash TEXT NOT NULL);").unwrap();
+            let steps: Vec<(i64, &str)> = MIGRATIONS[..5].iter().map(|m| (m.0, m.1)).chain([(6, OLD_6), (7, OLD_7), (8, OLD_8)]).collect();
+            for (v, sql) in steps {
+                c.execute_batch(sql).unwrap();
+                c.execute("INSERT INTO schema_migrations VALUES (?1, 'x', ?2)", rusqlite::params![v, crate::util::sha256_bytes(sql.as_bytes())]).unwrap();
+            }
+            c.execute("INSERT INTO music_jobs(id, request_id, model, brief_json, prompt, digest, price_usd, status, billed, created_at, editable) VALUES ('j','req-old-0001','lyria-4','{}','p','d',0.1,'succeeded','yes','2026-12-19T12:00:00Z',1)", []).unwrap();
+        }
+        let db = super::Db::open(&dir).unwrap();
+        for t in ["asset_licences", "transfer_trials", "drum_marks", "music_jobs", "groove_takes"] {
+            assert!(db.conn.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get::<_, i64>(0)).is_ok(), "{t} missing after upgrade");
+        }
+        let kept: (String, i64) = db.conn.query_row("SELECT request_id, editable FROM music_jobs WHERE id='j'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(kept, ("req-old-0001".into(), 1), "existing takes survive");
+        let top: i64 = db.conn.query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0)).unwrap();
+        assert_eq!(top, MIGRATIONS.iter().map(|m| m.0).max().unwrap());
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+

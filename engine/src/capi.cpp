@@ -21,6 +21,7 @@ static_assert(int(SM_CMD_SCRATCH) == int(Cmd::Scratch), "command enum mismatch")
 static_assert(int(SM_CMD_SET_SLIP) == int(Cmd::SetSlip), "command enum mismatch");
 static_assert(int(SM_CMD_SLIP_JUMP) == int(Cmd::SlipJump), "command enum mismatch");
 static_assert(int(SM_CMD_LOOP_ARM) == int(Cmd::LoopArm), "command enum mismatch");
+static_assert(int(SM_CMD_PREVIEW_SWAP) == int(Cmd::PreviewSwap), "command enum mismatch");
 
 namespace {
 void setErr(char* err, size_t len, const std::string& m) {
@@ -200,10 +201,10 @@ sm_pcm* sm_render(const sm_engine_config* cfg, const sm_command* cmds, size_t n,
       const uint32_t nb = uint32_t(std::min<uint64_t>(block, total - done));
       while (next < list.size() && uint64_t(list[next].atFrame) < done + nb) {
         Command c = list[next];
-        if (c.ptr && (c.type == Cmd::Load || c.type == Cmd::PreviewLoad)) static_cast<PcmBuffer*>(c.ptr)->retain();
+        if (c.ptr && (c.type == Cmd::Load || c.type == Cmd::PreviewLoad || c.type == Cmd::PreviewSwap)) static_cast<PcmBuffer*>(c.ptr)->retain();
         if (c.ptr2 && (c.type == Cmd::Load || c.type == Cmd::SetGrid)) static_cast<BeatGrid*>(c.ptr2)->retain();
         if (!engine->send(c)) {
-          if (c.ptr && (c.type == Cmd::Load || c.type == Cmd::PreviewLoad)) releaseHandle(static_cast<PcmBuffer*>(c.ptr));
+          if (c.ptr && (c.type == Cmd::Load || c.type == Cmd::PreviewLoad || c.type == Cmd::PreviewSwap)) releaseHandle(static_cast<PcmBuffer*>(c.ptr));
           if (c.ptr2 && (c.type == Cmd::Load || c.type == Cmd::SetGrid)) releaseHandle(static_cast<BeatGrid*>(c.ptr2));
           setErr(err, errLen, "render command queue overflow");
           return nullptr;

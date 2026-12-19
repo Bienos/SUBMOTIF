@@ -187,7 +187,7 @@ mod tests {
         let len = |t: &TrackModel| ((t.bar_frame(8).unwrap() - t.bar_frame(0).unwrap())) as i64;
         let (la, lb) = (len(&a), len(&b));
         let seg = |id: &str, t: &TrackModel, o0: i64, l: i64| DeckSegment { id: id.into(), deck: 0, asset_id: t.id.clone(), source_start: t.bar_frame(0).unwrap(), source_end: t.bar_frame(8).unwrap(),
-            source_rate: t.sample_rate, out_start: o0, out_end: o0 + l, rate: 1.0 };
+            source_rate: t.sample_rate, out_start: o0, out_end: o0 + l, rate: 1.0, rate_steps: vec![], repeats: 1 };
         let sched = Schedule { rate_hz: fs, total_frames: la + lb, segments: vec![seg("p0", &a, 0, la), seg("p1", &b, la, lb)], automation: vec![] };
         (sched, vec![a, b])
     }
@@ -236,5 +236,62 @@ mod tests {
         assert_eq!(penalty(&[]), 0.0);
         let p = penalty(&[r(1.0, 0.4, 1.0), r(3.0, 0.0, 1.0)]);
         assert!((p - 0.1).abs() < 1e-12);
+    }
+    #[test]
+    fn intent_fit_scores_build_space_and_hold_and_abstains_without_data() {
+        let (sched, mut ms) = fixture();
+        let la = sched.segments[0].out_end;
+        // A: hats get denser bar by bar (a build); B: no upper-band data at all
+        ms[0].bars.accent_high = (0..8).map(|i| std::array::from_fn(|k| if k < 2 * i { 1.0 } else { 0.0 })).collect();
+        ms[1].bars.accent_high = vec![[f32::NAN; 16]; 8];
+        let pl: Vec<(String, &TrackModel)> = vec![("p0".into(), &ms[0]), ("p1".into(), &ms[1])];
+        let build = intent_fit(Intent::Build, &sched, &pl, 0, la).unwrap();
+        let hold = intent_fit(Intent::Hold, &sched, &pl, 0, la).unwrap();
+        assert!(build > 0.7, "rising density is a build: {build}");
+        assert!(hold < build, "and less of a hold: {hold}");
+        assert!(intent_fit(Intent::Space, &sched, &pl, 0, la).is_some());
+        assert_eq!(intent_fit(Intent::Build, &sched, &pl, la, sched.total_frames), None, "no analysed data is not a match");
+        assert_eq!(intent_fit(Intent::Return, &sched, &pl, 0, la), None);
+    }
+}
+
+// ------------------------------------------------------------------ intent fit for repairs (ADR-115)
+
+/// Duration-weighted mean of one lane over [from, until) of the output, with the share of time that had data.
+fn lane_mean(lane: &str, sched: &Schedule, placements: &[(String, &TrackModel)], from: i64, until: i64) -> Option<(f64, f64)> {
+    let fs = sched.rate_hz as f64;
+    let mut all = Vec::new();
+    for (sid, t) in placements { if let Some(sg) = sched.segments.iter().find(|s| &s.id == sid) { all.extend(samples(t, lane, sg, fs, from, until)); } }
+    let w: f64 = all.iter().map(|s| s.1).sum();
+    (w > 0.0).then(|| (all.iter().map(|s| s.0 * s.1).sum::<f64>() / w, (w / (until - from).max(1) as f64).min(1.0)))
+}
+
+/// How well a stretch of the output does what a chapter intent asks, 0..1, from the same relative lanes as chapters.
+/// build: upper density and brightness rise from the first half to the second; space: low pulse and upper density
+/// are low; hold: low pulse and upper density stay where they were. `return` needs a reference and is not scored here.
+/// None when less than half of the stretch has analysed data (missing data never counts as a match).
+pub fn intent_fit(intent: Intent, sched: &Schedule, placements: &[(String, &TrackModel)], from: i64, until: i64) -> Option<f64> {
+    if until <= from { return None; }
+    let mid = from + (until - from) / 2;
+    let halves = |lane: &str| -> Option<(f64, f64)> {
+        let (a, ca) = lane_mean(lane, sched, placements, from, mid)?;
+        let (b, cb) = lane_mean(lane, sched, placements, mid, until)?;
+        (ca >= 0.5 && cb >= 0.5).then_some((a, b))
+    };
+    let clamp = |x: f64| x.clamp(0.0, 1.0);
+    match intent {
+        Intent::Build => {
+            let r: Vec<f64> = ["upper_density", "brightness"].iter().filter_map(|l| halves(l)).map(|(a, b)| b - a).collect();
+            (!r.is_empty()).then(|| clamp(0.5 + r.iter().sum::<f64>() / r.len() as f64))
+        }
+        Intent::Space => {
+            let v: Vec<f64> = ["low_pulse", "upper_density"].iter().filter_map(|l| lane_mean(l, sched, placements, from, until).filter(|x| x.1 >= 0.5)).map(|x| x.0).collect();
+            (!v.is_empty()).then(|| clamp(1.0 - v.iter().sum::<f64>() / v.len() as f64))
+        }
+        Intent::Hold => {
+            let d: Vec<f64> = ["low_pulse", "upper_density"].iter().filter_map(|l| halves(l)).map(|(a, b)| (b - a).abs()).collect();
+            (!d.is_empty()).then(|| clamp(1.0 - d.iter().sum::<f64>() / d.len() as f64))
+        }
+        Intent::Return => None,
     }
 }

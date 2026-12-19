@@ -5,7 +5,9 @@
 // Behaviour follows the DJM-S5 Instruction Manual (Serato DJ Pro mode): CH 1 drives deck 0 and CH 2 deck 1 — BROWSE / LOAD
 // (Instant Doubles, VIEW, PREPARE), the Performance Pads (MODE + pad: Hot Cue, Roll, Auto Loop, Gate Cue, Cue Loop, Saved Loop,
 // Pitch Play, Slicer Loop, Transport; PAD 5-8 bank; SHIFT + PAD 5-8 auto loop), FX/CUT keys (Serato FX 1 / 2 → the beat FX
-// engine, hold 1 s → Scratch Cutter), BEAT ◀▶, AUTO BPM / TAP, LEVEL/DEPTH, effect levers (up = LOCK ON, down = ON), SHIFT +
+// engine — several FX/CUT keys of a unit select several effects that sound together, up to 3 per unit, chained in key order on
+// the engine's FX units 0…2 (Serato FX 1) and 3…5 (Serato FX 2); hold 1 s → Scratch Cutter), BEAT ◀▶, AUTO BPM / TAP, LEVEL/DEPTH,
+// effect levers (up = LOCK ON, down = ON), SHIFT +
 // FX/CUT functions (CF.REVERSE, CURVE, steep CURVE, CF.HOT CUE, BANK A/B), Fader Start / Crossfader Start, Crossfader Hot Cue
 // and the Utility settings shown on the level indicators (hold BROWSE 1 s). Behaviour table: scratchpad behaviour/lic-djms5.md.
 import { ReactNode, useEffect, useRef, useState } from "react";
@@ -319,7 +321,8 @@ const BANKS: string[][][] = [
 ];
 const fxValues = (name: string | null) => { const d = name ? FXT[name] : null; return !d ? BEATS : d.pct ? REV_PCT : BEATS.filter((b) => b >= d.min - 1e-9 && b <= d.max + 1e-9); };
 /** Sub-parameter controls the unit has no keys for: held at the engine defaults on both FX units. */
-const FX_SUB_DEF: Record<string, number> = { beat_fx_param: -1, beat_fx_hpf: 0, beat_fx_swing: 0, beat_fx_rate: -1, beat_fx_mod_depth: -1, beat_fx_mute: -1, beat_fx_shape: -1, beat_fx_cue: 0 };
+const FX_SUB_DEF: Record<string, number> = { beat_fx_param: -1, beat_fx_hpf: 0, beat_fx_swing: 0, beat_fx_rate: -1, beat_fx_mod_depth: -1, beat_fx_mute: -1, beat_fx_shape: -1, beat_fx_cue: 0,
+  beat_fx_freeze: 0, beat_fx_polarity: 0, beat_fx_lpf: 0, beat_fx_fine: -1, beat_fx_scale: 0, beat_fx_pitch: 0, beat_fx_pattern: 4369, beat_fx_unit_bpm: 0, beat_fx_tempo_deck: -1 };
 const fxTime = (name: string | null, val: number) => (name && FXT[name]?.pct ? val / 100 : val);
 /** Scratch Cutter: the six cutting patterns run on the engine's TRANS (rhythmic cut) effect at these multiples of the BEAT value. */
 const CUT_MUL = [1, 0.5, 2, 2 / 3, 0.25, 4];
@@ -697,7 +700,8 @@ export function DjmS5Unit({ n, v, set, t, profile }: MixerProps) {
   // ---- beat FX / Scratch Cutter ----
   const [bankFx, setBankFx] = useState(0);
   const [cutMode, setCutMode] = useState(false);
-  const [fxSel, setFxSel] = useState<[number | null, number | null]>([null, null]);
+  const [fxSel, setFxSel] = useState<boolean[][]>([[false, false, false], [false, false, false]]);   // FX/CUT keys on, per Serato FX unit (several = Multi FX)
+  const [fxFoc, setFxFoc] = useState([0, 0]);   // the key pressed last on each unit: the effect BEAT ◀▶ acts on
   const [cutSel, setCutSel] = useState<[number | null, number | null]>([null, null]);
   const [focus, setFocus] = useState(0);
   const [beatIdx, setBeatIdx] = useState<Record<string, number>>({});
@@ -705,24 +709,29 @@ export function DjmS5Unit({ n, v, set, t, profile }: MixerProps) {
   const [depthKnob, setDepthKnob] = useState(() => v("beat_fx_depth", 0, 0.5));
   const [levers, setLevers] = useState<[Pad, Pad]>(["off", "off"]);
   const slotName = (u: number, k: number) => BANKS[bankFx][u][k];
-  const unitFx = (u: number) => (fxSel[u] != null ? slotName(u, fxSel[u]!) : null);
+  /** The effect BEAT ◀▶ acts on: the unit's last-pressed selected key, else its first selected key. */
+  const unitFx = (u: number) => { const k = fxSel[u][fxFoc[u]] ? fxFoc[u] : fxSel[u].indexOf(true); return k >= 0 ? slotName(u, k) : null; };
+  const unitNames = (u: number) => [0, 1, 2].filter((k) => fxSel[u][k]).map((k) => slotName(u, k));
   const biOf = (name: string | null) => { const vals = fxValues(name); return clampN(beatIdx[name ?? ""] ?? (FXT[name ?? ""]?.pct ? 5 : vals.indexOf(1)), 0, vals.length - 1); };
   const beatOf = (name: string | null) => fxValues(name)[biOf(name)];
-  /** Engine type / time a unit applies when its lever is engaged (null: nothing selected). */
-  const unitWant = (u: number): { type: number; time: number; label: string } | null => {
-    if (cutMode) { const k = cutSel[u]; if (k == null) return null; const b = CUT_BEATS[cutBeat] * CUT_MUL[u * 3 + k]; return { type: 10, time: b, label: `CUT${u * 3 + k + 1}` }; }
-    const nm = unitFx(u); if (!nm) return null;
+  /** Engine type / time a key (unit u, key s) applies when its unit's lever is engaged (null: key not selected). */
+  const slotWant = (u: number, s: number): { type: number; time: number; label: string } | null => {
+    if (cutMode) { if (cutSel[u] !== s) return null; const b = CUT_BEATS[cutBeat] * CUT_MUL[u * 3 + s]; return { type: 10, time: b, label: `CUT${u * 3 + s + 1}` }; }
+    if (!fxSel[u][s]) return null;
+    const nm = slotName(u, s);
     return { type: FXT[nm].id, time: fxTime(nm, beatOf(nm)), label: nm };
   };
-  const engaged = (u: number) => levers[u] !== "off" && live(u) && !!unitWant(u);
-  // Serato FX 1 / FX 2 → the engine's beat FX units 0 / 1 (both run at once); each lever applies its unit to its channel.
-  const unitEng = (u: number): Record<string, number> => {
-    const w = unitWant(u);
-    return { ...FX_SUB_DEF, ...(w ? { beat_fx_type: w.type, beat_fx_time: w.time } : {}), beat_fx_depth: depthKnob, beat_fx_target: 1 << u, beat_fx_bands: 7, beat_fx_on: engaged(u) ? 1 : 0 };
+  const unitLabel = (u: number) => [0, 1, 2].map((s) => slotWant(u, s)?.label).filter(Boolean).join(" + ") || null;
+  const engaged = (u: number) => levers[u] !== "off" && live(u);
+  // Serato FX 1 / FX 2 → engine beat FX units 0…2 / 3…5 (key s of unit u = engine unit 3u + s): the keys of one unit share the
+  // target bit of its channel, so every selected key chains in key order = Multi FX, up to 3 effects per unit and 6 at once.
+  const unitEng = (u: number, s: number): Record<string, number> => {
+    const w = slotWant(u, s);
+    return { ...FX_SUB_DEF, ...(w ? { beat_fx_type: w.type, beat_fx_time: w.time } : {}), beat_fx_depth: depthKnob, beat_fx_target: 1 << u, beat_fx_bands: 7, beat_fx_on: engaged(u) && w ? 1 : 0 };
   };
-  const want = [unitEng(0), unitEng(1)];
+  const want = [0, 1, 2, 3, 4, 5].map((e) => unitEng(Math.floor(e / 3), e % 3));
   const wantKey = JSON.stringify(want);
-  useEffect(() => { want.forEach((w, u) => { for (const [id, x] of Object.entries(w)) if (Math.abs(v(id, u, -999) - x) > 1e-6) set(id, u, x); }); }, [wantKey]);
+  useEffect(() => { want.forEach((w, e) => { for (const [id, x] of Object.entries(w)) if (Math.abs(v(id, e, -999) - x) > 1e-6) set(id, e, x); }); }, [wantKey]);
   const setLever = (u: number, s: Pad) => setLevers((p) => (u ? [p[0], s] : [s, p[1]]));
 
   const master = decks.find((d, i) => i < n && d?.is_master && d.has_track);
@@ -775,7 +784,7 @@ export function DjmS5Unit({ n, v, set, t, profile }: MixerProps) {
     const u = k < 3 ? 0 : 1, s = k % 3;
     setFocus(u); flash();
     if (cutMode) setCutSel((p) => { const nx: [number | null, number | null] = [...p]; nx[u] = p[u] === s ? null : s; return nx; });
-    else setFxSel((p) => { const nx: [number | null, number | null] = [...p]; nx[u] = p[u] === s ? null : s; return nx; });
+    else { setFxFoc((p) => p.map((x, i) => (i === u ? s : x))); setFxSel((p) => p.map((a, i) => (i === u ? a.map((b, j) => (j === s ? !b : b)) : a))); }   // Multi FX: each key toggles its own effect
   };
   const shiftState = [xfRev, !steep, steep, cfHot, bankFx === 0, bankFx === 1];
   const SHIFT_TXT = ["CF. REVERSE (crossfader reverse)", "CURVE (Utility crossfader curve)", "CURVE (steep crossfader curve)", "CF. HOT CUE", "BANK A (FX slot set A)", "BANK B (FX slot set B)"];
@@ -879,7 +888,7 @@ export function DjmS5Unit({ n, v, set, t, profile }: MixerProps) {
     } catch (e) { notify(errText(e), "err"); }
   };
 
-  const fxLine = `${cutMode ? "SCRATCH CUTTER" : `BANK ${bankFx ? "B" : "A"}`} · FX1: ${cutMode ? (cutSel[0] != null ? `CUT${cutSel[0] + 1} ${CUT_NAME[cutSel[0]]}` : "—") : unitFx(0) ?? "—"} · FX2: ${cutMode ? (cutSel[1] != null ? `CUT${cutSel[1] + 4} ${CUT_NAME[cutSel[1] + 3]}` : "—") : unitFx(1) ?? "—"} · ${beatLabel} · ${fxBpm.toFixed(1)} BPM ${fxBpmSet > 0 ? "TAP" : "AUTO"}`;
+  const fxLine = `${cutMode ? "SCRATCH CUTTER" : `BANK ${bankFx ? "B" : "A"}`} · FX1: ${cutMode ? (cutSel[0] != null ? `CUT${cutSel[0] + 1} ${CUT_NAME[cutSel[0]]}` : "—") : unitNames(0).join(" + ") || "—"} · FX2: ${cutMode ? (cutSel[1] != null ? `CUT${cutSel[1] + 4} ${CUT_NAME[cutSel[1] + 3]}` : "—") : unitNames(1).join(" + ") || "—"} · ${beatLabel} · ${fxBpm.toFixed(1)} BPM ${fxBpmSet > 0 ? "TAP" : "AUTO"}`;
   const rows = 9, first = clampN((pane === "lib" ? cursor : crateIdx) - 4, 0, Math.max(0, (pane === "lib" ? lib.length : crateList.length) - rows));
   const screen: ReactNode = (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", padding: "1px 1.2px", boxSizing: "border-box", gap: 0.6, fontFamily: "Inter, Arial, sans-serif",
@@ -941,7 +950,7 @@ export function DjmS5Unit({ n, v, set, t, profile }: MixerProps) {
       {[0, 1, 2, 3, 4, 5].map((k) => {
         const u = k < 3 ? 0 : 1, s = k % 3;
         const x0 = u ? 1099 - (FXKX[2 - s] + 42) : FXKX[s];
-        const selected = cutMode ? cutSel[u] === s : fxSel[u] === s;
+        const selected = cutMode ? cutSel[u] === s : fxSel[u][s];
         const led = cutMode ? "#ff3a2a" : "#ffffff";
         const showShift = shift;
         const on = showShift ? shiftState[k] : selected;
@@ -952,7 +961,7 @@ export function DjmS5Unit({ n, v, set, t, profile }: MixerProps) {
             <SPush {...key(x0, 348.5, x0 + 42, 391.5, 1.2)} fill="#0b0b0b" ring="none" ringWidth={0} label={[<tspan key="a" x={X(x0 + 21)} dy={-2.1}>{`FX${s + 1}`}</tspan>, <tspan key="b" x={X(x0 + 21)} dy={4.4}>{`CUT${k + 1}`}</tspan>]}
               size={2.7} textColor={on && !showShift ? "#ffffff" : "#d8d8d8"} aria={`${u ? "Serato FX 2" : "Serato FX 1"} FX${s + 1}/CUT${k + 1}`}
               title={showShift ? `SHIFT + FX${s + 1}/CUT${k + 1}: ${SHIFT_TXT[k]} — ${shiftState[k] ? "ON (blinking)" : "OFF (dim)"}`
-                : `${cutMode ? "Scratch Cutter" : `Serato FX ${u + 1}`}: ${name}${selected ? " (selected — press again to deselect)" : ""}; hold 1 s: ${cutMode ? "Serato FX" : "Scratch Cutter"} mode; applied with the ${u ? "CH 2" : "CH 1"} effect lever`}
+                : `${cutMode ? "Scratch Cutter" : `Serato FX ${u + 1}`}: ${name}${selected ? " (selected — press again to deselect)" : ""}${cutMode ? "" : "; several keys of one unit sound together (up to 3)"}; hold 1 s: ${cutMode ? "Serato FX" : "Scratch Cutter"} mode; applied with the ${u ? "CH 2" : "CH 1"} effect lever`}
               onDown={() => fxDown(k)} onUp={() => fxUp(k)} />
             <rect x={X(x0 + 1)} y={Y(349.5)} width={L(40)} height={L(41)} rx={1.1} fill="none" stroke={ringCol} strokeWidth={on ? 1.05 : 0.75} opacity={showShift && !on ? 0.5 : 1}
               filter={on && !showShift ? "url(#glow)" : undefined} style={{ pointerEvents: "none" }}><Blink on={showShift && on} /></rect>
@@ -986,7 +995,7 @@ export function DjmS5Unit({ n, v, set, t, profile }: MixerProps) {
               format={(x) => (Math.abs(x) < 0.03 ? "off" : `${x < 0 ? "LPF" : "HPF"} ${Math.round(Math.abs(x) * 100)}%`)} {...(on ? { onChange: (x: number) => set("color", c, x) } : off)} />
             {/* effect lever */}
             <Lever hx={c ? 653 : 344} state={levers[c]} live={on} onSet={(s) => setLever(c, s)} aria={`Channel ${c + 1} effect lever`}
-              title={on ? `Effect lever CH ${c + 1}: up = LOCK ON, hold down = ON — applies ${unitWant(c)?.label ?? `the Serato FX ${c + 1} selection (none selected)`} to CH ${c + 1}` : NA("channel not in use")} />
+              title={on ? `Effect lever CH ${c + 1}: up = LOCK ON, hold down = ON — applies ${unitLabel(c) ?? `the Serato FX ${c + 1} selection (none selected)`} to CH ${c + 1}` : NA("channel not in use")} />
             {/* PAD 5-8 */}
             <SPush {...key(m(236) - 19.75, 516, m(236) + 19.75, 544, 0.9)} fill={D.bank ? "#ff4a4a" : "#3a0d0f"} ring={D.bank ? "#ff7a7a" : "#c84a50"} ringWidth={0.9}
               label="5-8" size={3.0} textColor="#f08a84" litText="#3a0505" lit={false} aria={`Deck ${c + 1} pad 5-8`}

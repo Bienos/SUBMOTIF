@@ -176,11 +176,18 @@ def main():
     if os.path.isdir(dist):
         marks = ("CDJ-3000X", "CDJ-2000NXS2", "DJM-A9", "DJM-V10", "DJM-900NXS2", "DJM-S11", "XONE:96", "XONE:92", "MODEL 1",
                  "SL-1200MK7", "SC6000", "DDJ-FLX", "XDJ-RX3", "OPUS-QUAD", "MIXSTREAM", "KONTROL S4", "licensed skin")
+        # Owner exception (19 Dec 2026, ADR-096 addenda 2–4): Pioneer DJ / AlphaTheta units — landing hero and Booth —
+        # ship in every build, all from ONE chunk "pioneer-*" (vite.config.ts manualChunks). Only Pioneer DJ marks, only
+        # in that chunk; any other manufacturer's replica, a licensed-* chunk, or these names elsewhere still fail.
+        # Reported on every run: a release blocker until Pioneer DJ / AlphaTheta give written permission.
+        pioneer_ok = ("CDJ-3000X", "CDJ-2000NXS2", "DJM-A9", "DJM-V10", "DJM-900NXS2", "DJM-S11", "DDJ-FLX", "XDJ-RX3", "OPUS-QUAD")
         for fn in os.listdir(dist):
             if fn.startswith("licensed-"): leaks.append(f"apps/desktop/dist/assets/{fn} (licensed skin chunk)"); continue
             txt = open(os.path.join(dist, fn), errors="replace").read()
+            pio = fn.startswith("pioneer-")
             for m in marks:
-                if m in txt: leaks.append(f"apps/desktop/dist/assets/{fn} contains '{m}'")
+                if m in txt and not (pio and m in pioneer_ok): leaks.append(f"apps/desktop/dist/assets/{fn} contains '{m}'")
+            if pio: print(f"OWNER EXCEPTION: {fn} ships Pioneer DJ replica units (landing hero + Booth) — release blocker until licensed (COMMERCIAL/LICENSED_SKINS.md)")
 
     # ---------------------------------------------------------------- classify + write
     rows, counts, blocked = [], {"allow": 0, "review": 0, "block": 0}, []

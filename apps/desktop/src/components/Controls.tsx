@@ -33,7 +33,7 @@ export function Knob(p: { label: string; value: number; min: number; max: number
           if (e.key === "End") set(p.max);
           if (e.key === "Enter") set(p.def);
         }}>
-        <circle cx="20" cy="20" r="15" fill="#252825" stroke="#343834" />
+        <circle cx="20" cy="20" r="15" fill="#1a1a1a" stroke="#333333" />
         <line x1={20 + Math.cos(rad(ang)) * 6} y1={20 + Math.sin(rad(ang)) * 6} x2={20 + Math.cos(rad(ang)) * 14} y2={20 + Math.sin(rad(ang)) * 14} stroke="#c9fa36" strokeWidth="3" strokeLinecap="round" />
       </svg>
       <span>{p.label}</span>
@@ -53,12 +53,22 @@ export function Fader(p: { label: string; value: number; onChange: (v: number) =
 }
 
 /** Peak meter driven by engine telemetry (linear peak → dBFS, -60..0). */
-export function Meter(p: { peaks: number[]; label: string; height?: number }) {
+export function Meter(p: { peaks: number[]; label: string; height?: number; horizontal?: boolean }) {
   const h = (x: number) => { const db = 20 * Math.log10(Math.max(x, 1e-6)); return clamp((db + 60) / 60, 0, 1) * 100; };
   const maxDb = 20 * Math.log10(Math.max(...p.peaks, 1e-6));
   return (
-    <div className="meter" style={p.height ? { height: p.height } : undefined} role="meter" aria-label={p.label} aria-valuemin={-60} aria-valuemax={0} aria-valuenow={Math.round(Math.max(maxDb, -60))} title={`${p.label}: ${maxDb > -60 ? maxDb.toFixed(1) : "-∞"} dBFS`}>
-      {p.peaks.map((x, i) => <div key={i}><span style={{ height: `${h(x)}%` }} /></div>)}
+    <div className={p.horizontal ? "meter h" : "meter"} style={p.height && !p.horizontal ? { height: p.height } : undefined} role="meter" aria-label={p.label} aria-valuemin={-60} aria-valuemax={0} aria-valuenow={Math.round(Math.max(maxDb, -60))} title={`${p.label}: ${maxDb > -60 ? maxDb.toFixed(1) : "-∞"} dBFS`}>
+      {p.peaks.map((x, i) => <div key={i}><span style={p.horizontal ? { width: `${h(x)}%` } : { height: `${h(x)}%` }} /></div>)}
     </div>
+  );
+}
+
+/** Small stroke lock icon (replaces the emoji so it renders the same on every platform). */
+export function LockIcon(p: { label?: string }) {
+  return (
+    <svg className="icon-lock" width="12" height="12" viewBox="0 0 12 12" role={p.label ? "img" : undefined} aria-label={p.label} aria-hidden={p.label ? undefined : true}>
+      <rect x="2" y="5.5" width="8" height="5.5" rx="1.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M4 5.5V4a2 2 0 0 1 4 0v1.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
   );
 }

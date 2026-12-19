@@ -23,20 +23,20 @@ SCULPT FREQ (70 Hz…7 kHz) | swept bell centre, no detent | sculpt_hz(c) piecew
 SCULPT CUT/BOOST (−20…0…+8) | asymmetric, centre detent at 0 | sculpt_db(c), snaps to 0 within the detent, double-click/Enter = 0 | works
 CONTOUR HPF (FLAT…1 kHz) | low-Q high-pass, cut only, flat fully CCW | contour_hp(c) 20…1000 Hz log | works
 FILTER | routes channel to master filter (zero-crossing) | filter_assign(c) 0 ↔ 1; key lit | works
-CUE A | pre-fader post-EQ cue to right headphone; auto-cancel (selecting one cancels the previous) | cue(c); press turns others off, press lit key = off | works
+CUE A | pre-fader post-EQ cue to right headphone; auto-cancel (selecting one cancels the previous) | cue(c); press turns others off, press lit key = off; cue_pre_eq forced 0 (post-EQ) when the face is shown (the unit has no pre/post switch; implemented, not fully verified) | works
 CUE B | left headphone cue, no auto-cancel | — | disabled (second headphone output CUE B)
 CH meter PK…−25 | channel level | t.decks[c].peak, 10 LEDs, 0 = −18 dBFS, PK ≥ −3 dBFS; green/orange/red/white | works
 Channel fader (60 mm VCA) | channel level | fader(c) 0…1 | works
 Channels 5–6 (all controls) | as above | — | disabled (engine has four decks)
 RECORD OUT | 3.5 mm post-EQ record output | — | disabled (record out, hardware)
-LEFT/RIGHT meters | 10-point peak mix-bus meters, avoid PK (white) | t.master_peak[0/1] same scale | works
+LEFT/RIGHT meters | 10-point peak mix-bus meters, avoid PK (white); the mix buss before the MASTER 1/2 output levels (RECORD OUT is the pre-fader mix) | t.mix_peak[0/1] (mix bus before MASTER level / attenuator / balance / limiter / mono), same scale as the channel meters | works (telemetry ABI 4 tap; implemented, not fully verified)
 MASTER 1 (OFF…+6) | XLR mix output level | master_db −60…0 (at 80 %)…+6 | works
 MASTER 2 (OFF…+12) | TRS mix output level | — | disabled (second TRS mix output, hardware)
 EQ HF / MF / LF (−20…0…+6) | 3-band asymmetric master EQ on all mix outputs incl. booth and record | master_eq_hf/mf/lf, centre detent | works
 EQ ON | master EQ in/out (zero-crossing) | master_eq_on 0 ↔ 1; key lit | works
 BOOTH EQ HF / LF (−10…+10) | 2-band booth EQ | booth_eq_hi/lo; −10…0…+10 dB | works (interface outputs 5/6)
 BOOTH LEVEL (OFF…10) | booth output level | booth_db −60…0…+6 | works (interface outputs 5/6)
-SPLIT CUE | up: SOURCE = cue/mix balance; down: cue left ear, mix right ear | output_mode 0 ↔ 3; key lit | works (engine split applies to a 2-channel output: cue bus left, master right; with ≥4 outputs the headphone pair stays stereo cue)
+SPLIT CUE | up: SOURCE = cue/mix balance; down: cue left ear, mix right ear | output_mode 0 ↔ 3; key lit | works (engine split = cue mono on the left, master mono on the right of the headphone pair — also with ≥4 outputs — or of the 2-channel output)
 SOURCE (CUE…MIX) | cue/mix balance (split up) or L/R pan cue↔mix (split down) | cue_mix 0…1 | works; in split it blends the cue (left) ear toward mix rather than panning — engine has no headphone pan
 LEVEL (CUE A) | headphone volume | cue_db −60…0…+6 | works
 CUE A jacks | right-hand headphone outputs | engine cue outputs | socket artwork

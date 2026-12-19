@@ -17,6 +17,7 @@ const DECK_ACTIONS: { label: string; a: DeckAction }[] = [
 ];
 
 export function targetText(t: MidiTarget, labels: Record<string, string>): string {
+  if (t.type === "talk") return "Talk (push to talk)";
   if (t.type === "control") {
     const scope = labels[`scope:${t.id}`];
     const where = scope === "channel" ? ` · ch ${t.target + 1}` : scope === "filter" ? ` · filter ${t.target + 1}` : scope === "fx_unit" ? ` · FX ${t.target + 1}` : "";
@@ -32,7 +33,7 @@ export default function MidiPanel() {
   const { info, notify } = useApp();
   const [st, setSt] = useState<MidiStatus | null>(null);
   const [act, setAct] = useState<MidiActivity | null>(null);
-  const [kind, setKind] = useState<"control" | "deck">("control");
+  const [kind, setKind] = useState<"control" | "deck" | "talk">("control");
   const [control, setControl] = useState("fader");
   const [target, setTarget] = useState(0);
   const [deckAction, setDeckAction] = useState(0);
@@ -41,7 +42,7 @@ export default function MidiPanel() {
   const labels: Record<string, string> = {};
   controls.forEach((c) => { labels[c.id] = c.label; labels[`scope:${c.id}`] = c.scope; });
   const def = controls.find((c) => c.id === control);
-  const targets = kind === "deck" ? 4 : def?.scope === "channel" ? 4 : def?.scope === "filter" || def?.scope === "fx_unit" ? 2 : 1;
+  const targets = kind === "talk" ? 1 : kind === "deck" ? 4 : def?.scope === "channel" ? 4 : def?.scope === "filter" || def?.scope === "fx_unit" ? 2 : 1;
 
   useEffect(() => {
     api.midiStatus().then(setSt).catch(() => setSt(null));
@@ -51,7 +52,7 @@ export default function MidiPanel() {
   }, [notify]);
 
   const learn = () => {
-    const t: MidiTarget = kind === "control" ? { type: "control", id: control, target: Math.min(target, targets - 1) }
+    const t: MidiTarget = kind === "talk" ? { type: "talk" } : kind === "control" ? { type: "control", id: control, target: Math.min(target, targets - 1) }
       : { type: "deck", deck: Math.min(target, 3), ...DECK_ACTIONS[deckAction].a };
     api.midiLearn(t, relative).then(setSt).catch((e) => notify(errText(e), "err"));
   };
@@ -68,9 +69,9 @@ export default function MidiPanel() {
       </div>
       <h3>Learn a control</h3>
       <div className="row end">
-        <label className="field">Type<select value={kind} onChange={(e) => { setKind(e.target.value as "control" | "deck"); setTarget(0); }}>
-          <option value="control">Mixer control</option><option value="deck">Deck button</option></select></label>
-        {kind === "control"
+        <label className="field">Type<select value={kind} onChange={(e) => { setKind(e.target.value as "control" | "deck" | "talk"); setTarget(0); }}>
+          <option value="control">Mixer control</option><option value="deck">Deck button</option><option value="talk">Talk (hold to speak)</option></select></label>
+        {kind === "talk" ? <span className="muted">Press and hold the button on your controller to speak; release to send.</span> : kind === "control"
           ? <label className="field">Control<select value={control} onChange={(e) => { setControl(e.target.value); setTarget(0); }}>
               {controls.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
           : <label className="field">Action<select value={deckAction} onChange={(e) => setDeckAction(Number(e.target.value))}>

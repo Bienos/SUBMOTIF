@@ -1,0 +1,16 @@
+PASS starter pack installs 8 tracks into its crate  [8 tracks]
+PASS starter pack analyses  [6 s; Afterglow 124.0, Cold Engine 128.0, Glass Rooms 126.0, Low Tide 122.0, Night Bus 123.0, Opening Light 118.0, Paper Lanterns 120.0, Signal Fire 125.0]
+PASS one click creates a project and proposes sets
+PASS Play in Booth loads the first two tracks of the set  [Cold Engine / Signal Fire]
+PASS Booth browser lists the set in order
+PASS 'Mixes next' suggests tracks for the playing deck  [2 suggestions]
+PASS one click loads a suggestion onto the free deck  [Low Tide]
+PASS pasted playlist becomes a shopping list (have / other version / to get)  [Night Bus: have; Night Bus (Dub Mix): other_version; Glue: missing]
+PASS Spotify sign-in refuses without online services and a client id
+PASS designer composes and previews from the drop
+PASS kept design is imported, analysed and in “My tracks”  [Neon Echoes 128.0 BPM]
+PASS ccMixter: browse free CC tracks by genre and tempo (download happens on ccMixter's site)  [16 tracks, tempos [120, 122, 123]]
+PASS in-app ccMixter download is refused (site does not allow app downloads)
+PASS Internet Archive: open a release, download a CC track with its licence note  [01 - Monochromatic - Immobility-; 1 licence note(s)]
+PASS no uncaught UI errors
+15/15 passed

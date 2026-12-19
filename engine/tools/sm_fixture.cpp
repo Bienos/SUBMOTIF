@@ -5,6 +5,9 @@
 //                   [--style full|perc]   perc = kick-less percussion/texture tool (odd-16th shaker, rim, pads)
 //                   [--hats offbeat|sixteenths]   full style: open hat on the off-beat 8th (default) or on the
 //                   2nd and 4th sixteenths (a different upper groove over the same kick)
+//                   [--lead voice|synth|chords:FROM-TO[,FROM-TO...]]   add a melodic line over those (0-based) bars:
+//                   voice = sung vowel (glottal-tilt harmonics 1/h^1.2, three formants, vibrato, breath noise), synth = saw lead,
+//                   chords = three sustained saw notes (a polyphonic pad: the negative control for lead detection)
 // Writes <out.wav> (24-bit) and <out.wav>.truth.json.
 #include <cmath>
 #include <cstdio>
@@ -25,6 +28,7 @@ int main(int argc, char** argv) {
   int rate = 44100, root = 9, minor = 1, seed = 1;
   std::string style = "full";
   std::string hats = "offbeat";
+  std::string leadSpec;
   std::string layout = "intro:16,groove:32,breakdown:16,groove:24,outro:16";
   for (int i = 2; i + 1 < argc; i += 2) {
     std::string k = argv[i];
@@ -37,6 +41,7 @@ int main(int argc, char** argv) {
     else if (k == "--seed") seed = std::atoi(argv[i + 1]);
     else if (k == "--style") style = argv[i + 1];
     else if (k == "--hats") hats = argv[i + 1];
+    else if (k == "--lead") leadSpec = argv[i + 1];
   }
   std::vector<Section> secs;
   for (size_t p = 0; p < layout.size();) {
@@ -121,6 +126,76 @@ int main(int argc, char** argv) {
     }
   };
 
+  // melodic line: notes of 1.5 and 1 beats per half bar (a gap of a quarter beat), degrees walk the scale
+  auto addVoiceNote = [&](double at, double len, double hz, float g, std::mt19937& r) {
+    std::uniform_real_distribution<float> u(-1.f, 1.f);
+    double ph[16] = {0}, vph = 0, lpn = 0;
+    for (int k = 0; k < int(len); ++k) {
+      const size_t i = size_t(at) + k;
+      if (i >= n) break;
+      const double t = double(k) / rate;
+      vph += 2 * pi * 5.5 / rate;
+      const double cents = 35.0 * std::sin(vph) * std::min(1.0, t / 0.2);
+      const double f0 = hz * std::pow(2.0, cents / 1200.0);
+      double v = 0;
+      for (int h = 1; h <= 14; ++h) {
+        ph[h] += 2 * pi * f0 * h / rate;
+        const double f = f0 * h;
+        // vowel /a/: formants near 700, 1200 and 2600 Hz over a floor, source tilt 1/h^1.2 (partials stay visible to a few kHz)
+        const double formant = 0.35 + std::exp(-std::pow((f - 700) / 300, 2)) + 0.7 * std::exp(-std::pow((f - 1200) / 350, 2)) + 0.35 * std::exp(-std::pow((f - 2600) / 500, 2));
+        v += std::sin(ph[h]) / std::pow(double(h), 1.2) * formant;
+      }
+      lpn += 0.3 * (u(r) - lpn);
+      const double env = std::min(1.0, k / (0.03 * rate)) * std::min(1.0, (len - k) / (0.08 * rate));
+      const float s = float((v + 0.04 * lpn) * env * g);
+      L[i] += s; R[i] += s;
+    }
+  };
+  auto addSawNote = [&](double at, double len, double hz, float g, int harmonics) {
+    double ph[16] = {0};
+    for (int k = 0; k < int(len); ++k) {
+      const size_t i = size_t(at) + k;
+      if (i >= n) break;
+      double v = 0;
+      for (int h = 1; h <= harmonics; ++h) { ph[h] += 2 * pi * hz * h / rate; v += std::sin(ph[h]) / h; }
+      const double env = std::min(1.0, k / (0.01 * rate)) * std::min(1.0, (len - k) / (0.05 * rate));
+      const float s = float(v * env * g);
+      L[i] += s; R[i] += s;
+    }
+  };
+  std::string leadTruth;
+  {
+    std::mt19937 lr(seed * 7919u + 13u);
+    const size_t c = leadSpec.find(':');
+    if (c != std::string::npos) {
+      const std::string kind = leadSpec.substr(0, c);
+      for (size_t p = c + 1; p < leadSpec.size();) {
+        size_t cm = leadSpec.find(',', p);
+        const std::string item = leadSpec.substr(p, cm == std::string::npos ? std::string::npos : cm - p);
+        const size_t dash = item.find('-');
+        const int b0 = std::atoi(item.c_str()), b1 = std::atoi(item.c_str() + dash + 1);
+        leadTruth += std::string(leadTruth.empty() ? "" : ",") + "{\"kind\":\"" + kind + "\",\"start_bar\":" + std::to_string(b0) + ",\"end_bar\":" + std::to_string(b1) + "}";
+        for (int b = b0; b < b1 && b < totalBars; ++b) {
+          const double at = off + b * 4 * spb;
+          if (kind == "chords") {
+            // three notes held for the bar, an octave above the bass: root, third, fifth
+            const int chord[3] = {0, minor ? 3 : 4, 7};
+            for (int ci = 0; ci < 3; ++ci) addSawNote(at, 4 * spb * 0.97, midiHz(60 + root + chord[ci]), 0.07f, 8);
+            continue;
+          }
+          for (int half = 0; half < 2; ++half) {
+            const int deg = ((b * 3 + half * 2 + seed) % 7 + 7) % 7;
+            const double t0 = at + half * 2 * spb;
+            const double len = (half == 0 ? 1.5 : 1.0) * spb;
+            if (kind == "voice") addVoiceNote(t0, len, midiHz(57 + root + sc[deg]), 0.30f, lr);
+            else addSawNote(t0, len, midiHz(69 + root + sc[deg]) / 2, 0.16f, 12);
+          }
+        }
+        if (cm == std::string::npos) break;
+        p = cm + 1;
+      }
+    }
+  }
   std::string truth = "{\"bpm\":" + std::to_string(bpm) + ",\"sample_rate\":" + std::to_string(rate) +
                       ",\"first_downbeat_frame\":" + std::to_string(off) + ",\"frames_per_beat\":" + std::to_string(spb) +
                       ",\"key\":\"" + std::to_string(root) + (minor ? "m" : "") + "\",\"sections\":[";
@@ -160,7 +235,7 @@ int main(int argc, char** argv) {
       if (s.kind == "breakdown" && b % 4 == 0) addPad(off + bar * 4 * spb, 4 * 4 * spb, 0.12f);
     }
   }
-  truth += "]}";
+  truth += "],\"lead\":[" + leadTruth + "]}";
   std::vector<float> lr(n * 2);
   float peak = 0;
   for (size_t i = 0; i < n; ++i) { peak = std::max(peak, std::max(std::fabs(L[i]), std::fabs(R[i]))); }

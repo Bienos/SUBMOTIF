@@ -10,6 +10,8 @@ pub struct sm_pcm { _p: [u8; 0] }
 pub struct sm_grid { _p: [u8; 0] }
 #[repr(C)]
 pub struct sm_device { _p: [u8; 0] }
+#[repr(C)]
+pub struct sm_capture { _p: [u8; 0] }
 
 pub const SM_FLAG_QUANTIZE: u32 = 1;
 pub const SM_FLAG_ABSOLUTE: u32 = 2;
@@ -47,7 +49,7 @@ pub struct sm_deck_telemetry {
 }
 
 /// Must equal the C header's SM_ABI_VERSION; checked when an engine is created.
-pub const SM_ABI_VERSION: u32 = 3;
+pub const SM_ABI_VERSION: u32 = 4;
 const _: () = assert!(std::mem::size_of::<sm_deck_telemetry>() == 152);
 
 #[repr(C)]
@@ -57,11 +59,12 @@ pub struct sm_telemetry {
     pub sample_rate: u32, pub output_channels: u32,
     pub last_applied_command: u64,
     pub command_overflows: u64, pub late_commands: u64, pub retire_leaks: u64, pub nonfinite_samples: u64,
-    pub master_deck: i32, pub output_mode: i32, pub preview_playing: i32, pub pad: i32,
+    pub master_deck: i32, pub output_mode: i32, pub preview_playing: i32, pub preview_swap_pending: i32,
     pub preview_position: f64, pub preview_frames: f64,
     pub master_peak_l: f32, pub master_peak_r: f32, pub cue_peak_l: f32, pub cue_peak_r: f32,
     pub submix_peak_l: f32, pub submix_peak_r: f32,
     pub decks: [sm_deck_telemetry; 4],
+    pub mix_peak_l: f32, pub mix_peak_r: f32, pub cue_bus_peak_l: f32, pub cue_bus_peak_r: f32,
 }
 
 #[repr(C)]
@@ -114,4 +117,12 @@ extern "C" {
     pub fn sm_device_stop(d: *mut sm_device);
     pub fn sm_device_close(d: *mut sm_device);
     pub fn sm_device_stats_get(d: *mut sm_device, out: *mut sm_device_stats);
+    pub fn sm_capture_list(out: *mut sm_device_info, max: c_int, use_null: c_int) -> c_int;
+    pub fn sm_capture_open(index: c_int, max_seconds: u32, use_null: c_int, opened: *mut sm_device_info, err: *mut c_char, err_len: usize) -> *mut sm_capture;
+    pub fn sm_capture_start(c: *mut sm_capture) -> c_int;
+    pub fn sm_capture_stop(c: *mut sm_capture);
+    pub fn sm_capture_read(c: *mut sm_capture, out: *mut f32, max: usize) -> usize;
+    pub fn sm_capture_rate(c: *mut sm_capture) -> u32;
+    pub fn sm_capture_dropped(c: *mut sm_capture) -> u64;
+    pub fn sm_capture_close(c: *mut sm_capture);
 }
