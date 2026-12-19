@@ -3,13 +3,13 @@
 // toggles, Drop. Step-grid view: the same pattern as seven lanes of 16 steps. A browser sketch, not SUBMOTIF's audio engine.
 // CSP: no inline styles; positions go through CSSOM custom properties.
 //
-// Seven styles, each a kit as well as a pattern (research: RESEARCH/R44_TECHNO_SOUND_REFERENCES.md). Common to all of them:
+// Eight styles, each a kit as well as a pattern (research: RESEARCH/R44_TECHNO_SOUND_REFERENCES.md). Common to all of them:
 //  - kick: 909-style sine with a fast drop and then a slower sweep through 100-60 Hz (the "knock"), tuned to A, driven before
 //    the decay so the tail stays clean, a noise click; own bus with a resonant boost at its pitch. It sidechains the rest.
 //  - rumble: the kick fed into a long dark mono reverb, low-passed, saturated, pumped by the kick; lane steps add bass notes
 //    (rolling saw, dub sub or a distorted off-beat "tok", depending on the style).
 //  - hats: a 6-bit metallic source (the 909's cymbals are 6-bit samples), closed 16ths with a groove, open hats choked by the
-//    next closed hat, ride when driving, crash on phrase turns. Straight timing; only the Detroit style swings.
+//    next closed hat, ride when driving, crash on phrase turns. Hardgroove swings only hats and percussion. Detroit swings the whole grid.
 //  - clap/snare and perc go through a bit crusher whose depth depends on the style (none, 12-bit-like grit, 6-bit dub).
 //  - acid: one persistent TB-303-like voice (saw, two resonant low-passes, accent, real glides, overdrive).
 //  - synth lane: the voice depends on the style: band-passed dub chord into a long tape-style echo, a cold mono riff, an FM bell
@@ -48,6 +48,12 @@
   // echo feedback and tape wobble (0-1); hatNoise (noisier hat source), wide (stereo spread of hats and clap, 0-1) and grit (parallel
   // drive above the low end) were set by measuring real tracks of each style with tools/jam_compare.py (ADR-089).
   const VIBES = {
+    hardgroove: { bpm: 137, x: 0.53, y: 0.61, swing: 0.56, on: ["kick", "rumble", "hats", "clap", "perc", "stab"],
+      kit: { wide: 0.65, hatLv: 1.05, trim: 4.0, kStart: 235, kEnd: 54, kBody: 0.032, kDrive: 1.1, kLp: 20000, boom: 2, rum: 0.08, rumDrive: 2, bass: "roll", clap: "clap", clapLv: 0.57,
+             crush: 16, sCrush: 16, synth: "dub", fb: 0.36, wow: 0.25 },
+      sh: { kick: 0.26, rumble: 0.44, hats: 0.26, clap: 0.46, perc: 0.6, acid: 0.5, stab: 0.33 },
+      p: { kick: "x...x...x...x...", rumble: "..Xx..x..xX...x.", hats: "xxXxxxXxxxXxxxXx", clap: "....x.......x...",
+           perc: ".X.x.X..x..X.x.x", acid: "x..x..x..x...x..", stab: ".......x........" } },
     warehouse: { bpm: 130, x: 0.36, y: 0.6, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc", "stab"],
       kit: { hatNoise: 1, wide: 0.4, hatLv: 1, trim: 2.5, kStart: 210, kEnd: 50, kBody: 0.04, kDrive: 1.1, kLp: 20000, boom: 3, rum: 0.55, rumDrive: 2.4, bass: "tok", clap: "clap", clapLv: 0.9,
              crush: 16, sCrush: 16, synth: "cold", fb: 0.45, wow: 0.3 },
@@ -425,7 +431,14 @@
   const onPart = (l, fn) => (...a) => { const prev = PART; PART = l; try { return fn(...a); } finally { PART = prev; } };
   kick = onPart("kick", kick); bassNote = onPart("rumble", bassNote); hat = onPart("hats", hat); ride = onPart("hats", ride); crash = onPart("hats", crash);
   clap = onPart("clap", clap); snare = onPart("clap", snare); rim = onPart("perc", rim); tom = onPart("perc", tom); stab = onPart("stab", stab);
-  function scheduleStep(st, t) {
+  // ADR-110. At 137 BPM the 56% position trails the grid by 13.1 ms.
+  // Rims lead the ghost hats a little. Both offsets vanish in the straight comparison.
+  function feelTimes(st, t, offset, selective) {
+    if (!selective) return { base: t + offset, hat: t + offset, perc: t + offset };
+    return { base: t, hat: t + offset, perc: t + offset * 0.72 };
+  }
+  function scheduleStep(st, times) {
+    const t = times.base, hg = S.vibe === "hardgroove";
     const p = S.pat, at = (l) => p[l][st];
     const build = S.phase === "build", drop = S.phase === "drop", k = S.phaseStep;
     const bar = Math.floor(S.n / 16);
@@ -443,8 +456,8 @@
     const y = drop ? Math.max(S.y, 0.75) : S.y;
     if (on("hats")) {
       const v = at("hats");
-      if (v) hat(t, human(v === 2 ? 0.9 : GROOVE[st % 4]), v === 2, v === 2 ? -0.15 : 0.3 - Math.random() * 0.6);
-      else if (!late && ((st % 2 === 1 && y > 0.45) || (st % 2 === 0 && y > 0.3))) hat(t, human(GROOVE[st % 4] * 0.7), false, st % 4 === 1 ? -0.45 : 0.45);
+      if (v) hat(times.hat, human(v === 2 ? 0.9 : hg ? [0.65, 0.34, 0.95, 0.46][st % 4] : GROOVE[st % 4]), v === 2, v === 2 ? -0.15 : 0.3 - Math.random() * 0.6);
+      else if (!hg && !late && ((st % 2 === 1 && y > 0.45) || (st % 2 === 0 && y > 0.3))) hat(t, human(GROOVE[st % 4] * 0.7), false, st % 4 === 1 ? -0.45 : 0.45);
       if (!build && y > 0.72 && st % 2 === 0) ride(t, human(st % 4 === 2 ? 1 : 0.55));
       if (st === 0 && ((drop && k === 0) || (!build && bar % 16 === 0 && bar > 0 && y > 0.55))) crash(t, drop && k === 0 ? 1.2 : 0.8);
     }
@@ -459,7 +472,13 @@
     }
     // perc
     if (on("perc") && !late) {
-      if (fill8) tom(t, human(0.95), [12, 7, 0][st - 13]); // descending fill
+      if (hg) {
+        // Keep edits and rests intact, including on phrase turns.
+        const v = at("perc"), turn = fill8 && st === 15;
+        if (v && turn) tom(times.perc, human(0.86), bar % 16 === 7 ? 7 : 0);
+        else if (v === 2) tom(times.perc, human(st === 1 ? 0.94 : 0.74), TOM_NOTES[st]);
+        else if (v) rim(times.perc, human(st === 8 ? 0.45 : st === 15 && bar % 2 ? 0.52 : 0.82));
+      } else if (fill8) tom(t, human(0.95), [12, 7, 0][st - 13]); // descending fill
       else if (at("perc") === 2) tom(t, human(0.85), TOM_NOTES[st]); else if (at("perc")) rim(t, human(st % 4 === 2 ? 1 : 0.75));
     }
     // acid and the synth lane
@@ -482,8 +501,9 @@
       G.buildHp.frequency.cancelScheduledValues(nextT); G.buildHp.frequency.setValueAtTime(20, nextT);
       subDrop(nextT); rumbleLevel(nextT, true);
     }
-    scheduleStep(st, nextT + swingOff);
-    if (!offline) queue.push({ st, t: nextT + swingOff });
+    const times = feelTimes(st, nextT, swingOff, S.vibe === "hardgroove");
+    scheduleStep(st, times);
+    if (!offline) queue.push({ st, t: times.base });
     nextT += sd; S.step = (st + 1) % 16; S.n++;
     if (S.phase !== "loop") {
       S.phaseStep++;
@@ -572,6 +592,10 @@
   $("#jam-play").addEventListener("click", () => (S.playing ? stop() : start()));
   const tempo = (d) => { S.bpm = Math.min(150, Math.max(110, S.bpm + d)); setTempoFx(); render(); };
   $(".jt-dn").addEventListener("click", () => tempo(-1)); $(".jt-up").addEventListener("click", () => tempo(1));
+  $$("[data-feel]").forEach(b => b.addEventListener("click", () => {
+    S.swing = Number(b.dataset.feel) / 100;
+    drawGrid();
+  }));
   $(".j-swing").addEventListener("input", (e) => { S.swing = e.target.value / 100; drawGrid(); });
   $(".j-key").addEventListener("change", (e) => { setKey(e.target.value); drawGrid(); });
   $(".j-vol").addEventListener("input", (e) => { S.vol = e.target.value / 100; applyFx(); });
@@ -637,6 +661,8 @@
         c.textContent = !v ? "" : l === "acid" ? nm(ACID_NOTES[i]) : l === "stab" && mono ? nm(mono[i]) : "";
       });
     }
+    $(".j-feel").hidden = S.vibe !== "hardgroove";
+    $$("[data-feel]").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.feel) === Math.round(S.swing * 100))));
     if (swingIn) { swingIn.value = String(Math.round(S.swing * 100)); swingOut.textContent = `${Math.round(S.swing * 100)}%`; }
   }
 
@@ -736,5 +762,5 @@
     }
     window.__jam = { S, setVibe, G: () => G, render: async (vibe, bars, withDrop, only) => { const b = await renderOffline(vibe, bars, withDrop, only); return { metrics: await measure(b), wav: wav(b) }; } };
   }
-  setVibe("hypnotic"); buildGrid(); drawGrid(); render(); requestAnimationFrame(frame);
+  setVibe("hardgroove"); buildGrid(); drawGrid(); render(); requestAnimationFrame(frame);
 })();

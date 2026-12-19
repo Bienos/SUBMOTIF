@@ -184,3 +184,6 @@ full Booth rigs screenshot-reviewed; default build smoke 46/46 (first run had on
 taste-profile step, "filter-assisted avoided", which waits 5 s for the profile to save — unrelated to the faces,
 passed on rerun; worth hardening); SBOM release-exclusion guard PASS; no product names in the default bundle.
 Not verified: the licensed faces in WebKit on macOS/Windows; behaviour against real hardware; licences (none).
+
+## 19 Dec · ADR-110
+English and Polish loop makers open on Hardgroove. The 16-bar scheduler test passed including the 13.14 ms hat delay, steady bass and kick, two phrase turns and cleared percussion. Desktop implementation lives on the default branch. Download binaries are independent release artifacts.

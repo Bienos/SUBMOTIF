@@ -97,3 +97,6 @@ python3 -I tools/landing_legal.py            # terms, privacy, security, licence
 python3 -I tools/landing_legal.py --check    # exits 1 if a page is out of date
 ```
 Edit the texts in the tool, not in the HTML. Re-run it after `tools/sbom.py` changes the SBOM.
+
+## Hardgroove (ADR-110)
+The loop maker starts paused at 137 BPM. Use Straight and Swung to compare timing without losing edits. The slider allows intermediate settings. Run `node tools/hardgroove_test.cjs` from the repository root to verify the scheduler over 16 bars.
