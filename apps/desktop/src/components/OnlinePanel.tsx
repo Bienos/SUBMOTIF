@@ -71,6 +71,7 @@ export default function OnlinePanel() {
         <p className="muted" style={{ margin: "2px 0 8px" }}>Dogmazic: freely licensed music (play.dogmazic.net). Make a free account, then copy the API key from your account settings.</p>
         {secretField("openverse_client_id", "Openverse client ID", "from your Openverse registration")}
         {secretField("openverse_client_secret", "Openverse client secret", "from your Openverse registration")}
+        {free?.builtin_keys?.includes("openverse") && <p className="muted" style={{ margin: "2px 0 8px" }}>This build includes SUBMOTIF's own Openverse client, so yours is optional.</p>}
         {!(isSet("openverse_client_id") && isSet("openverse_client_secret")) && <details style={{ marginTop: 4 }}>
           <summary className="text2">No Openverse client yet? Register one</summary>
           <div className="row" style={{ marginTop: 4 }}>

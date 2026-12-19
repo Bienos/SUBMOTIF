@@ -182,7 +182,7 @@ export type ExpectationMap = { source: "estimated" | "rendered"; key: string; mo
 export interface Licence { url: string; name: string; commercial_use: boolean; summary: string }
 export interface StarterReport { tracks: number; added: number; crate_id: string; folder: string }
 
-export interface SourcesView { online: boolean; jamendo_client_id: string | null; spotify_client_id: string | null; spotify_connected: boolean; spotify_redirect: string }
+export interface SourcesView { online: boolean; jamendo_client_id: string | null; spotify_client_id: string | null; spotify_connected: boolean; spotify_redirect: string; builtin: string[] }
 export type Style = "deep" | "techno" | "minimal" | "melodic";
 export interface Design { title: string; bpm: number; root: number; minor: boolean; style: Style; seed: number; length: number }
 export interface DesignPreview { cache_key: string; drop_s: number; duration_s: number; sections: [string, number][] }
