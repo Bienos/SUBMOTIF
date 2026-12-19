@@ -1,0 +1,31 @@
+{
+  "product": "SUBMOTIF",
+  "channel": "beta",
+  "version": "0.1.0",
+  "files": [
+    {
+      "platform": "macos-aarch64",
+      "kind": "dmg",
+      "version": "0.1.0",
+      "built": "2026-12-15",
+      "name": "SUBMOTIF_0.1.0_aarch64.dmg",
+      "path": "downloads/SUBMOTIF_0.1.0_aarch64.dmg",
+      "bytes": 5578267,
+      "sha256": "b97e2ca876c8b20dfc85c8815509b65b969b20a6fd9f71edbebe404b8d6e7ffc",
+      "signed": false,
+      "notarised": false
+    },
+    {
+      "platform": "windows-x86_64",
+      "kind": "exe",
+      "version": "0.1.0",
+      "built": "2026-12-15",
+      "name": "SUBMOTIF_0.1.0_x64-setup.exe",
+      "path": "downloads/SUBMOTIF_0.1.0_x64-setup.exe",
+      "bytes": 4231130,
+      "sha256": "f8185545941c9e843159ac2ea01761fa1a87898cb554e93b248bbded2cb52db1",
+      "signed": false,
+      "notarised": false
+    }
+  ]
+}
