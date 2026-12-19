@@ -346,6 +346,16 @@ fn store_links(app: State<'_, App>, id: String) -> R<Vec<(String, String)>> {
     Ok(submotif_host::providers::store_links(t.artist.as_deref(), &t.title).into_iter().map(|(n, u)| (n.to_string(), u)).collect())
 }
 
+/// "Surprise it well" (ADR-071): mixable tracks ranked by how close the model's surprise at the handover comes to `target`.
+#[tauri::command(rename_all = "snake_case")]
+async fn discover_surprise(app: State<'_, App>, seed_id: String, target: f64, exit_bar: Option<i64>, max_rate_change: f64, exclude: Vec<String>) -> R<Vec<retrieval::Discovery>> {
+    if !(0.0..=0.16).contains(&max_rate_change) { return Err(HostError::invalid("tempo range")); }
+    if !(0.0..=1.0).contains(&target) { return Err(HostError::invalid("target surprise must be 0..1")); }
+    if exclude.len() > 2000 || exit_bar.is_some_and(|b| !(0..=100_000).contains(&b)) { return Err(HostError::invalid("request too large")); }
+    let db = app.db.clone();
+    blocking(move || Ok(retrieval::discover_surprise(&models(&db)?, &seed_id, target, exit_bar, max_rate_change, &exclude, 12))).await
+}
+
 #[tauri::command(rename_all = "snake_case")]
 async fn discover_mode(app: State<'_, App>, seed_id: String, mode: retrieval::Mode, max_rate_change: f64) -> R<Vec<retrieval::Discovery>> {
     if !(0.0..=0.16).contains(&max_rate_change) { return Err(HostError::invalid("tempo range")); }
@@ -827,7 +837,7 @@ pub fn run() {
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
             import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding,
-            booth_anticipation, set_booth_intent, reset_anticipation, anticipation_map, anticipation_play, shape_preset, anticipation_feedback, swap_step, reveal_curves
+            booth_anticipation, set_booth_intent, reset_anticipation, anticipation_map, anticipation_play, shape_preset, anticipation_feedback, swap_step, reveal_curves, discover_surprise
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

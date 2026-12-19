@@ -198,6 +198,8 @@ export const api = {
   externalMetadata: (id: string) => invoke<ExternalMatch[]>("external_metadata", { id }),
   decideMatch: (match_id: string, confirm: boolean) => invoke<void>("decide_match", { match_id, confirm }),
   storeLinks: (id: string) => invoke<[string, string][]>("store_links", { id }),
+  discoverSurprise: (seed_id: string, target: number, exit_bar: number | null, max_rate_change: number, exclude: string[]) =>
+    invoke<Discovery[]>("discover_surprise", { seed_id, target, exit_bar, max_rate_change, exclude }),
   discoverMode: (seed_id: string, mode: "familiar" | "complement" | "fresh", max_rate_change: number) => invoke<Discovery[]>("discover_mode", { seed_id, mode, max_rate_change }),
   saveProfile: (base_version: number, profile: Profile) => invoke<ProfileView>("save_profile", { base_version, profile }),
   tasteExport: (dest: string) => invoke<void>("taste_export", { dest }),

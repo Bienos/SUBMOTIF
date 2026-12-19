@@ -6,7 +6,7 @@ import { useApp } from "../ctx";
 import { Timeline } from "../components/Timeline";
 import { DevelopmentChart } from "../components/DevelopmentChart";
 import { AnticipationView } from "../components/AnticipationView";
-import { REVEAL_NAMES, SHAPES } from "../api";
+import { Discovery, REVEAL_NAMES, SHAPES } from "../api";
 import { PreviewPanel } from "./Lab";
 
 const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["open", "Open (no energy goal)"]];
@@ -49,7 +49,7 @@ export default function SetScreen() {
 }
 
 function Project({ id }: { id: string }) {
-  const { notify } = useApp();
+  const { notify, go } = useApp();
   const [pv, setPv] = useState<ProjectView | null>(null);
   const [tracks, setTracks] = useState<TrackSummary[]>([]);
   const [crates, setCrates] = useState<Crate[]>([]);
@@ -65,6 +65,8 @@ function Project({ id }: { id: string }) {
   const [journey, setJourney] = useState("warm_up");
   const [crate, setCrate] = useState("");
   const [insight, setInsight] = useState<Insight | null>(null);
+  const [here, setHere] = useState<{ want: number; list: Discovery[] } | null>(null);
+  useEffect(() => setHere(null), [sel]);
 
   const load = () => api.getProject(id).then(setPv).catch((e) => notify(errText(e), "err"));
   useEffect(() => { load(); api.listTracks("").then((t) => setTracks(t.filter((x) => x.status === "ready"))); api.listCrates().then(setCrates); }, [id]);
@@ -143,6 +145,22 @@ function Project({ id }: { id: string }) {
   candidate?.schedule.segments.forEach((s) => (candTitle[s.id] = (s.id.startsWith("p") ? candidate.steps[Number(s.id.slice(1))]?.title : candidate.layers.find((l) => l.segment_id === s.id)?.title) ?? title(s.asset_id)));
   const selIdx = sel ? snap.schedule.segments.findIndex((s) => s.id === sel) : -1;
   const selP = selIdx >= 0 ? snap.placements[selIdx] : null;
+  // "Surprise it well here" (ADR-071): what could follow this placement, ranked by the model's handover surprise
+  // against the shape's value at that point (or a lift when there is no shape)
+  const surpriseHere = async () => {
+    if (!selP) return;
+    const next = snap.placements[selIdx + 1];
+    const t = next?.start_s ?? snap.duration_frames / snap.project_rate_hz;
+    const tg = brief.expectation_target, x = Math.min(1, Math.max(0, t / Math.max(1, brief.duration_s)));
+    let want = 0.5;
+    if (tg && tg.points.length) {
+      const ps = tg.points, i = ps.findIndex((p) => p.x >= x);
+      want = i < 0 ? ps[ps.length - 1].surprise : i === 0 ? ps[0].surprise
+        : ps[i - 1].surprise + (ps[i].surprise - ps[i - 1].surprise) * ((x - ps[i - 1].x) / Math.max(1e-9, ps[i].x - ps[i - 1].x));
+    }
+    try { setHere({ want, list: await api.discoverSurprise(selP.asset_id, want, next?.junction?.exit_bar ?? null, brief.max_rate_change, snap.placements.map((p) => p.asset_id)) }); }
+    catch (e) { notify(errText(e), "err"); }
+  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
@@ -250,7 +268,14 @@ function Project({ id }: { id: string }) {
               <dt>In via</dt><dd>{selP.junction ? `${RECIPE_NAMES[selP.junction.recipe]}, out of bar ${selP.junction.exit_bar + 1}, ${selP.junction.overlap_bars} bars` : "opening"}</dd>
               <dt>Locked</dt><dd>{locked.has(selP.id) ? "yes" : "no"}</dd>
               {(insight?.steps[selIdx]?.notes.length ?? 0) > 0 && <><dt>Why</dt><dd><ul style={{ margin: 0, paddingLeft: 16 }}>{insight!.steps[selIdx].notes.map((n) => <li key={n}>{n}</li>)}</ul></dd></>}</dl>
-              {selP.junction && <button className="btn" style={{ marginTop: 8 }} onClick={() => previewTransition(selIdx)}>Render & audition transition</button>}</div>
+              {selP.junction && <button className="btn" style={{ marginTop: 8 }} onClick={() => previewTransition(selIdx)}>Render & audition transition</button>}
+              <button className="btn" style={{ marginTop: 8 }} onClick={surpriseHere} title="Tracks that could follow this one, ranked by the Anticipation model's surprise at the handover">Surprise it well here</button>
+              {here && <div style={{ marginTop: 6 }} aria-label="Surprise it well here">
+                <div className="text2" style={{ fontSize: 12 }}>Wanted surprise {Math.round(here.want * 100)}%{brief.expectation_target ? " (from your shape)" : " (a lift; draw a shape to set it)"} · tracks not in this set:</div>
+                {here.list.length === 0 ? <p className="muted">No mixable, analysed track outside the set.</p> :
+                  <ol style={{ margin: "4px 0", paddingLeft: 18, fontSize: 12 }}>{here.list.slice(0, 5).map((d) => <li key={d.id}><b>{d.title}</b> — {d.reasons[1]}{" "}
+                    <button className="btn small" onClick={() => go("lab", { from: selP.asset_id, to: d.id })}>Mix into…</button></li>)}</ol>}
+              </div>}</div>
               : <div className="empty">Select a track or press Preview on a transition.</div>}
         </aside>
       </section>}

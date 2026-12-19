@@ -94,6 +94,13 @@ fn set_map_estimated_and_rendered() {
     let r0 = planner::plan(&models, &shaped(0.0, "exploratory")).unwrap();
     assert_eq!(serde_json::to_string(&r0.candidates[0].steps).unwrap(), serde_json::to_string(&c.steps).unwrap(), "influence 0 = no shape");
 
+    // v2 "surprise it well": rankings for little vs a lot of wanted surprise on the analysed fixtures (reported)
+    for want in [0.1, 0.8] {
+        let d = submotif_host::retrieval::discover_surprise(&models, &by("Alpha"), want, None, 0.06, &[], 5);
+        eprintln!("surprise it well, want {want}: {:?}", d.iter().map(|x| (&x.title, &x.reasons[1])).collect::<Vec<_>>());
+        assert!(!d.is_empty() && d.windows(2).all(|w| w[0].score >= w[1].score));
+    }
+
     // v2 reveal timing: the same transition rendered with the reveal on the phrase and after the build
     let (ma, mb) = (models.iter().find(|m| m.title.contains("Alpha")).unwrap(), models.iter().find(|m| m.title.contains("Beta")).unwrap());
     let p0 = submotif_host::transitions::propose(ma, mb, &Default::default()).into_iter()
