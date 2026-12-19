@@ -21,6 +21,9 @@ ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
 UPDATED = {"en": "19 December 2026", "pl": "19 grudnia 2026"}
 REPO = "https://github.com/Bienos/SUBMOTIF"
+# The operator's details. Required before a public or commercial release (GDPR Art. 13(1)(a); Polish Act on providing
+# services by electronic means, Art. 5: name, address and e-mail of the provider). Fill in all four, then re-run this tool.
+OPERATOR = {"name": None, "address": None, "email": None, "law_en": None, "law_pl": None}
 
 T = {
     "en": {
@@ -45,7 +48,7 @@ PAGES["terms"] = {
 <p class="lead">These terms cover the SUBMOTIF beta you can download from this site and the site itself. By downloading or using the beta you agree to them. Nothing here limits the rights you have by law as a consumer.</p>
 <h2 id="notice">1. Who publishes SUBMOTIF (legal notice)</h2>
 <p>SUBMOTIF is a provisional name for DJ software developed independently and published on this website and on <a href="{REPO}">GitHub</a>. It is not affiliated with any DJ equipment maker or music service.</p>
-<p class="gap"><strong>Still to come:</strong> the full name and postal address of the person or company responsible for SUBMOTIF, and the law that governs these terms, will be published here before any paid or commercial release. Until then, contact us through <a href="{REPO}/issues">GitHub issues</a>.</p>
+{{NOTICE_EN}}
 <h2>2. What the beta is</h2>
 <p>The beta is an early version, offered free of charge so you can try it, practise with it and tell us what works. It has been tested on one Linux machine with generated test tracks; it has not been proven with real sound cards, controllers or libraries (see <a href="index.html#status">Where it stands</a>). Do not rely on it for a paid gig or a live broadcast.</p>
 <p>We may change the beta, stop offering it, or replace it with a new version at any time. A beta may stop working when a later version is released.</p>
@@ -62,14 +65,22 @@ PAGES["terms"] = {
 <p>The site explains the software. Its demonstrations are illustrations. They name real tracks as examples of music you might own; tempo, key and length are as SongBPM (Spotify data) lists them, energy values are estimates, and the waveforms are drawn from a beat pattern, not from the recordings. The artists and labels are not involved with SUBMOTIF and do not endorse it. If you are a rights holder and want a track removed from these examples, open an issue and we will remove it. The loop maker uses your browser&rsquo;s own sound engine, not SUBMOTIF&rsquo;s.</p>
 <h2>8. Names and trademarks</h2>
 <p>Product, company, artist and track names mentioned on this site belong to their owners and are used only to describe compatibility, file formats or example music. Their mention does not mean they endorse SUBMOTIF.</p>
-<h2>9. Changes</h2>
-<p>We will update these terms when the beta, the licence or the operator details change, and change the date at the top. The version on this page is the one that applies.</p>
+<h2>9. What you need</h2>
+<p>To read this site: a current version of Chrome, Edge, Firefox or Safari. The demonstrations and the loop maker need JavaScript, and the loop maker needs sound output. To run the beta: a Mac with Apple silicon (M1 or newer), or a 64-bit PC with Windows 10 or 11 and the Microsoft runtimes listed on the download card.</p>
+<h2>10. Your content</h2>
+<p>Neither the site nor the app lets you publish anything, and nothing you do in the app is sent to us. Please do not use SUBMOTIF to play or share music you have no right to use.</p>
+<h2>11. Complaints and contact</h2>
+<p>If something does not work as described, tell us {{CONTACT_EN}}, with what happened, the version and your system. We answer within 14 days. A complaint does not affect your statutory rights.</p>
+<h2>12. Ending</h2>
+<p>There is no account or contract to cancel: you can stop using the beta at any time by uninstalling it. We may stop offering a beta at any time, as section 2 says.</p>
+<h2>13. Changes and applicable law</h2>
+<p>We will update these terms when the beta, the licence or the operator details change, and change the date at the top. The version on this page is the one that applies. {{LAW_EN}}</p>
 """),
     "pl": ("Warunki korzystania", "Warunki pobierania i używania bety SUBMOTIF oraz tej strony.", f"""
 <p class="lead">Te warunki dotyczą bety SUBMOTIF, którą możesz pobrać z tej strony, oraz samej strony. Pobierając albo używając bety, akceptujesz je. Nic tutaj nie ogranicza praw, które przysługują Ci z mocy prawa jako konsumentowi.</p>
 <h2 id="notice">1. Kto publikuje SUBMOTIF (nota prawna)</h2>
 <p>SUBMOTIF to robocza nazwa niezależnie rozwijanego oprogramowania dla DJ-ów, publikowanego na tej stronie i na <a href="{REPO}">GitHubie</a>. Nie jest powiązane z żadnym producentem sprzętu DJ-skiego ani serwisem muzycznym.</p>
-<p class="gap"><strong>Jeszcze do uzupełnienia:</strong> pełna nazwa i adres osoby albo firmy odpowiedzialnej za SUBMOTIF oraz prawo właściwe dla tych warunków zostaną opublikowane tutaj przed jakimkolwiek płatnym lub komercyjnym wydaniem. Do tego czasu kontaktuj się przez <a href="{REPO}/issues">zgłoszenia na GitHubie</a>.</p>
+{{NOTICE_PL}}
 <h2>2. Czym jest beta</h2>
 <p>Beta to wczesna wersja, udostępniona bezpłatnie, żebyś mógł ją wypróbować, ćwiczyć na niej i powiedzieć nam, co działa. Została przetestowana na jednym komputerze z Linuksem, na wygenerowanych utworach testowych; nie sprawdzono jej z prawdziwymi kartami dźwiękowymi, kontrolerami ani bibliotekami (zobacz <a href="index.html#status">Stan prac</a>). Nie polegaj na niej przy płatnym występie ani transmisji na żywo.</p>
 <p>Możemy w każdej chwili zmienić betę, przestać ją udostępniać albo zastąpić nową wersją. Beta może przestać działać po wydaniu kolejnej wersji.</p>
@@ -86,8 +97,16 @@ PAGES["terms"] = {
 <p>Strona wyjaśnia oprogramowanie. Jej demonstracje są ilustracjami. Wymieniają prawdziwe utwory jako przykłady muzyki, którą możesz mieć; tempo, tonacja i długość pochodzą z SongBPM (dane Spotify), wartości energii są szacunkowe, a przebiegi są rysowane ze schematu beatów, nie z nagrań. Artyści i wytwórnie nie są związani z SUBMOTIF i go nie popierają. Jeśli jesteś właścicielem praw i chcesz, żeby utwór zniknął z tych przykładów, załóż zgłoszenie, a usuniemy go. Narzędzie do pętli używa silnika dźwięku Twojej przeglądarki, nie silnika SUBMOTIF.</p>
 <h2>8. Nazwy i znaki towarowe</h2>
 <p>Nazwy produktów, firm, artystów i utworów wymienione na tej stronie należą do ich właścicieli i służą tylko do opisania zgodności, formatów plików albo przykładowej muzyki. Ich wymienienie nie oznacza, że popierają SUBMOTIF.</p>
-<h2>9. Zmiany</h2>
-<p>Zaktualizujemy te warunki, gdy zmieni się beta, licencja albo dane wydawcy, i zmienimy datę na górze. Obowiązuje wersja z tej strony.</p>
+<h2>9. Czego potrzebujesz</h2>
+<p>Do czytania tej strony: aktualnej wersji Chrome, Edge, Firefoksa albo Safari. Demonstracje i narzędzie do pętli wymagają JavaScriptu, a narzędzie do pętli także wyjścia dźwięku. Do uruchomienia bety: Maca z procesorem Apple silicon (M1 lub nowszym) albo 64-bitowego komputera z Windowsem 10 lub 11 i bibliotekami Microsoftu wymienionymi na karcie pobierania.</p>
+<h2>10. Twoje treści</h2>
+<p>Ani strona, ani aplikacja nie pozwalają niczego publikować, a nic, co robisz w aplikacji, nie jest do nas wysyłane. Nie używaj SUBMOTIF do odtwarzania ani udostępniania muzyki, do której nie masz praw.</p>
+<h2>11. Reklamacje i kontakt</h2>
+<p>Jeśli coś nie działa tak, jak opisano, napisz do nas {{CONTACT_PL}}: co się stało, jaka wersja i jaki system. Odpowiadamy w ciągu 14 dni. Reklamacja nie wpływa na Twoje ustawowe prawa.</p>
+<h2>12. Zakończenie</h2>
+<p>Nie ma konta ani umowy do wypowiedzenia: możesz w każdej chwili przestać używać bety, odinstalowując ją. Możemy w każdej chwili przestać udostępniać betę, jak mówi punkt 2.</p>
+<h2>13. Zmiany i prawo właściwe</h2>
+<p>Zaktualizujemy te warunki, gdy zmieni się beta, licencja albo dane wydawcy, i zmienimy datę na górze. Obowiązuje wersja z tej strony. {{LAW_PL}}</p>
 """),
 }
 
@@ -96,9 +115,10 @@ PAGES["privacy"] = {
     "en": ("Privacy policy", "What this website and the SUBMOTIF app do with your data: very little, and here is exactly what.", f"""
 <p class="lead">In short: this website sets no cookies, has no analytics and loads nothing from other sites. The SUBMOTIF app has no account, no telemetry and no log files, and your music and library stay on your computer. The details are below.</p>
 <h2>1. Who is responsible</h2>
-<p>The developers of SUBMOTIF are responsible for this site and the app. Our full name and postal address will be published in the <a href="terms.html#notice">legal notice</a> before any commercial release; until then, reach us through <a href="{REPO}/issues">GitHub issues</a> (do not post personal details there, as issues are public).</p>
+{{CONTROLLER_EN}}
 <h2>2. This website</h2>
 <p>The site is a set of static pages hosted by Vercel. When your browser requests a page or a download, Vercel&rsquo;s servers necessarily receive your IP address, the address of the page and your browser&rsquo;s details, and may keep them for a short time in their logs to deliver the site and protect it from abuse. We use this only to run the site, on the basis of our legitimate interest in providing it securely (Article 6(1)(f) GDPR). We do not add analytics, advertising or tracking, and we do not combine this data with anything else.</p>
+<p><strong>Who receives it, where, and for how long.</strong> Vercel Inc. hosts the site for us and processes these logs on our behalf. It is based in the United States, so the data may be processed outside the European Economic Area; Vercel describes the safeguards it uses for such transfers in its <a href="https://vercel.com/legal/privacy-policy">privacy policy</a>. Vercel keeps request logs only for the limited period its service allows; we do not copy or keep them. Your browser has to send this data for the page to load; nothing else is asked of you, and no decisions are made about you automatically.</p>
 <p>The site&rsquo;s Content-Security-Policy blocks requests to any other site, so no fonts, scripts or images are loaded from third parties.</p>
 <h2 id="cookies">3. Cookies and local storage</h2>
 <p>The site sets no cookies and stores nothing in your browser (no local storage, no session storage). That is why there is no cookie banner. The loop maker runs entirely in your browser and keeps nothing after you leave the page.</p>
@@ -112,16 +132,17 @@ PAGES["privacy"] = {
 <h2>5. If you contact us</h2>
 <p>If you open an issue on GitHub, GitHub processes your account data under <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">its privacy statement</a>, and what you write is public.</p>
 <h2>6. Your rights</h2>
-<p>Under the GDPR you can ask for access to, correction or deletion of personal data about you, object to its use, and complain to a data protection authority (in Poland, the President of the Personal Data Protection Office, UODO). Because we hold no personal data beyond what the host keeps in its logs, most requests will be about those logs; contact us and we will help.</p>
+<p>Under the GDPR you can ask for access to personal data about you, its correction or deletion, a restriction of its use or a copy in a portable format, object to its use, and complain to a data protection authority (in Poland, the President of the Personal Data Protection Office, UODO, ul. Stawki 2, 00-193 Warszawa). Because we hold no personal data beyond what the host keeps in its logs, most requests will be about those logs; contact us and we will help.</p>
 <h2>7. Changes</h2>
 <p>If the site or the app starts handling data differently, we will update this page before the change and change the date at the top.</p>
 """),
     "pl": ("Polityka prywatności", "Co ta strona i aplikacja SUBMOTIF robią z Twoimi danymi: bardzo niewiele, a oto dokładnie co.", f"""
 <p class="lead">W skrócie: ta strona nie ustawia ciasteczek, nie ma analityki i nie ładuje niczego z innych witryn. Aplikacja SUBMOTIF nie ma konta, telemetrii ani plików logów, a Twoja muzyka i biblioteka zostają na Twoim komputerze. Szczegóły poniżej.</p>
 <h2>1. Kto odpowiada</h2>
-<p>Za tę stronę i aplikację odpowiadają twórcy SUBMOTIF. Pełna nazwa i adres zostaną opublikowane w <a href="terms.html#notice">nocie prawnej</a> przed jakimkolwiek komercyjnym wydaniem; do tego czasu pisz przez <a href="{REPO}/issues">zgłoszenia na GitHubie</a> (nie podawaj tam danych osobowych, bo zgłoszenia są publiczne).</p>
+{{CONTROLLER_PL}}
 <h2>2. Ta strona</h2>
 <p>Strona to zestaw statycznych plików hostowanych przez Vercel. Gdy przeglądarka pobiera stronę albo plik, serwery Vercel siłą rzeczy otrzymują Twój adres IP, adres strony i dane przeglądarki i mogą je krótko przechowywać w logach, żeby dostarczyć stronę i chronić ją przed nadużyciami. Używamy tego wyłącznie do działania strony, na podstawie naszego prawnie uzasadnionego interesu w jej bezpiecznym udostępnianiu (art. 6 ust. 1 lit. f RODO). Nie dodajemy analityki, reklam ani śledzenia i nie łączymy tych danych z niczym innym.</p>
+<p><strong>Kto otrzymuje dane, gdzie i jak długo.</strong> Vercel Inc. hostuje stronę w naszym imieniu i przetwarza te logi na nasze zlecenie. Ma siedzibę w Stanach Zjednoczonych, więc dane mogą być przetwarzane poza Europejskim Obszarem Gospodarczym; zabezpieczenia stosowane przy takim przekazywaniu Vercel opisuje w swojej <a href="https://vercel.com/legal/privacy-policy">polityce prywatności</a>. Vercel przechowuje logi żądań tylko przez ograniczony czas, na jaki pozwala jego usługa; my ich nie kopiujemy ani nie przechowujemy. Przeglądarka musi wysłać te dane, żeby strona się wczytała; nie prosimy o nic więcej i nie podejmujemy wobec Ciebie żadnych zautomatyzowanych decyzji.</p>
 <p>Polityka Content-Security-Policy strony blokuje żądania do innych witryn, więc żadne czcionki, skrypty ani obrazy nie są ładowane od stron trzecich.</p>
 <h2 id="cookies">3. Ciasteczka i pamięć przeglądarki</h2>
 <p>Strona nie ustawia ciasteczek i niczego nie zapisuje w przeglądarce (ani local storage, ani session storage). Dlatego nie ma banera o ciasteczkach. Narzędzie do pętli działa w całości w przeglądarce i nic nie zostaje po zamknięciu strony.</p>
@@ -135,7 +156,7 @@ PAGES["privacy"] = {
 <h2>5. Jeśli się z nami kontaktujesz</h2>
 <p>Jeśli zakładasz zgłoszenie na GitHubie, GitHub przetwarza dane Twojego konta zgodnie ze <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">swoim oświadczeniem o prywatności</a>, a to, co napiszesz, jest publiczne.</p>
 <h2>6. Twoje prawa</h2>
-<p>Zgodnie z RODO możesz zażądać dostępu do swoich danych osobowych, ich poprawienia albo usunięcia, sprzeciwić się ich przetwarzaniu i złożyć skargę do organu ochrony danych (w Polsce do Prezesa Urzędu Ochrony Danych Osobowych). Ponieważ nie przechowujemy danych osobowych poza tym, co host trzyma w logach, większość żądań będzie dotyczyć tych logów; napisz do nas, a pomożemy.</p>
+<p>Zgodnie z RODO możesz zażądać dostępu do swoich danych osobowych, ich sprostowania albo usunięcia, ograniczenia przetwarzania lub ich kopii w przenośnym formacie, sprzeciwić się ich przetwarzaniu i złożyć skargę do organu ochrony danych (w Polsce do Prezesa Urzędu Ochrony Danych Osobowych, ul. Stawki 2, 00-193 Warszawa). Ponieważ nie przechowujemy danych osobowych poza tym, co host trzyma w logach, większość żądań będzie dotyczyć tych logów; napisz do nas, a pomożemy.</p>
 <h2>7. Zmiany</h2>
 <p>Jeśli strona albo aplikacja zaczną inaczej traktować dane, zaktualizujemy tę stronę przed zmianą i zmienimy datę na górze.</p>
 """),
@@ -208,7 +229,34 @@ def licences(loc):
     return head[0], head[1], body
 
 
+def operator_bits():
+    o, issues = OPERATOR, f'<a href="{REPO}/issues">GitHub issues</a>'
+    issues_pl = f'<a href="{REPO}/issues">zgłoszenia na GitHubie</a>'
+    if all(o.values()):
+        mail = f'<a href="mailto:{o["email"]}">{o["email"]}</a>'
+        who = f'{html.escape(o["name"])}, {html.escape(o["address"])}'
+        return {
+            "NOTICE_EN": f'<p>SUBMOTIF is published by <strong>{who}</strong>. E-mail: {mail}. Bug reports can also go to {issues}.</p>',
+            "NOTICE_PL": f'<p>SUBMOTIF publikuje <strong>{who}</strong>. E-mail: {mail}. Błędy można też zgłaszać przez {issues_pl}.</p>',
+            "CONTACT_EN": f"by e-mail at {mail}", "CONTACT_PL": f"e-mailem na adres {mail}",
+            "LAW_EN": html.escape(o["law_en"]), "LAW_PL": html.escape(o["law_pl"]),
+            "CONTROLLER_EN": f'<p>The controller of personal data for this site and the app is <strong>{who}</strong>, e-mail {mail}.</p>',
+            "CONTROLLER_PL": f'<p>Administratorem danych osobowych dla tej strony i aplikacji jest <strong>{who}</strong>, e-mail {mail}.</p>',
+        }
+    return {
+        "NOTICE_EN": f'<p class="gap"><strong>Still to come:</strong> the name, postal address and e-mail of the person or company responsible for SUBMOTIF, and the law that governs these terms, will be published here before any public or commercial release. Until then, contact us through {issues}.</p>',
+        "NOTICE_PL": f'<p class="gap"><strong>Jeszcze do uzupełnienia:</strong> imię i nazwisko lub nazwa, adres i e-mail osoby albo firmy odpowiedzialnej za SUBMOTIF oraz prawo właściwe dla tych warunków zostaną opublikowane tutaj przed publicznym lub komercyjnym wydaniem. Do tego czasu kontaktuj się przez {issues_pl}.</p>',
+        "CONTACT_EN": f"through {issues}", "CONTACT_PL": f"przez {issues_pl}",
+        "LAW_EN": "The applicable law will be stated here with the operator&rsquo;s details; it will not take away the protection your own country&rsquo;s consumer law gives you.",
+        "LAW_PL": "Prawo właściwe zostanie podane tutaj razem z danymi wydawcy; nie odbierze Ci ochrony, jaką daje prawo konsumenckie Twojego kraju.",
+        "CONTROLLER_EN": f'<p class="gap">The developers of SUBMOTIF are responsible for this site and the app. Our name, postal address and e-mail will be published here and in the <a href="terms.html#notice">legal notice</a> before any public or commercial release; until then, reach us through {issues} (do not post personal details there, as issues are public).</p>',
+        "CONTROLLER_PL": f'<p class="gap">Za tę stronę i aplikację odpowiadają twórcy SUBMOTIF. Nasze dane, adres i e-mail zostaną opublikowane tutaj i w <a href="terms.html#notice">nocie prawnej</a> przed publicznym lub komercyjnym wydaniem; do tego czasu pisz przez {issues_pl} (nie podawaj tam danych osobowych, bo zgłoszenia są publiczne).</p>',
+    }
+
+
 def page(name, loc, title, desc, body):
+    for k, v in operator_bits().items():
+        body = body.replace("{" + k + "}", v)
     t = T[loc]
     pre = "" if loc == "en" else "../"
     other = f"pl/{name}.html" if loc == "en" else f"../{name}.html"
