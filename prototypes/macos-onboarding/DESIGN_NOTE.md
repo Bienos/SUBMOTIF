@@ -10,9 +10,9 @@ Decisions that need the owner are listed in §7 and recorded as proposed in `DEC
 |---|---|---|
 | 1 Download | Download page | One clear file, what it is, what to do next. You can download before buying. |
 | 2 Install | DMG preview, macOS first-open check | Drag to Applications. Nothing else runs. macOS asks once; that is normal. |
-| 3 Welcome | First launch | Three paths (sign in / create account / license options) and a three-line reason for the account. |
-| 4 Sign in | Sign in, create account, verify email, recover password | Passkey or password. Recovery never touches your license. |
-| 5 License | No license, activating, active, limit reached, offline | Every state says what happened, that files are safe, and what to do next. |
+| 3 Welcome | First launch: the app opens locked and a **pop-up** asks you to sign in | Log in right there with the account that has your license. Links to create an account, buy a license on the website, and a short "why an account". |
+| 4 Sign in | The same pop-up: sign in, create account, verify email, recover password | Email and password, or a passkey. Recovery never touches your license. |
+| 5 License | Pop-ups for no license, activating, active, limit reached, offline; **website checkout** and order confirmation | Every state says what happened, that files are safe, and what to do next. Buying happens on the website, then the customer signs in to the app. |
 | 6 Account | Dashboard (web) | See your Macs, deactivate any of them, add a replacement, download, get help, upgrade. |
 | 7 Open | Open SUBMOTIF | A licensed app that keeps working offline. |
 
@@ -51,7 +51,7 @@ Patterns worth borrowing (the first two are from the NI FAQ; the rest are *unver
 one-time early-access price, a professional licence with 12 months of updates, optional paid major upgrades, and
 "essential live stability and local project access are never gated". This design is built to match that: a perpetual
 license (so lapse never locks the app), an `updates_until` date on the entitlement, and a demo that needs no account.
-The prototype shows no prices ("Price to be decided"); the figures in the repo are hypotheses to be pilot-tested, not decisions.
+The checkout page shows a **sample price of €99.00**, labelled as such; it sits inside the repo's hypothesised range and is a placeholder, not a decision. The figures in the repo are hypotheses to be pilot-tested.
 
 **Ownership.** One customer account owns each license. A license is never "a key someone types in": it is a server-side
 entitlement on the account.
@@ -90,10 +90,14 @@ Sell "extra Mac" as an add-on rather than raising the default.
 
 ## 5. Security and account design (calm, realistic)
 
-**Sign-in.** Run in the **system browser** with OAuth 2.0 authorization code + PKCE (RFC 8252) so password managers and
-passkeys work and the app never handles a password. The app gets a one-time code back through a registered URL scheme (or a
-loopback redirect) and keeps its refresh token in the macOS **Keychain**. The prototype draws the form inside the app window
-only for review.
+**Sign-in (a pop-up from the app, as the owner asked).** The app opens locked and shows a dialog where the customer enters the
+email and password of the account that has the license, or uses a passkey. For a first-party account this is sound if:
+the credentials go only to SUBMOTIF's own account service over TLS; they are handled by the Rust host (a Tauri command), not
+by page script, and are never logged or stored; only a short-lived token reaches the macOS **Keychain**; failed attempts are
+rate-limited; and passkeys use the system passkey sheet. The cost compared with signing in through the system browser (OAuth 2.0
+code + PKCE, RFC 8252) is that the app itself sees the password and cannot reuse a browser session or a password manager as
+easily. If sign-in grows (SSO, hardware keys, risk checks) the same pop-up can hand off to the system browser without
+changing the flow. Either way the app never keeps the password.
 
 **Accounts.** Verified email before a license can be attached; **passkeys** first-class, optional TOTP second step;
 breached-password check and length-over-complexity rules; session list with "sign out others".
@@ -104,6 +108,13 @@ proof of purchase and a short cool-off, rather than an automated bypass.
 
 **Verified purchases, server-side.** Payments provider webhooks (signature-verified, idempotent) create the entitlement.
 The app and the browser redirect never decide entitlement. Refunds and chargebacks revoke at the next refresh.
+
+**Checkout (website).** One page, no account needed first: what you get, email, billing details, payment, and an order
+summary beside it. The license attaches to the email; the customer sets a password or passkey on first sign-in. Payment uses
+the provider's **hosted** fields so card numbers never reach SUBMOTIF's servers. A declined payment says so calmly, keeps the
+form, and takes no money. Tax, receipts and refund terms need counsel and a provider; none is chosen. The confirmation page
+states exactly what happens next (open the app, sign in, the license activates). Buying is a website action; the app's
+"no license" pop-up just sends the customer there.
 
 **Device activation records.** On activation the app generates a key pair; the private key stays in the Keychain, the
 public key is registered with a **random device id** and a customer-editable name. Entitlements are bound to that key, so
@@ -128,12 +139,13 @@ support-led.
 
 ## 6. Where the prototype is deliberately imperfect
 
-* Sign-in is drawn inside the app window; production should open the browser (§5).
+* The pop-ups are drawn over a dimmed mock of the app's tab bar; the real app has no lock screen or sign-in dialog yet.
+* The checkout is a drawing with prefilled sample values. Nothing typed is read, and no payment exists.
 * "Open SUBMOTIF" is simulated. A browser cannot start an installed app by itself; it needs a registered URL scheme and the
   browser's own permission prompt. `apps/desktop` has no deep-link plugin yet, so this is design only.
 * The macOS first-open dialog shows the *signed and notarised* experience. Current CI builds are unsigned and would show a
   stronger warning (`COMMERCIAL/RELEASE_READINESS.md`, gate G6).
-* Requirements, sizes, dates, prices and figures are samples. Prices are intentionally "to be decided".
+* Requirements, sizes, dates, prices and figures are samples. The €99.00 checkout price is a placeholder.
 
 ## 7. Decisions for the owner
 

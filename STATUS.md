@@ -80,10 +80,10 @@ Windows installer inspected from the CI artifact: NSIS self-extractor holding x8
 Implemented, not fully verified: the macOS and Windows apps have never been run on a Mac or a PC (WKWebView / WebView2, Core Audio / WASAPI, MIDI, the Gatekeeper and SmartScreen steps as worded, install and uninstall, signing; Mac signing needs an Apple Developer ID and six repo secrets, Windows signing needs a code-signing certificate); Intel Macs and Windows on Arm are not offered; the Polish text has not been read by a native speaker; page only driven in Chromium, not deployed anywhere, no fresh-machine install. Installers are not committed (gitignored); publishing is the owner's decision.
 
 ## 19 Dec 2026 — macOS onboarding prototype (mock only)
-`prototypes/macos-onboarding/` is a clickable mock of download → install → sign in → license → open, with a design note and a
+`prototypes/macos-onboarding/` is a clickable mock of download → install → sign-in pop-up from the app → website checkout → license → open, with a design note and a
 proposed license model (ADR-121, **Proposed**). **No account, license, payment or download exists in the product**; every
-screen is labelled simulated. Verified: headless-Chromium walkthrough (no request leaves the page), axe-core 0 violations over
-16 routes and 3 modals (automated only). Not verified: Safari/Firefox, a real Mac, screen readers, user testing. It uses the
+screen is labelled simulated. Verified: headless-Chromium walkthrough and buy-flow runs (no request leaves the page), axe-core 0 violations over
+18 routes and 2 modals (automated only). Not verified: Safari/Firefox, a real Mac, screen readers, user testing. It uses the
 landing page's logo (copied from branch `claude/magical-euler-ogpuc6`). Owner decisions needed: account vs "no compulsory
 account" (CLAUDE.md, PRIVACY.md), license type and price, Mac count, offline window, provider.
 
