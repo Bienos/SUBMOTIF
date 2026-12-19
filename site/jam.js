@@ -46,19 +46,19 @@
   // echo feedback and tape wobble (0-1).
   const VIBES = {
     warehouse: { bpm: 130, x: 0.36, y: 0.6, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc", "stab"],
-      kit: { trim: -1.1, kStart: 210, kEnd: 50, kBody: 0.04, kDrive: 1.1, kLp: 20000, boom: 3, rum: 0.75, rumDrive: 1.8, bass: "tok", clap: "clap", clapLv: 0.9,
+      kit: { trim: -1.1, kStart: 210, kEnd: 50, kBody: 0.04, kDrive: 1.1, kLp: 20000, boom: 3, rum: 0.55, rumDrive: 2.4, bass: "tok", clap: "clap", clapLv: 0.9,
              crush: 16, sCrush: 16, synth: "cold", fb: 0.45, wow: 0.3 },
-      sh: { kick: 0.6, rumble: 0.6, hats: 0.35, clap: 0.55, perc: 0.45, acid: 0.5, stab: 0.5 },
+      sh: { kick: 0.65, rumble: 0.75, hats: 0.35, clap: 0.7, perc: 0.55, acid: 0.5, stab: 0.5 },
       p: { kick: "x...x...x...x...", rumble: "..x...x...x...x.", hats: "..X...X...X...X.", clap: "....x...........",
            perc: "........X.....x.", acid: "x.Xx.x.Xx.xX.xx.", stab: "x..x..x...x..x.." } },
     hypnotic: { bpm: 136, x: 0.42, y: 0.64, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc"],
-      kit: { trim: -0.2, kStart: 250, kEnd: 56, kBody: 0.032, kDrive: 1.2, kLp: 20000, boom: 3, rum: 0.8, rumDrive: 2.2, bass: "roll", clap: "clap", clapLv: 0.45,
+      kit: { trim: -0.2, kStart: 250, kEnd: 56, kBody: 0.032, kDrive: 1.2, kLp: 20000, boom: 3, rum: 0.4, rumDrive: 2.2, bass: "roll", clap: "clap", clapLv: 0.45,
              crush: 10, sCrush: 16, synth: "dub", fb: 0.5, wow: 0.5 },
       sh: { kick: 0.5, rumble: 0.6, hats: 0.3, clap: 0.6, perc: 0.6, acid: 0.5, stab: 0.6 },
       p: { kick: "x...x...x...x...", rumble: "................", hats: "..X...X...X...X.", clap: "x...x...x...x...",
            perc: "....x..x.x..x..x", acid: "x.x..X.x..x..X..", stab: "..........x....." } },
     dub: { bpm: 126, x: 0.4, y: 0.36, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc", "stab"],
-      kit: { trim: 1.2, kStart: 160, kEnd: 50, kBody: 0.04, kDrive: 0.6, kLp: 1400, boom: 2, rum: 0.35, rumDrive: 1.5, bass: "sub", clap: "snare", clapLv: 0.7,
+      kit: { trim: 1.2, kStart: 160, kEnd: 50, kBody: 0.04, kDrive: 0.6, kLp: 1400, boom: 2, rum: 0.25, rumDrive: 1.5, bass: "sub", clap: "snare", clapLv: 0.7,
              crush: 12, sCrush: 6, synth: "dub", fb: 0.62, wow: 1 },
       sh: { kick: 0.5, rumble: 0.5, hats: 0.55, clap: 0.6, perc: 0.75, acid: 0.5, stab: 0.75 },
       p: { kick: "x...x...x...x...", rumble: "..x.....x.x....x", hats: "..X...X...X...X.", clap: "....x.......x...",
@@ -76,13 +76,13 @@
       p: { kick: "x...x...x...x...", rumble: "..x.......x.....", hats: "..X...X...X...X.", clap: "....x.......x...",
            perc: ".x...x.x..x...x.", acid: "x.Xx.x.Xx.xX.xx.", stab: "x..x..x.x.x..x.." } },
     peak: { bpm: 133, x: 0.68, y: 0.86, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc", "stab"],
-      kit: { trim: 0.2, kStart: 260, kEnd: 54, kBody: 0.03, kDrive: 1.3, kLp: 20000, boom: 3, rum: 0.7, rumDrive: 2.2, bass: "roll", clap: "clap", clapLv: 1,
+      kit: { trim: 0.2, kStart: 260, kEnd: 54, kBody: 0.03, kDrive: 1.3, kLp: 20000, boom: 3, rum: 0.45, rumDrive: 2.2, bass: "roll", clap: "clap", clapLv: 1,
              crush: 16, sCrush: 16, synth: "chord", fb: 0.35, wow: 0.2 },
       sh: { kick: 0.3, rumble: 0.5, hats: 0.45, clap: 0.5, perc: 0.3, acid: 0.6, stab: 0.45 },
       p: { kick: "x...x...x...x...", rumble: ".xxx.xxx.xxx.xxx", hats: "..X...X...X...X.", clap: "....X.......X...",
            perc: "..x...x.x.x...x.", acid: "x.Xx.x.Xx.xX.xx.", stab: "...x......x....x" } },
     hard: { bpm: 146, x: 0.5, y: 0.8, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc"],
-      kit: { trim: -1.6, kStart: 290, kEnd: 48, kBody: 0.035, kDrive: 3, kLp: 20000, boom: 2, rum: 1.0, rumDrive: 4, bass: "tok", clap: "clap", clapLv: 0.9,
+      kit: { trim: -1.6, kStart: 290, kEnd: 48, kBody: 0.035, kDrive: 3, kLp: 20000, boom: 2, rum: 0.7, rumDrive: 5, bass: "tok", clap: "clap", clapLv: 0.9,
              crush: 8, sCrush: 16, synth: "chord", fb: 0.35, wow: 0.2 },
       sh: { kick: 0.4, rumble: 0.8, hats: 0.25, clap: 0.35, perc: 0.3, acid: 0.6, stab: 0.4 },
       p: { kick: "x...x...x...x...", rumble: "..x...x...x...x.", hats: "..X...X...X...X.", clap: "....X.......X...",
@@ -114,21 +114,22 @@
     kbus.connect(kLp).connect(kBoom).connect(filt("highpass", 28)).connect(mix);
     // low end: bass notes and rumble, mono, pumped by the kick
     const bass = gain(1), bassDuck = gain(1); bass.connect(filt("highpass", 36)).connect(bassDuck).connect(mix);
-    const rumIn = gain(0), rumRev = ctx.createConvolver(); rumRev.buffer = impulse(1.8, 1, 380, 90);
+    const rumIn = gain(0), rumRev = ctx.createConvolver(); rumRev.buffer = impulse(2.8, 1, 380, 90);
     const rumLp = filt("lowpass", 120, 7), rumSh = shaper(tanhCurve(2.2)), rumHp = filt("highpass", 36), rumDuck = gain(1), rumOut = gain(0.22);
     rumIn.connect(rumRev).connect(rumLp).connect(rumSh).connect(rumHp).connect(rumDuck).connect(rumOut).connect(mix);
     // everything above the low end shares the build high-pass
     const music = gain(1), buildHp = filt("highpass", 20, 0.9); music.connect(buildHp).connect(mix);
     const drums = gain(1), glue = ctx.createDynamicsCompressor(), topDuck = gain(1);
     glue.threshold.value = -20; glue.knee.value = 8; glue.ratio.value = 2.5; glue.attack.value = 0.006; glue.release.value = 0.12;
-    drums.connect(glue).connect(topDuck).connect(music);
+    const pres = filt("peaking", 3000, 0.8); pres.gain.value = 3; // presence: the 2-6 kHz band sat 2-4 dB under real tracks
+    drums.connect(pres).connect(glue).connect(topDuck).connect(music);
     const lofi = gain(1), crush = ctx.createWaveShaper(); lofi.connect(crush).connect(drums); // clap, snare and perc: style grit
     // synths: the dark/bright light pad filter lives here, never on the drums
     const synth = gain(1), sCrushIn = gain(1), sCrush = ctx.createWaveShaper(), synLp = filt("lowpass", 8000, 0.5), synDuck = gain(1);
     sCrushIn.connect(sCrush).connect(synth); synth.connect(synLp).connect(synDuck).connect(music);
     // effect returns, ducked by the kick so the tails breathe
     const fxDuck = gain(1); fxDuck.connect(music);
-    const revIn = gain(1), rev = ctx.createConvolver(); rev.buffer = impulse(2.2, 2, 7000, 1200);
+    const revIn = gain(1), rev = ctx.createConvolver(); rev.buffer = impulse(2.0, 2, 4500, 900);
     const revRet = gain(0.55); revIn.connect(filt("highpass", 320)).connect(rev).connect(revRet).connect(fxDuck);
     // ping-pong delay, dotted eighth, each repeat darker; a slow wobble on the delay time like a tape echo
     const dIn = gain(1), dL = ctx.createDelay(2), dR = ctx.createDelay(2), fb = gain(0.5), dRet = gain(0.6);
@@ -147,8 +148,8 @@
     const noiseBuf = ctx.createBuffer(1, sr * 3, sr); const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     G = { mix, master, an, kbus, kLp, kBoom, bass, bassDuck, rumIn, rumSh, rumDuck, music, buildHp, drums, topDuck, lofi, crush, synth, sCrushIn, sCrush,
           synLp, synDuck, fxDuck, revIn, dIn, dL, dR, fb, wowAmt, aOsc, aF1, aF2, aVca, noiseBuf, lastOpen: null,
-          hatBuf: metal([205.3, 304.4, 369.6, 522.7, 540, 800].map((f) => f * 1.6), 2, 0.55),                 // the 808/909 six-square cluster
-          rideBuf: metal([1170, 1385, 1605, 1880, 2210, 2655], 3.2, 0.4, [312, 437, 589, 731, 1013]) };   // ring-modulated, noisier
+          hatBuf: metal([205.3, 304.4, 369.6, 522.7, 540, 800].map((f) => f * 1.6), 2, 0.15),                 // the 808/909 six-square cluster
+          rideBuf: metal([1170, 1385, 1605, 1880, 2210, 2655], 3.2, 0.15, [312, 437, 589, 731, 1013]) };   // ring-modulated, noisier
     applyKit(true); applyXY(true); setTempoFx(true);
   }
   function softClip(k) { const c = new Float32Array(2048); for (let i = 0; i < 2048; i++) { const u = (i / 1023.5 - 1) * 2; c[i] = Math.tanh(u * k) / k / 2; } return c; }
@@ -190,7 +191,7 @@
   function applyKit(now) {
     if (!G) return;
     const K = S.kit, t = ctx.currentTime, set = (p, v) => (now ? (p.value = v) : p.setTargetAtTime(v, t, 0.03));
-    set(G.kLp.frequency, K.kLp); set(G.kBoom.frequency, K.kEnd); G.kBoom.gain.value = K.boom;
+    set(G.kLp.frequency, K.kLp); set(G.kBoom.frequency, K.kEnd); G.kBoom.gain.value = K.boom - 1.5; // 60-150 Hz sat about 2 dB over real tracks
     G.rumSh.curve = tanhCurve(K.rumDrive); G.crush.curve = crushCurve(K.crush); G.sCrush.curve = crushCurve(K.sCrush);
     set(G.fb.gain, K.fb); set(G.wowAmt.gain, K.wow * 0.0016); set(G.mix.gain, 10 ** (K.trim / 20)); // even out loudness between styles
   }
@@ -214,7 +215,7 @@
     kickCurve = kickCurve || tanhCurve(2.5);
     const o = osc("sine", K.kStart), vca = g0(), drv = ctx.createGain(), sh = ctx.createWaveShaper(), out = ctx.createGain();
     o.frequency.setValueAtTime(K.kStart + S.y * 40, t);
-    o.frequency.setTargetAtTime(K.kEnd * 2.1, t, 0.0045);      // the click-to-body drop
+    o.frequency.setTargetAtTime(K.kEnd * 1.8, t, 0.0045);      // the click-to-body drop
     o.frequency.setTargetAtTime(K.kEnd, t + 0.01, K.kBody);    // the 909 knock: a slower sweep through 100-60 Hz
     o.frequency.setTargetAtTime(K.kEnd * 0.93, t + 0.16, 0.3); // and a slight sag in the tail
     const tau = 0.03 + S.shape.kick * 0.07, lv = acc ? 1 : 0.92; // about 250-600 ms to silence
@@ -229,8 +230,7 @@
     if (feed) send(vca, G.rumIn, 1);
     // everything else makes room for the kick
     duck(G.bassDuck, t, 0.92, 0.02, beat() * 0.09);
-    // the rumble rolls: silent on the kick, swells to the off-beat, then falls away before the next kick, so it never becomes a drone
-    { const p = G.rumDuck.gain, b = beat(); holdAt(p, t); p.setTargetAtTime(0, t, 0.002); p.setTargetAtTime(1, t + 0.04, b * 0.2); p.setTargetAtTime(0.15, t + b * 0.62, b * 0.1); }
+    duck(G.rumDuck, t, 0.98, 0.05, beat() * 0.16);
     duck(G.synDuck, t, 0.25 + S.y * 0.2, 0.01, 0.07);
     duck(G.fxDuck, t, 0.55, 0.02, 0.1);
     duck(G.topDuck, t, 0.12, 0, 0.04);
@@ -263,11 +263,11 @@
     const dur = open ? 1.1 : 0.2, s = src(G.hatBuf, t, dur), hp = bq("highpass", open ? 4800 : 6200 - S.x * 900), pk = bq("peaking", 9500, 1.2);
     pk.gain.value = 2; const env = g0();
     const open_ = S.shape.hats * (1 + 0.35 * evolve()); // the open hats breathe over 16 bars
-    const tau = open ? 0.05 + open_ * 0.13 : 0.009 + S.shape.hats * 0.018, lv = (open ? 0.62 : 0.58) * vel;
+    const tau = open ? 0.035 + open_ * 0.09 : 0.007 + S.shape.hats * 0.012, lv = (open ? 0.42 : 0.4) * vel;
     env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(lv, t + 0.001); env.gain.setTargetAtTime(0, t + 0.002, tau);
     s.connect(hp).connect(pk).connect(env).connect(panner(pan)).connect(G.drums);
     if (G.lastOpen && G.lastOpen.until > t) { const p = G.lastOpen.env.gain; holdAt(p, t); p.setTargetAtTime(0, t, 0.006); } // choke
-    if (open) { G.lastOpen = { env, until: t + tau * 8 }; send(env, G.revIn, 0.12); }
+    if (open) { G.lastOpen = { env, until: t + tau * 8 }; send(env, G.revIn, 0.05); }
   }
   function ride(t, vel) {
     const s = src(G.rideBuf, t, 1.4, Math.random() * 0.8), hp = bq("highpass", 2600), bp = bq("peaking", 5200, 0.8), env = g0();
@@ -295,7 +295,7 @@
       env.gain.setTargetAtTime(last ? 0 : lv * 0.12, tk + 0.0008, last ? 0.04 + S.shape.clap * 0.05 : 0.0032);
     }
     s.connect(bp).connect(hp).connect(env).connect(G.lofi);
-    send(env, G.revIn, 0.25 + S.shape.clap * 0.75);
+    send(env, G.revIn, 0.15 + S.shape.clap * 0.4);
   }
   function snare(t, vel) { // 808/909-style: a pitched body and a band of noise
     const o = osc("triangle", 240), oe = g0(), s = src(G.noiseBuf, t, 0.5), bp = bq("bandpass", 2400, 0.7), hp = bq("highpass", 480), ne = g0();
@@ -410,7 +410,7 @@
     if (on("hats")) {
       const v = at("hats");
       if (v) hat(t, human(v === 2 ? 0.9 : GROOVE[st % 4]), v === 2);
-      else if (!late && ((st % 2 === 1 && y > 0.55) || (st % 2 === 0 && y > 0.3))) hat(t, human(GROOVE[st % 4] * 0.85), false, st % 4 === 1 ? -0.22 : 0.22);
+      else if (!late && ((st % 2 === 1 && y > 0.7) || (st % 2 === 0 && y > 0.4))) hat(t, human(GROOVE[st % 4] * 0.6), false, st % 4 === 1 ? -0.22 : 0.22);
       if (!build && y > 0.72 && st % 2 === 0) ride(t, human(st % 4 === 2 ? 1 : 0.55));
       if (st === 0 && ((drop && k === 0) || (!build && bar % 16 === 0 && bar > 0 && y > 0.55))) crash(t, drop && k === 0 ? 1.2 : 0.8);
     }

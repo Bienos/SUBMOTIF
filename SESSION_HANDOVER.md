@@ -16,6 +16,9 @@ no Windows host (Wine broken here).
 - Owner: Warehouse had "so much weird background". Measured: the rumble reverb filled every gap (quietest frames 9 dB under the hits). Fixed by a
   shorter rumble reverb that rolls (silent on the kick, swells to the off-beat, falls away before the next kick) and less rumble in Warehouse and
   Hard (ADR-086 addendum). A before/after MP3 pair was sent.
+- Owner (PL): the background was the hiss, and the rumble change sounded worse. Rumble change reverted. ADR-087: 18 real CC-licensed techno
+  tracks measured with `tools/jam_compare.py`; the sketch's highs were a constant white-noise wash. Hats now mostly metallic, shorter, quieter,
+  darker reverb, presence at 3 kHz, less rumble. All styles inside the references' range; not yet heard by the owner.
 
 ## 16 Dec 2026 — branch consolidation (landing page)
 - Seven `claude/*` branches existed with no `main`; the default branch is `claude/serene-wright-27agbu` (ADR-067 head). The two landing-page branches
