@@ -247,7 +247,7 @@ const TRANSFER_MAX_PAIRS: usize = 60;
 
 /// Finds up to `limit` real transitions in the library where the Return lesson's idea can be tried: a two-deck bass
 /// exchange whose outgoing low-EQ move can start 4 (or 8) beats earlier without leaving the overlap. Closest tempo
-/// first; each outgoing track appears once. Empty when the library has no such pair.
+/// first; each outgoing track appears once and a pair never appears in both directions. Empty when the library has no such pair.
 pub fn transfer_candidates(models: &[TrackModel], limit: usize) -> Vec<TransferCandidate> { transfer_candidates_where(models, limit, &|_, _| true) }
 
 /// As `transfer_candidates`, keeping only pairs for which `allow(outgoing, incoming)` holds.
@@ -264,7 +264,8 @@ pub fn transfer_candidates_where(models: &[TrackModel], limit: usize, allow: &dy
     let mut out: Vec<TransferCandidate> = Vec::new();
     for (a, b, _) in pairs.into_iter().take(TRANSFER_MAX_PAIRS) {
         if out.len() >= limit { break; }
-        if out.iter().any(|c| c.from_id == a.id || c.to_id == b.id) { continue; }
+        // one entry per outgoing track, one per incoming track, and never the same two tracks in both directions
+        if out.iter().any(|c| c.from_id == a.id || c.to_id == b.id || (c.from_id == b.id && c.to_id == a.id)) { continue; }
         for p in transitions::propose(a, b, &opt) {
             let fits: Vec<u32> = [4u32, 8].into_iter().filter(|&k| variants(a, b, &p, 48000, k).is_ok()).collect();
             if fits.is_empty() { continue; }

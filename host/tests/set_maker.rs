@@ -88,6 +88,7 @@ fn set_maker_end_to_end() {
     assert!(!tc.is_empty(), "fixtures contain tempo-compatible tracks");
     assert!(tc.iter().all(|c| c.proposal.junction.recipe == transitions::Recipe::BassSwap && !c.advance_beats.is_empty() && !c.limits.is_empty()));
     assert_eq!(tc.iter().map(|c| &c.from_id).collect::<std::collections::HashSet<_>>().len(), tc.len());
+    assert_eq!(tc.iter().map(|c| if c.from_id <= c.to_id { (&c.from_id, &c.to_id) } else { (&c.to_id, &c.from_id) }).collect::<std::collections::HashSet<_>>().len(), tc.len(), "no pair in both directions");
     assert_eq!(submotif_host::landing::transfer_candidates(&models, 3).iter().map(|c| (&c.from_id, &c.to_id, c.proposal.junction)).collect::<Vec<_>>(), tc.iter().map(|c| (&c.from_id, &c.to_id, c.proposal.junction)).collect::<Vec<_>>());
     eprintln!("transfer candidates: {:?}", tc.iter().map(|c| (&c.from_title, &c.to_title, &c.advance_beats)).collect::<Vec<_>>());
 
