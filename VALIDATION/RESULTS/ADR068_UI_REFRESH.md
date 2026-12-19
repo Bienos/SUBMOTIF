@@ -42,7 +42,7 @@ Result on the ADR-068 build: **46 passed, 0 failed** (verbatim: `adr068_e2e_smok
 native WebView: `adr068_booth_webview.png`.
 
 ## App icon (replaces Tauri template placeholders)
-Source `apps/desktop/src-tauri/icons/source.svg` (SUBMOTIF mark: lime line on a near-black rounded tile), rendered at
+Source `apps/desktop/src-tauri/icons/source.svg` (the landing page SUBMOTIF mark — lime outlined rounded square with the line inside — on a near-black tile), rendered at
 1024 px and converted with `npx tauri icon` (desktop sizes, .ico, .icns; mobile sets removed). Legibility at 32/128/256 px:
 `app_icon_sizes.png`. Provisional like the name; no trademark clearance.
 

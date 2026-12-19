@@ -1,5 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <rect x="64" y="64" width="896" height="896" rx="200" fill="#0A0A0A"/>
-  <rect x="64" y="64" width="896" height="896" rx="200" fill="none" stroke="#2A2A2A" stroke-width="8"/>
-  <path d="M232 600 L372 420 L512 556 L652 296 L792 468" fill="none" stroke="#C9FA36" stroke-width="72" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- SUBMOTIF mark, identical geometry to the landing page logo (viewBox 22, scaled 40x, centred on a dark tile) -->
+  <rect x="32" y="32" width="960" height="960" rx="216" fill="#0A0A0A"/>
+  <g transform="translate(72 72) scale(40)">
+    <rect x="1" y="1" width="20" height="20" rx="5" fill="none" stroke="#C9FA36" stroke-width="1.5"/>
+    <path d="M5 13 L8 9 L11 12 L14 6 L17 10" fill="none" stroke="#C9FA36" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
 </svg>
