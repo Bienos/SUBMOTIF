@@ -24,11 +24,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: "22" }
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - name: Rust toolchain
         run: rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
+      - name: Cargo cache (dependencies and build output)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
       - name: Engine (configure + build)
         run: |
           cmake -S engine -B engine/build -DCMAKE_BUILD_TYPE=Release
