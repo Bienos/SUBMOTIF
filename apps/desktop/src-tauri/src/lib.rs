@@ -550,7 +550,7 @@ fn keep_tone(app: State<'_, App>, project_id: String, base_rev: String, placemen
     submotif_host::tone::keep(&app.db.lock().unwrap(), &project_id, &base_rev, &placement_id, delta_db)
 }
 
-// ------------------------------------------------------------------ groove sketch (ADR-109)
+// ------------------------------------------------------------------ groove sketch (ADR-111)
 
 use submotif_host::groove::{self, Groove, Lane};
 
@@ -708,7 +708,7 @@ fn music_set_budget(app: State<'_, App>, usd: f64) -> R<GoogleStatus> {
     google_status_of(&app)
 }
 
-/// Per-day limit (UTC day) on committed music spending, on top of the per-session budget (ADR-109).
+/// Per-day limit (UTC day) on committed music spending, on top of the per-session budget (ADR-111).
 #[tauri::command(rename_all = "snake_case")]
 fn music_set_daily_cap(app: State<'_, App>, usd: f64) -> R<GoogleStatus> {
     if !(usd.is_finite() && (0.0..=50.0).contains(&usd)) { return Err(HostError::invalid("daily limit must be between $0 and $50")); }

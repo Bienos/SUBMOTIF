@@ -6,7 +6,7 @@ import { BlindPair, Choice } from "./BlindPair";
 
 /** Two approaches to the same bass-exchange arrival, compared blind. `keep` is only offered for a saved set:
  *  it sends the choice back to the host, which recomputes the edit itself and commits one revision (undoable).
- *  ADR-109: options are frozen while rendering, a result is shown only if it is the one asked for, listening starts
+ *  ADR-111: options are frozen while rendering, a result is shown only if it is the one asked for, listening starts
  *  3 s before the first edit, and Keep needs the same-gain comparison (what the set will really play). */
 export function KeepLanding({ run, keep, master, resetKey, request, onExplain, allowed, onAnswered }: {
   run: (beats: 4 | 8, mode: LandingMode) => Promise<{ base_rev: string | null; comparison: LandingComparison }>;

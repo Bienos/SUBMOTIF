@@ -198,7 +198,7 @@ try:
     shot("06d-talk-tone")
     click("//*[@aria-label='Tone comparison']//button[normalize-space()='Close']")
 
-    # ---- groove sketch (ADR-109): play, change one part, A/B at the same position, keep, undo; the set is untouched
+    # ---- groove sketch (ADR-111): play, change one part, A/B at the same position, keep, undo; the set is untouched
     revs0 = len(invoke("get_project", {"project_id": pid})["revisions"])
     click("//summary[normalize-space()='Groove sketch (beta)']")
     click("//*[@aria-label='Groove sketch']//button[starts-with(normalize-space(),'Play a starter at')]", 20)

@@ -1,4 +1,4 @@
-//! Groove sketch (ADR-109): an original four-bar, 16-step loop (kick, bass, hats, rim) rendered locally, with seven
+//! Groove sketch (ADR-111): an original four-bar, 16-step loop (kick, bass, hats, rim) rendered locally, with seven
 //! one-part variations, pins, manual step edits and kept takes. Original synthesis only (no samples, no library audio).
 //! Same action ids as the guide's reference adapter (`try_groove`): roll, space, swing, darken, move_rim, hat_build,
 //! kick_break. A variation changes exactly one part; a pinned part is never changed by a variation.

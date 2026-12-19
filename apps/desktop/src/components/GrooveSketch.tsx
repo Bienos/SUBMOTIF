@@ -12,7 +12,7 @@ const ACTIONS: { id: GrooveAction; en: string; pl: string; lane: GrooveLane }[] 
   { id: "kick_break", en: "Drop the kick", pl: "Wyłącz stopę", lane: "kick" },
 ];
 
-/** Groove sketch (ADR-109): an original four-bar loop you can change one part at a time. A is the current take, B the
+/** Groove sketch (ADR-111): an original four-bar loop you can change one part at a time. A is the current take, B the
  *  experiment. Everything plays on the cue route; nothing touches the set. Takes keep the editable pattern. */
 export function GrooveSketch({ projectId, revisionId, projectBpm }: { projectId: string; revisionId: string; projectBpm: number | null }) {
   const { notify } = useApp();
@@ -29,7 +29,7 @@ export function GrooveSketch({ projectId, revisionId, projectBpm }: { projectId:
   useEffect(() => { load().catch((e) => notify(errText(e), "err")); return () => { api.auditionStop().catch(() => {}); }; }, [projectId]);
 
   const render = async (g: Groove, slot: "A" | "B") => { const r = await api.grooveRender(g); audio.current[slot] = r.cache_key; return r.cache_key; };
-  // switching keeps the loop position: the other version restarts where this one is (no crossfade; ADR-109)
+  // switching keeps the loop position: the other version restarts where this one is (no crossfade; ADR-111)
   const play = async (slot: "A" | "B", rendered?: string) => {
     const g = slot === "A" ? cur?.groove : b?.groove;
     if (!rendered && !g) return;

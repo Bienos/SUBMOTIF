@@ -42,7 +42,7 @@ all feasible advanced functionality sequentially; external verification gaps are
 13. **A13 Talk follow-ups** — IMPLEMENTED (ADR-101): reuse before buying, local darker/brighter, bring it back near the
     end, lesson link, EN/PL evaluation corpus. Remaining: live corpus run with the owner's key, Gemini Live
     conversation, MRT3 play-along (Apple Silicon Mac), hands-free allowance after a noisy-room evaluation.
-14. **A14 Groove sketch** — IMPLEMENTED (ADR-109): playable four-bar sketch with one-part changes, pins, A/B, takes;
+14. **A14 Groove sketch** — IMPLEMENTED (ADR-111): playable four-bar sketch with one-part changes, pins, A/B, takes;
     listening fixes; billing holds. Next: crossfaded A/B from the next bar, Tap my rhythm, Finish my phrase, Keep
     what just happened, Try it in my loop, then the 12-person formative study the guide describes.
 
