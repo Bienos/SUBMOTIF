@@ -5,7 +5,7 @@ framework, no web fonts, no analytics, and no request to any other site (the pag
 it). Copy the folder to any static host, or open `index.html` in a browser.
 
 Deployed on Vercel (project `submotif`) from this branch, which serves `site/` at the root. See ADR-077 and
-`COMMERCIAL/RELEASE_READINESS.md` for what still blocks a commercial release: provisional name, placeholder icon, counsel review of MPL components.
+`COMMERCIAL/RELEASE_READINESS.md` for what still blocks a commercial release: provisional name, counsel review of MPL components.
 
 ## Preview
 ```bash
