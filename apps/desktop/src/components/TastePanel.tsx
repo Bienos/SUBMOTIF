@@ -41,6 +41,9 @@ export default function TastePanel() {
       <h3>Learned from your choices</h3>
       {([["Transitions (A/B comparisons in the Transition lab)", pv?.learned_transition], ["Sets (which alternative you accept)", pv?.learned_set]] as const).map(([label, m]) =>
         <p key={label} className="text2" style={{ margin: "2px 0" }}>{label}: {m ? `${m.active ? "active" : "not active"} — ${m.reason} (${m.pairs} comparisons)` : "no comparisons yet"}</p>)}
+      {pv && [["Transitions", pv.shadow_transition], ["Sets", pv.shadow_set]].map(([label, sh]) => { const h = sh as typeof pv.shadow_set; return h.decided > 0 &&
+        <p key={label as string} className="text2" style={{ margin: "2px 0" }}>Check on new choices, {(label as string).toLowerCase()} (does not change rankings): learned model right {(h.learned_credit / h.decided * 100).toFixed(0)}% vs built-in ranking {(h.baseline_credit / h.decided * 100).toFixed(0)}% over {h.decided} decided choices.</p>; })}
+      {pv && <p className="muted" style={{ margin: "2px 0" }}>Logged separately from ratings, never used as preferences: {pv.events.set_skip ?? 0} skipped proposals · {pv.events.set_undo ?? 0} undos · {pv.events.edit_apply ?? 0} applied edits.{pv.legacy_observations > 0 ? ` ${pv.legacy_observations} older choices use an earlier feature layout and are kept but not learned from.` : ""}</p>}
       <div className="row" style={{ marginTop: 8 }}>
         <span className="muted">Profile version {p?.version ?? 0} · {pv?.observations ?? 0} recorded choices</span>
         <span className="grow" />

@@ -76,7 +76,8 @@ export interface PlanResult { status: string; candidates: Candidate[]; expanded_
 export type Leaning = "prefer" | "neutral" | "avoid";
 export interface Profile { version: number; updated_at: string; neutral: boolean; favourites: string[]; avoid: string[]; recipes: [Recipe, Leaning][]; play_length: "short" | "medium" | "long" }
 export interface LearnedModel { kind: "transition" | "set"; trained_at: string; pairs: number; holdout_pairs: number; holdout_accuracy: number | null; baseline_accuracy: number | null; active: boolean; reason: string }
-export interface ProfileView { profile: Profile; observations: number; learned_transition: LearnedModel | null; learned_set: LearnedModel | null }
+export interface ProfileView { profile: Profile; observations: number; learned_transition: LearnedModel | null; learned_set: LearnedModel | null; shadow_transition: Shadow; shadow_set: Shadow; events: Record<string, number>; legacy_observations: number }
+export interface Shadow { feature_version: number; decided: number; learned_credit: number; baseline_credit: number }
 export interface CompareSide { junction: Junction; families: [string, number][]; score: number }
 export interface ProfileApplied { version: number; neutral: boolean; excluded: number; favourites: number; avoided_recipes: Recipe[]; preferred_recipes: Recipe[]; min_play_bars: number; notes: string[] }
 export interface PlanView { token: string; result: PlanResult; profile: ProfileApplied | null }
@@ -141,13 +142,15 @@ export const api = {
   compareLanding: (from_id: string, to_id: string, proposal: Proposal, advance_beats: 4 | 8, mode: LandingMode = "context") => invoke<LandingComparison>("compare_landing", { from_id, to_id, proposal, advance_beats, mode }),
   compareLandingInSet: (project_id: string, placement_id: string, advance_beats: 4 | 8, mode: LandingMode = "context") => invoke<{ base_rev: string; comparison: LandingComparison }>("compare_landing_in_set", { project_id, placement_id, advance_beats, mode }),
   keepLanding: (project_id: string, base_rev: string, placement_id: string, advance_beats: 4 | 8) => invoke<string>("keep_landing", { project_id, base_rev, placement_id, advance_beats }),
-  repairOptions: (project_id: string, from: number, to: number) => invoke<[string, { id: string; titles: string[]; mean_estimate: number; duration_delta_s: number }[]]>("repair_options", { project_id, from, to }),
-  applyRepair: (project_id: string, base_rev: string, from: number, to: number, option_id: string) => invoke<string>("apply_repair", { project_id, base_rev, from, to, option_id }),
+  repairOptions: (project_id: string, from: number, to: number, spec?: RepairSpec) => invoke<[string, { id: string; titles: string[]; mean_estimate: number; duration_delta_s: number }[]]>("repair_options", { project_id, from, to, spec }),
+  applyRepair: (project_id: string, base_rev: string, from: number, to: number, option_id: string, spec?: RepairSpec) => invoke<string>("apply_repair", { project_id, base_rev, from, to, option_id, spec }),
   evaluateChapters: (project_id: string) => invoke<LaneResult[]>("evaluate_chapters", { project_id }),
   whyThisMoment: (project_id: string, idx: number) => invoke<WhyClaim[]>("why_this_moment", { project_id, idx }),
   addDrumMark: (asset_id: string, start_frame: number, end_frame: number, label: "kick" | "no_kick" | "clap" | "hat" | "bass_only") => invoke<{ id: string }>("add_drum_mark", { asset_id, start_frame, end_frame, label }),
   addDrumMarkBars: (asset_id: string, from_bar: number, to_bar: number, label: "kick" | "no_kick" | "clap" | "hat" | "bass_only") => invoke<{ id: string }>("add_drum_mark_bars", { asset_id, from_bar, to_bar, label }),
-  deleteDrumMark: (id: string) => invoke<void>("delete_drum_mark", { id }),
+  listDrumMarks: (asset_id: string) => invoke<DrumMarkView[]>("list_drum_marks", { asset_id }),
+  deleteDrumMark: (asset_id: string, id: string) => invoke<void>("delete_drum_mark", { asset_id, id }),
+  recordSkip: (token: string) => invoke<void>("record_skip", { token }),
   transferCandidates: () => invoke<TransferCandidate[]>("transfer_candidates"),
   recordTransferTrial: (from_id: string, to_id: string, advance_beats: number, kind: "exposure" | "repeat", answer: string | null) => invoke<TransferProgress>("record_transfer_trial", { from_id, to_id, advance_beats, kind, answer }),
   transferProgress: () => invoke<TransferProgress>("transfer_progress"),
@@ -211,3 +214,5 @@ export const FAMILY_NAMES: Record<string, string> = {
 export const RECIPE_NAMES: Record<Recipe, string> = { blend: "Extended blend", bass_swap: "Bass exchange", percussion_first: "Percussion first", filter_out: "Filter-assisted", breakdown: "Breakdown handover" };
 
 export interface WhyClaim { key: string; source_kind: "programmed" | "manual" | "analysed" | "rendered" | "listener"; span_bars: [number, number] | null; value: number | null; unit: string | null; estimated: boolean; missing: string | null; text_en: string; text_pl: string }
+export interface DrumMarkView { id: string; label: "kick" | "no_kick" | "clap" | "hat" | "bass_only"; from_bar: number; to_bar: number; start_frame: number; end_frame: number }
+export interface RepairSpec { include?: string[]; exclude?: string[]; recipes?: Recipe[] | null; keep_length?: boolean }

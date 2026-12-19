@@ -72,5 +72,5 @@ Not verified: the licensed faces in WebKit on macOS/Windows; behaviour against r
 ### 19 Dec 2026 — Set Maker research-spec build (branch `claude/laughing-bell-nwewoy`)
 Implemented (see FEATURE_STATUS F19–F25, ADR-070): Keep the landing (all four editable techniques, level-matched mode, repeat guard), transfer step + unheard-pair repeat, five controlled lessons, upper-accent repeat descriptor, chapters + planner re-rank, bounded repair, drum marks + "Why this moment?", personalisation hold-out fixes, validation tooling, gated generation architecture.
 Verified: `cargo test --lib` 51 passed; `set_maker` end-to-end passed (~104 s; needs `engine/build` fixtures built with cmake); `tsc` and `npm run build` pass; Tauri `cargo check` passes.
-Not verified: nothing was run in the live app, no listening, no human study, no real provider. Not built: chapter editor UI, repair UI, feature-vector versioning/shadow mode/event separation in learning, real generation provider.
+Not verified: nothing was run in the live app, no listening, no human study, no real provider. Since built: chapter editor, repair panel with steering, marks panel, learning versioning/shadow/events. Not built: real generation provider.
 No PR was opened.

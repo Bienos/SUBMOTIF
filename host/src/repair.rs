@@ -18,6 +18,19 @@ pub const MAX_REGION: usize = 3;
 const BEAM: usize = 6;
 const PER_PAIR: usize = 4;
 
+/// Optional steering for the replacement region. Everything outside the region stays pinned regardless.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+pub struct RepairSpec {
+    /// tracks (asset ids) that must appear in the new region
+    #[serde(default)] pub include: Vec<String>,
+    /// tracks that must not be used
+    #[serde(default)] pub exclude: Vec<String>,
+    /// restrict the techniques used inside the region (None = the set's own allowed techniques)
+    #[serde(default)] pub recipes: Option<Vec<Recipe>>,
+    /// rank options by how little they change the set's length
+    #[serde(default)] pub keep_length: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct RepairOption { pub id: String, pub snapshot: Snapshot, pub titles: Vec<String>, pub mean_estimate: f64, pub duration_delta_s: f64 }
 
@@ -45,10 +58,16 @@ fn junctions(a: &TrackModel, b: &TrackModel, ra: f64, rb: f64, recipes: &[Recipe
     out
 }
 
+fn outside_ids(snap: &Snapshot, from: usize, to: usize) -> HashSet<&str> {
+    snap.placements.iter().enumerate().filter(|(i, _)| *i < from || *i > to).map(|(_, p)| p.asset_id.as_str()).collect()
+}
+
 fn step_of(p: &Placement) -> Step { Step { asset_id: p.asset_id.clone(), title: p.title.clone(), entry_bar: p.entry_bar, junction: p.junction, estimate: None, rate: p.rate, start_s: p.start_s } }
 
 /// Candidate replacements for placements [from..=to], best first. Errors name the reason a region cannot be repaired.
-pub fn repair_options(snap: &Snapshot, models: &[TrackModel], from: usize, to: usize, max_options: usize) -> Result<Vec<RepairOption>> {
+pub fn repair_options(snap: &Snapshot, models: &[TrackModel], from: usize, to: usize, max_options: usize, spec: &RepairSpec) -> Result<Vec<RepairOption>> {
+    if spec.include.len() > to.saturating_sub(from) + 1 { return Err(HostError::invalid("more required tracks than places in the region")); }
+    if spec.include.iter().any(|i| spec.exclude.contains(i)) { return Err(HostError::invalid("a track cannot be both required and excluded")); }
     let n = snap.placements.len();
     if !snap.layers.is_empty() || snap.schedule.segments.iter().any(|g| !g.id.starts_with('p')) { return Err(HostError::invalid("sets with extra layers cannot be repaired in this version")); }
     if from < 1 || to < from || to + 1 >= n { return Err(HostError::invalid("the region needs a fixed track before and after it")); }
@@ -60,7 +79,10 @@ pub fn repair_options(snap: &Snapshot, models: &[TrackModel], from: usize, to: u
     }
     let master = snap.master_bpm.ok_or_else(|| HostError::invalid("the set has no master tempo"))?;
     let (max_rate, min_play) = snap.brief.as_ref().map(|b| (b.max_rate_change, b.min_play_bars)).unwrap_or((0.06, 32));
-    let recipes: Vec<Recipe> = snap.brief.as_ref().and_then(|b| b.recipes.clone()).unwrap_or_else(|| transitions::ALL.to_vec());
+    let set_recipes: Vec<Recipe> = snap.brief.as_ref().and_then(|b| b.recipes.clone()).unwrap_or_else(|| transitions::ALL.to_vec());
+    let recipes: Vec<Recipe> = match &spec.recipes { Some(r) => set_recipes.into_iter().filter(|x| r.contains(x)).collect(), None => set_recipes };
+    if recipes.is_empty() { return Err(HostError::invalid("none of the chosen techniques are allowed in this set")); }
+    for i in &spec.include { if !models.iter().any(|m| &m.id == i && m.grid_qualified()) { return Err(HostError::invalid("a required track is not available (needs a reliable beat grid)")); } if outside_ids(snap, from, to).contains(i.as_str()) { return Err(HostError::invalid("a required track already plays elsewhere in the set")); } }
     let find = |id: &str| models.iter().find(|m| m.id == id).ok_or_else(|| HostError::unavailable("a track of this set is not available"));
     let old_in = snap.placements[from].junction.ok_or_else(|| HostError::invalid("placement has no incoming transition"))?;
     let s0 = &snap.placements[to + 1];
@@ -69,7 +91,7 @@ pub fn repair_options(snap: &Snapshot, models: &[TrackModel], from: usize, to: u
     let outside: HashSet<&str> = snap.placements.iter().enumerate().filter(|(i, _)| *i < from || *i > to).map(|(_, p)| p.asset_id.as_str()).collect();
     let pool: Vec<usize> = (0..models.len()).filter(|&i| {
         let t = &models[i];
-        t.grid_qualified() && t.stem_of.is_none() && !outside.contains(t.id.as_str()) && t.bpm.is_some_and(|b| ((master / b) - 1.0).abs() <= max_rate + 1e-9)
+        t.grid_qualified() && t.stem_of.is_none() && !outside.contains(t.id.as_str()) && !spec.exclude.contains(&t.id) && t.bpm.is_some_and(|b| ((master / b) - 1.0).abs() <= max_rate + 1e-9)
     }).collect();
     let k_len = to - from + 1;
 
@@ -93,7 +115,9 @@ pub fn repair_options(snap: &Snapshot, models: &[TrackModel], from: usize, to: u
                 }
             }
         }
-        next.sort_by(|x, y| { let m = |s: &Vec<Pick>| s.iter().map(|p| p.est).sum::<f64>() / s.len() as f64; m(y).partial_cmp(&m(x)).unwrap() });
+        // required tracks outrank everything so the beam cannot drop them before the region is complete
+        let rank = |s: &Vec<Pick>| s.iter().map(|p| p.est).sum::<f64>() / s.len() as f64 + 10.0 * s.iter().filter(|p| spec.include.contains(&models[p.model].id)).count() as f64;
+        next.sort_by(|x, y| rank(y).partial_cmp(&rank(x)).unwrap());
         next.truncate(BEAM);
         beam = next;
         if beam.is_empty() { return Err(HostError::new("infeasible", "no replacement tracks fit the pinned entry and exit of this region")); }
@@ -132,6 +156,7 @@ pub fn repair_options(snap: &Snapshot, models: &[TrackModel], from: usize, to: u
             if !new.generator.is_object() { new.generator = serde_json::json!({}); }
             new.generator.as_object_mut().unwrap().insert("repair".into(), serde_json::json!({ "from": from, "to": to }));
             if verify_outside(snap, &new, from, to).is_err() { continue; }
+            if !spec.include.iter().all(|i| new.placements[from..=to].iter().any(|p| &p.asset_id == i)) { continue; }
             let sig: String = new.placements[from..=to + 1].iter().map(|p| format!("{}:{}:{:?}", p.asset_id, p.entry_bar, p.junction)).collect::<Vec<_>>().join("|");
             if !seen.insert(sig.clone()) { continue; }
             let mean = (state.iter().map(|p| p.est).sum::<f64>() + est) / (state.len() + 1) as f64;
@@ -139,7 +164,8 @@ pub fn repair_options(snap: &Snapshot, models: &[TrackModel], from: usize, to: u
                 mean_estimate: mean, duration_delta_s: (new.duration_frames - snap.duration_frames) as f64 / fs, snapshot: new });
         }
     }
-    options.sort_by(|x, y| y.mean_estimate.partial_cmp(&x.mean_estimate).unwrap().then_with(|| x.id.cmp(&y.id)));
+    let key = |o: &RepairOption| o.mean_estimate - if spec.keep_length { o.duration_delta_s.abs() / 60.0 } else { 0.0 };
+    options.sort_by(|x, y| key(y).partial_cmp(&key(x)).unwrap().then_with(|| x.id.cmp(&y.id)));
     options.truncate(max_options.max(1));
     if options.is_empty() { return Err(HostError::new("infeasible", "no replacement kept the protected audio outside the region unchanged")); }
     Ok(options)
@@ -178,10 +204,10 @@ pub fn verify_outside(old: &Snapshot, new: &Snapshot, from: usize, to: usize) ->
 }
 
 /// Recomputes the options on the host from the current head and commits the one the user chose (by option id).
-pub fn apply(db: &Db, models: &[TrackModel], project_id: &str, base_rev: &str, from: usize, to: usize, option_id: &str) -> Result<String> {
+pub fn apply(db: &Db, models: &[TrackModel], project_id: &str, base_rev: &str, from: usize, to: usize, option_id: &str, spec: &RepairSpec) -> Result<String> {
     let (head, snap) = project::head(db, project_id)?;
     if head != base_rev { return Err(HostError::conflict("project changed since these options were made; ask again")); }
-    let opts = repair_options(&snap, models, from, to, 12)?;
+    let opts = repair_options(&snap, models, from, to, 12, spec)?;
     let o = opts.into_iter().find(|o| o.id == option_id).ok_or_else(|| HostError::conflict("that option is no longer available; ask again"))?;
     let frames: std::collections::HashMap<String, f64> = models.iter().map(|t| (t.id.clone(), t.frames)).collect();
     let max_rate = o.snapshot.brief.as_ref().map(|b| b.max_rate_change).unwrap_or(0.08);
@@ -215,18 +241,40 @@ mod tests {
         let n = snap.placements.len();
         assert!(n >= 4, "fixture set has {n} placements");
         let (from, to) = (1, 1);
-        let opts = repair_options(&snap, &ms, from, to, 5).unwrap();
+        let opts = repair_options(&snap, &ms, from, to, 5, &RepairSpec::default()).unwrap();
         assert!(!opts.is_empty());
         for o in &opts {
             assert_ne!(o.snapshot.placements[from].asset_id, snap.placements[from].asset_id, "region track is replaced");
             assert!(o.snapshot.placements.iter().enumerate().all(|(i, p)| (i >= from && i <= to + 0) || i == to + 1 || p.asset_id == snap.placements[i].asset_id));
             verify_outside(&snap, &o.snapshot, from, to).unwrap();
         }
-        assert!(repair_options(&snap, &ms, 0, 0, 3).is_err(), "the opening track is not repairable");
-        assert!(repair_options(&snap, &ms, n - 1, n - 1, 3).is_err(), "needs a fixed track after");
-        assert!(repair_options(&snap, &ms, 1, 1 + MAX_REGION, 3).is_err() , "region too large");
+        assert!(repair_options(&snap, &ms, 0, 0, 3, &RepairSpec::default()).is_err(), "the opening track is not repairable");
+        assert!(repair_options(&snap, &ms, n - 1, n - 1, 3, &RepairSpec::default()).is_err(), "needs a fixed track after");
+        assert!(repair_options(&snap, &ms, 1, 1 + MAX_REGION, 3, &RepairSpec::default()).is_err() , "region too large");
         let mut locked = snap.clone();
         locked.locks.push(project::Lock { id: "l".into(), placement_ids: vec![snap.placements[from].id.clone()], protected_hash: String::new() });
-        assert!(repair_options(&locked, &ms, from, to, 3).is_err(), "locks block repair");
+        assert!(repair_options(&locked, &ms, from, to, 3, &RepairSpec::default()).is_err(), "locks block repair");
+    }
+
+    #[test]
+    fn steering_includes_excludes_and_restricts_techniques() {
+        let (ms, snap) = set();
+        let (from, to) = (1, 2.min(snap.placements.len() - 2));
+        let outside: Vec<&str> = snap.placements.iter().enumerate().filter(|(i, _)| *i < from || *i > to).map(|(_, p)| p.asset_id.as_str()).collect();
+        let free: Vec<&TrackModel> = ms.iter().filter(|m| !outside.contains(&m.id.as_str())).collect();
+        let want = free[free.len() - 1].id.clone();
+        let spec = RepairSpec { include: vec![want.clone()], ..Default::default() };
+        let opts = repair_options(&snap, &ms, from, to, 5, &spec).unwrap();
+        assert!(opts.iter().all(|o| o.snapshot.placements[from..=to].iter().any(|p| p.asset_id == want)), "required track is used");
+        let spec = RepairSpec { exclude: vec![want.clone()], ..Default::default() };
+        assert!(repair_options(&snap, &ms, from, to, 5, &spec).unwrap().iter().all(|o| o.snapshot.placements.iter().all(|p| p.asset_id != want)));
+        let bad = RepairSpec { include: vec![want.clone()], exclude: vec![want], ..Default::default() };
+        assert!(repair_options(&snap, &ms, from, to, 5, &bad).is_err());
+        let only = RepairSpec { recipes: Some(vec![Recipe::Blend]), ..Default::default() };
+        if let Ok(o) = repair_options(&snap, &ms, from, to, 5, &only) {
+            assert!(o.iter().all(|o| o.snapshot.placements[from..=to].iter().all(|p| p.junction.is_some_and(|j| j.recipe == Recipe::Blend))), "inside the region only the chosen technique");
+        }
+        let too_many = RepairSpec { include: (0..=to - from + 1).map(|i| format!("x{i}")).collect(), ..Default::default() };
+        assert!(repair_options(&snap, &ms, from, to, 5, &too_many).is_err());
     }
 }

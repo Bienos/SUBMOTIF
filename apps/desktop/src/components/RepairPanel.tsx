@@ -1,26 +1,32 @@
 import { useState } from "react";
-import { api } from "../api";
+import { api, Recipe, RepairSpec } from "../api";
 
 type Opt = { id: string; titles: string[]; mean_estimate: number; duration_delta_s: number };
 
 /** Replace up to 3 middle tracks. Everything before stays identical; everything after only moves in time. Nothing changes until you apply. */
-export function RepairPanel({ projectId, titles, locked, onApplied, onError }: { projectId: string; titles: string[]; locked: Set<number>; onApplied: () => void; onError: (e: unknown) => void }) {
+export function RepairPanel({ projectId, titles, tracks, usedIds, locked, onApplied, onError }: { projectId: string; titles: string[]; tracks: { id: string; title: string }[]; usedIds: string[]; locked: Set<number>; onApplied: () => void; onError: (e: unknown) => void }) {
   const [from, setFrom] = useState(1);
   const [to, setTo] = useState(1);
-  const [state, setState] = useState<{ base: string; from: number; to: number; opts: Opt[] } | null>(null);
+  const [state, setState] = useState<{ base: string; from: number; to: number; spec: RepairSpec; opts: Opt[] } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [include, setInclude] = useState("");
+  const [exclude, setExclude] = useState("");
+  const [recipe, setRecipe] = useState<"" | Recipe>("");
+  const [keepLength, setKeepLength] = useState(false);
+  const spec = (): RepairSpec => ({ include: include ? [include] : [], exclude: exclude ? [exclude] : [], recipes: recipe ? [recipe] : null, keep_length: keepLength });
   if (titles.length < 3) return null;
+  const free = tracks.filter((t) => !usedIds.includes(t.id));
   const last = titles.length - 2; // a fixed track must remain after the region
   const lockedInRange = [...Array(to - from + 2)].some((_, k) => locked.has(from + k));
   const find = async () => {
     setBusy(true); setState(null);
-    try { const [base, opts] = await api.repairOptions(projectId, from, to); setState({ base, from, to, opts }); } catch (e) { onError(e); }
+    try { const sp = spec(); const [base, opts] = await api.repairOptions(projectId, from, to, sp); setState({ base, from, to, spec: sp, opts }); } catch (e) { onError(e); }
     setBusy(false);
   };
   const apply = async (o: Opt) => {
     if (!state) return;
     setBusy(true);
-    try { await api.applyRepair(projectId, state.base, state.from, state.to, o.id); setState(null); onApplied(); } catch (e) { onError(e); }
+    try { await api.applyRepair(projectId, state.base, state.from, state.to, o.id, state.spec); setState(null); onApplied(); } catch (e) { onError(e); }
     setBusy(false);
   };
   const sel = (v: number, set: (n: number) => void, label: string, lo: number, hi: number) =>
@@ -30,6 +36,12 @@ export function RepairPanel({ projectId, titles, locked, onApplied, onError }: {
     <div className="row" style={{ flexWrap: "wrap", gap: 6, margin: "6px 0" }}>
       <span>Replace</span>{sel(from, (n) => { setFrom(n); if (to < n) setTo(n); else if (to > n + 2) setTo(n + 2); setState(null); }, "First track to replace", 1, last)}
       <span>to</span>{sel(to, (n) => { setTo(n); setState(null); }, "Last track to replace", from, Math.min(last, from + 2))}
+    </div>
+    <div className="row" style={{ flexWrap: "wrap", gap: 6, fontSize: 12 }}>
+      <label>Must include <select aria-label="Must include" value={include} onChange={(e) => { setInclude(e.target.value); setState(null); }}><option value="">any</option>{free.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select></label>
+      <label>Avoid <select aria-label="Avoid" value={exclude} onChange={(e) => { setExclude(e.target.value); setState(null); }}><option value="">none</option>{free.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select></label>
+      <label>Technique <select aria-label="Technique" value={recipe} onChange={(e) => { setRecipe(e.target.value as "" | Recipe); setState(null); }}><option value="">any</option>{(["bass_swap", "blend", "percussion_first", "breakdown"] as Recipe[]).map((r) => <option key={r} value={r}>{r.replace("_", " ")}</option>)}</select></label>
+      <label><input type="checkbox" checked={keepLength} onChange={(e) => { setKeepLength(e.target.checked); setState(null); }} /> Keep length</label>
     </div>
     {lockedInRange && <div className="muted">A locked track is in or right after this range; unlock it first.</div>}
     <button className="btn small" disabled={busy || lockedInRange} onClick={find}>{busy ? "Working…" : "Find alternatives"}</button>
