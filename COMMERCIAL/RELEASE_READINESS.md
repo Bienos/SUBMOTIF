@@ -64,3 +64,5 @@ approximation. App icons are still the framework placeholders and must be replac
 7. Online services (ADR-055/068): set a contact in the client identity (MusicBrainz, Internet Archive); Jamendo
    agreement for commercial distribution; ccMixter agreement if app downloads are wanted; counsel review of the
    licence-condition wording shown to users.
+
+- **Open (19 Dec 2026):** landing-page hero and all 17 Pioneer DJ replica units in the Booth ship in the default build by owner decision (ADR-096 addendum 2). Needs written permission from Pioneer DJ / AlphaTheta before any public release, or revert to the generic rig.

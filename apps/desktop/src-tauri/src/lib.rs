@@ -38,7 +38,9 @@ pub struct App {
     render_cancel: Arc<AtomicBool>,
     rendering: Arc<std::sync::atomic::AtomicUsize>,
     anticipation: Arc<Mutex<AnticipationState>>,
-    spotify: Arc<Mutex<SpotifyState>>,
+    /// Spotify access token (memory only, never persisted) and an authorisation in progress.
+    spotify: Mutex<Option<String>>,
+    spotify_pending: Mutex<Option<submotif_host::spotify::Pending>>,
 }
 
 /// Live Anticipation model plus a short-lived library cache (analysis data changes rarely while playing).
@@ -446,20 +448,8 @@ async fn discover_surprise(app: State<'_, App>, seed_id: String, target: f64, ex
     blocking(move || Ok(retrieval::discover_surprise(&models(&db)?, &seed_id, target, exit_bar, max_rate_change, &exclude, 12))).await
 }
 
-// ------------------------------------------------------------------ playlist import (Spotify / SoundCloud lists → your own files)
-// Lists only (artist, title, length). No provider audio is fetched. Access token is kept in memory, never persisted.
-
-#[derive(Default)]
-struct SpotifyState { token: Option<String>, pending: bool, error: Option<String> }
-
-#[derive(Serialize)]
-struct SpotifyStatus { client_id: Option<String>, connected: bool, pending: bool, error: Option<String>, redirect_uri: &'static str }
-
-fn spotify_status_of(app: &App) -> SpotifyStatus {
-    let s = app.spotify.lock().unwrap();
-    SpotifyStatus { client_id: app.db.lock().unwrap().setting("spotify_client_id").and_then(|v| v.as_str().map(String::from)), connected: s.token.is_some(), pending: s.pending,
-        error: s.error.clone(), redirect_uri: submotif_host::playlists::SPOTIFY_REDIRECT }
-}
+// ------------------------------------------------------------------ list matching (pasted text / SoundCloud → your own files)
+// Lists only (artist, title, length). No provider audio is fetched. Spotify playlists: see the shopping list below.
 
 fn match_rows(db: &Mutex<Db>, wanted: Vec<submotif_host::playlists::Wanted>) -> Result<Vec<submotif_host::playlists::Row>> {
     let tracks: Vec<_> = library::list_tracks(&db.lock().unwrap(), "")?.into_iter().filter(|t| t.status == "ready" && t.stem_of.is_none()).collect();
@@ -475,53 +465,6 @@ fn playlist_match_text(app: State<'_, App>, text: String) -> R<Vec<submotif_host
     match_rows(&app.db, w)
 }
 
-#[tauri::command]
-fn spotify_status(app: State<'_, App>) -> SpotifyStatus { spotify_status_of(&app) }
-
-/// Starts the PKCE sign-in: returns the authorisation URL for the browser; the loopback listener completes it.
-#[tauri::command(rename_all = "snake_case")]
-fn spotify_begin(app: State<'_, App>, client_id: String) -> R<String> {
-    let client_id = client_id.trim().to_string();
-    if client_id.len() < 8 || !client_id.chars().all(|c| c.is_ascii_alphanumeric()) { return Err(HostError::invalid("enter the Client ID of your Spotify app (letters and digits)")); }
-    if !submotif_host::providers::allowed_with_credential("spotify", "library_import", online(&app.db.lock().unwrap()), true) { return Err(HostError::invalid("not permitted")); }
-    if app.spotify.lock().unwrap().pending { return Err(HostError::invalid("a Spotify sign-in is already waiting; finish it in the browser")); }
-    let listener = std::net::TcpListener::bind(submotif_host::playlists::SPOTIFY_LISTEN)
-        .map_err(|e| HostError::unavailable(format!("cannot listen on {} for the Spotify sign-in: {e}", submotif_host::playlists::SPOTIFY_LISTEN)))?;
-    app.db.lock().unwrap().set_setting("spotify_client_id", &serde_json::json!(client_id))?;
-    let pkce = submotif_host::playlists::new_pkce();
-    let url = submotif_host::playlists::spotify_authorize_url(&client_id, &pkce);
-    { let mut s = app.spotify.lock().unwrap(); s.pending = true; s.error = None; }
-    let st = app.spotify.clone();
-    std::thread::spawn(move || {
-        let r = submotif_host::playlists::await_callback(&listener, &pkce.state, std::time::Duration::from_secs(180))
-            .and_then(|code| submotif_host::playlists::spotify_exchange(&client_id, &code, &pkce.verifier));
-        let mut s = st.lock().unwrap();
-        s.pending = false;
-        match r { Ok(t) => { s.token = Some(t); s.error = None; } Err(e) => s.error = Some(e.to_string()) }
-    });
-    Ok(url)
-}
-
-#[tauri::command]
-fn spotify_disconnect(app: State<'_, App>) -> SpotifyStatus { { let mut s = app.spotify.lock().unwrap(); s.token = None; s.error = None; } spotify_status_of(&app) }
-
-fn spotify_token(app: &App) -> Result<String> {
-    app.spotify.lock().unwrap().token.clone().ok_or_else(|| HostError::invalid("connect Spotify first (the sign-in lasts about an hour)"))
-}
-
-#[tauri::command]
-async fn spotify_playlists(app: State<'_, App>) -> R<Vec<submotif_host::playlists::PlaylistInfo>> {
-    let t = spotify_token(&app)?;
-    blocking(move || submotif_host::playlists::spotify_playlists(&t)).await
-}
-
-/// `id` = playlist id or "liked".
-#[tauri::command(rename_all = "snake_case")]
-async fn spotify_import(app: State<'_, App>, id: String) -> R<Vec<submotif_host::playlists::Row>> {
-    let (t, db) = (spotify_token(&app)?, app.db.clone());
-    blocking(move || { let w = submotif_host::playlists::spotify_tracks(&t, &id)?; match_rows(&db, w) }).await
-}
-
 /// Credentials are used for this call only and are not stored.
 #[tauri::command(rename_all = "snake_case")]
 async fn soundcloud_import(app: State<'_, App>, client_id: String, client_secret: String, url: String) -> R<Vec<submotif_host::playlists::Row>> {
@@ -532,55 +475,214 @@ async fn soundcloud_import(app: State<'_, App>, client_id: String, client_secret
     blocking(move || { let w = submotif_host::playlists::soundcloud_playlist(client_id.trim(), client_secret.trim(), url.trim())?; match_rows(&db, w) }).await
 }
 
-// ------------------------------------------------------------------ free music search (Jamendo, ADR-094)
-
-fn jamendo_client(d: &Db) -> Result<String> {
-    d.setting("jamendo_client_id").and_then(|v| v.as_str().map(String::from)).filter(|c| submotif_host::jamendo::valid_client_id(c))
-        .ok_or_else(|| HostError::invalid("set your Jamendo Client ID first"))
-}
-
-#[tauri::command]
-fn jamendo_status(app: State<'_, App>) -> Option<String> { jamendo_client(&app.db.lock().unwrap()).ok() }
-
-#[tauri::command(rename_all = "snake_case")]
-fn jamendo_set_client(app: State<'_, App>, client_id: String) -> R<()> {
-    let c = client_id.trim();
-    if !submotif_host::jamendo::valid_client_id(c) { return Err(HostError::invalid("a Jamendo Client ID is 6–40 letters and digits")); }
-    app.db.lock().unwrap().set_setting("jamendo_client_id", &serde_json::json!(c))
-}
-
-#[tauri::command(rename_all = "snake_case")]
-async fn jamendo_search(app: State<'_, App>, query: String, limit: Option<usize>) -> R<Vec<submotif_host::jamendo::Track>> {
-    let c = jamendo_client(&app.db.lock().unwrap())?;
-    if !submotif_host::providers::allowed_with_credential("jamendo", "search", online(&app.db.lock().unwrap()), true) { return Err(HostError::invalid("not permitted")); }
-    blocking(move || submotif_host::jamendo::search(&c, &query, limit.unwrap_or(24))).await
-}
-
-#[derive(Serialize)]
-struct JamendoAdded { title: String, artist: String, added: usize, already_had: bool }
-
-/// Downloads one download-enabled track (looked up again by id), imports it and queues analysis.
-#[tauri::command(rename_all = "snake_case")]
-async fn jamendo_add(app: State<'_, App>, id: String) -> R<JamendoAdded> {
-    let c = jamendo_client(&app.db.lock().unwrap())?;
-    if !submotif_host::providers::allowed_with_credential("jamendo", "download", online(&app.db.lock().unwrap()), true) { return Err(HostError::invalid("not permitted")); }
-    let (db, dir) = (app.db.clone(), app.data_dir.join("jamendo"));
-    let (t, rep) = blocking(move || {
-        let t = submotif_host::jamendo::by_id(&c, &id)?;
-        let path = submotif_host::jamendo::download(&t, &dir)?;
-        let rep = library::import_path(&db.lock().unwrap(), &path)?;
-        Ok((t, rep))
-    }).await?;
-    for id in &rep.added { app.queue.enqueue(id); }
-    if let Some(e) = rep.errors.first() { return Err(HostError::unavailable(e.clone())); }
-    Ok(JamendoAdded { title: t.name, artist: t.artist, added: rep.added.len(), already_had: rep.added.is_empty() })
-}
-
 #[tauri::command(rename_all = "snake_case")]
 async fn discover_mode(app: State<'_, App>, seed_id: String, mode: retrieval::Mode, max_rate_change: f64, limit: Option<usize>) -> R<Vec<retrieval::Discovery>> {
     if !(0.0..=0.16).contains(&max_rate_change) { return Err(HostError::invalid("tempo range")); }
     let db = app.db.clone();
     blocking(move || Ok(retrieval::discover_mode(&models(&db)?, &seed_id, mode, max_rate_change, limit.unwrap_or(12).clamp(1, 200)))).await
+}
+
+// ------------------------------------------------------------------ getting music (ADR-095)
+
+/// Adds assets to the crate with this name (created on first use); keeps existing members and order.
+fn add_to_crate(d: &Db, name: &str, ids: &[String]) -> Result<String> {
+    let crates = library::list_crates(d)?;
+    let (id, mut members) = match crates.into_iter().find(|c| c.name == name) {
+        Some(c) => (c.id, c.members),
+        None => (library::create_crate(d, name)?, vec![]),
+    };
+    for a in ids { if !members.contains(a) { members.push(a.clone()); } }
+    library::set_crate_members(d, &id, &members)?;
+    Ok(id)
+}
+
+#[derive(Serialize)]
+struct StarterReport { tracks: usize, added: usize, crate_id: String, folder: String }
+
+/// Generates the starter pack on this computer (no download), imports it and queues analysis.
+#[tauri::command]
+async fn install_starter_pack(window: tauri::Window, app: State<'_, App>) -> R<StarterReport> {
+    let dir = app.data_dir.join("starter-pack");
+    let db = app.db.clone();
+    let d2 = dir.clone();
+    let (rep, crate_id) = blocking(move || {
+        submotif_host::starter::install(&d2, |i, n| { let _ = window.emit("starter-progress", (i, n)); })?;
+        let d = db.lock().unwrap();
+        let rep = library::import_path(&d, &d2)?;
+        let ids: Vec<String> = rep.added.iter().chain(rep.duplicates.iter()).cloned().collect();
+        let c = add_to_crate(&d, "Starter pack", &ids)?;
+        Ok((rep, c))
+    }).await?;
+    for id in &rep.added { app.queue.enqueue(id); }
+    Ok(StarterReport { tracks: rep.added.len() + rep.duplicates.len(), added: rep.added.len(), crate_id, folder: dir.to_string_lossy().into() })
+}
+
+// ------------------------------------------------------------------ more free sources, track designer, playlists (ADR-096)
+
+const SPOTIFY_KEY: &str = "spotify_client_id";
+
+fn provider_ok(app: &App, provider: &str, cap: &str) -> R<()> {
+    let on = online(&app.db.lock().unwrap());
+    if submotif_host::providers::allowed(provider, cap, on) { Ok(()) }
+    else if !on && submotif_host::providers::allowed(provider, cap, true) { Err(HostError::invalid("online services are off — switch them on first")) }
+    else if provider == "ccmixter" && cap == "download" { Err(HostError::invalid("ccMixter only allows downloads from its website — use “Download on ccMixter”, then import the file")) }
+    else { Err(HostError::invalid("not available from this source")) }
+}
+#[derive(Serialize)]
+struct SourcesView { online: bool, jamendo_client_id: Option<String>, spotify_client_id: Option<String>, spotify_connected: bool, spotify_redirect: String }
+
+#[tauri::command]
+fn sources_config(app: State<'_, App>) -> SourcesView {
+    let d = app.db.lock().unwrap();
+    let s = |k| d.setting(k).and_then(|v| v.as_str().map(String::from));
+    SourcesView { online: online(&d), jamendo_client_id: s(JAMENDO_KEY), spotify_client_id: s(SPOTIFY_KEY), spotify_connected: app.spotify.lock().unwrap().is_some(),
+                  spotify_redirect: submotif_host::spotify::registered_redirect() }
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn set_client_id(app: State<'_, App>, service: String, client_id: String) -> R<()> {
+    let id = client_id.trim().to_string();
+    let (key, ok) = match service.as_str() {
+        "jamendo" => (JAMENDO_KEY, freemusic::valid_client_id(&id)),
+        "spotify" => (SPOTIFY_KEY, submotif_host::spotify::valid_client_id(&id)),
+        _ => return Err(HostError::invalid("service")),
+    };
+    if !id.is_empty() && !ok { return Err(HostError::invalid("that does not look like a client id")); }
+    if service == "spotify" { *app.spotify.lock().unwrap() = None; }
+    app.db.lock().unwrap().set_setting(key, &if id.is_empty() { serde_json::Value::Null } else { serde_json::json!(id) })
+}
+
+#[derive(Serialize)]
+struct DesignPreview { cache_key: String, drop_s: f64, duration_s: f64, sections: Vec<(&'static str, u32)> }
+
+fn design_key(d: &submotif_host::starter::Design) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();   // fixed keys: stable cache name within a build
+    serde_json::to_string(d).unwrap_or_default().hash(&mut h);
+    format!("design-{:016x}", h.finish())
+}
+
+/// Renders a designed track to the preview cache (not the library) so it can be auditioned.
+#[tauri::command(rename_all = "snake_case")]
+async fn design_preview(app: State<'_, App>, design: submotif_host::starter::Design) -> R<DesignPreview> {
+    design.validate()?;
+    let key = design_key(&design);
+    let path = app.data_dir.join("renders").join(format!("{key}.wav"));
+    let d2 = design.clone();
+    let p2 = path.clone();
+    let dur = blocking(move || {
+        std::fs::create_dir_all(p2.parent().unwrap())?;
+        let v = d2.render();
+        if !p2.exists() { submotif_host::starter::write_wav(&p2, &v)?; }
+        Ok(v.len() as f64 / submotif_host::starter::RATE as f64)
+    }).await?;
+    app.previews.lock().unwrap().insert(key.clone(), path.to_string_lossy().into());
+    Ok(DesignPreview { cache_key: key, drop_s: design.drop_start_s(), duration_s: dur, sections: design.sections() })
+}
+
+#[derive(Serialize)]
+struct Kept { asset_id: String, title: String }
+
+/// Writes the designed track into "My tracks", imports it and queues analysis.
+#[tauri::command(rename_all = "snake_case")]
+async fn design_keep(app: State<'_, App>, design: submotif_host::starter::Design) -> R<Kept> {
+    design.validate()?;
+    let dir = app.data_dir.join("my-tracks");
+    let cached = app.data_dir.join("renders").join(format!("{}.wav", design_key(&design)));
+    let db = app.db.clone();
+    let (rep, title) = blocking(move || {
+        std::fs::create_dir_all(&dir)?;
+        let base = design.safe_title();
+        let mut title = base.clone();
+        let mut n = 2;
+        while dir.join(format!("{} - {title}.wav", submotif_host::starter::DESIGN_ARTIST)).exists() { title = format!("{base} {n}"); n += 1; }
+        let dest = dir.join(format!("{} - {title}.wav", submotif_host::starter::DESIGN_ARTIST));
+        if cached.exists() { std::fs::copy(&cached, &dest)?; } else { submotif_host::starter::write_wav(&dest, &design.render())?; }
+        let d = db.lock().unwrap();
+        let rep = library::import_path(&d, &dest)?;
+        let ids: Vec<String> = rep.added.iter().chain(rep.duplicates.iter()).cloned().collect();
+        add_to_crate(&d, "My tracks", &ids)?;
+        Ok((rep, title))
+    }).await?;
+    for id in &rep.added { app.queue.enqueue(id); }
+    let asset_id = rep.added.first().or(rep.duplicates.first()).cloned().ok_or_else(|| HostError::unavailable("could not import the track"))?;
+    Ok(Kept { asset_id, title })
+}
+
+use submotif_host::wishlist;
+
+#[tauri::command(rename_all = "snake_case")]
+fn playlist_import_text(app: State<'_, App>, name: String, text: String) -> R<wishlist::Report> {
+    if text.len() > 4 * 1024 * 1024 { return Err(HostError::invalid("list too large")); }
+    let d = app.db.lock().unwrap();
+    let pl = wishlist::save(&d, wishlist::Playlist { id: submotif_host::util::new_id(), name, source: "list".into(), link: None,
+                                                     imported_at: submotif_host::util::now_utc(), entries: wishlist::parse_text(&text) })?;
+    wishlist::report(&d, &pl.id)
+}
+
+#[tauri::command]
+fn playlists(app: State<'_, App>) -> Vec<wishlist::Summary> { wishlist::summaries(&app.db.lock().unwrap()) }
+
+#[tauri::command(rename_all = "snake_case")]
+async fn playlist_report(app: State<'_, App>, id: String) -> R<wishlist::Report> {
+    let db = app.db.clone();
+    blocking(move || wishlist::report(&db.lock().unwrap(), &id)).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn playlist_delete(app: State<'_, App>, id: String) -> R<()> { wishlist::delete(&app.db.lock().unwrap(), &id) }
+
+/// Crate "Playlist: <name>" with the tracks you have (exact matches only), in playlist order.
+#[tauri::command(rename_all = "snake_case")]
+fn playlist_crate(app: State<'_, App>, id: String) -> R<String> {
+    let d = app.db.lock().unwrap();
+    let r = wishlist::report(&d, &id)?;
+    let ids: Vec<String> = r.lines.iter().filter(|l| l.status == wishlist::Status::Have).filter_map(|l| l.asset_id.clone()).collect();
+    if ids.is_empty() { return Err(HostError::invalid("none of these tracks is in your library yet")); }
+    add_to_crate(&d, &format!("Playlist: {}", r.name.chars().take(80).collect::<String>()), &ids)
+}
+
+/// Starts Spotify sign-in: returns the URL to open in the browser; the loopback listener waits for the answer.
+#[tauri::command]
+fn spotify_begin(app: State<'_, App>) -> R<String> {
+    provider_ok(&app, "spotify", "playlist_metadata")?;
+    let cid = app.db.lock().unwrap().setting(SPOTIFY_KEY).and_then(|v| v.as_str().map(String::from)).ok_or_else(|| HostError::invalid("add your Spotify client id first"))?;
+    *app.spotify_pending.lock().unwrap() = None;   // frees the port of an abandoned attempt
+    let (p, url) = submotif_host::spotify::begin(&cid)?;
+    *app.spotify_pending.lock().unwrap() = Some(p);
+    Ok(url)
+}
+
+#[tauri::command]
+async fn spotify_finish(app: State<'_, App>) -> R<()> {
+    let p = app.spotify_pending.lock().unwrap().take().ok_or_else(|| HostError::invalid("press Connect first"))?;
+    let token = blocking(move || submotif_host::spotify::finish(p, std::time::Duration::from_secs(180))).await?;
+    *app.spotify.lock().unwrap() = Some(token);
+    Ok(())
+}
+
+fn spotify_token(app: &App) -> R<String> { app.spotify.lock().unwrap().clone().ok_or_else(|| HostError::invalid("connect Spotify first")) }
+
+#[tauri::command]
+async fn spotify_playlists(app: State<'_, App>) -> R<Vec<submotif_host::spotify::PlaylistInfo>> {
+    provider_ok(&app, "spotify", "playlist_metadata")?;
+    let t = spotify_token(&app)?;
+    blocking(move || submotif_host::spotify::playlists(&t)).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn spotify_import(app: State<'_, App>, playlist: String) -> R<wishlist::Report> {
+    provider_ok(&app, "spotify", "playlist_metadata")?;
+    let t = spotify_token(&app)?;
+    let id = submotif_host::spotify::playlist_id_from(&playlist).ok_or_else(|| HostError::invalid("paste a Spotify playlist link or id"))?;
+    let db = app.db.clone();
+    blocking(move || {
+        let (name, link, entries) = submotif_host::spotify::playlist(&t, &id)?;
+        let d = db.lock().unwrap();
+        // re-importing the same Spotify playlist replaces the earlier copy
+        let pl = wishlist::save(&d, wishlist::Playlist { id: format!("spotify-{id}"), name, source: "spotify".into(), link, imported_at: submotif_host::util::now_utc(), entries })?;
+        wishlist::report(&d, &pl.id)
+    }).await
 }
 
 /// Research build only: import stems written by the separation tool for a track (validated by the host).
@@ -1048,8 +1150,9 @@ pub fn run() {
             tapp.manage(App {
                 db, data_dir, queue, live, midi: mapper, midi_inputs: Mutex::new(None), midi_error: Mutex::new(None), midi_tx: Mutex::new(tx),
                 live_warning: Mutex::new(warn), plans: Mutex::new(HashMap::new()),
-                previews: Mutex::new(HashMap::new()), render_cancel: Arc::new(AtomicBool::new(false)), rendering: Arc::new(std::sync::atomic::AtomicUsize::new(0)), spotify: Arc::new(Mutex::new(SpotifyState::default())),
+                previews: Mutex::new(HashMap::new()), render_cancel: Arc::new(AtomicBool::new(false)), rendering: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
                 anticipation: Arc::new(Mutex::new(AnticipationState::default())),
+                spotify: Mutex::new(None), spotify_pending: Mutex::new(None),
             });
             rescan_midi(&tapp.state::<App>());
             Ok(())
@@ -1063,9 +1166,11 @@ pub fn run() {
             lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan,
             midi_learn, midi_cancel_learn, midi_delete_binding, booth_anticipation, set_booth_intent, reset_anticipation, anticipation_map,
             anticipation_play, shape_preset, anticipation_feedback, swap_step, reveal_curves, discover_surprise, track_anticipation,
-            playlist_match_text, spotify_status, spotify_begin, spotify_disconnect, spotify_playlists, spotify_import, soundcloud_import,
-            jamendo_status, jamendo_set_client, jamendo_search, jamendo_add, free_music_status, set_free_music, free_search, free_release_tracks,
-            free_add, free_source,
+            playlist_match_text, spotify_begin, spotify_playlists, spotify_import, soundcloud_import,
+            free_music_status, set_free_music, free_search, free_release_tracks,
+            free_add, free_source, install_starter_pack, sources_config, set_client_id,
+            design_preview, design_keep, playlist_import_text, playlists, playlist_report, playlist_delete, playlist_crate,
+            spotify_finish,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

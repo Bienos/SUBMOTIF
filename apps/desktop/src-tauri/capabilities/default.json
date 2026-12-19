@@ -47,6 +47,15 @@
         },
         {
           "url": "http://creativecommons.org/*"
+        },
+        {
+          "url": "https://open.spotify.com/*"
+        },
+        {
+          "url": "https://developer.spotify.com/dashboard*"
+        },
+        {
+          "url": "https://ccmixter.org/files/*"
         }
       ]
     }

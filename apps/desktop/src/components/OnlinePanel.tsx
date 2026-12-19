@@ -19,7 +19,7 @@ export default function OnlinePanel() {
       <h2 style={{ marginTop: 0 }}>Online services</h2>
       <label className="text2" style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <input type="checkbox" checked={!!st?.online} onChange={(e) => api.setOnline(e.target.checked).then(setSt).catch((x) => notify(errText(x), "err"))} />
-        Allow metadata lookups (MusicBrainz: track identity, ISRC, releases). Sends only artist and title of the track you identify.</label>
+        Allow online services: metadata lookups (MusicBrainz sends only artist and title of the track you identify) and the free Creative Commons catalogue (archive.org receives only your search words).</label>
       <label className="text2" style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <input type="checkbox" checked={!!free?.enabled} onChange={(e) => api.setFreeMusic(e.target.checked).then(setFree).catch((x) => notify(errText(x), "err"))} />
         Allow free music libraries (Internet Archive, ccMixter, Jamendo): search sends your search words; adding a track downloads that one openly licensed file.</label>

@@ -67,6 +67,46 @@ WebKitGTK/GTK dev packages, webkit2gtk-driver, tauri-driver), null audio device,
   export dialog; full 46-step smoke not re-run (fixture set not recorded; changed screens' selectors unaffected).
 - Next: owner — Jamendo agreement before commercial release; decide whether to ask
   ccMixter for app downloads; contact string in the client identity before release.
+Branch `claude/brave-shannon-9s7rvj`.
+
+## 19 Dec 2026 (later) — sources, designer, playlists, landing (ADR-096)
+- catalog.rs: ccMixter (chunked fetch of 4 + record fallback because its API 502s on bigger pages; BPM tags),
+  Jamendo (user client id; download host *.jamendo.com; re-read by id). ccMixter's file server returns 403 to app
+  downloads → in-app download refused, UI opens the track page instead (do not work around).
+- starter::Design + design_preview/design_keep + screens/Designer.tsx.
+- wishlist.rs (parse/match/store) + spotify.rs (PKCE loopback 127.0.0.1:43821/callback, token in memory) +
+  components/Playlists.tsx. Spotify API per Dec 2026 changelog: /playlists/{id}/items, `item` field, Personal tier.
+- Home.tsx: animated landing (CSS/SVG only; reduced-motion respected).
+- Commands: host `cargo test -q --lib` 34/34; `cargo test --release --test free_sources_live -- --ignored` ok;
+  real app `e2e/getmusic.py --online` 15/15, offline 12/12, `e2e/smoke.py` 47/47; engine unchanged.
+- Not verified: Jamendo live, Spotify live sign-in/import (needs owner's app + Premium), listeners, users.
+- Next: Openverse with registered credentials; Bandcamp collection once permitted; auto-cue next set track in Booth.
+
+## 19 Dec 2026 — first-run experience (ADR-095)
+Owner asked for SoundCloud/Spotify import "regardless of licences", default music, a proactive Set Maker,
+usable decks and a more creative design.
+- Streaming audio is NOT imported (DRM + terms; CLAUDE.md). The app explains it and offers: own SoundCloud
+  uploads via downloaded files, purchased files, the free catalogue, the starter pack.
+- `host/src/starter.rs`: 8 generated tracks (118–128 BPM). `host/tests/starter_pack.rs` (run with --release):
+  every tempo recovered exactly, all grids qualified, 8-track 13.2 min set planned. Keys come out as the
+  relative major in most tracks (analyser reading of the i–VI–III–VII progression) — harmless, noted.
+- `host/src/catalog.rs`: Internet Archive netlabels, CC/public-domain only, licence summary, 200 MB cap, one
+  file per track, licence JSON next to the file; Tauri commands `install_starter_pack`, `catalog_search`,
+  `catalog_release`, `catalog_download` (opt-in online switch).
+- UI: sidebar shell (icon-only in the Booth and below 1280 px), Home, Get music, Quick set (vibes, length cap,
+  fallback to 75 % length ×3), option labels in plain words ("flow 71 % · one rough spot"), Play in Booth,
+  Booth browser + "mixes next", toasts click-through (a toast was covering the new Load button — found by E2E).
+  Booth rig fit gets a 6 px margin (a ~5 px clip of the right deck existed).
+- Commands: `cargo test -q --lib` 27/27; `cargo test --release --test starter_pack` 1/1; security/set_maker/live/
+  library_analysis/multideck all ok; engine 38/38; SBOM guard PASS (no new dependencies); real app via
+  tauri-driver + Xvfb: `e2e/getmusic.py --online` 9/9, `e2e/smoke.py` 47/47 (fixtures: sm_fixture Alpha 126,
+  Beta 127, Gamma 128, Delta 128 intro:16,groove:48,outro:16, Epsilon 129 major, Zeta 127 sixteenths, Tool - Shaker perc).
+- System packages installed in this container for the build: libasound2-dev, libwebkit2gtk-4.1-dev, xvfb,
+  webkit2gtk-driver; `cargo install tauri-driver`.
+- Not verified: listeners on the starter pack; archive.org long-term; real users on the redesign.
+- Next: Spotify/SoundCloud *playlist metadata* → "shopping list" matched against the library (needs the user's
+  own API app registration; metadata only), Bandcamp purchased-collection import once permitted, set playback
+  auto-cue of the next set track in the Booth.
 
 # Session handover — 14 Dec 2026
 Branch `claude/beat-fx-types-32-plus-0pbw02` (the session is configured to push only there). The branch named in the task, `claude/serene-wright-27agbu`, exists on the remote at `6a980de` ("Results and handover after ADR-067"); this branch contains that commit and is 16 commits ahead of it (no divergence), so `serene-wright` can be fast-forwarded to this branch's head whenever the owner wants — it was not pushed to without permission. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,

@@ -1592,7 +1592,7 @@ export function XdjXzUnit({ n, v, set, t, profile, decks, tr, colors }: Controll
 
   // ---- the screen (normal playback screen: deck info, enlarged waveforms, Beat FX information, DECK1 / DECK2 information)
   const screen = (
-    <div style={{ width: SW, height: SH, transform: `scale(${L(480) / SW})`, transformOrigin: "0 0", position: "relative", background: "#000", color: "#eee", fontFamily: "Inter, 'Helvetica Neue', Arial, sans-serif", ...lcdF }}>
+    <div style={{ width: SW, height: SH, position: "relative", background: "#000", color: "#eee", fontFamily: "Inter, 'Helvetica Neue', Arial, sans-serif", ...lcdF }}>
       {page === "wave" && <>
         {[0, 1].map((k) => (
           <div key={k} role="button" aria-label={`Deck ${k + 1} information (select active deck)`} onClick={() => setActive(k)}
@@ -1669,7 +1669,7 @@ export function XdjXzUnit({ n, v, set, t, profile, decks, tr, colors }: Controll
           title: "TIME MODE: remaining / elapsed time (SHIFT + press: only that deck); press 1 s or more = AUTO CUE on/off (SHIFT: only that deck)" })}
         <SPush cx={X(1795)} cy={Y(1453)} r={L(11)} label="" fill="url(#xz-key)" ring="#060606" ringWidth={0.5} color={RED} aria="Deck quantize" lit={ui[0].quant || ui[1].quant} onClick={deckQuant}
           title={`DECK QUANTIZE: quantize on/off for both decks (SHIFT + press: only that deck) — deck 1 ${ui[0].quant ? "on" : "off"}, deck 2 ${ui[1].quant ? "on" : "off"}`} />
-        <SScreen x={X(1902)} y={Y(1195)} w={L(480)} h={L(265)}>{screen}</SScreen>
+        <SScreen x={X(1902)} y={Y(1195)} w={L(480)} h={L(265)} native={[SW, SH]}>{screen}</SScreen>
         {/* encoder pod */}
         {sqm(2446, 1184, 2490, 1226, "", { aria: "Back", ...hold("back", back, backHold), title: "BACK: layer above; press 1 s or more = top layer" })}
         {sqm(2498, 1184, 2542, 1226, "", { aria: "Tag track / remove", ...hold("tag",

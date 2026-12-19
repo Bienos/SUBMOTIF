@@ -113,6 +113,9 @@ def wait(fn, timeout=60, step=0.5):
 
 try:
     js("window.__errs = []; window.addEventListener('error', e => window.__errs.push(String(e.message))); window.addEventListener('unhandledrejection', e => window.__errs.push(String(e.reason && e.reason.message || e.reason)));")
+    find("//h1[contains(normalize-space(),'into a set that')]")
+    check("app starts on Home with the starter-pack call to action", find("//button[contains(., 'free starter pack')]"))
+    nav("Library")
     find("//h1[normalize-space()='Library']")
     print("note: document.visibilityState =", js("return document.visibilityState"), "(hidden => WebKit throttles timers under Xvfb)")
     check("app starts on Library with empty state and getting-started steps", find("//*[contains(., 'No music yet')]") and find("//ol[@aria-label='Getting started']/li[3]"))
@@ -212,7 +215,7 @@ try:
     shot("05-learn-listen")
     invoke("audition_stop")
 
-    nav("Set")
+    nav("Set maker")
     set_value("//input[@aria-label='New project name']", "Smoke set")
     click("//button[normalize-space()='Create']")
     find("//h1[normalize-space()='Smoke set']")
@@ -326,6 +329,18 @@ try:
     click("//td[normalize-space()='Gamma']")
     click("//button[@aria-label='Load deck 1']")
     nav("Booth")
+    # Booth default: the Pioneer DJ club set (CDJ-3000X + DJM-900NXS2, owner decision ADR-096 addendum 3)
+    pio = find("//*[contains(@class,'lic-unit') and @aria-label='Deck 1']", 30) and find("//*[contains(@class,'lic-unit') and @aria-label='Mixer']", 30)
+    invoke("transport", {"deck": 0, "command": {"action": "play", "quantize": False}})
+    q0 = invoke("telemetry")["decks"][0]["position_s"]; time.sleep(1.0)
+    tq = invoke("telemetry")["decks"][0]
+    invoke("transport", {"deck": 0, "command": {"action": "pause"}})
+    check("Booth opens with the Pioneer set and its deck plays", pio and tq["playing"] and tq["position_s"] - q0 > 0.5 and
+          find("//p[contains(@class,'pioneer-credit')]", 10), f"{tq['title']} advanced {tq['position_s'] - q0:.2f}s")
+    shot("06a-booth-pioneer")
+    # the remaining Booth checks use SUBMOTIF's own units (their controls are what this smoke test drives)
+    set_value("//select[@aria-label='Player model']", "sm-p3k")
+    set_value("//select[@aria-label='Mixer model']", "sm-a4")
     find("//section[@aria-label='Deck 1']//*[contains(., 'Gamma')]", 30)
     click("//section[@aria-label='Deck 1']//button[@aria-label='Play']")
     p0 = invoke("telemetry")["decks"][0]["position_s"]

@@ -5,7 +5,6 @@ import { api, Crate, errText, fmtTime, GridOp, Similar, TrackDetail, TrackSummar
 import { useApp } from "../ctx";
 import { useProfile } from "../components/useProfile";
 import IdentityPanel from "../components/IdentityPanel";
-import FreeMusic from "../components/FreeMusic";
 import { Waveform } from "../components/Waveform";
 
 type SortKey = "title" | "artist" | "bpm" | "camelot" | "energy_db" | "duration_s" | "status";
@@ -77,12 +76,13 @@ export default function Library() {
             <input aria-label="Crate name" placeholder={`Crate for ${checked.size} selected`} value={crateName} onChange={(e) => setCrateName(e.target.value)} />
             <button className="btn" type="submit" disabled={!crateName.trim()}>Create crate</button>
           </form>}
+          <button className="btn" onClick={() => go("get")}>Get music…</button>
           <button className="btn primary" onClick={doImport} disabled={importing}>{importing ? "Importing…" : "Import folder…"}</button>
         </div>
-        {tracks.length < 30 && !search && <FreeMusic />}
+        {tracks.length < 30 && !search && <div className="notice" style={{ marginTop: 8 }}>Not much music yet? <button className="btn small" onClick={() => go("get")}>Get music</button> — the starter pack, free Creative Commons libraries and your playlists.</div>}
         {tracks.length === 0 && !search ? (
-          <div className="empty"><p>No music yet.</p><p>Import a folder of WAV, AIFF, FLAC or MP3 files you are allowed to use. Files stay where they are; SUBMOTIF stores references and analysis only.</p>
-            <button className="btn primary" onClick={doImport}>Import folder…</button>
+          <div className="empty"><p>No music yet.</p><p>Import a folder of WAV, AIFF, FLAC or MP3 files you are allowed to use, install the free starter pack, or download Creative Commons tracks. Files stay where they are; SUBMOTIF stores references and analysis only.</p>
+            <div className="row" style={{ justifyContent: "center" }}><button className="btn primary" onClick={doImport}>Import folder…</button><button className="btn" onClick={() => go("get")}>Starter pack & free music…</button></div>
             <ol className="steps" aria-label="Getting started">
               <li><b>Import</b> a folder. Analysis runs in the background: tempo, beat grid, key, structure, groove.</li>
               <li><b>Check the grid</b> of a few tracks (select one, look at the green downbeats, confirm or nudge).</li>

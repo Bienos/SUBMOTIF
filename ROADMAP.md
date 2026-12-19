@@ -44,5 +44,13 @@ all feasible advanced functionality sequentially; external verification gaps are
     model (surprise, uncertainty, saturation, release). v1 = Booth first (waveform lanes, best entry moment, next-track ranking), Anticipation view, drawn target line with
     influence slider; v2 = reveal timing, refresh layers, discovery, inspector, Learn. Build order E1–E5.
 
+11. **A11 First-run experience** — DONE (ADR-095): generated starter pack, free Creative Commons catalogue
+    (Internet Archive netlabels, opt-in), one-click Quick set with automatic shortening, Booth browser with
+    "mixes next", sidebar shell + Home + Get music. Streaming services remain link-only (terms/DRM).
+
+12. **A12 Sources, designer, playlists, landing** — DONE (ADR-096): ccMixter (browse by tempo; download on its
+    site), Jamendo (own client id; unverified live), Track designer, playlist → shopping list (paste/CSV/M3U +
+    Spotify PKCE, metadata only), animated landing page.
+
 Commercial release gates (signing, hardware, legal, WCAG) stay in COMMERCIAL/RELEASE_READINESS.md and do not
 block this work.

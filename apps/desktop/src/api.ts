@@ -144,10 +144,19 @@ export type ExpectationMap = { source: "estimated" | "rendered"; key: string; mo
   agreement: number | null; compared_bars: number; notes: string[] };
 export interface Wanted { artist: string | null; title: string; duration_s: number | null; source: string; uri: string | null }
 export interface PlaylistRow { wanted: Wanted; track_id: string | null; local_title: string | null; score: number; note: string | null }
-export interface SpotifyStatus { client_id: string | null; connected: boolean; pending: boolean; error: string | null; redirect_uri: string }
-export interface SpotifyPlaylist { id: string; name: string; tracks: number }
 
-export interface JamendoTrack { id: string; name: string; artist: string; album: string | null; duration_s: number; license_url: string | null; tags: string[]; share_url: string | null }
+export interface Licence { url: string; name: string; commercial_use: boolean; summary: string }
+export interface StarterReport { tracks: number; added: number; crate_id: string; folder: string }
+
+export interface SourcesView { online: boolean; jamendo_client_id: string | null; spotify_client_id: string | null; spotify_connected: boolean; spotify_redirect: string }
+export type Style = "deep" | "techno" | "minimal" | "melodic";
+export interface Design { title: string; bpm: number; root: number; minor: boolean; style: Style; seed: number; length: number }
+export interface DesignPreview { cache_key: string; drop_s: number; duration_s: number; sections: [string, number][] }
+export interface PlEntry { artist: string; title: string; album: string | null; length_s: number | null; isrc: string | null; link: string | null }
+export interface PlLine { entry: PlEntry; status: "have" | "other_version" | "missing"; asset_id: string | null; asset_title: string | null; note: string; links: [string, string][] }
+export interface PlReport { id: string; name: string; source: string; link: string | null; have: number; other_version: number; missing: number; lines: PlLine[] }
+export interface PlSummary { id: string; name: string; source: string; entries: number; imported_at: string }
+export interface SpotifyPlaylist { id: string; name: string; owner: string; total: number | null; link: string | null }
 
 export const api = {
   shapePreset: (name: string, current: ExpectationTarget | null) => invoke<ExpectationTarget>("shape_preset", { name, current }),
@@ -214,16 +223,7 @@ export const api = {
   externalMetadata: (id: string) => invoke<ExternalMatch[]>("external_metadata", { id }),
   decideMatch: (match_id: string, confirm: boolean) => invoke<void>("decide_match", { match_id, confirm }),
   playlistMatchText: (text: string) => invoke<PlaylistRow[]>("playlist_match_text", { text }),
-  spotifyStatus: () => invoke<SpotifyStatus>("spotify_status"),
-  spotifyBegin: (client_id: string) => invoke<string>("spotify_begin", { client_id }),
-  spotifyDisconnect: () => invoke<SpotifyStatus>("spotify_disconnect"),
-  spotifyPlaylists: () => invoke<SpotifyPlaylist[]>("spotify_playlists"),
-  spotifyImport: (id: string) => invoke<PlaylistRow[]>("spotify_import", { id }),
-  soundcloudImport: (client_id: string, client_secret: string, url: string) => invoke<PlaylistRow[]>("soundcloud_import", { client_id, client_secret, url }),
-  jamendoStatus: () => invoke<string | null>("jamendo_status"),
-  jamendoSetClient: (client_id: string) => invoke<void>("jamendo_set_client", { client_id }),
-  jamendoSearch: (query: string, limit?: number) => invoke<JamendoTrack[]>("jamendo_search", { query, limit }),
-  jamendoAdd: (id: string) => invoke<{ title: string; artist: string; added: number; already_had: boolean }>("jamendo_add", { id }),
+    soundcloudImport: (client_id: string, client_secret: string, url: string) => invoke<PlaylistRow[]>("soundcloud_import", { client_id, client_secret, url }),
   storeLinks: (id: string) => invoke<[string, string][]>("store_links", { id }),
   discoverSurprise: (seed_id: string, target: number, exit_bar: number | null, max_rate_change: number, exclude: string[]) =>
     invoke<Discovery[]>("discover_surprise", { seed_id, target, exit_bar, max_rate_change, exclude }),
@@ -234,6 +234,20 @@ export const api = {
   freeReleaseTracks: (provider: string, id: string) => invoke<FreeTrack[]>("free_release_tracks", { provider, id }),
   freeAdd: (track: FreeTrack) => invoke<{ asset_id: string; title: string; already_in_library: boolean }>("free_add", { track }),
   freeSource: (id: string) => invoke<FreeTrack | null>("free_source", { id }),
+  installStarterPack: () => invoke<StarterReport>("install_starter_pack"),
+  sourcesConfig: () => invoke<SourcesView>("sources_config"),
+  setClientId: (service: "jamendo" | "spotify", client_id: string) => invoke<void>("set_client_id", { service, client_id }),
+  designPreview: (design: Design) => invoke<DesignPreview>("design_preview", { design }),
+  designKeep: (design: Design) => invoke<{ asset_id: string; title: string }>("design_keep", { design }),
+  playlistImportText: (name: string, text: string) => invoke<PlReport>("playlist_import_text", { name, text }),
+  playlists: () => invoke<PlSummary[]>("playlists"),
+  playlistReport: (id: string) => invoke<PlReport>("playlist_report", { id }),
+  playlistDelete: (id: string) => invoke<void>("playlist_delete", { id }),
+  playlistCrate: (id: string) => invoke<string>("playlist_crate", { id }),
+  spotifyBegin: () => invoke<string>("spotify_begin"),
+  spotifyFinish: () => invoke<void>("spotify_finish"),
+  spotifyPlaylists: () => invoke<SpotifyPlaylist[]>("spotify_playlists"),
+  spotifyImport: (playlist: string) => invoke<PlReport>("spotify_import", { playlist }),
   saveProfile: (base_version: number, profile: Profile) => invoke<ProfileView>("save_profile", { base_version, profile }),
   tasteExport: (dest: string) => invoke<void>("taste_export", { dest }),
   compareTransitions: (a: CompareSide, b: CompareSide, choice: "a" | "b" | "equal" | "neither") => invoke<ProfileView>("compare_transitions", { a, b, choice }),

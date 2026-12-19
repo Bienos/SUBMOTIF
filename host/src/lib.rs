@@ -6,7 +6,6 @@ pub mod education;
 pub mod engine;
 pub mod error;
 pub mod features;
-pub mod jamendo;
 pub mod freemusic;
 mod ffi;
 pub mod layering;
@@ -27,8 +26,11 @@ pub mod project;
 pub mod providers;
 pub mod retrieval;
 pub mod schedule;
+pub mod spotify;
+pub mod starter;
 pub mod transitions;
 pub mod util;
+pub mod wishlist;
 
 pub use error::{HostError, Result};
 

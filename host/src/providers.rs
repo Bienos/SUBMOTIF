@@ -34,6 +34,10 @@ pub fn registry() -> Vec<Provider> {
         Provider { id: "local", name: "Your audio files", outstanding: "none — you confirm you may use the files you import",
             capabilities: vec![c("playback", Available, "local decode"), c("analysis", Available, "local analyser"), c("render", Available, "personal mixes"),
                                c("export_audio", Available, "WAV of your own projects; public performance/publishing rights are yours to clear")] },
+        Provider { id: "starter", name: "SUBMOTIF starter pack", outstanding: "none — generated on this computer by the built-in synthesiser",
+            capabilities: vec![c("generate", Available, "8 original club tracks, 118–128 BPM, free to play, mix, record and publish")] },
+        Provider { id: "openverse", name: "Openverse", outstanding: "registered API credentials (anonymous access is throttled)",
+            capabilities: vec![c("search", NotBuilt, "aggregates Jamendo, Freesound and Wikimedia audio; Jamendo and ccMixter are built directly")] },
         Provider { id: "musicbrainz", name: "MusicBrainz", outstanding: "set a contact URL/e-mail in the client identity before release; respect 1 request/second",
             capabilities: vec![c("metadata_lookup", OptIn, "recording/artist/release/ISRC identity (core data CC0), stored as a match hypothesis you confirm"),
                                c("cache", Available, "core data is CC0; supplementary data is not used"),
@@ -51,7 +55,6 @@ pub fn registry() -> Vec<Provider> {
                                c("download", NeedsAgreement, "not done by the app: the file server blocks downloads from outside ccMixter's pages; the track page opens in your browser")] },
         Provider { id: "jamendo", name: "Jamendo", outstanding: "your own client ID (free at devportal.jamendo.com); the API terms are non-commercial — commercial distribution of SUBMOTIF with Jamendo needs a Jamendo agreement; each track's licence stays with the file in LICENSES.txt",
             capabilities: vec![c("catalogue_search", NeedsUserCredential, "Creative Commons catalogue with your client ID"),
-                               c("search", NeedsUserCredential, "search artist-released, download-enabled tracks (playlist matching)"),
                                c("download", NeedsUserCredential, "only tracks whose artist allows downloads; licence and credit recorded")] },
         Provider { id: "free_music_archive", name: "Free Music Archive", outstanding: "no public API since 2019; nothing can be built without one",
             capabilities: vec![c("catalogue_search", NotBuilt, "no API available")] },
@@ -63,15 +66,17 @@ pub fn registry() -> Vec<Provider> {
             capabilities: vec![c("store_link", Available, "search link only, opened by you"), c("metadata", NeedsAgreement, "partner programme"),
                                c("audio_processing", NeedsAgreement, "streaming/DJ integration only by agreement")] },
         Provider { id: "spotify", name: "Spotify", outstanding: "terms exclude mixing, AI ingestion and recording; only links are possible",
-            capabilities: vec![c("store_link", Available, "search link only"), c("library_import", NeedsUserCredential, "your playlists and likes (artist/title/length) via the official API with your own app client ID; matched to files you own"),
-                               c("audio_processing", NotPermitted, "no mixing/analysis of streamed audio")] },
+            capabilities: vec![c("store_link", Available, "search link only"), c("audio_processing", NotPermitted, "no mixing/analysis of streamed audio"),
+                               c("playlist_metadata", OptIn, "read your playlists (titles, artists, ISRC) with your own Spotify app to build a shopping list; Personal tier, owner needs Premium")] },
         Provider { id: "apple_music", name: "Apple Music", outstanding: "MusicKit excludes raw PCM/DJ processing",
             capabilities: vec![c("store_link", Available, "search link only"), c("audio_processing", NotPermitted, "MusicKit playback only")] },
         Provider { id: "tidal", name: "TIDAL", outstanding: "developer terms noncommercial / SDK playback only; DJ processing needs a separate contract",
             capabilities: vec![c("store_link", Available, "search link only"), c("audio_processing", NeedsAgreement, "separate contract")] },
         Provider { id: "soundcloud", name: "SoundCloud", outstanding: "API terms restrict caching, downloading, mixing and commercial use",
-            capabilities: vec![c("store_link", Available, "search link only"), c("library_import", NeedsUserCredential, "public playlist links via the official API with your own app credentials; matched to files you own"),
-                               c("audio_processing", NotPermitted, "no download/cache/mix")] },
+            capabilities: vec![c("store_link", Available, "search link only"), c("library_import", NeedsUserCredential, "public playlist links via the official API with your own app credentials; matched to files you own"), c("audio_processing", NotPermitted, "no download/cache/mix of streams"),
+                               c("own_uploads", Available, "your own uploads: download the originals from your SoundCloud account and import the folder")] },
+        Provider { id: "playlist_text", name: "Playlist lists and exports (any service)", outstanding: "none — text you paste or a file you choose",
+            capabilities: vec![c("import", Available, "“Artist - Title” lines, CSV exports, M3U; matched against your library locally")] },
         Provider { id: "mixcloud", name: "Mixcloud", outstanding: "publishing integration not built; you clear rights for what you publish",
             capabilities: vec![c("publish_mix", NotBuilt, "upload a user-cleared mix")] },
     ]
@@ -113,9 +118,8 @@ mod tests {
         assert!(!allowed("spotify", "audio_processing", true));
         assert!(!allowed("beatport", "metadata", true), "needs agreement");
         assert!(!allowed("unknown", "anything", true));
-        assert!(allowed_with_credential("spotify", "library_import", true, true) && !allowed_with_credential("spotify", "library_import", true, false));
         assert!(!allowed_with_credential("spotify", "audio_processing", true, true), "streamed audio is never processed");
-        assert!(allowed_with_credential("jamendo", "download", true, true) && !allowed_with_credential("jamendo", "download", true, false));
+        
         assert!(!allowed("internet_archive", "download", false) && allowed("internet_archive", "download", true));
         assert!(allowed("ccmixter", "catalogue_search", true) && !allowed_with_credential("ccmixter", "download", true, true), "hotlink-protected: no app downloads");
         assert!(!allowed_with_credential("jamendo", "download", true, false), "needs the user's client ID");

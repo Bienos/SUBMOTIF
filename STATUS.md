@@ -27,7 +27,21 @@ Version 2 (ADR-103–107): transition reveal timing (planner picks it under a sh
 "surprise it well" discovery, per-track map with cue advice, two expectation lessons. Host lib 41/41; app smoke 62/62.
 Not verified: listening, calibration on real music, hardware, long sets, large libraries.
 
-Engine fix this session: denormal flush-to-zero guard in `Engine::process` (offline set render 66 s → 6 s for 8.4 min; also protects live callback from CPU spikes).
+**19 Dec 2026 (ADR-096):** free sources ccMixter (browse by genre + tempo; its site refuses app downloads, so the
+user downloads there and imports) and Jamendo (own free client id; implemented, not verified live); Track designer
+(style/tempo/key/mood/length/variation, preview the drop, keep → "My tracks"); playlist → shopping list from pasted
+lists, CSV/M3U exports (SoundCloud & others) or Spotify (PKCE, own Personal-tier app; implemented, live sign-in not
+verified); animated landing page. Host unit 34/34; live free-source test passes; real app first-run E2E 15/15
+(online), smoke 47/47.
+
+**19 Dec 2026 (ADR-095, A11 first-run experience):** starter pack (8 original tracks generated on the user's machine;
+analyser recovers every written tempo exactly, all grids qualify, 8-track set planned), free Creative Commons
+catalogue (Internet Archive netlabels; opt-in; licence shown, stored, re-checked), one-click Quick set with
+automatic shortening, Play in Booth, Booth browser (set in order, crates, "mixes next", load/drag), sidebar shell,
+Home and Get music screens, click-through toasts. Real app: first-run E2E 9/9 (incl. a live archive.org download),
+smoke 47/47. Spotify/SoundCloud/Apple Music audio stays unsupported (DRM + terms) — link-only, own uploads via files.
+
+Engine fix (13 Dec): denormal flush-to-zero guard in `Engine::process` (offline set render 66 s → 6 s for 8.4 min; also protects live callback from CPU spikes).
 
 Playlist import (ADR-093): CSV/text/Spotify/SoundCloud lists matched to your own files → Discover, seeds Set Maker. Implemented; matching/parsing/PKCE unit-tested, live Spotify/SoundCloud calls NOT verified (need the owner's client IDs). Licensed skins default ON for the owner's build (`SUBMOTIF_LICENSED_SKINS=0` strips them for any release).
 Free music (ADR-094): Library → Find free music searches Jamendo (download-enabled CC tracks) and adds tracks to the library with a LICENSES.txt. Implemented, parsing/URL safety unit-tested, live calls NOT verified (needs the owner's free Client ID). Set Maker can also build a set from example tracks.

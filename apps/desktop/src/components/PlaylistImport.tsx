@@ -1,19 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, errText, PlaylistRow, SpotifyPlaylist, SpotifyStatus } from "../api";
+import { api, errText, PlaylistRow } from "../api";
 import { useApp } from "../ctx";
 
 const q = (r: PlaylistRow) => encodeURIComponent(`${r.wanted.artist ?? ""} ${r.wanted.title}`.trim());
 
-/** Playlist lists (pasted, CSV, Spotify, SoundCloud) matched to files you own. Lists only: no provider audio is used. */
+/** Playlist lists (pasted, CSV, SoundCloud) matched to files you own. Lists only: no provider audio is used. */
 export default function PlaylistImport() {
   const { notify, go } = useApp();
   const [rows, setRows] = useState<PlaylistRow[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState("");
-  const [sp, setSp] = useState<SpotifyStatus | null>(null);
-  const [spId, setSpId] = useState("");
-  const [lists, setLists] = useState<SpotifyPlaylist[]>([]);
   const [scId, setScId] = useState(""); const [scSecret, setScSecret] = useState(""); const [scUrl, setScUrl] = useState("");
   const file = useRef<HTMLInputElement>(null);
 
@@ -22,24 +19,13 @@ export default function PlaylistImport() {
     try { setRows(await f()); } catch (e) { notify(errText(e), "err"); }
     setBusy(false);
   };
-  useEffect(() => { api.spotifyStatus().then((s) => { setSp(s); if (s.client_id) setSpId(s.client_id); }).catch(() => {}); }, []);
-  useEffect(() => {   // while the browser sign-in is open, wait for it to complete
-    if (!sp?.pending) return;
-    const t = setInterval(() => api.spotifyStatus().then((s) => { setSp(s); if (!s.pending && s.error) notify(s.error, "err"); }).catch(() => {}), 1000);
-    return () => clearInterval(t);
-  }, [sp?.pending]);
-  useEffect(() => { if (sp?.connected) api.spotifyPlaylists().then(setLists).catch((e) => notify(errText(e), "err")); else setLists([]); }, [sp?.connected]);
-
-  const connect = async () => {
-    try { const url = await api.spotifyBegin(spId); setSp(await api.spotifyStatus()); await openUrl(url); } catch (e) { notify(errText(e), "err"); }
-  };
   const matched = rows?.filter((r) => r.track_id) ?? [];
   const ids = [...new Set(matched.map((r) => r.track_id!))];
 
   return (
     <section className="panel" aria-label="Playlist import" style={{ marginBottom: 12 }}>
       <h2 style={{ marginTop: 0 }}>Match a playlist to your library</h2>
-      <p className="text2" style={{ marginTop: 0 }}>Bring in a list from Spotify, SoundCloud or any CSV/text. Tracks you already own are matched and can seed a set; the rest becomes a wishlist. Only artist, title and length are read — never the audio.</p>
+      <p className="text2" style={{ marginTop: 0 }}>Bring in a list from SoundCloud or any CSV/text. Tracks you already own are matched and can seed a set; the rest becomes a wishlist. Only artist, title and length are read — never the audio.</p>
       <div className="row end">
         <label className="field" style={{ flex: 1 }}>Paste a list (“Artist - Title” per line, or a CSV export)
           <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} style={{ width: "100%" }} /></label>
@@ -49,17 +35,7 @@ export default function PlaylistImport() {
           <input ref={file} type="file" accept=".csv,.txt,.tsv" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (f) { const t = await f.text(); setText(t); run(() => api.playlistMatchText(t)); } e.target.value = ""; }} />
         </div>
       </div>
-      <details style={{ marginTop: 8 }}>
-        <summary>Spotify (your own account, official API)</summary>
-        <p className="muted">One-time setup: create a free app at developer.spotify.com, add the redirect URI <code>{sp?.redirect_uri ?? "http://127.0.0.1:43019/callback"}</code>, and paste its Client ID. No secret is needed or stored; the sign-in lasts about an hour.</p>
-        <div className="row end">
-          <label className="field">Client ID<input type="text" value={spId} onChange={(e) => setSpId(e.target.value)} style={{ width: 280 }} /></label>
-          {!sp?.connected && <button className="btn primary" disabled={sp?.pending} onClick={connect}>{sp?.pending ? "Waiting for the browser…" : "Connect"}</button>}
-          {sp?.connected && <><label className="field">Playlist<select value={spId && lists.length ? undefined : ""} onChange={(e) => e.target.value && run(() => api.spotifyImport(e.target.value))}>
-            <option value="">Choose…</option><option value="liked">Liked songs</option>{lists.map((l) => <option key={l.id} value={l.id}>{l.name} ({l.tracks})</option>)}</select></label>
-            <button className="btn" onClick={() => api.spotifyDisconnect().then(setSp)}>Disconnect</button></>}
-        </div>
-      </details>
+      <p className="muted" style={{ margin: "8px 0 0" }}>Spotify playlists: <button className="btn small" onClick={() => go("get")}>Get music → Playlists</button> (shopping list with your own Spotify app).</p>
       <details style={{ marginTop: 8 }}>
         <summary>SoundCloud (public playlist link, your own app)</summary>
         <p className="muted">Needs the Client ID and Secret of a SoundCloud app you registered. They are used for this request only and are not saved.</p>

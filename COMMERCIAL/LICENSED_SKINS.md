@@ -53,3 +53,7 @@ fader, EQ, trim, channel cue, crossfader and master level: 344/349 checks pass, 
 SYNC or hot cues). A per-control sweep of every enabled control is recorded in `VALIDATION/RESULTS/skins/realapp_sweep.md`.
 Not verified: comparison against physical units (no hardware here); exact audio character of the effects versus the
 originals.
+
+**Landing page (19 Dec 2026, ADR-096 addendum):** licensed builds also show two CDJ-3000X and a DJM-900NXS2 in the landing-page hero. Marketing use of the replicas needs the same written licences (and likely explicit marketing/trademark permission) before any release; the default build shows SUBMOTIF's own units there.
+
+**Default build exception (19 Dec 2026, owner decision, ADR-096 addendum 2):** the landing-page hero and the Booth show ALL Pioneer DJ / AlphaTheta replicas (CDJ-3000X/3000/2000NXS2, DJM-900NXS2/A9/V10/750MK2/450/S11/S7/S5, DDJ-FLX4/FLX10/REV7, XDJ-RX3/XZ, OPUS-QUAD; CDJ-3000X + DJM-900NXS2 default) in the default build too (chunk `pioneer-*`, ADR-096 addenda 3–4, with a non-affiliation credit). `tools/sbom.py` reports it as OWNER EXCEPTION. **Release blocker** until Pioneer DJ / AlphaTheta give written permission; otherwise restore the generic hero rig (commit a81c5d7).

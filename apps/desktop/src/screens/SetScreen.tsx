@@ -9,17 +9,37 @@ import { DevelopmentChart } from "../components/DevelopmentChart";
 import { AnticipationView } from "../components/AnticipationView";
 import { Discovery, REVEAL_NAMES, SHAPES } from "../api";
 import { PreviewPanel } from "./Lab";
+import { Icon } from "../components/Icon";
+import { TempoHistogram } from "./Home";
 
 const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["open", "Open (no energy goal)"]];
+const VIBES: { id: string; name: string; hint: string; path: string }[] = [
+  { id: "warm_up", name: "Warm-up", hint: "starts gentle, keeps rising", path: "M2 26 C12 24 20 18 30 12 S44 4 54 3" },
+  { id: "peak_time", name: "Peak time", hint: "gets high fast and stays there", path: "M2 24 C8 8 14 5 22 5 S44 5 54 5" },
+  { id: "wave", name: "Waves", hint: "rise, breathe, rise again", path: "M2 22 C10 6 16 6 22 16 S34 26 40 12 S50 4 54 6" },
+  { id: "hypnotic", name: "Hypnotic", hint: "steady, slow evolution", path: "M2 16 C14 14 26 15 34 14 S48 13 54 12" },
+  { id: "open", name: "Free flow", hint: "best transitions, no energy plan", path: "M2 18 C10 10 18 22 28 14 S44 20 54 10" },
+];
+const BASE_BRIEF: Brief = { duration_s: 3600, tolerance_s: 120, exclude: [], max_rate_change: 0.06, energy_corridor: [], seed: 1, beam_width: 24, alternatives: 3, min_play_bars: 32, time_budget_ms: 10000, project_rate: 48000, start: null, end: null, pool: null };
+type Auto = { brief: Brief; journey: string; n: number };
 
 export default function SetScreen() {
   const { notify } = useApp();
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
   const [pid, setPid] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
-  const refresh = () => api.listProjects().then((p) => { setProjects(p); if (!pid && p[0]) setPid(p[0].id); }).catch((e) => notify(errText(e), "err"));
+  const [auto, setAuto] = useState<Auto | null>(null);
+  const refresh = () => api.listProjects().then((p) => { setProjects(p); if (!pid && p[0]) setPid(p[0].id); return p; }).catch((e) => { notify(errText(e), "err"); return [] as ProjectInfo[]; });
   useEffect(() => { refresh(); }, []);
+  const quick = async (brief: Brief, journey: string) => {
+    const vibe = VIBES.find((v) => v.id === journey)?.name ?? "Set";
+    const name = `${vibe} · ${Math.round(brief.duration_s / 60)} min · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
+    try { const id = await api.createProject(name); await refresh(); setAuto({ brief, journey, n: Date.now() }); setPid(id); }
+    catch (e) { notify(errText(e), "err"); }
+  };
   return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+    <QuickSet onMake={quick} />
     <div style={{ display: "grid", gridTemplateColumns: "220px minmax(0,1fr)", gap: 16 }}>
       <aside aria-label="Projects">
         <h3 style={{ marginTop: 0 }}>Projects</h3>
@@ -44,12 +64,71 @@ export default function SetScreen() {
           } catch (x) { notify(errText(x), "err"); }
         }}>Import project file…</button>
       </aside>
-      {pid ? <Project key={pid} id={pid} /> : <div className="empty">No project selected. Create one on the left, or import a project file, to plan a set.</div>}
+      {pid ? <Project key={pid} id={pid} auto={auto} /> : <div className="empty">No project selected. Use “Make my set” above, or create a project.</div>}
+    </div>
     </div>
   );
 }
 
-function Project({ id }: { id: string }) {
+/** One-click set: vibe, length and source; everything else uses sensible defaults (ADR-095). */
+function QuickSet({ onMake }: { onMake: (b: Brief, journey: string) => void }) {
+  const { libraryVersion, go } = useApp();
+  const [tracks, setTracks] = useState<TrackSummary[]>([]);
+  const [crates, setCrates] = useState<Crate[]>([]);
+  const [vibe, setVibe] = useState(() => localStorage.getItem("quick.vibe") ?? "warm_up");
+  const [len, setLen] = useState<number | null>(null);
+  const [layers, setLayers] = useState(false);
+  const [crate, setCrate] = useState("");
+  useEffect(() => { api.listTracks("").then(setTracks).catch(() => {}); api.listCrates().then(setCrates).catch(() => {}); }, [libraryVersion]);
+  const members = crate ? new Set(crates.find((c) => c.id === crate)?.members ?? []) : null;
+  const pool = tracks.filter((t) => !t.stem_of && (!members || members.has(t.id)));
+  const ready = pool.filter((t) => t.status === "ready");
+  const pending = pool.filter((t) => !["ready", "failed", "missing"].includes(t.status)).length;
+  const minutes = ready.reduce((a, t) => a + (t.duration_s ?? 0), 0) / 60;
+  // overlaps and minimum play lengths: a set uses roughly 70 % of the material's running time
+  const maxLen = Math.max(5, Math.min(240, Math.floor((minutes * 0.7) / 5) * 5));
+  const length = Math.min(len ?? Math.min(60, maxLen), maxLen);
+  const canMake = ready.length >= 3;
+  const bpms = ready.map((t) => t.bpm).filter((b): b is number => b != null).sort((a, b) => a - b);
+  const median = bpms.length ? bpms[Math.floor(bpms.length / 2)] : null;
+  const make = () => {
+    localStorage.setItem("quick.vibe", vibe);
+    onMake({ ...BASE_BRIEF, duration_s: length * 60, tolerance_s: Math.max(60, length * 6), pool: members ? [...members] : null, max_decks: layers ? 4 : 2, seed: Math.floor(Math.random() * 1e6) }, vibe);
+  };
+  return (
+    <section className="card quickset" aria-label="Quick set">
+      <div className="row" style={{ alignItems: "flex-start", gap: 16 }}>
+        <div className="grow" style={{ minWidth: 300 }}>
+          <p className="eyebrow">Set maker</p>
+          <h2 style={{ marginTop: 0 }}>What kind of set?</h2>
+          <div className="vibes" role="radiogroup" aria-label="Vibe">
+            {VIBES.map((v) => <button key={v.id} role="radio" aria-checked={vibe === v.id} className="vibe" onClick={() => setVibe(v.id)}>
+              <svg viewBox="0 0 56 30" width="56" height="30" aria-hidden><path d={v.path} /></svg>
+              <b>{v.name}</b><span className="muted">{v.hint}</span></button>)}
+          </div>
+          <div className="row end" style={{ marginTop: 12, gap: 16 }}>
+            <label className="field">Length: <b className="num" style={{ color: "var(--text)" }}>{length} min</b>
+              <input type="range" aria-label="Set length in minutes" min={5} max={maxLen} step={5} value={length} disabled={!canMake} onChange={(e) => setLen(Number(e.target.value))} style={{ width: 220 }} /></label>
+            <label className="field">From<select value={crate} onChange={(e) => setCrate(e.target.value)}><option value="">Whole library</option>{crates.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.members.length})</option>)}</select></label>
+            <label className="row text2" title="Adds percussion and texture layers from spare tracks on decks 3–4 where they complement the main track"><input type="checkbox" checked={layers} onChange={(e) => setLayers(e.target.checked)} />Layer extra decks</label>
+            <button className="btn primary big" disabled={!canMake} onClick={make}><Icon name="wand" size={18} /> Make my set</button>
+          </div>
+          <p className="muted" style={{ marginTop: 8 }}>
+            {!canMake ? (pending ? `Analysing ${pending} track(s)… the button wakes up once three are ready.` : <>A set needs at least three analysed tracks. <button className="linkbtn" onClick={() => go("get")}>Get music →</button></>)
+              : `${ready.length} tracks · ${Math.round(minutes)} min of music${pending ? ` · ${pending} still analysing` : ""} → up to ~${maxLen} min of set. Nothing changes until you keep an option.`}
+          </p>
+        </div>
+        {ready.length > 0 && <div className="coverage">
+          <TempoHistogram bpms={bpms} highlight={median} />
+          <p className="muted" style={{ margin: 0, maxWidth: 260 }}>{maxLen < 60 && median ? `For a 60-minute set, add about ${Math.ceil((60 / 0.7 - minutes) / 5)} tracks around ${Math.round(median * 0.97)}–${Math.round(median * 1.03)} BPM.` : "Tempo spread of the tracks this set can use."}
+            {maxLen < 60 && <> <button className="linkbtn" onClick={() => go("get")}>Find more →</button></>}</p>
+        </div>}
+      </div>
+    </section>
+  );
+}
+
+function Project({ id, auto }: { id: string; auto: Auto | null }) {
   const { notify, go, navArg } = useApp();
   const [listPool, setListPool] = useState<string[] | null>(Array.isArray(navArg?.pool) ? navArg.pool : null);   // tracks matched from a playlist
   const [pv, setPv] = useState<ProjectView | null>(null);
@@ -101,18 +180,30 @@ function Project({ id }: { id: string }) {
       if (total < brief.duration_s * 1.2) { notify("Too few similar tracks for that length; adding the rest of your library", "warn"); tracks.forEach((t) => { if (!pool.includes(t.id)) pool.push(t.id); }); }
       setListPool(null);
       setBrief({ ...brief, start: examples[0] });
-      await generate(false, { pool, start: examples[0] });
+      await generate(false, { brief: { pool, start: examples[0] } });
     } catch (e) { notify(errText(e), "err"); setBusy(null); }
   };
 
-  const generate = async (regen: boolean, over?: Partial<Brief>) => {
+  // over.brief: settings to apply (a quick set passes a whole brief, example sets a pool and start); over.journey: its journey
+  const generate = async (regen: boolean, over?: { brief?: Partial<Brief>; journey?: string }) => {
     if (!pv) return;
-    setBusy(regen ? "Regenerating after locked tracks…" : "Planning set…"); setPlan(null); setCand(null);
+    setBusy(regen ? "Regenerating after locked tracks…" : "Planning set… comparing thousands of orders, entry points and transitions"); setPlan(null); setCand(null);
     try {
-      const b = { ...brief, ...over, pool: over?.pool ?? listPool ?? (crate ? crates.find((c) => c.id === crate)?.members ?? null : null) };
-      const r = regen ? await api.regenerateAfterLocks(id, pv.revision_id, brief.seed + 1) : await api.generateSet(id, pv.revision_id, b, journey);
+      const ob = over?.brief;
+      let b: Brief = { ...brief, ...(ob ?? {}), pool: ob && "pool" in ob ? ob.pool ?? null : listPool ?? (crate ? crates.find((c) => c.id === crate)?.members ?? null : null) };
+      const j = over?.journey ?? journey;
+      const asked = Math.round(b.duration_s / 60);
+      let r = regen ? await api.regenerateAfterLocks(id, pv.revision_id, brief.seed + 1) : await api.generateSet(id, pv.revision_id, b, j);
+      // proactive fallback: if the library cannot fill the length, try shorter rather than giving up
+      for (let k = 0; !regen && r.result.candidates.length === 0 && k < 3 && b.duration_s > 600; k++) {
+        b = { ...b, duration_s: Math.round(b.duration_s * 0.75 / 60) * 60, tolerance_s: Math.max(60, b.tolerance_s) };
+        setBusy(`No ${asked}-minute set fits this music — trying ${Math.round(b.duration_s / 60)} minutes…`);
+        r = await api.generateSet(id, pv.revision_id, b, j);
+        if (r.result.candidates.length) notify(`Shortened to ${Math.round(b.duration_s / 60)} minutes to fit the music you have. Add tracks to go longer.`, "warn");
+      }
+      if (over) { setBrief(b); if (over.journey) setJourney(j); }
       setPlan(r); setCand(r.result.candidates[0]?.id ?? null);
-      if (r.result.candidates.length === 0) notify(r.result.diagnostics.join(" ") || "No set found within the constraints", "warn");
+      if (r.result.candidates.length === 0) notify(r.result.diagnostics.join(" ") || "No set found within the constraints — widen the tempo range or add tracks", "warn");
     } catch (e) { notify(errText(e), "err"); }
     setBusy(null);
   };
@@ -125,6 +216,18 @@ function Project({ id }: { id: string }) {
       else { setPlan(r); setCand(r.result.candidates[0].id); }
     } catch (e) { notify(errText(e), "err"); }
     setBusy(null);
+  };
+  const [autoDone, setAutoDone] = useState<number | null>(null);
+  useEffect(() => { if (auto && pv && autoDone !== auto.n && pv.snapshot.placements.length === 0) { setAutoDone(auto.n); generate(false, auto); } }, [auto?.n, !!pv]);
+  const toBooth = async () => {
+    if (!snap || snap.placements.length < 1) return;
+    try {
+      await api.loadDeck(0, snap.placements[0].asset_id);
+      if (snap.placements[1]) await api.loadDeck(1, snap.placements[1].asset_id);
+      localStorage.setItem("booth.setProject", id);
+      notify("Loaded the first two tracks; the Booth browser shows the rest of the set in order");
+      go("booth");
+    } catch (e) { notify(errText(e), "err"); }
   };
   const accept = async () => {
     if (!plan || !cand) return;
@@ -197,11 +300,12 @@ function Project({ id }: { id: string }) {
         <button className="btn" disabled={!snap.placements.length} onClick={() => exportFile("m3u")}>Playlist…</button>
         <button className="btn" onClick={() => exportFile("project")} title="Portable project file for another SUBMOTIF library (no audio)">Project file…</button>
         <button className="btn primary" disabled={!snap.placements.length || progress != null} onClick={() => exportFile("wav")}>Render WAV…</button>
+        <button className="btn primary" disabled={!snap.placements.length} onClick={toBooth} title="Load the first two tracks onto decks 1 and 2 and open the Booth with this set in the browser"><Icon name="play" size={14} /> Play in Booth</button>
         {progress != null && <><div className="progress" style={{ width: 120 }}><span style={{ width: `${progress * 100}%` }} /></div><button className="btn small" onClick={() => api.cancelRender()}>Cancel</button></>}
       </div>
 
-      <details open={!snap.placements.length} className="panel">
-        <summary style={{ cursor: "pointer", fontWeight: 600 }}>Set brief</summary>
+      <details open={!snap.placements.length && !auto} className="panel">
+        <summary style={{ cursor: "pointer", fontWeight: 600 }}>Set brief (all settings)</summary>
         <div className="panel" style={{ marginTop: 8 }} aria-label="Set from example tracks">
           <b>Build a whole set from example tracks</b>
           <p className="muted" style={{ margin: "4px 0 8px" }}>Pick one or more tracks that show the vibe. SUBMOTIF finds the library tracks that fit, starts from your first example and plans the full set (length and options below apply).</p>
@@ -243,6 +347,7 @@ function Project({ id }: { id: string }) {
 
       {plan && <section className="panel" aria-label="Generated alternatives">
         <div className="row"><h2 style={{ margin: 0 }}>Proposals</h2><span className="muted">{plan.result.expanded_states} options evaluated in {plan.result.elapsed_ms} ms · nothing changes until you accept</span></div>
+        <p className="muted" style={{ margin: "2px 0" }}>Flow = average transition score from the models (beat alignment, low-end overlap, key, tempo change, masking, groove, phrasing). A rough spot is a transition where one of these is at its limit — press Preview on it after accepting to hear it.</p>
         {plan.profile && <p className="text2" style={{ margin: "4px 0" }}>{plan.profile.neutral ? "Taste profile: neutral (not applied)." :
           `Taste profile v${plan.profile.version} applied: ${plan.profile.favourites} favourite(s) preferred on ties` +
           (plan.profile.excluded ? ` · ${plan.profile.excluded} avoided track(s) excluded` : "") +
@@ -251,7 +356,7 @@ function Project({ id }: { id: string }) {
           ` · at least ${plan.profile.min_play_bars} bars per track` + (plan.profile.notes.length ? ` · ${plan.profile.notes.join("; ")}` : "")}</p>}
         <div className="row" style={{ margin: "8px 0" }}>
           {plan.result.candidates.map((c, i) => <button key={c.id} className="btn" aria-pressed={c.id === cand} onClick={() => setCand(c.id)}>
-            Option {i + 1}: {c.steps.length} tracks · {fmtTime(c.duration_s)} · mean {c.transition_mean.toFixed(2)} · weakest {(1 - c.worst_transition).toFixed(2)}</button>)}
+            Option {i + 1}: {c.steps.length} tracks · {fmtTime(c.duration_s)} · flow {Math.round(c.transition_mean * 100)}%{c.worst_transition >= 0.8 ? " · one rough spot" : ""}</button>)}
         </div>
         {candidate && <>
           <Timeline label="Proposed set timeline" schedule={candidate.schedule} titles={candTitle} />
@@ -267,7 +372,7 @@ function Project({ id }: { id: string }) {
           {candidate.layers.length > 0 && <div className="text2" style={{ margin: "4px 0 8px" }}><b>Layers</b> (extra decks, low end removed):
             <ul style={{ margin: "4px 0", paddingLeft: 20 }}>{candidate.layers.map((l) => <li key={l.segment_id}>{fmtTime(l.out_start / candidate.schedule.rate_hz)} <b>{l.title}</b>{l.refresh && <span className="badge info" title="Chosen to refresh a long-running groove: opens the music up without a big surprise (Anticipation model)">refresh</span>} on deck {l.deck + 1}{l.kind === "bridge" ? ` — bridge into ${candidate.steps.find((s) => s.asset_id === l.bridge_to)?.title ?? "the next track"}` : ""}, {l.bars} bars at {l.gain_db.toFixed(0)} dB — {l.reasons.join("; ")}</li>)}</ul></div>}
           {candidate.issues.length > 0 && <div className="notice err">Validator: {candidate.issues.map((x) => x.message).join("; ")}</div>}
-          <div className="row"><button className="btn primary" disabled={candidate.issues.length > 0} onClick={accept}>Accept this option</button><button className="btn" onClick={() => setPlan(null)}>Discard proposals</button></div>
+          <div className="row"><button className="btn primary big" disabled={candidate.issues.length > 0} onClick={accept}>Accept this option</button><button className="btn" onClick={() => setPlan(null)}>Discard proposals</button></div>
         </>}
       </section>}
 
