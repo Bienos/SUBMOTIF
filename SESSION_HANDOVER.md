@@ -31,7 +31,12 @@ no Windows host (Wine broken here).
   darker reverb, presence at 3 kHz, less rumble. All styles inside the references' range; not yet heard by the owner.
 - Owner: "better", then "still weird, find real tracks per style". ADR-089: 33 CC tracks, 3-5 per style, per-style comparison
   (`tools/jam_compare.py` rewritten: kick, hat decay, groove, stereo width). Hats much shorter, punchier kick with less 60-150 Hz, real stereo width,
-  even 16ths, Hard brighter with parallel drive. Each style within 0-3 measures of its references. MP3s sent; owner's verdict pending.
+  even 16ths, Hard brighter with parallel drive. Each style within 0-3 measures of its references. Owner: "all sound good".
+- Owner: "go live". Merged `claude/funny-ramanujan-q83dqw` (realism pass, mixer controls, legal pages, up to 5f2bb81) into this branch;
+  this branch's ADR-087/088 renumbered ADR-088/089 (theirs keeps ADR-087). Production on Vercel (project `submotif`, https://submotif.vercel.app)
+  is now deployment dpl_AtpTjy38RKaaYuqdnn5CgFQZ4moU, built from bfeb5d4 by redeploying the branch preview with target production.
+  Checked on the live URL: pages 200, new jam.js served, EN 1440 / PL 390 all controls, Drop, grid, no console errors. Production is not
+  tied to one branch: any session that redeploys another branch to production replaces this; merge before redeploying.
 
 ## 16 Dec 2026 — branch consolidation (landing page)
 - Seven `claude/*` branches existed with no `main`; the default branch is `claude/serene-wright-27agbu` (ADR-067 head). The two landing-page branches
