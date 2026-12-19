@@ -343,6 +343,7 @@ struct Ctx<'a> {
     /// admissible upper bound of output seconds each pool track can add (full length, minus an 8-bar overlap)
     cap: Vec<f64>,
     pool_cap: f64,
+    groove: Vec<Option<f64>>,
     /// junction candidates dropped by the vocal/lead veto (reported in the diagnostics)
     vetoed: usize,
     /// model after hearing the outgoing track before an exit bar, per (track, exit bar)
@@ -686,6 +687,12 @@ pub fn plan_with_locks(models: &[TrackModel], brief: &Brief, islands: &[Island])
         if !tools.is_empty() { diag.push("every other candidate is a layer tool; add tracks with a low-end foundation, or set tools_in_main to use them as main tracks".into()); }
         return Ok(PlanResult { status: "infeasible_proven", candidates: vec![], expanded_states: 0, elapsed_ms: 0, planner: PLANNER_VERSION, diagnostics: diag });
     }
+    let mut groove = vec![None; models.len()];
+    if brief.hardgroove {
+        for &i in &pool { groove[i] = hardgroove_fit(&models[i]); }
+        let count = groove.iter().flatten().count();
+        diag.push(format!("Hardgroove · {count}/{} eligible tracks have usable rhythm patterns. Tracks without measurements get no groove bonus.", pool.len()));
+    }
     let es: Vec<f64> = pool.iter().filter_map(|&i| models[i].mean_energy()).collect();
     let emin = es.iter().cloned().fold(f64::INFINITY, f64::min);
     let emax = es.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
@@ -696,7 +703,7 @@ pub fn plan_with_locks(models: &[TrackModel], brief: &Brief, islands: &[Island])
         diag.push(format!("Hardgroove · {count}/{} eligible tracks have usable rhythm patterns. Tracks without measurements get no groove bonus.", pool.len()));
     }
     let sigs = models.iter().map(crate::models::signature).collect();
-    let mut cx = Ctx { m: models, brief, master, emin, erange: (emax - emin).max(1.0), cache: HashMap::new(), sigs, cap: vec![0.0; models.len()], pool_cap: 0.0, vetoed: 0,
+    let mut cx = Ctx { m: models, brief, master, emin, erange: (emax - emin).max(1.0), cache: HashMap::new(), sigs, cap: vec![0.0; models.len()], pool_cap: 0.0, groove: groove.clone(), vetoed: 0,
                        memory: HashMap::new(), handovers: HashMap::new(), pool: pool.clone(), end };
     let floor = cx.master_floor(pool.len());
     for &i in &pool {
@@ -890,9 +897,9 @@ fn search(cx: &mut Ctx, sp: &Space, mut beam: Vec<St>, reuse: &[bool]) -> (Vec<S
                     n.used_cap += cx.cap[c];
                     if reuse[c] { n.reuse += 1.0; }
                     n.tsum += est.score;
-                    if let Some(fit) = groove[c] {
+                    if let Some(fit) = cx.groove[c] {
                         n.pref += 0.08 * fit;
-                        if groove[l].is_some() { n.pref += hardgroove_pair(lt, &models[c]); }
+                        if cx.groove[l].is_some() { n.pref += hardgroove_pair(lt, &models[c]); }
                     }
                     n.worst = n.worst.max(est.worst);
                     if brief.favourites.contains(&models[c].id) { n.pref += PREFERENCE_BONUS; }

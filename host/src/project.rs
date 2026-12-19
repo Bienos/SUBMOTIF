@@ -550,7 +550,7 @@ mod tests {
     fn brief(duration_s: f64) -> Brief {
         Brief { duration_s, tolerance_s: 60.0, pool: None, start: None, end: None, exclude: vec![], master_bpm: None,
             max_rate_change: 0.06, recipes: None, energy_corridor: vec![], seed: 3, beam_width: 16, alternatives: 3, min_play_bars: 32,
-            time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8, expectation_target: None, stream_weights: None,
+            time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, hardgroove: false, max_decks: 2, max_layers: 8, expectation_target: None, stream_weights: None,
             target_play_bars: None, fade_end: true, tools_in_main: false, tempo_ride: 0.0, lead_overlap_max_s: Some(crate::models::LEAD_OVERLAP_MAX_S), layer_loops: true, chapters: vec![] }
     }
 
