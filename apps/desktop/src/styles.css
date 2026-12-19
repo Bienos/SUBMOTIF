@@ -47,7 +47,7 @@ main { flex: 1; overflow: auto; padding: var(--s5) var(--s6); }
 .sidebar { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s4) var(--s2) var(--s3); background: #0d0d0d; border-right: 1px solid var(--line); min-height: 0; overflow-y: auto; }
 .appbrand { display: flex; align-items: center; gap: 10px; padding: 0 var(--s2) var(--s2); font-weight: 800; letter-spacing: .14em; font-size: 14px; }
 .appbrand small { display: block; font-weight: 400; letter-spacing: 0; color: var(--muted); font-size: 11px; }
-.appbrand .logo { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-size: 18px; background: none; flex: none; }
+.appbrand .logo { width: 30px; height: 30px; border-radius: 22%; display: block; flex: none; }
 nav.tabs { display: flex; flex-direction: column; gap: 10px; }
 .navgroup { display: flex; flex-direction: column; gap: 1px; }
 .navhead { font-size: 10px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); padding: 4px 10px 2px; }
@@ -400,6 +400,7 @@ label.hit { display: inline-flex; align-items: center; justify-content: center; 
 .hero h1 { font-size: 28px; letter-spacing: -.01em; margin-bottom: 6px; }
 .hero.big h1 { font-size: 38px; background: linear-gradient(90deg, #f4f4f4, var(--accent) 60%, #6ee7b7); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .eyebrow { text-transform: uppercase; letter-spacing: .16em; font-size: 11px; color: var(--accent); margin: 0 0 4px; font-weight: 600; }
+.hero-cta, button.btn.primary.hero-cta { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 650; }
 .hero-cta { font-size: 14px; padding: 10px 18px; border-radius: 999px; display: inline-flex; gap: 8px; align-items: center; box-shadow: 0 6px 24px #c9fa3640; }
 .cards { display: grid; gap: var(--s4); }
 .cards.three { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }

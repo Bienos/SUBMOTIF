@@ -1,13 +1,8 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, errText, TrackSummary } from "../api";
 import { useApp } from "../ctx";
 import { Icon } from "../components/Icon";
-import { HeroBooth } from "../components/HeroBooth";
-import { UnitBoundary } from "../components/UnitBoundary";
 
-// The real club set (two CDJ-3000X + DJM-900NXS2) in every build — owner decision, ADR-096 addendum 2.
-const PioneerHeroRig = lazy(() => import("../components/licensed/pioneerSet"));
-const PioneerCredit = lazy(() => import("../components/licensed/pioneerSet").then((m) => ({ default: m.PioneerCredit })));
 
 const WORDS = ["Plan it.", "Hear it.", "Play it."];
 
@@ -50,8 +45,7 @@ export default function Home() {
           </div>
           {ready.length > 0 && <p className="muted" style={{ marginTop: 10 }}>{ready.length} tracks ready · {Math.round(minutes)} min of music{pending ? ` · ${pending} analysing` : ""}</p>}
         </div>
-        <HeroBooth rig={<UnitBoundary name="hero"><Suspense fallback={null}><PioneerHeroRig tracks={tracks} /></Suspense></UnitBoundary>} />
-        <Suspense fallback={null}><PioneerCredit /></Suspense>
+        <HeroScene />
       </section>
 
       <section aria-label="How it works" className="how">
@@ -86,6 +80,49 @@ export default function Home() {
       </section>}
       <p className="muted footnote">Everything runs on this computer. No account, no cloud, no AI service — the models here are measurable music heuristics.</p>
     </div>
+  );
+}
+
+function HeroScene() {
+  const blocks = [{ x: 8, w: 118, c: "var(--deck-a)" }, { x: 98, w: 120, c: "var(--deck-b)" }, { x: 192, w: 118, c: "#b9f0c8" }, { x: 284, w: 108, c: "#f5a8d0" }];
+  return (
+    <svg className="scene" viewBox="0 0 400 330" role="img" aria-label="Two decks and a mixer play a set that the Set maker arranges on a timeline">
+      <defs>
+        <radialGradient id="vin" cx="50%" cy="50%" r="50%"><stop offset="0" stopColor="#2a2d2a" /><stop offset=".25" stopColor="#111" /><stop offset=".26" stopColor="#1b1c1b" /><stop offset="1" stopColor="#0b0b0b" /></radialGradient>
+        <linearGradient id="nrg" x1="0" x2="1"><stop offset="0" stopColor="#9ebeff" /><stop offset=".5" stopColor="#c9fa36" /><stop offset="1" stopColor="#f5a8d0" /></linearGradient>
+      </defs>
+      {/* decks */}
+      {[{ cx: 82, col: "var(--deck-a)", cls: "spin" }, { cx: 318, col: "var(--deck-b)", cls: "spin slow" }].map((p, i) => <g key={i}>
+        <rect x={p.cx - 70} y={12} width={140} height={140} rx={14} className="unit" />
+        <g className={p.cls} style={{ transformOrigin: `${p.cx}px 82px` }}>
+          <circle cx={p.cx} cy={82} r={56} fill="url(#vin)" />
+          {[44, 36, 28].map((r) => <circle key={r} cx={p.cx} cy={82} r={r} fill="none" stroke="#ffffff10" />)}
+          <circle cx={p.cx} cy={82} r={16} fill={p.col} />
+          <rect x={p.cx - 1.5} y={30} width={3} height={14} rx={1.5} fill="#fff" opacity=".85" />
+        </g>
+        <circle cx={p.cx} cy={82} r={3} fill="#101110" />
+      </g>)}
+      {/* mixer */}
+      <rect x={160} y={12} width={80} height={140} rx={10} className="unit" />
+      {[0, 1].map((i) => <g key={i}>{Array.from({ length: 9 }, (_, k) => <rect key={k} x={176 + i * 40} y={120 - k * 9} width={8} height={6} rx={1.5} className={`led l${k} ch${i}`} />)}</g>)}
+      <rect x={174} y={134} width={52} height={4} rx={2} fill="#2b2e2b" />
+      <rect x={192} y={128} width={16} height={16} rx={3} className="xfader" />
+      {/* timeline */}
+      <g className="timeline-g">
+        <rect x={4} y={176} width={392} height={118} rx={12} className="unit soft" />
+        {blocks.map((b, i) => <g key={i} className={`blk k${i}`}>
+          <rect x={b.x} y={i % 2 ? 222 : 192} width={b.w} height={24} rx={6} fill={b.c} opacity=".85" />
+          {i > 0 && <rect x={b.x} y={190} width={blocks[i - 1].x + blocks[i - 1].w - b.x} height={60} rx={4} className="ovl" />}
+        </g>)}
+        <path className="energy" d="M10 284 C60 282 80 270 120 266 S180 256 210 258 S260 240 300 236 S360 222 392 216" fill="none" stroke="url(#nrg)" strokeWidth={3} strokeLinecap="round" />
+        <line className="phead" x1={8} y1={184} x2={8} y2={290} />
+      </g>
+      <g className="chips-g">
+        <g className="chip-f c1"><rect x={110} y={156} width={72} height={18} rx={9} /><text x={146} y={168}>bass swap</text></g>
+        <g className="chip-f c2"><rect x={214} y={156} width={64} height={18} rx={9} /><text x={246} y={168}>8A → 9A</text></g>
+        <g className="chip-f c3"><rect x={300} y={300} width={70} height={18} rx={9} /><text x={335} y={312}>128 BPM</text></g>
+      </g>
+    </svg>
   );
 }
 

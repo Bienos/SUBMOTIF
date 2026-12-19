@@ -62,7 +62,7 @@ export default function App() {
     <AppCtx.Provider value={ctx}>
       <div className={`shell${screen === "booth" ? " compact" : ""}`}>
       <aside className="sidebar">
-        <div className="appbrand"><span className="logo" aria-hidden><svg width="18" height="18" viewBox="0 0 22 22"><rect x="1" y="1" width="20" height="20" rx="5" fill="none" stroke="var(--accent)" strokeWidth="1.5" /><path d="M5 13 L8 9 L11 12 L14 6 L17 10" fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg></span><span className="nav-label">SUBMOTIF<small>Beyond the next track · provisional</small></span></div>
+        <div className="appbrand"><img className="logo" src="/logo.svg" alt="" width="30" height="30" /><span className="nav-label">SUBMOTIF<small>Beyond the next track</small></span></div>
         <nav className="tabs" aria-label="Main">
           {NAV.map((g) => <div key={g.group} className="navgroup">
             {g.group && <div className="navhead nav-label">{g.group}</div>}

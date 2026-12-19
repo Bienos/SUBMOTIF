@@ -66,3 +66,4 @@ ADR-001 … ADR-064: unchanged, common to all branches.
 | ADR-119 | One implementation per feature after merging every branch | dreamy-tesla-ukxwq2 | ADR-115 on dreamy-tesla-ukxwq2 (collided with laughing-keller ADR-115) |
 | ADR-120 | Loop maker: lazy sample kit, cheaper frame loop, per-style drops | focused-cannon-rrsbj5, magical-euler-ogpuc6 | ADR-111 on those branches (collided with lucid-wright ADR-111) |
 | ADR-121 | macOS download, sign-in and license experience (proposed; prototype only) | focused-keller-lvnru0 | ADR-111 on focused-keller-lvnru0 (collided with lucid-wright ADR-111) |
+| ADR-122 | One logo in app and site; Home hero returns to the SUBMOTIF scene | focused-lamport-36g2yt | new |
