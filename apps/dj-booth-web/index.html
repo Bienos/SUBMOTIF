@@ -27,7 +27,7 @@
   .platter { width:min(190px,38vw); aspect-ratio:1; margin:12px auto; border-radius:50%; background:
       radial-gradient(circle at 50% 50%, var(--c) 0 9%, #000 9.5% 12%, transparent 12.5%),
       repeating-radial-gradient(circle at 50% 50%, #15151f 0 2px, #0c0c13 2px 4px);
-      border:2px solid var(--line); position:relative; animation:spin 1.9s linear infinite paused; }
+      border:2px solid var(--line); position:relative; animation:spin 1.9s linear infinite paused; will-change:transform; }
   .platter::after { content:""; position:absolute; top:6%; left:50%; width:3px; height:20%; background:var(--c); transform:translateX(-50%); border-radius:2px; }
   .deck.playing .platter { animation-play-state:running; }
   @keyframes spin { to { transform:rotate(360deg); } }
@@ -95,7 +95,7 @@ const barDur = () => stepDur() * 16;
 
 function initAudio() {
   if (AC) { if (AC.state === "suspended") AC.resume(); return loaded; }
-  AC = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
+  AC = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "playback" });
   const comp = AC.createDynamicsCompressor();
   comp.threshold.value = -8; comp.ratio.value = 3; comp.attack.value = .005; comp.release.value = .2;
   master = AC.createGain(); master.gain.value = .9;
@@ -179,21 +179,31 @@ let cursor = 2;
 function nextTrackFor(D) { D.load(cursor % PLAYLIST.length); cursor++; }
 
 // ---------- clock ----------
-let gStep = 0, gBar = 0, nextT = 0, timer = null;
+// The tick runs in a Worker: main-thread timers get throttled or delayed by painting, which starves the look-ahead.
+const LOOKAHEAD = .3, TICK_MS = 25;
+let gStep = 0, gBar = 0, nextT = 0, timer = null, tickWorker = null;
+function startTicker(fn) {
+  try {
+    const src = "let id=null;onmessage=e=>{clearInterval(id);if(e.data>0)id=setInterval(()=>postMessage(0),e.data)}";
+    tickWorker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+    tickWorker.onmessage = fn; tickWorker.postMessage(TICK_MS); return "worker";
+  } catch (_) { return setInterval(fn, TICK_MS); }
+}
 function startClock() {
   if (timer) return;
-  nextT = AC.currentTime + .08; gStep = 0; gBar = 0;
-  timer = setInterval(() => {
-    while (nextT < AC.currentTime + .12) {
+  nextT = AC.currentTime + .1; gStep = 0; gBar = 0;
+  timer = startTicker(() => {
+    if (nextT < AC.currentTime - .05) nextT = AC.currentTime + .05;   // fell behind: resync
+    while (nextT < AC.currentTime + LOOKAHEAD) {
       const s = gStep % 16;
       if (s === 0) { gBar = Math.floor(gStep / 16); autoTick(nextT); }
       Object.values(decks).forEach(d => d.step(s, nextT));
       autoStep(s, nextT);
       nextT += stepDur(); gStep++;
     }
-  }, 25);
+  });
 }
-function stopClock() { clearInterval(timer); timer = null; }
+function stopClock() { if (tickWorker) { tickWorker.terminate(); tickWorker = null; } else clearInterval(timer); timer = null; }
 
 // ---------- auto-mix: build -> silent beat -> drop ----------
 const BUILD = 8;
@@ -277,14 +287,14 @@ document.addEventListener("keydown", e => { if (e.code === "Space") { e.preventD
 
 // ---------- visuals ----------
 const cv = $("#fx"), cx = cv.getContext("2d");
-function resize() { cv.width = innerWidth; cv.height = innerHeight; } resize(); addEventListener("resize", resize);
+let grad = null, freq = null;
+function resize() { cv.width = innerWidth; cv.height = innerHeight; grad = cx.createLinearGradient(0, 0, cv.width, 0); grad.addColorStop(0, "#ff3d81"); grad.addColorStop(1, "#27e1ff"); } resize(); addEventListener("resize", resize);
 (function draw() {
   requestAnimationFrame(draw);
   cx.clearRect(0, 0, cv.width, cv.height);
   if (analyser) {
-    const d = new Uint8Array(analyser.frequencyBinCount); analyser.getByteFrequencyData(d);
-    const n = 64, w = cv.width / n, grad = cx.createLinearGradient(0, 0, cv.width, 0);
-    grad.addColorStop(0, "#ff3d81"); grad.addColorStop(1, "#27e1ff"); cx.fillStyle = grad;
+    const d = freq || (freq = new Uint8Array(analyser.frequencyBinCount)); analyser.getByteFrequencyData(d);
+    const n = 64, w = cv.width / n; cx.fillStyle = grad;
     for (let i = 0; i < n; i++) { const h = d[i] / 255 * cv.height * .5; cx.fillRect(i * w + 1, cv.height - h, w - 2, h); }
   }
   ["A", "B"].forEach(id => {
