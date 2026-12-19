@@ -6,6 +6,8 @@
 
 - **ADR-115 (19 Dec):** A/B swap at the next bar (engine), Tap my rhythm, Try it in my loop, playback coverage gate for assessed answers, chapter-intent words → ranked repair. Implemented and tested in software; not verified on audio hardware.
 Production build in progress; latest work on branch `claude/laughing-keller-lmwzkm` (includes `claude/laughing-bell-nwewoy`). Verified on Linux x86_64 VM (no audio hardware, no Mac).
+**Integration (19 Dec 2026, evening):** every branch is merged into `claude/dreamy-tesla-ukxwq2` and duplicate features are consolidated (ADR-119). Engine 45/45, host suites pass, app smoke 89/89; details in SESSION_HANDOVER.md.
+
 
 | Phase | State | Evidence |
 |---|---|---|

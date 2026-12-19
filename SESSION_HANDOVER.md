@@ -1,6 +1,25 @@
 # Session handover — 19 Dec 2026
 Branch `claude/dreamy-tesla-ukxwq2`.
 
+
+## 19 Dec 2026 (evening) — every branch merged into `claude/dreamy-tesla-ukxwq2`; duplicates consolidated (ADR-119)
+**State:** all 28 `claude/*` branches as of 19:10 UTC are ancestors of this branch, including the parallel
+integration line `sleepy-archimedes-yk0ng0` and the newest `focused-keller-lvnru0`.
+- **Verified here:** engine_tests 45/45; host lib 156 passed / 1 ignored; every host integration suite passes (live
+  network tests ignored); tsc and desktop `cargo check` clean; app smoke **89/89**
+  (`VALIDATION/RESULTS/smoke_integrated_89.txt`). The SBOM release-exclusion guard passes on a stripped build
+  (`SUBMOTIF_LICENSED_SKINS=0`).
+- **Consolidated (ADR-119):** one free-music implementation (`freemusic`; credits now travel with sets), one playlist
+  import (`wishlist`, SoundCloud link import folded in), one key store (`secrets`), `generation.rs` removed.
+- **Schema:** migrations from the branch lines converge (6–11, catch-up macro, music_jobs column check); the migration
+  registry and fingerprint test from the Talk line guard them.
+- **ADR numbering:** collisions renumbered at each merge (registry rows say from what); next free **ADR-122**.
+  Parallel sessions kept taking numbers from their own stale registry copies (ADR-109…111 were each claimed several
+  times). Sessions should fetch `DECISIONS/ADR_REGISTRY.md` from this branch before numbering.
+- **Not verified:** the macOS/Windows builds of the merged tree; listening; live calls of providers whose tests are
+  ignored; the merged guided-flow Set UI from optimistic-pascal was **not** taken (current Set screen kept).
+- **Still moving:** other sessions push to their branches continuously; anything pushed after 19:10 UTC is not here.
+
 ## 19 Dec 2026 (later) — ADR-115: swap at the next bar, tap my rhythm, try it in my loop, coverage gate, intent repair
 Implemented and tested here (null audio device, Xvfb): engine `PreviewSwap`; groove-sketch A/B from the next bar; Tap my
 rhythm; lesson "Try it in my loop"; assessed answers gated on native playback coverage; Talk chapter-intent words rank
