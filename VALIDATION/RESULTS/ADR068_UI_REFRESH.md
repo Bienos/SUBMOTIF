@@ -30,3 +30,13 @@ look-ahead); deck loop IN/OUT; hot cue A stores and jumps; jog scratch moves a p
 
 Not reached on the new build: the steps after REV/SLIP (Booth EQ slider + 4-deck layout, later Library checks).
 The real Tauri WebView rendering of the new style was seen in the run's screenshots (`adr068_set_webview.png`).
+
+## Resolution — full pass
+The disconnects came from WebKit's GPU/DMA-buf rendering under Xvfb. With these test-only environment variables
+the smoke completes:
+```bash
+export WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1
+XDG_DATA_HOME=<empty> xvfb-run -a -s "-screen 0 1600x1000x24" bash run.sh
+```
+Result on the ADR-068 build: **46 passed, 0 failed** (verbatim: `adr068_e2e_smoke.txt`). Booth screenshot in the
+native WebView: `adr068_booth_webview.png`.

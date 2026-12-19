@@ -15,7 +15,8 @@ no Windows host (Wine broken here).
   Chromium via `vite preview`.
 - Native check (VALIDATION/RESULTS/ADR068_UI_REFRESH.md): release app built and driven under Xvfb; new style renders in
   the Tauri WebView; E2E smoke best run 29 checks passed before WebKitWebDriver dropped the connection. The
-  pre-restyle build drops the same way here, so it is the container's driver; steps after REV/SLIP not re-verified.
+  pre-restyle build dropped the same way. Fixed by disabling WebKit GPU paths under Xvfb (env vars in
+  apps/desktop/README.md): **E2E smoke 46/46 on the restyled build** (adr068_e2e_smoke.txt).
 
 ## 14 Dec 2026 — licensed units
 - 38 licensed replica units (flag-gated, NOT LICENSED; rights holders in COMMERCIAL/LICENSED_SKINS.md). Engine gained beat FX
