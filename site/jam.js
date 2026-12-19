@@ -1,5 +1,5 @@
-// SUBMOTIF landing page: the techno sketch (ADR-084; sound: ADR-085, ADR-086). A small groovebox in Web Audio. Every sound is
-// synthesised live (no samples, no network) and scheduled ahead on the audio clock. Simple view: style, XY "light" pad, part
+// SUBMOTIF landing page. Live Web Audio synthesis and bundled percussion recordings (ADR-110).
+// Voices scheduled ahead on the audio clock. Simple view: style, XY "light" pad, part
 // toggles, Drop. Step-grid view: the same pattern as seven lanes of 16 steps. A browser sketch, not SUBMOTIF's audio engine.
 // CSP: no inline styles; positions go through CSSOM custom properties.
 //
@@ -21,10 +21,10 @@
   if (!box || !AC) return;
   const pl = document.documentElement.lang === "pl";
   const W = pl ? { play: "Odtwórz", stop: "Zatrzymaj", mutate: "Zmutuj", clear: "Wyczyść", swing: "Swing",
-                   hint: "Kliknij krok, żeby dodać uderzenie. Shift+klik: akcent (hi-hat: otwarty, perkusja: tom).", step: "krok",
+                   hint: "Kliknij krok, żeby dodać uderzenie. Shift+klik: akcent (otwarty hi-hat lub mocniejsze uderzenie).", step: "krok",
                    shape: ["Wybrzmienie", "Głębia", "Otwarcie", "Pogłos", "Echo", "Filtr", "Echo"] }
                : { play: "Play", stop: "Stop", mutate: "Mutate", clear: "Clear", swing: "Swing",
-                   hint: "Click a step to add a hit. Shift-click to accent it (hats: open, perc: tom).", step: "step",
+                   hint: "Click a step to add a hit. Shift-click to accent it (open hat or stronger drum hit).", step: "step",
                    shape: ["Decay", "Depth", "Open", "Reverb", "Echo", "Cutoff", "Echo"] };
   const $ = (s, r = box) => r.querySelector(s);
   const $$ = (s, r = box) => Array.from(r.querySelectorAll(s));
@@ -48,12 +48,12 @@
   // echo feedback and tape wobble (0-1); hatNoise (noisier hat source), wide (stereo spread of hats and clap, 0-1) and grit (parallel
   // drive above the low end) were set by measuring real tracks of each style with tools/jam_compare.py (ADR-089).
   const VIBES = {
-    hardgroove: { bpm: 137, x: 0.53, y: 0.61, swing: 0.56, on: ["kick", "rumble", "hats", "clap", "perc", "stab"],
-      kit: { wide: 0.65, hatLv: 1.05, trim: 4.0, kStart: 235, kEnd: 54, kBody: 0.032, kDrive: 1.1, kLp: 20000, boom: 2, rum: 0.08, rumDrive: 2, bass: "roll", clap: "clap", clapLv: 0.57,
-             crush: 16, sCrush: 16, synth: "dub", fb: 0.36, wow: 0.25 },
-      sh: { kick: 0.26, rumble: 0.44, hats: 0.26, clap: 0.46, perc: 0.6, acid: 0.5, stab: 0.33 },
-      p: { kick: "x...x...x...x...", rumble: "..Xx..x..xX...x.", hats: "xxXxxxXxxxXxxxXx", clap: "....x.......x...",
-           perc: ".X.x.X..x..X.x.x", acid: "x..x..x..x...x..", stab: ".......x........" } },
+    hardgroove: { bpm: 137, x: 0.53, y: 0.61, swing: 0.56, on: ["kick", "rumble", "hats", "clap", "perc"],
+      kit: { wide: 0.55, hatLv: 0.72, trim: 3.4, kStart: 255, kEnd: 54, kBody: 0.035, kDrive: 1.48, kLp: 11500, boom: 3, rum: 0.045, rumDrive: 2, bass: "muted", clap: "hands", clapLv: 0.34,
+             crush: 16, sCrush: 16, synth: "chop", fb: 0.25, wow: 0.12 },
+      sh: { kick: 0.31, rumble: 0.5, hats: 0.29, clap: 0.25, perc: 0.21, acid: 0.5, stab: 0.25 },
+      p: { kick: "x...x...x...x...", rumble: "..Xx.xX..x.x..X.", hats: "xxXxxxXxxxXxxxXx", clap: "....x.......x...",
+           perc: ".x.X.x.x.xXx.X.x", acid: "x..x..x..x...x..", stab: ".......x........" } },
     warehouse: { bpm: 130, x: 0.36, y: 0.6, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc", "stab"],
       kit: { hatNoise: 1, wide: 0.4, hatLv: 1, trim: 2.5, kStart: 210, kEnd: 50, kBody: 0.04, kDrive: 1.1, kLp: 20000, boom: 3, rum: 0.55, rumDrive: 2.4, bass: "tok", clap: "clap", clapLv: 0.9,
              crush: 16, sCrush: 16, synth: "cold", fb: 0.45, wow: 0.3 },
@@ -107,6 +107,19 @@
 
   // ------------------------------------------------------------------ audio graph (built on first Play)
   let ctx = null, G = null, offline = false;
+  // One short PCM buffer per articulation, shared by every hit in this audio graph.
+  function decodeKit(c) {
+    const buffers = {};
+    for (const [name, data] of Object.entries(window.SUBMOTIF_DRUMS || {})) {
+      const bytes = atob(data), b = c.createBuffer(1, bytes.length / 2, 24000), samples = b.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) {
+        const word = bytes.charCodeAt(2*i) | (bytes.charCodeAt(2*i+1) << 8);
+        samples[i] = (word >= 32768 ? word - 65536 : word) / 32768;
+      }
+      buffers[name] = b;
+    }
+    return buffers;
+  }
   function build(c) {
     ctx = c;
     const gain = (v = 1) => { const n = ctx.createGain(); n.gain.value = v; return n; };
@@ -160,7 +173,7 @@
     // shared sources
     const sr = ctx.sampleRate;
     const noiseBuf = ctx.createBuffer(1, sr * 3, sr); const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-    G = { grit, gritWet, room, mix, master, an, kbus, kLp, kBoom, bass, bassDuck, rumIn, rumSh, rumDuck, music, buildHp, drums, topDuck, lofi, crush, synth, sCrushIn, sCrush,
+    G = { kitBuffers: decodeKit(c), grit, gritWet, room, mix, master, an, kbus, kLp, kBoom, bass, bassDuck, rumIn, rumSh, rumDuck, music, buildHp, drums, topDuck, lofi, crush, synth, sCrushIn, sCrush,
           synLp, synDuck, fxDuck, revIn, revRet, dRet, dIn, dL, dR, fb, wowAmt, aOsc, aF1, aF2, aVca, noiseBuf, lastOpen: null,
           hatBuf: metal([205.3, 304.4, 369.6, 522.7, 540, 800].map((f) => f * 1.6), 2, 0.08),      // metallic (Hypnotic, Detroit, Dub ...)
           hatBufN: metal([205.3, 304.4, 369.6, 522.7, 540, 800].map((f) => f * 1.6), 2, 0.2),     // noisier (Warehouse, Hard)                 // the 808/909 six-square cluster
@@ -254,7 +267,7 @@
     o.connect(vca).connect(drv).connect(sh).connect(out).connect(G.pg.kick); o.start(t); o.stop(t + 0.03 + tau * 7);
     // the click: a tiny high-passed noise burst so the kick reads on laptop speakers
     const n = src(G.noiseBuf, t, 0.02), nf = bq("highpass", 2200), ng = g0();
-    ng.gain.setValueAtTime(0.32, t); ng.gain.setTargetAtTime(0, t + 0.0005, 0.0025);
+    ng.gain.setValueAtTime(S.vibe === "hardgroove" ? 0.21 : 0.32, t); ng.gain.setTargetAtTime(0, t + 0.0005, 0.0025);
     n.connect(nf).connect(ng).connect(G.pg.kick);
     if (feed) send(vca, G.rumIn, 1);
     // everything else makes room for the kick
@@ -266,7 +279,26 @@
   }
   function bassNote(t, acc, st) {
     const K = S.kit, f = A1 * 2 ** (BASS_NOTES[st] / 12), vca = g0(), sd = stepDur();
-    if (K.bass === "sub") { // dub: a round sine sub that sustains a little
+    if (K.bass === "muted") {
+      // A short, damped string-like attack. Keep the low voice on the root,
+      // with one approach note on the way back from the answering phrase.
+      const turn = Math.floor(S.n / 16) % 4;
+      const root = A1 * (st === 11 && turn % 2 ? 2 ** (3/12) : st === 14 && turn === 3 ? 0.75 : 1);
+      const level = (acc ? 0.34 : st === 3 || st === 9 ? 0.15 : 0.235) * (0.78 + 0.36 * S.y);
+      const length = sd * (acc ? 1.15 : 0.84) * (0.8 + 0.4 * S.shape.rumble);
+      vca.gain.setValueAtTime(0, t);
+      vca.gain.linearRampToValueAtTime(level, t + 0.005);
+      vca.gain.setTargetAtTime(0, t + length * 0.26, length * 0.32);
+      vca.gain.linearRampToValueAtTime(0, t + length + 0.025);
+      vca.connect(G.pg.rumble);
+      for (const [h, amt] of [[1,1], [2,0.36], [3,0.32], [5,0.09 + S.x * 0.22]]) {
+        const o = osc("sine", root * h * 1.09), g = g0();
+        o.frequency.setTargetAtTime(root * h, t, 0.006);
+        g.gain.setValueAtTime(amt, t);
+        if (h > 1) g.gain.setTargetAtTime(0, t + 0.006, h === 5 ? 0.014 : 0.046);
+        o.connect(g).connect(vca); o.start(t); o.stop(t + length + 0.03);
+      }
+    } else if (K.bass === "sub") { // dub: a round sine sub that sustains a little
       const o = osc("sine", f), o2 = osc("triangle", f * 2), m = ctx.createGain(); m.gain.value = 0.18;
       o2.connect(m).connect(vca); o.connect(vca);
       const lv = (acc ? 0.38 : 0.3) * (0.8 + S.y * 0.3);
@@ -371,6 +403,18 @@
   // the synth lane: one of four voices, chosen by the style
   function stab(t, acc, st) {
     const v = S.kit.synth;
+    if (v === "chop") {
+      const env = g0(), lp = bq("lowpass", 1900, 1.6);
+      lp.frequency.setTargetAtTime(500, t, 0.025);
+      env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(acc ? 0.092 : 0.063, t + 0.002);
+      env.gain.setTargetAtTime(0, t + 0.012, 0.024);
+      for (const n of [3, 10, 14]) {
+        const o = osc("sawtooth", A3 * 2 ** (n/12));
+        o.connect(lp); o.start(t); o.stop(t + 0.22);
+      }
+      lp.connect(env).connect(G.pg.stab); send(env, G.dIn, S.shape.stab * 0.7); send(env, G.room, 0.17);
+      return;
+    }
     if (v === "cold") return coldNote(t, acc, st);
     if (v === "bell") return bellNote(t, acc, st);
     return chord(t, acc, v === "dub");
@@ -431,11 +475,70 @@
   const onPart = (l, fn) => (...a) => { const prev = PART; PART = l; try { return fn(...a); } finally { PART = prev; } };
   kick = onPart("kick", kick); bassNote = onPart("rumble", bassNote); hat = onPart("hats", hat); ride = onPart("hats", ride); crash = onPart("hats", crash);
   clap = onPart("clap", clap); snare = onPart("clap", snare); rim = onPart("perc", rim); tom = onPart("perc", tom); stab = onPart("stab", stab);
+  function sample(t, lane, name, velocity, rate, pan) {
+    const buffer = G.kitBuffers[name];
+    if (!buffer) { // keep the sequencer playable if the separate kit script fails to load
+      if (lane === "perc") rim(t, velocity);
+      else if (lane === "clap") clap(t, velocity * 0.45);
+      else hat(t, velocity, false, pan);
+      return;
+    }
+    const source = ctx.createBufferSource(), level = g0();
+    source.buffer = buffer;
+    source.playbackRate.value = rate * (0.992 + Math.random() * 0.016);
+    level.gain.value = human(velocity);
+    source.connect(level).connect(panner(pan)).connect(G.pg[lane]);
+    const fader = partGain(lane);
+    send(level, G.room, fader * (lane === "hats" ? 0.065 : 0.14));
+    if (lane === "clap") send(level, G.revIn, fader * S.shape.clap * 0.68);
+    if (lane === "perc") send(level, G.dIn, fader * S.shape.perc * 0.46);
+    source.start(t);
+  }
+
   // ADR-110. At 137 BPM the 56% position trails the grid by 13.1 ms.
-  // Rims lead the ghost hats a little. Both offsets vanish in the straight comparison.
+  // Hands lead the ghost hats a little. Both offsets vanish in the straight comparison.
   function feelTimes(st, t, offset, selective) {
     if (!selective) return { base: t + offset, hat: t + offset, perc: t + offset };
     return { base: t, hat: t + offset, perc: t + offset * 0.72 };
+  }
+  // The downbeat stays open. A low tumbao answers a dry slap, then the
+  // second half of each bar changes the answer. Edits still own all 16 gates.
+  const HANDS = ["palm","palm","bongo","low", "slap","high","palm","slap",
+                 "palm","bongo","open","palm", "slap","high","bongo","open"];
+  const TOUCH = [0.18,0.14,0.21,0.235, 0.24,0.205,0.13,0.35,
+                 0.14,0.205,0.205,0.145, 0.25,0.202,0.195,0.195];
+  const POSITION = { low:-0.12, open:0.13, high:0.28, palm:-0.15, bongo:-0.34, slap:0.18 };
+  function handPattern(t, st, bar, accent, fill) {
+    const answer = bar % 2, turn = bar % 4 === 3;
+    let drum = HANDS[st], vel = TOUCH[st] * (accent ? 1.32 : 1);
+    if (st === 5 && answer) drum = "bongo";
+    if (st === 9 && answer) { drum = "palm"; vel *= 0.66; }
+    if (st === 11 && answer) { drum = "slap"; vel *= 1.65; }
+    if (st === 13 && turn) drum = "open";
+    if (st === 15) {
+      drum = fill ? "low" : turn ? "slap" : answer ? "bongo" : "open";
+      vel *= fill ? 1.5 : turn ? 1.4 : answer ? 0.78 : 1;
+    }
+    const take = drum === "bongo" && st !== 9 ? 3 : 1 + ((bar + (st >> 1) + (bar >> 1)) % 2);
+    const rate = drum === "palm" ? 1.38 : drum === "bongo" ? 1.13 : drum === "slap" ? 0.94 : 1;
+    sample(t, "perc", drum + take, vel, rate, POSITION[drum]);
+    if (st === 7 && bar % 4 === 2) sample(t + 0.014, "perc", "wood", 0.115, 0.89, -0.4);
+    if (st === 13 && turn) sample(t + stepDur() * 0.49, "perc", "bongo3", 0.145, 1.19, -0.34);
+    if (st === 15 && fill) sample(t + stepDur() * 0.45, "perc", bar % 16 === 7 ? "high1" : "slap2", 0.19, 1.04, 0.22);
+  }
+  function tops(t, st, bar, open) {
+    const index = st % 4, take = 1 + ((st + bar) % 3);
+    const level = [0.075,0.135,0.155,0.105][index] * (take === 2 ? 0.71 : 1);
+    sample(t, "hats", "shaker" + take, level, 0.94 + S.shape.hats * 0.23, index % 2 ? 0.32 : -0.23);
+    if (open) {
+      sample(t, "hats", "tamb" + (1 + ((bar + (st >> 2)) % 2)), 0.155, 1, -0.28);
+      hat(t, human(0.85), true, 0.13);
+    }
+  }
+  function handClap(t, vel, bar, st) {
+    const flip = (bar + (st >> 2)) % 2;
+    sample(t, "clap", flip ? "clap1" : "clap2", vel, 0.89, -0.15);
+    sample(t + 0.011, "clap", flip ? "clap2" : "clap1", vel * 0.67, 1.01, 0.22);
   }
   function scheduleStep(st, times) {
     const t = times.base, hg = S.vibe === "hardgroove";
@@ -447,7 +550,7 @@
     const gap = build && k >= BUILD - 2; // the last eighth before the drop is silent
     if (gap) return;
     const fill8 = !build && bar % 8 === 7 && st >= 13;   // tom fill into every 8-bar phrase
-    const breath = !build && bar % 16 === 15 && st === 12; // the kick drops for one beat before each 16-bar turn
+    const breath = !hg && !build && bar % 16 === 15 && st === 12; // the kick drops for one beat before each 16-bar turn
     // kick
     if (on("kick") && at("kick") && !late && !breath) kick(t, at("kick") === 2, on("rumble") && !build);
     // low end
@@ -456,28 +559,27 @@
     const y = drop ? Math.max(S.y, 0.75) : S.y;
     if (on("hats")) {
       const v = at("hats");
-      if (v) hat(times.hat, human(v === 2 ? 0.9 : hg ? [0.65, 0.34, 0.95, 0.46][st % 4] : GROOVE[st % 4]), v === 2, v === 2 ? -0.15 : 0.3 - Math.random() * 0.6);
+      if (hg && v) tops(times.hat, st, bar, v === 2);
+      else if (v) hat(times.hat, human(v === 2 ? 0.9 : GROOVE[st % 4]), v === 2, v === 2 ? -0.15 : 0.3 - Math.random() * 0.6);
       else if (!hg && !late && ((st % 2 === 1 && y > 0.45) || (st % 2 === 0 && y > 0.3))) hat(t, human(GROOVE[st % 4] * 0.7), false, st % 4 === 1 ? -0.45 : 0.45);
-      if (!build && y > 0.72 && st % 2 === 0) ride(t, human(st % 4 === 2 ? 1 : 0.55));
-      if (st === 0 && ((drop && k === 0) || (!build && bar % 16 === 0 && bar > 0 && y > 0.55))) crash(t, drop && k === 0 ? 1.2 : 0.8);
+      if ((!hg || v) && !build && y > 0.72 && st % 2 === 0) ride(t, human(st % 4 === 2 ? 1 : 0.55));
+      if (st === 0 && ((drop && k === 0) || (!hg && !build && bar % 16 === 0 && bar > 0 && y > 0.55))) crash(t, drop && k === 0 ? 1.2 : 0.8);
     }
     // clap/snare, or the build's roll: quarters, eighths, sixteenths, then thirty-seconds
     if (build) {
       const every = k < 16 ? 4 : k < 32 ? 2 : 1, vel = 0.22 + 0.7 * (k / BUILD);
-      if (k % every === 0) clap(t, vel, k < 32 ? 4 : 2);
-      if (k >= 48) clap(t + stepDur() / 2, vel * 0.9, 2);
+      const roll = (time, v) => hg ? handClap(time, v * S.kit.clapLv, bar, st) : clap(time, v, k < 32 ? 4 : 2);
+      if (k % every === 0) roll(t, vel);
+      if (k >= 48) roll(t + stepDur() / 2, vel * 0.9);
     } else if (on("clap") && at("clap")) {
       const vel = human(at("clap") === 2 ? 1 : 0.85) * S.kit.clapLv;
-      if (S.kit.clap === "snare") { snare(t, vel); clap(t, vel * 0.3); } else clap(t, vel);
+      if (hg) handClap(t, vel, bar, st);
+      else if (S.kit.clap === "snare") { snare(t, vel); clap(t, vel * 0.3); } else clap(t, vel);
     }
     // perc
     if (on("perc") && !late) {
       if (hg) {
-        // Keep edits and rests intact, including on phrase turns.
-        const v = at("perc"), turn = fill8 && st === 15;
-        if (v && turn) tom(times.perc, human(0.86), bar % 16 === 7 ? 7 : 0);
-        else if (v === 2) tom(times.perc, human(st === 1 ? 0.94 : 0.74), TOM_NOTES[st]);
-        else if (v) rim(times.perc, human(st === 8 ? 0.45 : st === 15 && bar % 2 ? 0.52 : 0.82));
+        if (at("perc")) handPattern(times.perc, st, bar, at("perc") === 2, fill8);
       } else if (fill8) tom(t, human(0.95), [12, 7, 0][st - 13]); // descending fill
       else if (at("perc") === 2) tom(t, human(0.85), TOM_NOTES[st]); else if (at("perc")) rim(t, human(st % 4 === 2 ? 1 : 0.75));
     }

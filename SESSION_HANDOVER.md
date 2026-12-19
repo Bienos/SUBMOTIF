@@ -187,3 +187,6 @@ Not verified: the licensed faces in WebKit on macOS/Windows; behaviour against r
 
 ## 19 Dec · ADR-110
 English and Polish loop makers open on Hardgroove. The 16-bar scheduler test passed including the 13.14 ms hat delay, steady bass and kick, two phrase turns and cleared percussion. Desktop implementation lives on the default branch. Download binaries are independent release artifacts.
+
+### Loop maker sound revision
+The owner requested rolling tribal hardgroove with realistic drums. The EN/PL loop maker now uses bundled, individually sequenced percussion takes, a muted bass and a steady kick. The stab is optional. The scheduler and PCM tests passed over 16 bars. The separate booth and desktop are unchanged in this revision.
