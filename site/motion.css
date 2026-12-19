@@ -146,57 +146,57 @@ body { overflow-x: hidden; }
 .viz { position: relative; height: 150px; border-radius: 10px; background: var(--carbon); border: 1px solid var(--line); overflow: hidden; }
 .viz::after { content: ""; position: absolute; inset: 0; background-image: linear-gradient(to right, rgba(233,235,228,.05) 1px, transparent 1px); background-size: 12.5% 100%; pointer-events: none; }
 /* fold: scattered tracks fall into an ordered rising line */
-.viz-fold span { position: absolute; width: 11%; height: 10px; border-radius: 3px; background: var(--deck-a); left: var(--sl); top: var(--st); animation: fold 6s var(--ease-out) infinite; }
-.viz-fold span:nth-child(even) { background: var(--deck-b); }
-.viz-fold span:nth-child(1) { --sl: 45%; --st: 15%; --el: 4%; --et: 78%; }
-.viz-fold span:nth-child(2) { --sl: 10%; --st: 62%; --el: 16%; --et: 70%; }
-.viz-fold span:nth-child(3) { --sl: 72%; --st: 78%; --el: 28%; --et: 62%; }
-.viz-fold span:nth-child(4) { --sl: 26%; --st: 26%; --el: 40%; --et: 52%; }
-.viz-fold span:nth-child(5) { --sl: 84%; --st: 40%; --el: 52%; --et: 42%; }
-.viz-fold span:nth-child(6) { --sl: 58%; --st: 82%; --el: 64%; --et: 32%; }
-.viz-fold span:nth-child(7) { --sl: 16%; --st: 10%; --el: 76%; --et: 22%; }
-.viz-fold span:nth-child(8) { --sl: 38%; --st: 50%; --el: 86%; --et: 12%; }
+.viz-fold:not(.rich) span { position: absolute; width: 11%; height: 10px; border-radius: 3px; background: var(--deck-a); left: var(--sl); top: var(--st); animation: fold 6s var(--ease-out) infinite; }
+.viz-fold:not(.rich) span:nth-child(even) { background: var(--deck-b); }
+.viz-fold:not(.rich) span:nth-child(1) { --sl: 45%; --st: 15%; --el: 4%; --et: 78%; }
+.viz-fold:not(.rich) span:nth-child(2) { --sl: 10%; --st: 62%; --el: 16%; --et: 70%; }
+.viz-fold:not(.rich) span:nth-child(3) { --sl: 72%; --st: 78%; --el: 28%; --et: 62%; }
+.viz-fold:not(.rich) span:nth-child(4) { --sl: 26%; --st: 26%; --el: 40%; --et: 52%; }
+.viz-fold:not(.rich) span:nth-child(5) { --sl: 84%; --st: 40%; --el: 52%; --et: 42%; }
+.viz-fold:not(.rich) span:nth-child(6) { --sl: 58%; --st: 82%; --el: 64%; --et: 32%; }
+.viz-fold:not(.rich) span:nth-child(7) { --sl: 16%; --st: 10%; --el: 76%; --et: 22%; }
+.viz-fold:not(.rich) span:nth-child(8) { --sl: 38%; --st: 50%; --el: 86%; --et: 12%; }
 @keyframes fold { 0%, 12% { left: var(--sl); top: var(--st); transform: rotate(18deg); opacity: 0.55; } 45%, 85% { left: var(--el); top: var(--et); transform: none; opacity: 1; } 100% { left: var(--sl); top: var(--st); transform: rotate(18deg); opacity: 0.55; } }
 /* hear: two waveforms crossfade, A shrinking while B grows */
-.viz-hear { display: grid; grid-template-rows: 1fr 1fr; padding: 14px 16px; gap: 8px; }
-.viz-hear i { display: flex; align-items: center; gap: 4%; }
-.viz-hear span { flex: 1; height: 80%; border-radius: 2px; background: var(--deck-a); transform-origin: 50% 50%; animation: wa 3.6s ease-in-out infinite; }
-.viz-hear .b span { background: var(--deck-b); animation-name: wb; }
-.viz-hear span:nth-child(3n) { height: 55%; } .viz-hear span:nth-child(4n) { height: 95%; } .viz-hear span:nth-child(5n) { height: 40%; }
-.viz-hear span:nth-child(n) { animation-delay: calc(var(--i, 0) * 1s); }
-.viz-hear span:nth-child(1) { --i: 0; } .viz-hear span:nth-child(2) { --i: .08; } .viz-hear span:nth-child(3) { --i: .16; } .viz-hear span:nth-child(4) { --i: .24; }
-.viz-hear span:nth-child(5) { --i: .32; } .viz-hear span:nth-child(6) { --i: .4; } .viz-hear span:nth-child(7) { --i: .48; } .viz-hear span:nth-child(8) { --i: .56; }
-.viz-hear span:nth-child(9) { --i: .64; } .viz-hear span:nth-child(10) { --i: .72; } .viz-hear span:nth-child(11) { --i: .8; } .viz-hear span:nth-child(12) { --i: .88; }
+.viz-hear:not(.rich) { display: grid; grid-template-rows: 1fr 1fr; padding: 14px 16px; gap: 8px; }
+.viz-hear:not(.rich) i { display: flex; align-items: center; gap: 4%; }
+.viz-hear:not(.rich) span { flex: 1; height: 80%; border-radius: 2px; background: var(--deck-a); transform-origin: 50% 50%; animation: wa 3.6s ease-in-out infinite; }
+.viz-hear:not(.rich) .b span { background: var(--deck-b); animation-name: wb; }
+.viz-hear:not(.rich) span:nth-child(3n) { height: 55%; } .viz-hear:not(.rich) span:nth-child(4n) { height: 95%; } .viz-hear:not(.rich) span:nth-child(5n) { height: 40%; }
+.viz-hear:not(.rich) span:nth-child(n) { animation-delay: calc(var(--i, 0) * 1s); }
+.viz-hear:not(.rich) span:nth-child(1) { --i: 0; } .viz-hear:not(.rich) span:nth-child(2) { --i: .08; } .viz-hear:not(.rich) span:nth-child(3) { --i: .16; } .viz-hear:not(.rich) span:nth-child(4) { --i: .24; }
+.viz-hear:not(.rich) span:nth-child(5) { --i: .32; } .viz-hear:not(.rich) span:nth-child(6) { --i: .4; } .viz-hear:not(.rich) span:nth-child(7) { --i: .48; } .viz-hear:not(.rich) span:nth-child(8) { --i: .56; }
+.viz-hear:not(.rich) span:nth-child(9) { --i: .64; } .viz-hear:not(.rich) span:nth-child(10) { --i: .72; } .viz-hear:not(.rich) span:nth-child(11) { --i: .8; } .viz-hear:not(.rich) span:nth-child(12) { --i: .88; }
 @keyframes wa { 0%, 100% { transform: scaleY(1); opacity: 1; } 50% { transform: scaleY(0.12); opacity: 0.35; } }
 @keyframes wb { 0%, 100% { transform: scaleY(0.12); opacity: 0.35; } 50% { transform: scaleY(1); opacity: 1; } }
 /* arc: an energy line draws itself inside its corridor */
-.viz-arc svg { position: absolute; inset: 12px; width: calc(100% - 24px); height: calc(100% - 24px); overflow: visible; }
-.viz-arc .band { fill: rgba(201, 250, 54, 0.08); stroke: rgba(201, 250, 54, 0.25); stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
-.viz-arc .line { fill: none; stroke: var(--deck-b); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; stroke-dasharray: 320; stroke-dashoffset: 320; animation: draw 5s var(--ease-out) infinite; }
+.viz-arc:not(.rich) svg { position: absolute; inset: 12px; width: calc(100% - 24px); height: calc(100% - 24px); overflow: visible; }
+.viz-arc:not(.rich) .band { fill: rgba(201, 250, 54, 0.08); stroke: rgba(201, 250, 54, 0.25); stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
+.viz-arc:not(.rich) .line { fill: none; stroke: var(--deck-b); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; stroke-dasharray: 320; stroke-dashoffset: 320; animation: draw 5s var(--ease-out) infinite; }
 @keyframes draw { 0% { stroke-dashoffset: 320; } 55%, 85% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -320; } }
 /* lock: locked tiles hold still while the open ones reshuffle */
-.viz-lock { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; align-items: center; padding: 0 16px; }
-.viz-lock span { height: 56px; border-radius: 6px; background: rgba(158, 190, 255, 0.18); border: 1px solid rgba(158, 190, 255, 0.4); animation: shuffle 2.4s var(--ease-out) infinite; }
-.viz-lock span:nth-child(4) { animation-delay: 0.3s; } .viz-lock span:nth-child(5) { animation-delay: 0.6s; }
-.viz-lock span.k { position: relative; animation: none; background: rgba(201, 250, 54, 0.14); border-color: var(--go); }
-.viz-lock span.k::after { content: ""; position: absolute; left: 50%; top: 50%; width: 12px; height: 10px; margin: -2px 0 0 -6px; border-radius: 2px; background: var(--go); box-shadow: 0 -7px 0 -3px transparent; }
-.viz-lock span.k::before { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -9px 0 0 -4px; border: 2px solid var(--go); border-bottom: 0; border-radius: 5px 5px 0 0; }
+.viz-lock:not(.rich) { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; align-items: center; padding: 0 16px; }
+.viz-lock:not(.rich) span { height: 56px; border-radius: 6px; background: rgba(158, 190, 255, 0.18); border: 1px solid rgba(158, 190, 255, 0.4); animation: shuffle 2.4s var(--ease-out) infinite; }
+.viz-lock:not(.rich) span:nth-child(4) { animation-delay: 0.3s; } .viz-lock:not(.rich) span:nth-child(5) { animation-delay: 0.6s; }
+.viz-lock:not(.rich) span.k { position: relative; animation: none; background: rgba(201, 250, 54, 0.14); border-color: var(--go); }
+.viz-lock:not(.rich) span.k::after { content: ""; position: absolute; left: 50%; top: 50%; width: 12px; height: 10px; margin: -2px 0 0 -6px; border-radius: 2px; background: var(--go); box-shadow: 0 -7px 0 -3px transparent; }
+.viz-lock:not(.rich) span.k::before { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -9px 0 0 -4px; border: 2px solid var(--go); border-bottom: 0; border-radius: 5px 5px 0 0; }
 @keyframes shuffle { 0%, 30% { transform: translateY(0) rotateX(0); background-color: rgba(158, 190, 255, 0.18); } 50% { transform: translateY(-14px) rotateX(180deg); background-color: rgba(255, 203, 120, 0.3); } 70%, 100% { transform: translateY(0) rotateX(360deg); background-color: rgba(158, 190, 255, 0.18); } }
 /* layer: four lanes, loops slide in on decks three and four */
-.viz-layer { display: grid; grid-template-rows: repeat(4, 1fr); gap: 8px; padding: 14px 16px; }
-.viz-layer i { position: relative; border-radius: 4px; background: rgba(233, 235, 228, 0.04); overflow: hidden; }
-.viz-layer span { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
-.viz-layer i:nth-child(1) span { left: 0; width: 62%; background: var(--deck-a); }
-.viz-layer i:nth-child(2) span { left: 40%; width: 60%; background: var(--deck-b); }
-.viz-layer i:nth-child(3) span { width: 30%; background: transparent; border: 1.5px dashed var(--deck-c); animation: lane 4s linear infinite; }
-.viz-layer i:nth-child(4) span { width: 34%; background: transparent; border: 1.5px dashed var(--deck-d); animation: lane 5.2s linear infinite reverse; }
+.viz-layer:not(.rich) { display: grid; grid-template-rows: repeat(4, 1fr); gap: 8px; padding: 14px 16px; }
+.viz-layer:not(.rich) i { position: relative; border-radius: 4px; background: rgba(233, 235, 228, 0.04); overflow: hidden; }
+.viz-layer:not(.rich) span { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
+.viz-layer:not(.rich) i:nth-child(1) span { left: 0; width: 62%; background: var(--deck-a); }
+.viz-layer:not(.rich) i:nth-child(2) span { left: 40%; width: 60%; background: var(--deck-b); }
+.viz-layer:not(.rich) i:nth-child(3) span { width: 30%; background: transparent; border: 1.5px dashed var(--deck-c); animation: lane 4s linear infinite; }
+.viz-layer:not(.rich) i:nth-child(4) span { width: 34%; background: transparent; border: 1.5px dashed var(--deck-d); animation: lane 5.2s linear infinite reverse; }
 @keyframes lane { from { left: -35%; } to { left: 100%; } }
 /* take: a spinning record with three rings */
-.viz-take span { position: absolute; left: 50%; top: 50%; border-radius: 50%; border: 1px solid rgba(233, 235, 228, 0.2); transform: translate(-50%, -50%); }
-.viz-take span:nth-child(1) { width: 124px; height: 124px; background: conic-gradient(from 0deg, rgba(158,190,255,.35), transparent 30%, rgba(255,203,120,.35) 55%, transparent 80%); animation: spin2 4s linear infinite; }
-.viz-take span:nth-child(2) { width: 86px; height: 86px; border-style: dashed; animation: spin2 9s linear infinite reverse; }
-.viz-take span:nth-child(3) { width: 40px; height: 40px; background: var(--go); border: 0; box-shadow: 0 0 30px var(--glow-go); }
-.viz-take b { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--carbon); }
+.viz-take:not(.rich) span { position: absolute; left: 50%; top: 50%; border-radius: 50%; border: 1px solid rgba(233, 235, 228, 0.2); transform: translate(-50%, -50%); }
+.viz-take:not(.rich) span:nth-child(1) { width: 124px; height: 124px; background: conic-gradient(from 0deg, rgba(158,190,255,.35), transparent 30%, rgba(255,203,120,.35) 55%, transparent 80%); animation: spin2 4s linear infinite; }
+.viz-take:not(.rich) span:nth-child(2) { width: 86px; height: 86px; border-style: dashed; animation: spin2 9s linear infinite reverse; }
+.viz-take:not(.rich) span:nth-child(3) { width: 40px; height: 40px; background: var(--go); border: 0; box-shadow: 0 0 30px var(--glow-go); }
+.viz-take:not(.rich) b { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--carbon); }
 @keyframes spin2 { to { transform: translate(-50%, -50%) rotate(360deg); } }
 
 .for { margin-top: 2rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem 1.2rem; }
@@ -337,26 +337,26 @@ body { overflow-x: hidden; }
 .viz { height: 220px; border: 0; border-radius: 16px; background: radial-gradient(90% 120% at 50% 110%, rgba(var(--tint), 0.16), transparent 60%), #0c0d0c; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05), inset 0 -40px 60px -40px rgba(var(--tint), 0.3); }
 .viz::after { background-image: linear-gradient(to right, rgba(233,235,228,.045) 1px, transparent 1px), linear-gradient(to bottom, rgba(233,235,228,.03) 1px, transparent 1px); background-size: 6.25% 100%, 100% 25%; -webkit-mask-image: radial-gradient(80% 90% at 50% 50%, #000, transparent); mask-image: radial-gradient(80% 90% at 50% 50%, #000, transparent); }
 /* sweeping playhead used by several visuals */
-.viz-hear::before, .viz-layer::before, .viz-fold::before { content: ""; position: absolute; top: 8%; bottom: 8%; width: 2px; z-index: 2; background: var(--go); box-shadow: 0 0 14px var(--go), 0 0 40px rgba(201, 250, 54, 0.5); animation: sweep 3.6s linear infinite; }
-.viz-fold::before { animation-duration: 6s; opacity: 0.5; }
+.viz-hear:not(.rich)::before, .viz-layer:not(.rich)::before, .viz-fold:not(.rich)::before { content: ""; position: absolute; top: 8%; bottom: 8%; width: 2px; z-index: 2; background: var(--go); box-shadow: 0 0 14px var(--go), 0 0 40px rgba(201, 250, 54, 0.5); animation: sweep 3.6s linear infinite; }
+.viz-fold:not(.rich)::before { animation-duration: 6s; opacity: 0.5; }
 @keyframes sweep { from { left: 4%; } to { left: 96%; } }
-.viz-fold span { height: 14px; border-radius: 4px; box-shadow: 0 0 18px rgba(158, 190, 255, 0.55); }
-.viz-fold span:nth-child(even) { box-shadow: 0 0 18px rgba(255, 203, 120, 0.55); }
-.viz-hear { padding: 26px 22px; gap: 14px; }
-.viz-hear span { border-radius: 3px; box-shadow: 0 0 12px rgba(158, 190, 255, 0.45); }
-.viz-hear .b span { box-shadow: 0 0 12px rgba(255, 203, 120, 0.45); }
-.viz-arc svg { inset: 22px; width: calc(100% - 44px); height: calc(100% - 44px); }
-.viz-arc .line { stroke-width: 3.5; filter: drop-shadow(0 0 6px rgba(255, 203, 120, 0.9)); }
-.viz-arc .band { fill: rgba(201, 250, 54, 0.1); }
-.viz-lock { gap: 12px; padding: 0 26px; }
-.viz-lock span { height: 96px; border-radius: 10px; background: linear-gradient(180deg, rgba(158,190,255,.22), rgba(158,190,255,.06)); }
-.viz-lock span.k { background: linear-gradient(180deg, rgba(201,250,54,.2), rgba(201,250,54,.04)); box-shadow: 0 0 24px rgba(201, 250, 54, 0.25); }
-.viz-layer { padding: 26px 22px; gap: 12px; }
-.viz-layer i:nth-child(1) span { box-shadow: 0 0 16px rgba(158, 190, 255, 0.5); }
-.viz-layer i:nth-child(2) span { box-shadow: 0 0 16px rgba(255, 203, 120, 0.5); }
-.viz-take span:nth-child(1) { width: 170px; height: 170px; background: radial-gradient(circle, transparent 22%, rgba(0,0,0,0) 23%), repeating-radial-gradient(circle, #151715 0 2px, #1d201d 2px 3.5px), #141614; box-shadow: 0 20px 50px -10px rgba(0,0,0,.9), 0 0 0 1px rgba(255,255,255,.06); }
-.viz-take span:nth-child(1)::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 20deg, transparent 0 10%, rgba(255,255,255,.12) 14%, transparent 20% 60%, rgba(255,255,255,.08) 64%, transparent 70%); }
-.viz-take span:nth-child(2) { width: 120px; height: 120px; border-color: rgba(255, 203, 120, 0.25); }
-.viz-take span:nth-child(3) { width: 52px; height: 52px; background: conic-gradient(var(--deck-a) 0 50%, var(--deck-b) 50% 100%); box-shadow: 0 0 40px rgba(255, 203, 120, 0.35); animation: spin2 1.875s linear infinite; }
-.viz-take::before { content: ""; position: absolute; z-index: 3; right: calc(50% - 118px); top: 26px; width: 6px; height: 110px; border-radius: 3px; background: linear-gradient(180deg, #d8dcd2, #8d9289); transform-origin: 50% 6px; transform: rotate(24deg); box-shadow: 0 6px 16px rgba(0,0,0,.6); }
-@media (prefers-reduced-motion: reduce) { .viz-hear::before, .viz-layer::before, .viz-fold::before { display: none; } }
+.viz-fold:not(.rich) span { height: 14px; border-radius: 4px; box-shadow: 0 0 18px rgba(158, 190, 255, 0.55); }
+.viz-fold:not(.rich) span:nth-child(even) { box-shadow: 0 0 18px rgba(255, 203, 120, 0.55); }
+.viz-hear:not(.rich) { padding: 26px 22px; gap: 14px; }
+.viz-hear:not(.rich) span { border-radius: 3px; box-shadow: 0 0 12px rgba(158, 190, 255, 0.45); }
+.viz-hear:not(.rich) .b span { box-shadow: 0 0 12px rgba(255, 203, 120, 0.45); }
+.viz-arc:not(.rich) svg { inset: 22px; width: calc(100% - 44px); height: calc(100% - 44px); }
+.viz-arc:not(.rich) .line { stroke-width: 3.5; filter: drop-shadow(0 0 6px rgba(255, 203, 120, 0.9)); }
+.viz-arc:not(.rich) .band { fill: rgba(201, 250, 54, 0.1); }
+.viz-lock:not(.rich) { gap: 12px; padding: 0 26px; }
+.viz-lock:not(.rich) span { height: 96px; border-radius: 10px; background: linear-gradient(180deg, rgba(158,190,255,.22), rgba(158,190,255,.06)); }
+.viz-lock:not(.rich) span.k { background: linear-gradient(180deg, rgba(201,250,54,.2), rgba(201,250,54,.04)); box-shadow: 0 0 24px rgba(201, 250, 54, 0.25); }
+.viz-layer:not(.rich) { padding: 26px 22px; gap: 12px; }
+.viz-layer:not(.rich) i:nth-child(1) span { box-shadow: 0 0 16px rgba(158, 190, 255, 0.5); }
+.viz-layer:not(.rich) i:nth-child(2) span { box-shadow: 0 0 16px rgba(255, 203, 120, 0.5); }
+.viz-take:not(.rich) span:nth-child(1) { width: 170px; height: 170px; background: radial-gradient(circle, transparent 22%, rgba(0,0,0,0) 23%), repeating-radial-gradient(circle, #151715 0 2px, #1d201d 2px 3.5px), #141614; box-shadow: 0 20px 50px -10px rgba(0,0,0,.9), 0 0 0 1px rgba(255,255,255,.06); }
+.viz-take:not(.rich) span:nth-child(1)::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 20deg, transparent 0 10%, rgba(255,255,255,.12) 14%, transparent 20% 60%, rgba(255,255,255,.08) 64%, transparent 70%); }
+.viz-take:not(.rich) span:nth-child(2) { width: 120px; height: 120px; border-color: rgba(255, 203, 120, 0.25); }
+.viz-take:not(.rich) span:nth-child(3) { width: 52px; height: 52px; background: conic-gradient(var(--deck-a) 0 50%, var(--deck-b) 50% 100%); box-shadow: 0 0 40px rgba(255, 203, 120, 0.35); animation: spin2 1.875s linear infinite; }
+.viz-take:not(.rich)::before { content: ""; position: absolute; z-index: 3; right: calc(50% - 118px); top: 26px; width: 6px; height: 110px; border-radius: 3px; background: linear-gradient(180deg, #d8dcd2, #8d9289); transform-origin: 50% 6px; transform: rotate(24deg); box-shadow: 0 6px 16px rgba(0,0,0,.6); }
+@media (prefers-reduced-motion: reduce) { .viz-hear:not(.rich)::before, .viz-layer:not(.rich)::before, .viz-fold:not(.rich)::before { display: none; } }

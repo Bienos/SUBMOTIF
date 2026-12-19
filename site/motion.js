@@ -233,6 +233,42 @@
     }
   }
 
+  // ---------------------------------------------------------------- scenario tiles: richer, more realistic scenes (decorative, aria-hidden)
+  (function scenes() {
+    const pl2 = document.documentElement.lang === "pl";
+    const rnd = (s) => () => (s = (s * 16807) % 2147483647) / 2147483647;
+    const wave = (n, seed, shape) => { const r = rnd(seed); return Array.from({ length: n }, (_, i) => { const u = i / n; const e = shape ? shape(u) : 1; return `<i class="wb" data-h="${Math.round((0.25 + 0.75 * r() ** 1.3) * e * 100)}"></i>`; }).join(""); };
+    const sizeBars = (root) => root.querySelectorAll(".wb").forEach((b) => b.style.setProperty("--h", `${b.dataset.h}%`));
+    const set = (sel, html) => { const el = document.querySelector(sel); if (el) { el.innerHTML = html; el.classList.add("rich"); sizeBars(el); } return el; };
+    // 1 · folder to set: rows get scanned, tagged, then re-sorted by energy
+    const T = [["Low Tide.flac", 126, "8A", 0.35], ["Pressure.aiff", 130, "9A", 0.8], ["Night Bus.mp3", 127, "8A", 0.5], ["Concrete.wav", 132, "10A", 0.95], ["Dark Matter.wav", 128, "9A", 0.65]];
+    const order = T.map((t, i) => [t[3], i]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+    const fold = set(".viz-fold", `<div class="vz-head"><span>${pl2 ? "Folder" : "Folder"}</span><span>BPM</span><span>${pl2 ? "Tonacja" : "Key"}</span><span>${pl2 ? "Energia" : "Energy"}</span></div>` +
+      T.map((t, i) => `<div class="vz-row" data-y0="${i}" data-y1="${order.indexOf(i)}"><i class="wf">${wave(18, 11 + i)}</i><b>${t[0]}</b><span class="c">${t[1]}</span><span class="c">${t[2]}</span><span class="en"><s data-w="${Math.round(t[3] * 100)}"></s></span></div>`).join("") + `<span class="vz-scan"></span>`);
+    fold?.querySelectorAll(".vz-row").forEach((r, i) => { r.style.setProperty("--y0", r.dataset.y0); r.style.setProperty("--y1", r.dataset.y1); r.style.setProperty("--i", String(i)); r.querySelector(".en s").style.setProperty("--w", `${r.querySelector(".en s").dataset.w}%`); });
+    // 2 · hear a transition: A fades out, B fades in under a playhead, crossfader follows
+    set(".viz-hear", `<div class="dk a"><b>A</b><div class="wv">${wave(64, 5, (u) => 1 - 0.85 * Math.max(0, u - 0.35) / 0.65)}</div></div>` +
+      `<div class="dk b"><b>B</b><div class="wv">${wave(64, 9, (u) => 0.15 + 0.85 * Math.min(1, u / 0.65))}</div></div>` +
+      `<div class="xfd"><span>A</span><i><s></s></i><span>B</span></div><span class="ph"></span>`);
+    // 3 · energy arc: blocks land on the curve one after another
+    const pts = [[6, 74], [18, 68], [30, 62], [42, 52], [54, 46], [66, 38], [78, 30], [90, 20]];
+    set(".viz-arc", `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><defs><linearGradient id="arcg" x1="0" x2="1"><stop offset="0" stop-color="#9ebeff"/><stop offset="1" stop-color="#ffcb78"/></linearGradient></defs>` +
+      `<path class="band" d="M0 88 L100 36 L100 8 L0 60 Z"/><path class="line" d="M6 74 C18 70 26 62 42 52 S66 40 90 20"/>` +
+      pts.map((p, i) => `<rect class="blk" x="${p[0] - 4}" y="${p[1] - 2.2}" width="8" height="4.4" rx="1.6" fill="${i % 2 ? "#ffcb78" : "#9ebeff"}" data-i="${i}"/>`).join("") + `</svg><span class="arc-l">${pl2 ? "Rozgrzewka → szczyt" : "Warm-up → peak"}</span>`)
+      ?.querySelectorAll(".blk").forEach((b) => b.style.setProperty("--i", b.dataset.i));
+    // 4 · lock and reshuffle: locked rows hold, open rows spin like a reel
+    const names = [["Low Tide", "Night Bus", "Pressure"], ["Dark Matter"], ["Static Bloom", "Glass Run", "Lunar Drive"], ["Concrete"], ["Velvet Pulse", "Signal Rooms", "Echo Engine"]];
+    set(".viz-lock", names.map((n, i) => `<div class="lk-row ${n.length === 1 ? "on" : ""}"><span class="no">${i + 1}</span><span class="reel"><span>${(n.length === 1 ? n : [...n, n[0]]).map((x) => `<b>${x}</b>`).join("")}</span></span><span class="bpm">${126 + i}</span><i class="lk"></i></div>`).join("") +
+      `<span class="regen">${pl2 ? "Wygeneruj ponownie" : "Regenerate"}</span>`);
+    // 5 · four decks: a timeline with clips; decks 3 and 4 carry loops with the low end cut
+    set(".viz-layer", [["1", "a", 4, 70], ["2", "b", 42, 58], ["3", "c", 20, 26], ["4", "d", 56, 30]].map(([n, c, x, w], i) =>
+      `<div class="ln ${c}"><b>${n}</b><div class="tl"><span class="clip" data-x="${x}" data-w="${w}">${wave(Math.round(w / 2), 21 + i)}${i > 1 ? `<em>${pl2 ? "bez dołu" : "low cut"}</em>` : ""}</span>${i > 1 ? `<span class="clip ghost" data-x="${x + w + 4}" data-w="${w}">${wave(Math.round(w / 2), 21 + i)}</span>` : ""}</div></div>`).join("") + `<span class="ph"></span>`)
+      ?.querySelectorAll(".clip").forEach((c) => { c.style.setProperty("--x", `${c.dataset.x}%`); c.style.setProperty("--w", `${c.dataset.w}%`); });
+    // 6 · rehearse and export: a turntable, and the mix rendering to a file
+    set(".viz-take", `<div class="tt"><span class="plat"><span class="rec"><span class="lab"></span></span></span><span class="arm"></span><span class="sp">33</span></div>` +
+      `<div class="exp"><b>set-friday.wav</b><i><s></s></i><span>WAV · CUE · M3U</span></div>`);
+  })();
+
   // ---------------------------------------------------------------- pointer: glow on cards, tilt on screenshots, magnetic buttons
   if (finePointer && !reduce.matches) {
     const glow = (el) => el.addEventListener("pointermove", (e) => {
