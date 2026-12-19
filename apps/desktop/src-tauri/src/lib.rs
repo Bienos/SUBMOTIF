@@ -729,6 +729,16 @@ fn google_status(app: State<'_, App>) -> R<GoogleStatus> { google_status_of(&app
 fn google_set_key(app: State<'_, App>, key: String) -> R<GoogleStatus> {
     let k = submotif_host::secrets::check_api_key(&key)?;
     app.secrets.set(submotif_host::secrets::GOOGLE_KEY, k)?;
+    // saving your own key is the opt-in (ADR-115): online access, spoken requests and new music switch on together.
+    // Spending still needs a price approval per take, within the session budget and the daily limit.
+    {
+        let d = app.db.lock().unwrap();
+        d.set_setting(ONLINE_KEY, &serde_json::json!(true))?;
+        let mut caps = google_caps(&d);
+        caps["voice_command"] = serde_json::json!(true);
+        caps["music_generation"] = serde_json::json!(true);
+        d.set_setting(GOOGLE_CAPS_KEY, &caps)?;
+    }
     google_status_of(&app)
 }
 
