@@ -47,8 +47,7 @@ pub fn registry() -> Vec<Provider> {
                                c("ai_processing", NotPermitted, "restricted data must not feed models")] },
         Provider { id: "internet_archive", name: "Internet Archive (openly licensed audio)", outstanding: "none for Creative Commons / public-domain items; each item's licence is declared by its uploader and shown with the track",
             capabilities: vec![c("catalogue_search", OptIn, "audio items that declare a Creative Commons or public-domain licence; sends only your search words"),
-                               c("download", OptIn, "one file into your library with its licence and credit recorded; items without a recognised licence are not offered"),
-                               c("open_licence_download", OptIn, "netlabels collection, CC0/PD/BY/BY-SA only; each item's own licence is re-read before download")] },
+                               c("download", OptIn, "one file into your library with its licence and credit recorded; items without a recognised licence are not offered")] },
         Provider { id: "netlabels", name: "Netlabels (Internet Archive)", outstanding: "as Internet Archive: each release's licence is declared by its label and shown with the track",
             capabilities: vec![c("catalogue_search", OptIn, "free electronic-music labels (techno, house, ambient …) in the Internet Archive's Netlabels collection; Creative Commons releases only"),
                                c("download", OptIn, "one file into your library with its licence and credit recorded")] },
@@ -77,8 +76,7 @@ pub fn registry() -> Vec<Provider> {
                                c("download", NeedsUserCredential, "Wikimedia files only; results from other sources open their page (use those libraries directly)")] },
         Provider { id: "ccmixter", name: "ccMixter", outstanding: "direct download by the app: ccMixter's file server refuses requests that do not come from its own pages (hotlink protection) — needs ccMixter's agreement; until then you download from the track page and import the file",
             capabilities: vec![c("catalogue_search", OptIn, "remixes and originals under Creative Commons; sends only your search words (retired Sampling+ uploads are not offered)"),
-                               c("download", NeedsAgreement, "not done by the app: the file server blocks downloads from outside ccMixter's pages; the track page opens in your browser"),
-                               c("open_licence_download", NeedsAgreement, "same hotlink protection applies to the licence-strict importer")] },
+                               c("download", NeedsAgreement, "not done by the app: the file server blocks downloads from outside ccMixter's pages; the track page opens in your browser")] },
         Provider { id: "jamendo", name: "Jamendo", outstanding: "your own client ID (free at devportal.jamendo.com); the API terms are non-commercial — commercial distribution of SUBMOTIF with Jamendo needs a Jamendo agreement; each track's licence stays with the file in LICENSES.txt",
             capabilities: vec![c("catalogue_search", NeedsUserCredential, "Creative Commons catalogue with your client ID"),
                                c("download", NeedsUserCredential, "only tracks whose artist allows downloads; licence and credit recorded")] },
@@ -174,8 +172,6 @@ mod tests {
         assert!(!allowed("beatport", "metadata_search", true), "needs agreement");
         assert!(!allowed("spotify", "dj_streaming", true) && !allowed("soundcloud", "dj_streaming", true));
         assert!(!allowed("beatport", "render_export", true), "no provider permits rendering streamed tracks");
-        assert!(!allowed("internet_archive", "open_licence_download", false) && allowed("internet_archive", "open_licence_download", true), "opt-in");
-        assert!(!allowed("ccmixter", "open_licence_download", true), "ccMixter blocks downloads from outside its pages");
         assert!(!allowed("unknown", "anything", true));
         assert!(!allowed_with_credential("spotify", "audio_processing", true, true), "streamed audio is never processed");
         

@@ -20,6 +20,7 @@ export default function Settings() {
   return (
     <div style={{ maxWidth: 900, display: "flex", flexDirection: "column", gap: 12 }}>
       <h1>Settings</h1>
+      <GooglePanel />
       <section className="panel">
         <h2 style={{ marginTop: 0 }}>Audio output</h2>
         <p className="text2">Current: {t?.device_is_null ? "no hardware (silent null output)" : t?.device?.name ?? "–"} · {t?.sample_rate ?? "–"} Hz · {t?.output_channels ?? "–"} channels · {t?.callbacks ?? 0} callbacks, {t?.over_deadline ?? 0} over deadline</p>
@@ -38,7 +39,6 @@ export default function Settings() {
       </section>
       <TastePanel />
       <OnlinePanel />
-      <GooglePanel />
       <MidiPanel />
       <section className="panel">
         <h2 style={{ marginTop: 0 }}>Data</h2>

@@ -842,19 +842,56 @@ pub fn provider_name(p: &str) -> &'static str {
               "openverse" => "Openverse", "europeana" => "Europeana", "funkwhale" => "Funkwhale", "dogmazic" => "Dogmazic", "ccmixter" => "ccMixter", "jamendo" => "Jamendo", _ => "?" }
 }
 
-/// Credits and licence conditions for the given assets (cue sheets, set exports). Empty if none came
-/// from a free library.
-pub fn credits(db: &Db, asset_ids: &[&str]) -> Result<String> {
-    let mut seen = std::collections::HashSet::new();
-    let mut o = String::new();
+/// One credit for openly licensed material in a set (cue sheet, M3U, portable project, the file next to a render).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Credit {
+    pub title: String, pub creator: String, pub provider: String, pub licence_id: String, pub licence_label: String, pub licence_url: String, pub page_url: String,
+    /// what the licence asks for, in plain words (attribution, non-commercial, share-alike …)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditions: Vec<String>,
+}
+
+/// Credits for the given assets (a set's tracks and layers), one per source, in the order given. Reads the provenance
+/// recorded when a track was added from a free library, and the `asset_licences` rows that the 0.x open-licence
+/// importer wrote (ADR-119), so libraries from either beta keep their credits.
+pub fn credits_for(db: &Db, asset_ids: &[&str]) -> Result<Vec<Credit>> {
+    let mut out: Vec<Credit> = Vec::new();
+    let mut push = |c: Credit| if !out.contains(&c) { out.push(c) };
     for id in asset_ids {
-        if !seen.insert(*id) { continue; }
         if let Some(t) = source(db, id)? {
-            o.push_str(&format!("  \"{}\" by {} — {} via {} ({})\n    {}: {}\n", t.title, if t.artist.is_empty() { "unknown artist" } else { &t.artist },
-                t.licence.name, provider_name(&t.provider), t.page_url, t.licence.url, t.licence.conditions().join("; ")));
+            let licence_id = t.licence.url.trim_end_matches('/').rsplit('/').nth(1).map(|k| format!("cc-{k}")).unwrap_or_default();
+            push(Credit { title: t.title.clone(), creator: if t.artist.is_empty() { "unknown artist".into() } else { t.artist.clone() }, provider: provider_name(&t.provider).into(),
+                licence_id, licence_label: t.licence.name.clone(), licence_url: t.licence.url.clone(), page_url: t.page_url.clone(),
+                conditions: t.licence.conditions().iter().map(|c| c.to_string()).collect() });
         }
+        let mut st = db.conn.prepare("SELECT title, creator, provider, licence, licence_label, licence_url, page_url FROM asset_licences WHERE asset_id=?1 ORDER BY retrieved_at")?;
+        let rows: Vec<Credit> = st.query_map([id], |r| Ok(Credit { title: r.get(0)?, creator: r.get(1)?, provider: provider_name(&r.get::<_, String>(2)?).into(), licence_id: r.get(3)?,
+            licence_label: r.get(4)?, licence_url: r.get(5)?, page_url: r.get(6)?, conditions: vec![] }))?.flatten().collect();
+        for c in rows { push(c); }
     }
-    Ok(if o.is_empty() { o } else { format!("\nCredits and licences (openly licensed tracks):\n{o}") })
+    Ok(out)
+}
+
+/// The credits block for the given assets (empty if none came from a free library).
+pub fn credits(db: &Db, asset_ids: &[&str]) -> Result<String> { Ok(credits_text(&credits_for(db, asset_ids)?)) }
+
+/// The credits block for a cue sheet, an M3U or the file next to a render. Empty without credits.
+pub fn credits_text(credits: &[Credit]) -> String {
+    if credits.is_empty() { return String::new(); }
+    let mut o = String::from("Credits (openly licensed material in this set):\n");
+    for c in credits {
+        o.push_str(&format!("  “{}” by {} — {} <{}> — via {}, {}\n", c.title, c.creator, c.licence_label, c.licence_url, c.provider, c.page_url));
+        if !c.conditions.is_empty() { o.push_str(&format!("    {}\n", c.conditions.join("; "))); }
+    }
+    o.push_str("  Changes were made: tracks were tempo-matched, equalised, layered and mixed.\n");
+    if credits.iter().any(|c| c.licence_url.contains("/by-sa/") || c.licence_url.contains("/by-nc-sa/")) {
+        o.push_str("  Contains share-alike material: a mix that adapts it is to be shared under the same licence (or a compatible one) — check the licence text.\n");
+    }
+    if credits.iter().any(|c| c.licence_url.contains("-nc")) {
+        o.push_str("  Contains non-commercial material: the mix may not be used commercially.\n");
+    }
+    o.push_str("  These notes name what the licences ask for; they are not legal advice.\n");
+    o
 }
 
 #[cfg(test)]
@@ -943,7 +980,7 @@ mod tests {
         let title: String = db.conn.query_row("SELECT title FROM assets WHERE id=?1", [&first.asset_id], |r| r.get(0)).unwrap();
         assert_eq!(title, "Real Title");
         assert_eq!(source(&db, &first.asset_id).unwrap().unwrap().licence.name, "CC BY 4.0");
-        assert!(credits(&db, &[first.asset_id.as_str(), first.asset_id.as_str()]).unwrap().matches("Real Title").count() == 1);
+        assert!(credits_text(&credits_for(&db, &[first.asset_id.as_str(), first.asset_id.as_str()]).unwrap()).matches("Real Title").count() == 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

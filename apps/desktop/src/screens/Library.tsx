@@ -2,7 +2,7 @@ import { TrackAnticipation } from "../components/TrackAnticipation";
 import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, Crate, errText, fmtTime, GridOp, OpenCredit, Similar, TrackDetail, TrackSummary } from "../api";
+import { api, Crate, errText, fmtTime, GridOp, Credit, Similar, TrackDetail, TrackSummary } from "../api";
 import { useApp } from "../ctx";
 import { useProfile } from "../components/useProfile";
 import IdentityPanel from "../components/IdentityPanel";
@@ -146,7 +146,7 @@ function Inspector({ id, onChanged, go }: { id: string; onChanged: () => void; g
   const [marker, setMarker] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [sim, setSim] = useState<Similar[] | null>(null);
-  const [credits, setCredits] = useState<OpenCredit[]>([]);
+  const [credits, setCredits] = useState<Credit[]>([]);
   const load = () => api.trackDetail(id).then((x) => setD((cur) => (x.summary.id === id ? x : cur))).catch((e) => notify(errText(e), "err"));
   // never show (or act on) the previous track's details while the selected one loads
   useEffect(() => { setD(null); setSim(null); setMarker(null); setCredits([]); load(); api.assetCredits(id).then(setCredits).catch(() => {}); }, [id]);

@@ -310,16 +310,16 @@ pub fn cue_sheet(s: &Snapshot) -> String {
     o
 }
 
-/// Credits of the openly licensed material (ADR-076) in a set: its tracks and layers, one entry per source item.
-pub fn credits(db: &Db, s: &Snapshot) -> Result<Vec<crate::opencatalog::Credit>> {
+/// Credits of the openly licensed material (ADR-119) in a set: its tracks and layers, one entry per source item.
+pub fn credits(db: &Db, s: &Snapshot) -> Result<Vec<crate::freemusic::Credit>> {
     let ids: Vec<&str> = s.placements.iter().map(|p| p.asset_id.as_str()).chain(s.layers.iter().map(|l| l.asset_id.as_str())).collect();
-    crate::opencatalog::credits_for(db, &ids)
+    crate::freemusic::credits_for(db, &ids)
 }
 
 /// The cue sheet followed by the credits block when the set uses openly licensed tracks.
 pub fn cue_sheet_with_credits(db: &Db, s: &Snapshot) -> Result<String> {
     let mut o = cue_sheet(s);
-    let c = crate::opencatalog::credits_text(&credits(db, s)?);
+    let c = crate::freemusic::credits_text(&credits(db, s)?);
     if !c.is_empty() { o.push('\n'); o.push_str(&c); }
     Ok(o)
 }
@@ -331,7 +331,7 @@ pub fn m3u(db: &Db, s: &Snapshot) -> Result<String> {
         o.push_str(&format!("#EXTINF:-1,{}\n{}\n", p.title.replace('\n', " "), path.to_string_lossy()));
     }
     // players ignore unknown # lines; the credits stay with the list
-    for line in crate::opencatalog::credits_text(&credits(db, s)?).lines() { o.push_str(&format!("# {}\n", line.trim_start())); }
+    for line in crate::freemusic::credits_text(&credits(db, s)?).lines() { o.push_str(&format!("# {}\n", line.trim_start())); }
     Ok(o)
 }
 
@@ -385,7 +385,7 @@ pub fn render_wav(db: &Mutex<Db>, s: &Snapshot, models: &[TrackModel], dest: &st
     }
     let status = if schedule::has_errors(&gates) { "failed_gate" } else { "full_render_verified" };
     // openly licensed material: the credits go next to the WAV (a WAV carries no readable credits itself)
-    let credit_text = { let d = db.lock().unwrap(); crate::opencatalog::credits_text(&credits(&d, s)?) };
+    let credit_text = { let d = db.lock().unwrap(); crate::freemusic::credits_text(&credits(&d, s)?) };
     if !credit_text.is_empty() { std::fs::write(credits_path(dest), credit_text)?; }
     Ok(RenderReport { path: dest.to_string_lossy().into_owned(), frames: n, peak_dbfs: 20.0 * (peak.max(1e-9) as f64).log10(), clipped_samples: clipped, nonfinite_samples: nonfinite, status, issues: gates })
 }
@@ -403,9 +403,9 @@ pub struct PortableAsset { pub sha256: String, pub title: String, pub artist: Op
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Portable {
-    /// credits of openly licensed tracks (ADR-076); absent in projects without any
+    /// credits of openly licensed tracks (ADR-119); absent in projects without any
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub credits: Vec<crate::opencatalog::Credit>,
+    pub credits: Vec<crate::freemusic::Credit>,
     pub format: String,
     pub schema: u32,
     pub exported_at: String,

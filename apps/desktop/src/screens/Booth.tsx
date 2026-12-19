@@ -233,7 +233,8 @@ export default function Booth() {
       </div>
       {antOn && <AnticipationNext a={ant} intent={intent} decks={decks} nDecks={nDecks} load={(deck, id) => api.loadDeck(deck, id).catch((e) => notify(errText(e), "err"))} />}
       <BoothBrowser decks={decks} n={nDecks} colors={colors} />
-      {(pioCtrl || (!ctrl && (pioMixer || pioPlayer))) && <Suspense fallback={null}><PioCredit inline /></Suspense>}
+      {/* the non-affiliation note shows whenever Pioneer DJ models are on screen, drawn or licensed replica */}
+      {(pioCtrl || (!ctrl && (PIO_MIXER_IDS.includes(mixerModel) || PIO_PLAYER_IDS.includes(playerModel)))) && <Suspense fallback={null}><PioCredit inline /></Suspense>}
       {t && (t.command_overflows! > 0 || t.late_commands! > 0 || t.over_deadline! > 0) &&
         <div className="notice warn" style={{ marginTop: 12 }}>Engine diagnostics: {t.command_overflows} queue overflows, {t.late_commands} late commands, {t.over_deadline} audio callbacks over deadline.</div>}
     </div>

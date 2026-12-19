@@ -1,6 +1,25 @@
 # Session handover — 19 Dec 2026
 Branch `claude/dreamy-tesla-ukxwq2`.
 
+
+## 19 Dec 2026 (evening) — every branch merged into `claude/dreamy-tesla-ukxwq2`; duplicates consolidated (ADR-119)
+**State:** all 28 `claude/*` branches as of 19:10 UTC are ancestors of this branch, including the parallel
+integration line `sleepy-archimedes-yk0ng0` and the newest `focused-keller-lvnru0`.
+- **Verified here:** engine_tests 45/45; host lib 156 passed / 1 ignored; every host integration suite passes (live
+  network tests ignored); tsc and desktop `cargo check` clean; app smoke **89/89**
+  (`VALIDATION/RESULTS/smoke_integrated_89.txt`). The SBOM release-exclusion guard passes on a stripped build
+  (`SUBMOTIF_LICENSED_SKINS=0`).
+- **Consolidated (ADR-119):** one free-music implementation (`freemusic`; credits now travel with sets), one playlist
+  import (`wishlist`, SoundCloud link import folded in), one key store (`secrets`), `generation.rs` removed.
+- **Schema:** migrations from the branch lines converge (6–11, catch-up macro, music_jobs column check); the migration
+  registry and fingerprint test from the Talk line guard them.
+- **ADR numbering:** collisions renumbered at each merge (registry rows say from what); next free **ADR-122**.
+  Parallel sessions kept taking numbers from their own stale registry copies (ADR-109…111 were each claimed several
+  times). Sessions should fetch `DECISIONS/ADR_REGISTRY.md` from this branch before numbering.
+- **Not verified:** the macOS/Windows builds of the merged tree; listening; live calls of providers whose tests are
+  ignored; the merged guided-flow Set UI from optimistic-pascal was **not** taken (current Set screen kept).
+- **Still moving:** other sessions push to their branches continuously; anything pushed after 19:10 UTC is not here.
+
 ## 19 Dec 2026 (later) — ADR-115: swap at the next bar, tap my rhythm, try it in my loop, coverage gate, intent repair
 Implemented and tested here (null audio device, Xvfb): engine `PreviewSwap`; groove-sketch A/B from the next bar; Tap my
 rhythm; lesson "Try it in my loop"; assessed answers gated on native playback coverage; Talk chapter-intent words rank
@@ -469,6 +488,18 @@ algorithm connect tracks on 2/3/4 decks, research and apply.
 - All demo data is invented and labelled; the rules (key relation, 10 ms timing saturation, band collision) copy the app's. No audio demo on purpose; offer one only with an owner listening check.
 - Verified in Chromium only; see `VALIDATION/RESULTS/landing_page.md`. Not deployed; installers still gitignored.
 
+## 19 Dec 2026 — macOS onboarding prototype (ADR-121, proposed), branch `claude/focused-keller-lvnru0`
+- Added `prototypes/macos-onboarding/` (static HTML/CSS/JS, strict CSP, no network): 18 routes covering download, DMG preview,
+  first-open dialog, **pop-up sign-in over a locked app** (animated sequencer backdrop, glowing logo, show/hide password, keep-signed-in, simulated Touch ID/passkey sheet; welcome, sign in/create/verify/recover, no license, activating, active,
+  limit reached, offline), **website checkout and order confirmation** (sample price, declined-payment path), license dashboard, open. Entry: `cd prototypes/macos-onboarding && python3 -m http.server 8000`. Docs: `README.md`, `DESIGN_NOTE.md`,
+  `SIMULATED_VS_REAL.md`. Logo: unmodified `site/assets/logo.svg` from `claude/magical-euler-ogpuc6` (landing page on Render).
+- Verified here: walkthrough in headless Chromium (26 checks) and buy-flow run (32 checks), no external request; axe-core 0 violations (18 routes, 2 modals),
+  no overflow at 390 px, keyboard install, `file://` load. Scripts were ad hoc and are not in the repo.
+- Not verified: Safari/Firefox, real Mac, screen readers, user testing. Not built: everything behind the mock.
+- Research gap: only the NI Native Access FAQ was readable. Ableton and Serato pages returned 403 and were not worked around;
+  check the URLs in `DESIGN_NOTE.md` §2 before copying any specific from them.
+- Owner decisions: account vs "no compulsory account", license type/price, Mac count, swap limit, offline window, provider.
+
 ## 14 Dec 2026 — licensed units
 - 38 licensed replica units (flag-gated, NOT LICENSED; rights holders in COMMERCIAL/LICENSED_SKINS.md). Engine gained beat FX
   (17 types), SPACE/DUB ECHO, send bus, master isolator/EQ, booth bus, COMP, pre-EQ cue, key shift, vinyl start/brake, mute,
@@ -643,6 +674,9 @@ English and Polish loop makers open on Hardgroove. The 16-bar scheduler test pas
 
 ### Loop maker sound revision
 The owner requested rolling tribal hardgroove with realistic drums. The EN/PL loop maker now uses bundled, individually sequenced percussion takes, a muted bass and a steady kick. The stab is optional. The scheduler and PCM tests passed over 16 bars. The separate booth and desktop are unchanged in this revision.
+
+## 19 Dec · ADR-120 (loop maker performance and drops)
+Done on branch `claude/focused-cannon-rrsbj5` after merging `claude/magical-euler-ogpuc6` (the Render branch). Verified: `node tools/hardgroove_test.cjs`, offline renders of every style's drop (no clipping), headless load/playback timings in ADR-120. Not verified: listening, real devices, the deployed Render site. Render serves from `claude/magical-euler-ogpuc6`, so this branch must be merged there to go live.
 
 ### Hardgroove guide alignment (loop maker)
 Implemented: guide bass and hat placements, bar-alternating high percussion, seeded performance variation. Verified: `node tools/hardgroove_test.cjs` passed over 16 bars (13.14 ms ghost delay, seed reproducibility, placements); offline Chromium render of 16 bars: peak −2.3 dB, 0 clipped samples. Not verified: listening, comparison with reference tracks (none available), live playback in this change. Not done: separate low/high percussion lanes, lock UI for generated steps.

@@ -3,7 +3,7 @@ Reconciled 19 Dec 2026. Branches had reused the same ADR numbers for different d
 number everywhere; renamed files keep their old number in this table ("was").
 
 **Rule:** ADR numbers are global across branches. Before writing an ADR, take the next free number below and add a row
-here in the same commit. Next free number: **ADR-119**.
+here in the same commit. Next free number: **ADR-122**.
 
 ADR-001 … ADR-064: unchanged, common to all branches.
 
@@ -63,3 +63,6 @@ ADR-001 … ADR-064: unchanged, common to all branches.
 | ADR-116 | Hardgroove journey, listening exercise and browser comparison | serene-wright-27agbu, magical-euler-ogpuc6 | ADR-110 on those branches (collided with lucid-wright-pldyhj ADR-110) |
 | ADR-117 | Europeana project key slot at build time; more libraries reviewed | lucid-wright-pldyhj | ADR-113 on lucid-wright-pldyhj (collided with dreamy-tesla ADR-113) |
 | ADR-118 | Netlabels library, genre search, Dogmazic | lucid-wright-pldyhj | ADR-114 on lucid-wright-pldyhj (collided with laughing-keller ADR-114) |
+| ADR-119 | One implementation per feature after merging every branch | dreamy-tesla-ukxwq2 | ADR-115 on dreamy-tesla-ukxwq2 (collided with laughing-keller ADR-115) |
+| ADR-120 | Loop maker: lazy sample kit, cheaper frame loop, per-style drops | focused-cannon-rrsbj5, magical-euler-ogpuc6 | ADR-111 on those branches (collided with lucid-wright ADR-111) |
+| ADR-121 | macOS download, sign-in and license experience (proposed; prototype only) | focused-keller-lvnru0 | ADR-111 on focused-keller-lvnru0 (collided with lucid-wright ADR-111) |

@@ -1,0 +1,87 @@
+PASS app starts on Home with the starter-pack call to action
+note: document.visibilityState = visible (hidden => WebKit throttles timers under Xvfb)
+PASS app starts on Library with empty state and getting-started steps
+PASS analyser available  [submotif-engine 0.1.0 (dsp rev 1)]
+PASS import adds fixtures  [{"scanned": 7, "added": 7, "duplicates": 0, "relinked": 0, "unsupported": 0, "errors": 0}]
+PASS background analysis completes  [12.2s]
+PASS library table shows BPM and key
+PASS inspector shows grid tools and marker
+PASS inspector shows the track's Anticipation map with cue advice  [reveal buttons: True; Biggest reveal at bar 105 (change in rhythm). | Entering at bar 1 keeps it intact (16+ bars before it).]
+PASS grid correction creates verified revision
+PASS discovery modes rank mixable ideas (complement)  [top: Epsilon]
+PASS online lookups are off by default (default deny)
+PASS release build: research stems off and refused
+PASS open-licence catalogue is refused while online services are off, and for any other provider (default deny)  [[True, True, True, True]]
+PASS rendered preview plays  [pos 7.41s]
+PASS Lab shows the rendered level-flatness figure
+PASS staggered handover is offered, at 16 bars only  [2 proposals]
+PASS reveal timing: model curves per reveal, A/B rendered and playable  [Early · peak at bar 1; On the phrase (this one) · peak at bar 1; After the build · peak at bar 1]
+PASS A/B comparison recorded and the preference model reports its status  [needs at least 12 comparisons (have 1)]
+PASS Learn: A/B lessons built from the library and an example plays  [bass: Band collision A 0.50 B 0.00; phrase: Phrase fit A 0.93 B 0.60; filter: Outgoing presence A 0.53 B 0.42; groove: High-band collision A 0.12 B 0.99, Combined density A 5.11 B 4.59; tempo: This library has no contrast between a near-equal and a clearly different tempo (needs one pair within 1% and one 2–8% apart).; reveal: Model surprise peaks at overlap bar A 5.00 B 13.00, Peak model surprise A 0.77 B 0.77; settle: Model surprise at the handover A 0.61 B 0.83]
+PASS Set screen: the layer-loop option appears with 3–4 decks and hides with 2
+PASS accepting a set feeds the set-preference model  [2 pairs, needs at least 12 comparisons (have 2)]
+PASS accepted set is a new revision  [4 tracks, 702s]
+PASS accepted set shows its development and explains each transition  [little frequency overlap (band collision 0.00); percussion interlocks | little frequency overlap (band collision 0.00); percussion interlocks]
+PASS Anticipation view shows the schedule estimate
+PASS Anticipation view renders, analyses and shows the rendered mix  [19.2s, 368 bars of 1.90s, estimate agreement r=0.45974373897805415 over 360 bars]
+PASS clicking a moment plays the rendered mix from there  [listed moment, preview at 15.4s]
+PASS disagree feedback on a selected moment is stored
+PASS stream weights recompute the map (key off)  [weights [0.44, 0.33, 0.22, 0]]
+PASS shape: preset applies, a point moves with the keyboard and pins  [12 → 22, Shape point at 50% of the set (pinned)]
+PASS planning with the shape offers options
+PASS shaped proposals explain each handover with the model's numbers  [Anticipation: reveal early; model surprise 85% here (shape wants 17%; change in rhythm), step score 0.44. Best other track here: Beta (surprise 22%, step score ]
+PASS Use the runner-up re-plans with it in place  [swapped in Beta]
+PASS Talk: 'bass out one bar earlier' renders the 4-beat comparison and commits nothing  [2 revisions]
+PASS Talk: Polish 'dwa takty' is 8 beats
+PASS Talk: 'two beats' is not mistaken for two bars
+PASS Talk: a music request becomes a priced draft; nothing is sent while generation is off
+PASS Talk: 'make it darker' offers a local change; the comparison measures less high end and commits nothing  [-5.7 dB, 2 revisions]
+PASS groove sketch: starter plays on cue, 'Make it roll' changes only the bass as B, B continues at the loop position, pinned kick is protected  [B started at 1.94 s]
+PASS groove sketch: Polish 'Dodaj hi-haty' via Talk, Keep B names the take from the change, Undo returns to the parent, WAV export is 16 bars; the set is unchanged  [2 takes, export 1462856 frames, revisions 2->2]
+PASS Talk: stale revision refused; microphone stays closed until spoken requests are set up
+PASS Google: off by default, no key, typed requests need nothing  [key saved: False, keychain: no system keychain is available (Platform failure: zbus error: Failed to connect to address `unix:path=/run/user/0/bus`: No such file or directory (os error 2)); unlock or install a keyring service (on Linux: GNOME Keyring or KWallet) and try again, inputs: 1]
+PASS lock recorded
+PASS regenerate keeps locked opening
+PASS undo moves head back
+PASS middle lock: regenerate keeps the locked track inside the set  ['Zeta' 3/4 -> 3/4]
+PASS full set renders and passes gates  [702s peak -1.24 dBFS]
+PASS cue sheet exported
+PASS portable project exports and re-imports as a new project  [4 tracks, 2423615 bytes, locks re-hashed 1]
+PASS malformed project file refused  [import_project: {'retryable': False, 'code': 'invalid_input', 'message': 'not a ]
+PASS Booth opens with the Pioneer set and its deck plays  [Gamma advanced 0.62s]
+PASS deck plays on engine clock  [1.01s advanced in 1.02s]
+PASS Anticipation hears the playing deck and advises on the cued one  [surprise 0.15, groove 2 bars, deck 2: Warming up: no suggestion yet., next 0, not analysed 0]
+PASS Anticipation panel and waveform lane render in the Booth
+PASS after warm-up Anticipation suggests an entry or says why not, and ranks next tracks  [groove 9 bars, surprise 0.01; deck 2: On the phrase in 8 bars: model surprise 0.83 (target 0.15), clash risk 0.22.; next: ['Alpha', 'Zeta', 'Beta', 'Epsilon']]
+PASS intent switch reaches the host
+PASS key lock engages on a playing deck  [150 ms look-ahead]
+PASS deck loop IN/OUT sets a manual loop  [2.29 s loop]
+PASS hot cue pad A stores a cue and jumps back to it  [cue 19.19s, now 19.20s]
+PASS jog scratch moves a paused deck forward and leaves it paused  [moved +1.43s, playing False]
+PASS REV plays backwards; with SLIP it resumes where playback would have been  [26.95s → reversed to 26.43s → resumed at 28.33s]
+PASS Get music offers free music under open licences, switched off until online services are on
+PASS 4-deck Booth: deck 3 loads and plays  [Delta]
+PASS every deck is stopped before the mixer model changes
+PASS club mixer model: 3-band EQ/ISO switch and per-channel colour filter drive the engine  [colour ch1 -0.25]
+PASS turntable model: 45 plays 35% faster, 33 back to normal  [45 → 1.35, 33 → 1]
+PASS analogue mixer model restores its 4-band isolator
+PASS MIDI status is reported honestly  [MIDI unavailable: MIDI support could not be initialized]
+PASS MIDI learn arms and cancels
+PASS Booth knobs show host values after navigating away and back  [host -2.15 ui -2.15]
+PASS taste profile: avoided track and technique are not used, and this is reported  [profile v2, 3 options; avoided ['filter_out']; zeta used False; recipes ['bass_swap', 'percussion_first', 'staggered']]
+PASS musical models active (analysis v2 in the packaged analyser)  [tension [0.79, 0.83, 0.86, 0.82, 0.82], novelty [0, 0.07, 0.0, 0.01, 0.0]]
+PASS three-deck brief plans validly (layers where they complement, never avoided tracks)  [1 layer(s): Epsilon deck 3]
+PASS four-deck brief with loops off plans validly; every layer names its role, sits on deck 3 or 4 and is played through  [1 layer(s): Epsilon (percussion) deck 3]
+PASS taste profile reset deletes profile and recorded choices
+PASS exports can never overwrite the live library
+PASS invalid export destinations are refused
+PASS restore refused while a deck is playing
+PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261219T182037Z-e80656ba.sqlite]
+PASS notifications expire on their own
+PASS take as a layer: usable span found, both versions rendered, nothing committed  [32 bars on deck 3; warnings ['The models expect a clash (risk 47%): frequency overlap, density or key.']]
+PASS Talk: 'bring it back near the end' reuses the take in the set over a later track (or says why not)  [Compare the end of the set with and without your take layered over the latest track that has room. Nothing is saved until you press Keep.]
+PASS take layer: Keep adds one revision, a stale Keep is refused, Undo removes it
+PASS Talk: 'show me what that means' opens the Return lesson; no similar takes without generated ones
+PASS Talk: layer/edit requests need a saved/editable take; editable quotes say Google keeps them 55 days; edits off by default  [There is no saved take yet. Generate one and press Save to crate, then ask again. | There is no editable take. When you generate one, tick “Keep editable” first.]
+PASS no uncaught UI errors
+85 passed, 0 failed

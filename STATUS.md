@@ -6,6 +6,8 @@
 
 - **ADR-115 (19 Dec):** A/B swap at the next bar (engine), Tap my rhythm, Try it in my loop, playback coverage gate for assessed answers, chapter-intent words → ranked repair. Implemented and tested in software; not verified on audio hardware.
 Production build in progress; latest work on branch `claude/laughing-keller-lmwzkm` (includes `claude/laughing-bell-nwewoy`). Verified on Linux x86_64 VM (no audio hardware, no Mac).
+**Integration (19 Dec 2026, evening):** every branch is merged into `claude/dreamy-tesla-ukxwq2` and duplicate features are consolidated (ADR-119). Engine 45/45, host suites pass, app smoke 89/89; details in SESSION_HANDOVER.md.
+
 
 | Phase | State | Evidence |
 |---|---|---|
@@ -76,6 +78,14 @@ CI `cross-platform` on the work branch: bundle run 49568694957, test run 4956886
 macOS package inspected from the CI artifact: valid UDIF, `SUBMOTIF.app` with arm64 app and analyser executables, bundle id/version correct, no licensed-skin or stem strings.
 Windows installer inspected from the CI artifact: NSIS self-extractor holding x86-64 app and analyser executables, no licensed-skin or stem strings; it downloads WebView2 if missing (Tauri default, not seen in the installer).
 Implemented, not fully verified: the macOS and Windows apps have never been run on a Mac or a PC (WKWebView / WebView2, Core Audio / WASAPI, MIDI, the Gatekeeper and SmartScreen steps as worded, install and uninstall, signing; Mac signing needs an Apple Developer ID and six repo secrets, Windows signing needs a code-signing certificate); Intel Macs and Windows on Arm are not offered; the Polish text has not been read by a native speaker; page only driven in Chromium, not deployed anywhere, no fresh-machine install. Installers are not committed (gitignored); publishing is the owner's decision.
+
+## 19 Dec 2026 — macOS onboarding prototype (mock only)
+`prototypes/macos-onboarding/` is a clickable mock of download → install → sign-in pop-up from the app → website checkout → license → open, with a design note and a
+proposed license model (ADR-121, **Proposed**). **No account, license, payment or download exists in the product**; every
+screen is labelled simulated. Verified: headless-Chromium walkthrough and buy-flow runs (no request leaves the page), axe-core 0 violations over
+18 routes and 2 modals (automated only). Not verified: Safari/Firefox, a real Mac, screen readers, user testing. It uses the
+landing page's logo (copied from branch `claude/magical-euler-ogpuc6`). Owner decisions needed: account vs "no compulsory
+account" (CLAUDE.md, PRIVACY.md), license type and price, Mac count, offline window, provider.
 
 ## Blocked (does not block development)
 Real audio device routing/latency/hotplug and MIDI ports (no hardware), macOS build/sign (no Mac), listening tests (SM16, MA07 DJ ratings), authorised music corpus, legal/licence approval, held-out analysis accuracy.

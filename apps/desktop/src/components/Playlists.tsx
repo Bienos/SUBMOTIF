@@ -94,10 +94,11 @@ function PasteImport({ onReport }: { onReport: (r: PlReport) => void }) {
         </div>
       </div>
       <ul className="tight text2 tips">
-        <li><b>SoundCloud</b>: open the playlist or your Likes, select the track list text, copy and paste it here — or use a playlist converter that exports CSV.</li>
+        <li><b>SoundCloud</b>: paste the track list text here, or import a public playlist link below with your own SoundCloud app.</li>
         <li><b>Apple Music / YouTube Music / TIDAL</b>: export with TuneMyMusic or Soundiiz as CSV.</li>
         <li><b>Spotify</b>: connect it in the Spotify tab, or paste an Exportify CSV.</li>
       </ul>
+      <SoundCloudImport onReport={onReport} />
     </div>
   );
 }
@@ -156,5 +157,30 @@ function SpotifyImport({ cfg, onCfg, onReport }: { cfg: SourcesView | null; onCf
           <b className="ellipsis">{p.name}</b><span className="muted">{p.total ?? "?"} tracks · {p.owner}</span></button>)}</div>}
       </>}
     </div>
+  );
+}
+
+/** A public SoundCloud playlist via the official API with the user's own app (ADR-096): the list only, never audio.
+ *  The Client ID and Secret are used for this one request and not stored. */
+function SoundCloudImport({ onReport }: { onReport: (r: PlReport) => void }) {
+  const { notify } = useApp();
+  const [id, setId] = useState(""), [secret, setSecret] = useState(""), [url, setUrl] = useState(""), [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try { const r = await api.soundcloudImport(id, secret, url); onReport(r); setUrl(""); notify(`Imported ${r.lines.length} tracks from SoundCloud`); }
+    catch (e) { notify(errText(e), "err"); }
+    setBusy(false);
+  };
+  return (
+    <details className="panel" aria-label="SoundCloud playlist link">
+      <summary>SoundCloud playlist link (your own SoundCloud app)</summary>
+      <p className="muted">Needs the Client ID and Client Secret of a SoundCloud app you registered; they are used for this request only and not stored. Online services must be on.</p>
+      <div className="row">
+        <label className="field">Client ID<input value={id} onChange={(e) => setId(e.target.value)} autoComplete="off" /></label>
+        <label className="field">Client Secret<input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" /></label>
+        <label className="field" style={{ flex: 1 }}>Playlist link<input value={url} placeholder="https://soundcloud.com/…/sets/…" onChange={(e) => setUrl(e.target.value)} /></label>
+        <button className="btn primary" disabled={busy || !url || !id || !secret} onClick={run}>{busy ? "Importing…" : "Import"}</button>
+      </div>
+    </details>
   );
 }
