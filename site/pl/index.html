@@ -29,6 +29,7 @@
 <link rel="stylesheet" href="../style.css">
 <link rel="stylesheet" href="../graphics.css">
 <link rel="stylesheet" href="../motion.css">
+<link rel="stylesheet" href="../jam.css">
 <link rel="stylesheet" href="../premium.css">
 <link rel="stylesheet" href="../real.css">
 </head>
@@ -43,6 +44,7 @@
       <a class="hide-sm" href="#explore">Przejścia</a>
       <a class="hide-sm" href="#control">Planer seta</a>
       
+      <a class="hide-sm" href="#jam">Pętle</a>
       <a class="hide-sm" href="#faq">FAQ</a>
       <a class="nav-dl" href="#download">Pobierz</a>
     </nav>
@@ -72,6 +74,7 @@
 <a class="btn" href="#download">Pobierz betę</a>
         <p class="note">Beta dla Maców z procesorem Apple silicon oraz dla 64-bitowego Windowsa.</p>
 <!-- /gen:hero-cta -->
+        <p class="cta-alt"><a href="#jam">Albo najpierw zrób pętlę techno w przeglądarce</a></p>
       </div>
       <ul class="facts-row"><li>Darmowa beta</li><li>Bez konta</li><li>Działa offline</li><li>WAV, AIFF, FLAC, MP3</li></ul>
     </div>
@@ -137,6 +140,53 @@
   </div>
 </section>
 
+<section class="section" id="jam" aria-labelledby="jam-h">
+  <div class="wrap">
+
+    <p class="kicker">Pętle · działa w przeglądarce</p>
+    <h2 id="jam-h">Zrób pętlę techno <em>od razu tutaj.</em></h2>
+    <p class="intro">Naciśnij Play i poznaj pętlę. Zmień ją w sekwencerze albo użyj pada i miksera. Przycisk <strong>Drop</strong> uruchamia czterotaktowe narastanie.</p>
+    <p class="jam-nojs">Do tworzenia pętli potrzebny jest JavaScript i dźwięk w przeglądarce.</p>
+    <div class="jam" id="jam-box" hidden>
+      <div class="jam-top">
+        <button type="button" class="jplay" id="jam-play" aria-pressed="false" aria-label="Odtwórz"><span aria-hidden="true"></span></button>
+        <div class="jt jt-tempo"><small>Tempo</small><div class="jt-step"><button type="button" class="jt-dn" aria-label="Wolniej">&minus;</button><b class="r-bpm">128</b><button type="button" class="jt-up" aria-label="Szybciej">+</button></div></div>
+        <label class="jt"><small>Swing <output class="r-swing">54%</output></small><input type="range" class="j-swing" min="50" max="70" value="54"></label>
+        <label class="jt"><small>Tonacja</small><select class="j-key"><option value="A" selected>8A · a-moll</option><option value="B">10A · h-moll</option><option value="C">5A · c-moll</option><option value="D">7A · d-moll</option><option value="E">9A · e-moll</option><option value="F">4A · f-moll</option><option value="G">6A · g-moll</option></select></label>
+        <label class="jt"><small>Głośność</small><input type="range" class="j-vol" min="0" max="100" value="75"></label>
+        <div class="jt jt-meter" aria-hidden="true"><small>Poziom</small><canvas class="j-meter"></canvas></div>
+        <button type="button" class="jdrop" id="jam-drop">Drop<small>4 takty narastania</small></button>
+      </div>
+      <div class="jsteps" id="jam-steps" aria-hidden="true"></div>
+      <div class="jam-sub">
+        <div class="jam-views" role="group" aria-label="Widok"><button type="button" class="jv" data-view="simple" aria-pressed="true">Występ</button><button type="button" class="jv" data-view="grid" aria-pressed="false">Sekwencer krokowy</button></div>
+        <div class="vibes" role="group" aria-label="Presety"><button type="button" class="vibe" data-vibe="warehouse" aria-pressed="false"><b>Warehouse</b><span>130 BPM · ciężki kick, ciemny pomruk, zimny riff</span></button><button type="button" class="vibe" data-vibe="hypnotic" aria-pressed="false"><b>Hipnotyczny</b><span>136 BPM · toczące się hi-haty, łamana perkusja</span></button><button type="button" class="vibe" data-vibe="dub" aria-pressed="false"><b>Dub</b><span>126 BPM · akordy w echu, głęboki bas</span></button><button type="button" class="vibe" data-vibe="acid" aria-pressed="false"><b>Acid</b><span>132 BPM · rezonujący bas</span></button><button type="button" class="vibe" data-vibe="detroit" aria-pressed="false"><b>Detroit</b><span>134 BPM · rozkołysany automat, dzwoniący riff</span></button><button type="button" class="vibe" data-vibe="peak" aria-pressed="false"><b>Szczyt nocy</b><span>133 BPM · mocne klaśnięcia, ride, toczący się bas</span></button><button type="button" class="vibe" data-vibe="hard" aria-pressed="false"><b>Hard</b><span>146 BPM · przesterowany kick, bez litości</span></button></div>
+      </div>
+      <div class="j-feel" hidden>
+        <div role="group" aria-label="Porównaj rytm">
+          <button type="button" data-feel="50" aria-pressed="false">Równo · 50%</button>
+          <button type="button" data-feel="56" aria-pressed="true">Ze swingiem · 56%</button>
+        </div>
+        <p>Wsłuchaj się w rytm shakera. Stopa i bas trzymają tempo. Co osiem taktów zmienia się końcówka frazy.</p>
+      </div>
+      <div class="jam-simple">
+        <div class="jam-col"><p class="jam-ttl">Mikser: kliknij partię, żeby ją wyciszyć</p><div class="parts"><div class="strip" data-part="kick"><button type="button" class="part" data-part="kick" aria-pressed="false"><i aria-hidden="true">KK</i><b>Kick</b><small>Puls, na każde uderzenie</small></button><label class="pvol"><span class="sr">Kick: głośność</span><input type="range" min="0" max="100" value="80" data-part="kick"></label></div><div class="strip" data-part="rumble"><button type="button" class="part" data-part="rumble" aria-pressed="false"><i aria-hidden="true">RB</i><b>Pomruk</b><small>Niski bas między kickami</small></button><label class="pvol"><span class="sr">Pomruk: głośność</span><input type="range" min="0" max="100" value="80" data-part="rumble"></label></div><div class="strip" data-part="hats"><button type="button" class="part" data-part="hats" aria-pressed="false"><i aria-hidden="true">HH</i><b>Hi-haty</b><small>Hi-haty i shaker</small></button><label class="pvol"><span class="sr">Hi-haty: głośność</span><input type="range" min="0" max="100" value="80" data-part="hats"></label></div><div class="strip" data-part="clap"><button type="button" class="part" data-part="clap" aria-pressed="false"><i aria-hidden="true">CP</i><b>Klaśnięcie</b><small>Trzask na 2 i 4</small></button><label class="pvol"><span class="sr">Klaśnięcie: głośność</span><input type="range" min="0" max="100" value="80" data-part="clap"></label></div><div class="strip" data-part="perc"><button type="button" class="part" data-part="perc" aria-pressed="false"><i aria-hidden="true">PC</i><b>Perkusja</b><small>Kongi i bongosy</small></button><label class="pvol"><span class="sr">Perkusja: głośność</span><input type="range" min="0" max="100" value="80" data-part="perc"></label></div><div class="strip" data-part="acid"><button type="button" class="part" data-part="acid" aria-pressed="false"><i aria-hidden="true">AC</i><b>Linia acid</b><small>Rezonujący motyw przewodni</small></button><label class="pvol"><span class="sr">Linia acid: głośność</span><input type="range" min="0" max="100" value="80" data-part="acid"></label></div><div class="strip" data-part="stab"><button type="button" class="part" data-part="stab" aria-pressed="false"><i aria-hidden="true">SY</i><b>Syntezator</b><small>Akord lub riff, zależnie od stylu</small></button><label class="pvol"><span class="sr">Syntezator: głośność</span><input type="range" min="0" max="100" value="80" data-part="stab"></label></div></div></div>
+        <div class="jam-col"><p class="jam-ttl">Pad: przeciągaj, żeby zmieniać filtr i drive</p>
+          <div class="jpad" id="jam-pad" tabindex="0" role="slider" aria-label="Pad. Od lewej do prawej: filtr od ciemnego do jasnego. Od dołu do góry: drive od minimalnego do mocnego. Użyj strzałek." aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+            <canvas class="pad-viz" aria-hidden="true"></canvas>
+            <span class="ax ax-t" aria-hidden="true">Mocno</span><span class="ax ax-b" aria-hidden="true">Minimalnie</span><span class="ax ax-l" aria-hidden="true">&larr; Ciemno</span><span class="ax ax-r" aria-hidden="true">Jasno &rarr;</span>
+            <span class="puck" aria-hidden="true"></span>
+            <div class="pad-read" aria-hidden="true"><span>Filtr <b class="r-f">50%</b></span><span>Drive <b class="r-d">50%</b></span></div>
+          </div>
+          <div class="fx"><label><small>Rezonans</small><input type="range" class="fx-res" min="0" max="100" value="20"></label><label><small>Pogłos</small><input type="range" class="fx-rev" min="0" max="100" value="40"></label><label><small>Echo</small><input type="range" class="fx-dly" min="0" max="100" value="40"></label></div></div>
+      </div>
+      <div class="jam-grid" id="jam-grid" hidden></div>
+    </div>
+    <p class="fine">Kreator pętli działa w Web Audio w Twojej przeglądarce i nie korzysta z Twoich utworów. Zacznij od niskiej głośności.</p>
+
+  </div>
+</section>
+
 <section class="section" id="different" aria-labelledby="diff-h">
   <div class="wrap">
     <p class="kicker">Co go wyróżnia</p>
@@ -175,7 +225,7 @@
 <div class="journey" data-journeys="{&quot;warm_up&quot;:[[0.0,0.0,0.45],[0.5,0.2,0.65],[1.0,0.4,0.85]],&quot;peak_time&quot;:[[0.0,0.4,0.8],[0.4,0.6,1.0],[0.8,0.7,1.0],[1.0,0.5,0.9]],&quot;wave&quot;:[[0.0,0.2,0.6],[0.33,0.5,1.0],[0.55,0.1,0.5],[0.8,0.6,1.0],[1.0,0.3,0.7]],&quot;hypnotic&quot;:[[0.0,0.3,0.7],[0.5,0.4,0.8],[1.0,0.4,0.8]],&quot;open&quot;:[[0.0,0.0,1.0],[1.0,0.0,1.0]]}" hidden><div class="jr-bar"><div class="jr-pick" role="radiogroup" aria-label="Przebieg energii"><button type="button" role="radio" aria-checked="true" data-journey="warm_up">Rozgrzewka (rosnąca)</button><button type="button" role="radio" aria-checked="false" data-journey="peak_time">Szczyt (wysoka, plateau)</button><button type="button" role="radio" aria-checked="false" data-journey="wave">Fale (wzrost, spadek, wzrost)</button><button type="button" role="radio" aria-checked="false" data-journey="hypnotic">Hipnotyczny (stała, powolna zmiana)</button><button type="button" role="radio" aria-checked="false" data-journey="open">Otwarty (bez celu energii)</button></div></div><div class="jr-main"><div class="jr-y" aria-hidden="true"><span>Wysoka</span><span>Niska</span></div><svg class="jr-plot" viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true" focusable="false"></svg><div class="jr-locks"></div></div><div class="jr-foot"><p class="jr-status" role="status"></p><div class="jr-actions"><button type="button" class="jr-regen">Wygeneruj ponownie po blokadach</button><button type="button" class="jr-unlock">Odblokuj wszystkie</button></div></div></div>
 <!-- /gen:journey -->
     <noscript><p class="nojs">Ta demonstracja wymaga JavaScriptu. W aplikacji zaznaczasz utwory, blokujesz je i wybierasz Regenerate after locks: wymieniane są tylko odblokowane utwory, a każda zaakceptowana wersja zostaje zachowana.</p></noscript>
-    <p class="fine">Demo pokazuje przebieg energii. Po pierwszym wzroście jest chwila oddechu i mocniejszy szczyt. Tempo, tonacja i długość nagrań pochodzą z SongBPM (wersje ze Spotify). Energię oszacowaliśmy na potrzeby przykładu. Demo nie analizuje nagrań.</p>
+    <p class="fine">Demo pokazuje przebieg energii. Po pierwszym wzroście jest chwila oddechu i mocniejszy szczyt. <a href="#jam">Posłuchaj rytmu w kreatorze pętli</a>. Tempo, tonacja i długość nagrań pochodzą z SongBPM (wersje ze Spotify). Energię oszacowaliśmy na potrzeby przykładu. Demo nie analizuje nagrań.</p>
   </div>
 </section>
 
@@ -329,7 +379,7 @@
 <footer class="foot">
   <div class="wrap foot-grid">
     <div class="foot-brand"><a class="brand" href="#top"><img class="brand-logo" src="../assets/logo.svg" alt="" width="28" height="28">SUBMOTIF</a><p>Program dla DJ-ów, który planuje set razem z Tobą. Dla Twojej własnej muzyki, na Twoim komputerze.</p><p class="foot-ver">Beta 0.1.0 · macOS (Apple silicon) i Windows</p><a class="btn foot-btn" href="#download">Pobierz betę</a></div>
-    <nav class="foot-col" aria-label="Produkt"><p class="fh">Produkt</p><a href="#do">Funkcje</a><a href="#explore">Przejścia</a><a href="#control">Planer seta</a><a href="#status">Stan prac</a><a href="#download">Pobierz</a></nav>
+    <nav class="foot-col" aria-label="Produkt"><p class="fh">Produkt</p><a href="#do">Funkcje</a><a href="#explore">Przejścia</a><a href="#control">Planer seta</a><a href="#jam">Pętle</a><a href="#status">Stan prac</a><a href="#download">Pobierz</a></nav>
     <nav class="foot-col" aria-label="Pomoc"><p class="fh">Pomoc</p><a href="#faq">FAQ</a><a href="https://github.com/Bienos/SUBMOTIF/issues">Zgłoś problem</a><a href="security.html">Bezpieczeństwo</a><a href="https://github.com/Bienos/SUBMOTIF">Kod źródłowy</a></nav>
     <nav class="foot-col" aria-label="Informacje prawne"><p class="fh">Informacje prawne</p><a href="terms.html">Warunki korzystania</a><a href="privacy.html">Polityka prywatności</a><a href="privacy.html#cookies">Ciasteczka</a><a href="licences.html">Licencje open source</a><a href="terms.html#notice">Nota prawna</a></nav>
   </div>
@@ -346,5 +396,6 @@
 <script defer src="../wave.js"></script>
 <script defer src="../real.js"></script>
 <script defer src="../motion.js"></script>
+<script defer src="../jam.js"></script>
 </body>
 </html>

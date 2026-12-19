@@ -29,6 +29,7 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="graphics.css">
 <link rel="stylesheet" href="motion.css">
+<link rel="stylesheet" href="jam.css">
 <link rel="stylesheet" href="premium.css">
 <link rel="stylesheet" href="real.css">
 </head>
@@ -43,6 +44,7 @@
       <a class="hide-sm" href="#explore">Transitions</a>
       <a class="hide-sm" href="#control">Set planner</a>
       
+      <a class="hide-sm" href="#jam">Loop maker</a>
       <a class="hide-sm" href="#faq">FAQ</a>
       <a class="nav-dl" href="#download">Download</a>
     </nav>
@@ -72,6 +74,7 @@
 <a class="btn" href="#download">Download the beta</a>
         <p class="note">Beta for Macs with Apple silicon and for 64-bit Windows.</p>
 <!-- /gen:hero-cta -->
+        <p class="cta-alt"><a href="#jam">Or make a techno loop in your browser first</a></p>
       </div>
       <ul class="facts-row"><li>Free beta</li><li>No account</li><li>Works offline</li><li>WAV, AIFF, FLAC, MP3</li></ul>
     </div>
@@ -137,6 +140,53 @@
   </div>
 </section>
 
+<section class="section" id="jam" aria-labelledby="jam-h">
+  <div class="wrap">
+
+    <p class="kicker">Loop maker · runs in your browser</p>
+    <h2 id="jam-h">Make a techno loop <em>right here.</em></h2>
+    <p class="intro">Press play and explore the loop. Shape it with the pad and mixer, edit the steps or press <strong>Drop</strong> for a four-bar build.</p>
+    <p class="jam-nojs">The loop maker needs JavaScript and sound in your browser.</p>
+    <div class="jam" id="jam-box" hidden>
+      <div class="jam-top">
+        <button type="button" class="jplay" id="jam-play" aria-pressed="false" aria-label="Play"><span aria-hidden="true"></span></button>
+        <div class="jt jt-tempo"><small>Tempo</small><div class="jt-step"><button type="button" class="jt-dn" aria-label="Slower">&minus;</button><b class="r-bpm">128</b><button type="button" class="jt-up" aria-label="Faster">+</button></div></div>
+        <label class="jt"><small>Swing <output class="r-swing">54%</output></small><input type="range" class="j-swing" min="50" max="70" value="54"></label>
+        <label class="jt"><small>Key</small><select class="j-key"><option value="A" selected>8A · A minor</option><option value="B">10A · B minor</option><option value="C">5A · C minor</option><option value="D">7A · D minor</option><option value="E">9A · E minor</option><option value="F">4A · F minor</option><option value="G">6A · G minor</option></select></label>
+        <label class="jt"><small>Volume</small><input type="range" class="j-vol" min="0" max="100" value="75"></label>
+        <div class="jt jt-meter" aria-hidden="true"><small>Level</small><canvas class="j-meter"></canvas></div>
+        <button type="button" class="jdrop" id="jam-drop">Drop<small>4-bar build</small></button>
+      </div>
+      <div class="jsteps" id="jam-steps" aria-hidden="true"></div>
+      <div class="jam-sub">
+        <div class="jam-views" role="group" aria-label="View"><button type="button" class="jv" data-view="simple" aria-pressed="true">Performance</button><button type="button" class="jv" data-view="grid" aria-pressed="false">Step sequencer</button></div>
+        <div class="vibes" role="group" aria-label="Presets"><button type="button" class="vibe" data-vibe="warehouse" aria-pressed="false"><b>Warehouse</b><span>130 BPM · heavy kick, dark rumble, cold riff</span></button><button type="button" class="vibe" data-vibe="hypnotic" aria-pressed="false"><b>Hypnotic</b><span>136 BPM · rolling hats, broken percussion</span></button><button type="button" class="vibe" data-vibe="dub" aria-pressed="false"><b>Dub</b><span>126 BPM · echoing chords, deep sub</span></button><button type="button" class="vibe" data-vibe="acid" aria-pressed="false"><b>Acid</b><span>132 BPM · resonant bassline</span></button><button type="button" class="vibe" data-vibe="detroit" aria-pressed="false"><b>Detroit</b><span>134 BPM · swung drums, chiming riff</span></button><button type="button" class="vibe" data-vibe="peak" aria-pressed="false"><b>Peak time</b><span>133 BPM · big claps, ride, rolling bass</span></button><button type="button" class="vibe" data-vibe="hard" aria-pressed="false"><b>Hard</b><span>146 BPM · distorted kick, relentless</span></button></div>
+      </div>
+      <div class="j-feel" hidden>
+        <div role="group" aria-label="Compare timing">
+          <button type="button" data-feel="50" aria-pressed="false">Straight · 50%</button>
+          <button type="button" data-feel="56" aria-pressed="true">Swung · 56%</button>
+        </div>
+        <p>Follow the shaker. The kick and bass stay put. Listen for a different ending every eight bars.</p>
+      </div>
+      <div class="jam-simple">
+        <div class="jam-col"><p class="jam-ttl">Mixer: click a part to mute it</p><div class="parts"><div class="strip" data-part="kick"><button type="button" class="part" data-part="kick" aria-pressed="false"><i aria-hidden="true">KK</i><b>Kick</b><small>The heartbeat, on every beat</small></button><label class="pvol"><span class="sr">Kick: volume</span><input type="range" min="0" max="100" value="80" data-part="kick"></label></div><div class="strip" data-part="rumble"><button type="button" class="part" data-part="rumble" aria-pressed="false"><i aria-hidden="true">RB</i><b>Rumble</b><small>Low bass rolling between kicks</small></button><label class="pvol"><span class="sr">Rumble: volume</span><input type="range" min="0" max="100" value="80" data-part="rumble"></label></div><div class="strip" data-part="hats"><button type="button" class="part" data-part="hats" aria-pressed="false"><i aria-hidden="true">HH</i><b>Hats</b><small>Hats and shaker</small></button><label class="pvol"><span class="sr">Hats: volume</span><input type="range" min="0" max="100" value="80" data-part="hats"></label></div><div class="strip" data-part="clap"><button type="button" class="part" data-part="clap" aria-pressed="false"><i aria-hidden="true">CP</i><b>Clap</b><small>The snap on beats 2 and 4</small></button><label class="pvol"><span class="sr">Clap: volume</span><input type="range" min="0" max="100" value="80" data-part="clap"></label></div><div class="strip" data-part="perc"><button type="button" class="part" data-part="perc" aria-pressed="false"><i aria-hidden="true">PC</i><b>Perc</b><small>Congas and bongos</small></button><label class="pvol"><span class="sr">Perc: volume</span><input type="range" min="0" max="100" value="80" data-part="perc"></label></div><div class="strip" data-part="acid"><button type="button" class="part" data-part="acid" aria-pressed="false"><i aria-hidden="true">AC</i><b>Acid line</b><small>The resonant hook</small></button><label class="pvol"><span class="sr">Acid line: volume</span><input type="range" min="0" max="100" value="80" data-part="acid"></label></div><div class="strip" data-part="stab"><button type="button" class="part" data-part="stab" aria-pressed="false"><i aria-hidden="true">SY</i><b>Synth</b><small>Chord or riff, changes with the style</small></button><label class="pvol"><span class="sr">Synth: volume</span><input type="range" min="0" max="100" value="80" data-part="stab"></label></div></div></div>
+        <div class="jam-col"><p class="jam-ttl">Performance pad: drag to filter and drive</p>
+          <div class="jpad" id="jam-pad" tabindex="0" role="slider" aria-label="Performance pad. Left to right: filter from dark to bright. Bottom to top: drive from minimal to driving. Use the arrow keys." aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+            <canvas class="pad-viz" aria-hidden="true"></canvas>
+            <span class="ax ax-t" aria-hidden="true">Driving</span><span class="ax ax-b" aria-hidden="true">Minimal</span><span class="ax ax-l" aria-hidden="true">&larr; Dark</span><span class="ax ax-r" aria-hidden="true">Bright &rarr;</span>
+            <span class="puck" aria-hidden="true"></span>
+            <div class="pad-read" aria-hidden="true"><span>Filter <b class="r-f">50%</b></span><span>Drive <b class="r-d">50%</b></span></div>
+          </div>
+          <div class="fx"><label><small>Resonance</small><input type="range" class="fx-res" min="0" max="100" value="20"></label><label><small>Reverb</small><input type="range" class="fx-rev" min="0" max="100" value="40"></label><label><small>Delay</small><input type="range" class="fx-dly" min="0" max="100" value="40"></label></div></div>
+      </div>
+      <div class="jam-grid" id="jam-grid" hidden></div>
+    </div>
+    <p class="fine">The loop maker runs in Web Audio in your browser and leaves your music untouched. Start with your volume low.</p>
+
+  </div>
+</section>
+
 <section class="section" id="different" aria-labelledby="diff-h">
   <div class="wrap">
     <p class="kicker">What makes it different</p>
@@ -175,7 +225,7 @@
 <div class="journey" data-journeys="{&quot;warm_up&quot;:[[0.0,0.0,0.45],[0.5,0.2,0.65],[1.0,0.4,0.85]],&quot;peak_time&quot;:[[0.0,0.4,0.8],[0.4,0.6,1.0],[0.8,0.7,1.0],[1.0,0.5,0.9]],&quot;wave&quot;:[[0.0,0.2,0.6],[0.33,0.5,1.0],[0.55,0.1,0.5],[0.8,0.6,1.0],[1.0,0.3,0.7]],&quot;hypnotic&quot;:[[0.0,0.3,0.7],[0.5,0.4,0.8],[1.0,0.4,0.8]],&quot;open&quot;:[[0.0,0.0,1.0],[1.0,0.0,1.0]]}" hidden><div class="jr-bar"><div class="jr-pick" role="radiogroup" aria-label="Energy journey"><button type="button" role="radio" aria-checked="true" data-journey="warm_up">Warm-up (rising)</button><button type="button" role="radio" aria-checked="false" data-journey="peak_time">Peak time (high, plateau)</button><button type="button" role="radio" aria-checked="false" data-journey="wave">Waves (rise, release, rise)</button><button type="button" role="radio" aria-checked="false" data-journey="hypnotic">Hypnotic (steady, slow change)</button><button type="button" role="radio" aria-checked="false" data-journey="open">Open (no energy goal)</button></div></div><div class="jr-main"><div class="jr-y" aria-hidden="true"><span>High</span><span>Low</span></div><svg class="jr-plot" viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true" focusable="false"></svg><div class="jr-locks"></div></div><div class="jr-foot"><p class="jr-status" role="status"></p><div class="jr-actions"><button type="button" class="jr-regen">Regenerate after locks</button><button type="button" class="jr-unlock">Unlock all</button></div></div></div>
 <!-- /gen:journey -->
     <noscript><p class="nojs">This demonstration needs JavaScript. In the app you select tracks, lock them and choose Regenerate after locks: only the unlocked tracks are replaced, and every accepted version is kept.</p></noscript>
-    <p class="fine">This demo shows the energy curve. The groove builds, takes a short breath and reaches a stronger peak. Tempo, key and length come from SongBPM (Spotify versions). Energy values are illustrative. This demo doesn’t analyse the recordings.</p>
+    <p class="fine">This demo shows the energy curve. The groove builds, takes a short breath and reaches a stronger peak. <a href="#jam">Hear the rhythm in the loop maker</a>. Tempo, key and length come from SongBPM (Spotify versions). Energy values are illustrative. This demo doesn’t analyse the recordings.</p>
   </div>
 </section>
 
@@ -329,7 +379,7 @@
 <footer class="foot">
   <div class="wrap foot-grid">
     <div class="foot-brand"><a class="brand" href="#top"><img class="brand-logo" src="assets/logo.svg" alt="" width="28" height="28">SUBMOTIF</a><p>DJ software that plans the set with you. Built for your own music, on your own computer.</p><p class="foot-ver">Beta 0.1.0 · macOS (Apple silicon) and Windows</p><a class="btn foot-btn" href="#download">Download the beta</a></div>
-    <nav class="foot-col" aria-label="Product"><p class="fh">Product</p><a href="#do">Features</a><a href="#explore">Transitions</a><a href="#control">Set planner</a><a href="#status">Where it stands</a><a href="#download">Download</a></nav>
+    <nav class="foot-col" aria-label="Product"><p class="fh">Product</p><a href="#do">Features</a><a href="#explore">Transitions</a><a href="#control">Set planner</a><a href="#jam">Loop maker</a><a href="#status">Where it stands</a><a href="#download">Download</a></nav>
     <nav class="foot-col" aria-label="Help"><p class="fh">Help</p><a href="#faq">FAQ</a><a href="https://github.com/Bienos/SUBMOTIF/issues">Report a problem</a><a href="security.html">Security</a><a href="https://github.com/Bienos/SUBMOTIF">Source code</a></nav>
     <nav class="foot-col" aria-label="Legal"><p class="fh">Legal</p><a href="terms.html">Terms of use</a><a href="privacy.html">Privacy policy</a><a href="privacy.html#cookies">Cookies</a><a href="licences.html">Open-source licences</a><a href="terms.html#notice">Legal notice</a></nav>
   </div>
@@ -346,5 +396,6 @@
 <script defer src="wave.js"></script>
 <script defer src="real.js"></script>
 <script defer src="motion.js"></script>
+<script defer src="jam.js"></script>
 </body>
 </html>
