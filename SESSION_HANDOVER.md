@@ -10,6 +10,9 @@ no Windows host (Wine broken here).
   `vite preview` and inspected (no Tauri backend there, so IPC error toasts are expected).
 - Not verified: Tauri WebView rendering and the tauri-driver E2E smoke (nav selectors unchanged by design).
 - Mockups the restyle follows (landing page, Set planner, Library) are on the owner's private design canvas.
+- Follow-up: neutral greys on the generic Booth hardware (licensed units untouched), lock icon instead of emoji,
+  horizontal sidebar meter, quieter project list, 860 px prose width. Build passes; all seven screens screenshotted in
+  Chromium via `vite preview`. Tauri WebView and E2E smoke still not re-run.
 
 ## 14 Dec 2026 — licensed units
 - 38 licensed replica units (flag-gated, NOT LICENSED; rights holders in COMMERCIAL/LICENSED_SKINS.md). Engine gained beat FX

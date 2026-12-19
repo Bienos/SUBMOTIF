@@ -65,7 +65,7 @@ export default function App() {
             <span className={`dot ${t?.device_is_null ? "warn" : ""}`} aria-hidden="true" />
             {t?.device_is_null ? "No audio device (silent)" : dev ? `${dev.name} · ${t?.sample_rate} Hz` : "Audio starting"}
           </span>
-          <Meter label="Master" height={32} peaks={t?.master_peak ?? [0, 0]} />
+          <div className="mlabel"><span>Master</span><Meter label="Master" horizontal peaks={t?.master_peak ?? [0, 0]} /></div>
         </div>
       </aside>
       <div style={{ position: "fixed", right: 16, bottom: 16, zIndex: 10, display: "flex", flexDirection: "column", gap: 8, maxWidth: 420, pointerEvents: "none" }} aria-live="assertive">

@@ -1,3 +1,4 @@
+import { LockIcon } from "./Controls";
 import { useState } from "react";
 import type { Schedule } from "../api";
 import { fmtTime } from "../api";
@@ -35,7 +36,7 @@ export function Timeline(p: { schedule: Schedule; titles: Record<string, string>
                 <button key={g.id} className={`clip d${d} ${p.locked?.has(g.id) ? "locked" : ""} ${p.selected === g.id ? "sel" : ""}`}
                   style={{ left: (g.out_start / fs) * pps, width: Math.max(4, ((g.out_end - g.out_start) / fs) * pps), color: "inherit", font: "inherit", textAlign: "left" }}
                   onClick={() => p.onSelect?.(g.id)} aria-label={`${p.titles[g.id] ?? g.asset_id} on deck ${d + 1}, ${fmtTime(g.out_start / fs)} to ${fmtTime(g.out_end / fs)}${p.locked?.has(g.id) ? ", locked" : ""}`}>
-                  {p.locked?.has(g.id) ? "🔒 " : ""}{p.titles[g.id] ?? g.asset_id}
+                  {p.locked?.has(g.id) ? <><LockIcon /> </> : ""}{p.titles[g.id] ?? g.asset_id}
                 </button>
               ))}
             </div>
