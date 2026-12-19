@@ -33,9 +33,9 @@ all feasible advanced functionality sequentially; external verification gaps are
 9. **A9 Design/UX** — DONE: plain-language transition notes, accepted-set development + reasons, getting-started (ADR-058).
 10. **A10 Cross-platform** — DONE as far as practical here: Windows (GNU) cross-build of engine, host, tests and
     desktop crate; manual-dispatch CI matrix (ADR-059). Pending: first CI dispatch, macOS/Windows runtime.
-11. **Licensed replica skins (ADR-064…068)** — 38 units behind `SUBMOTIF_LICENSED_SKINS=1`, not licensed. ADR-068 (14 Dec 2026): Beat FX 43 types,
+11. **Licensed replica skins (ADR-064…068)** — 38 units behind `SUBMOTIF_LICENSED_SKINS=1`, not licensed. ADR-092 (14 Dec 2026): Beat FX 43 types,
     8 chainable FX units with own tempo, TIME GATER, telemetry ABI 4, all units re-wired; real-app checks green. Open: factory BEAT BREAK patterns
-    (unpublished), DJM-S7 / DDJ-FLX10 manuals, the engine/host "needs" list in ADR-068 (cue-bus library preview, more than 4 channels,
+    (unpublished), DJM-S7 / DDJ-FLX10 manuals, the engine/host "needs" list in ADR-092 (cue-bus library preview, more than 4 channels,
     per-channel pre-EQ/LR telemetry, gated reverb, second phones system), licences, comparison against hardware.
 
 Commercial release gates (signing, hardware, legal, WCAG) stay in COMMERCIAL/RELEASE_READINESS.md and do not

@@ -39,7 +39,7 @@ needed for an exact match (typefaces, knurling, logos). Functions follow SUBMOTI
 present but disabled with the reason (no fake controls).
 
 Engine support (implemented, tested in `engine/tests/engine_tests.cpp`): EQ profiles per mixer (Xone:92 four-band,
-DJM-V10 four-band, MODEL 1 contour/sculpt/drive, isolator and classic three-band); Beat FX (43 types, beat-synced, ADR-068: incl. SCRATCH, PUMPER,
+DJM-V10 four-band, MODEL 1 contour/sculpt/drive, isolator and classic three-band); Beat FX (43 types, beat-synced, ADR-092: incl. SCRATCH, PUMPER,
 ONE-SHOT SPIN/BRAKE, KILL, FADER PITCH/SYNTH with scales, RESO GATE, PITCH VERB, DISTORTION; eight chainable FX units with
 their own tempo; channel / crossfader-side / master targets, band select, tails); colour FX incl. SPACE and DUB ECHO; send/return bus;
 one-knob compressor; pre-EQ cue; master isolator and master EQ; booth output with EQ and mono; master cue, balance and

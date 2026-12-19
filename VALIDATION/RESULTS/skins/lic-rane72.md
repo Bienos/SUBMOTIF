@@ -63,7 +63,7 @@ TRANSPORT pads | 1/2 pitch bend −/+, 3/4 pitch fader −/+, 5 keylock (SHIFT I
 PARAMETER ◀ ▶ | per mode (see above) | per mode; no function in CUE / PAD FX / FADER FX / TRANSPORT (key disabled with that note); sampler → NA | works
 SHIFT | held = second functions | latches for the next action (lit), or hold the computer's Shift key | works
 
-Note (ADR-068 re-wiring): the FX section (banks on eight chainable beat-FX units, routing chips, per-deck tempo, BEAT BREAKER list / editor, Pad FX types 35 / 42,
+Note (ADR-092 re-wiring): the FX section (banks on eight chainable beat-FX units, routing chips, per-deck tempo, BEAT BREAKER list / editor, Pad FX types 35 / 42,
 combinable ECHO) is type-checked only; no Playwright or real-app run was done for it, so those rows are "implemented, not fully verified". New controls on the
 Effects view: routing chips "Bank A / B routed to deck 1 / 2" (4 live) and "… routed to sampler" (2, disabled: software sampler not built), per-deck tempo fields
 "Deck 1 / 2 FX tempo" (2), the Beat Breaker editor blocks "Pattern n block k" (16 per open editor, 4 of them fixed main beats) and the Touch FX parameter field.

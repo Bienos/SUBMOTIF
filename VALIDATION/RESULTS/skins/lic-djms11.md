@@ -1,7 +1,7 @@
 # DJM-S11 (lic-djms11) — control behaviour table
 Source: Pioneer DJ DJM-S11 Operating Instructions (fullcompass.com/common/files/86554-DJMS11UserGuide.pdf, 126 pp.), Serato DJ Pro mode.
 Unit file: apps/desktop/src/components/licensed/units/DjmS11Unit.tsx. Deck mapping: CH 1 = deck 0, CH 2 = deck 1.
-Beat FX update (ADR-068, 14 Dec 2026): all 22 Beat FX of the manual's list are engine effects now. New wiring is *implemented, not fully verified*: type-checked only (`npx tsc --noEmit -p .`); no audio was listened to and no real-app run was made for these rows. The behaviours come from the manual (`beat_fx_*` ids per row).
+Beat FX update (ADR-092, 14 Dec 2026): all 22 Beat FX of the manual's list are engine effects now. New wiring is *implemented, not fully verified*: type-checked only (`npx tsc --noEmit -p .`); no audio was listened to and no real-app run was made for these rows. The behaviours come from the manual (`beat_fx_*` ids per row).
 
 control | manual | implementation (ids) | status
 ---|---|---|---

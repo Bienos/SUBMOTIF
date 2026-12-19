@@ -709,7 +709,7 @@ export function Flx4Unit({ n: _n, v, set, t, profile, decks, tr, colors }: Contr
   useEffect(() => { if (tgt !== chSel) set("beat_fx_target", 0, chSel); }, [tgt]);
 
   // ── beat FX: the BEAT FX section drives unit 0; Pad FX (decks 1 / 2 → units 1 / 2), Release FX (unit 3) and the Smart Fader
-  //    echo (unit 4) use their own engine FX units (ADR-068, eight chainable units) and stay independent of it ──
+  //    echo (unit 4) use their own engine FX units (ADR-092, eight chainable units) and stay independent of it ──
   const fxOn = v("beat_fx_on", 0, 0) > 0.5, fxType = Math.round(v("beat_fx_type", 0, 1)), fxTime = v("beat_fx_time", 0, 0.5);
   const fxDepth = v("beat_fx_depth", 0, 0.5), fxBpm = v("beat_fx_bpm", 0, 0);
   const fxEngaged = useRef(new Set<number>());   // engine FX units this skin switched on (released on unmount)

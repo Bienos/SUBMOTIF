@@ -19,11 +19,11 @@ no Windows host (Wine broken here).
 - ADR-067: two beat FX units (target 0/1 on every beat FX control), TIMEWARP, ENIGMA JET, STRETCH, BIT CRUSH,
   REV ROLL, BEAT BREAK, HELIX speed, HELIX OUT/FILL OUT per the REV7 manual, active-loop flag in the library
   (migration 5). Real app: 344/349 (0 fail), new-feature checks 10/10.
-- **ADR-068 (this session's last list):** Beat FX types 32–42 (kBeatTypes 43: SCRATCH, PUMPER, ONE-SHOT SPIN/BRAKE, KILL, FADER PITCH,
+- **ADR-092 (this session's last list):** Beat FX types 32–42 (kBeatTypes 43: SCRATCH, PUMPER, ONE-SHOT SPIN/BRAKE, KILL, FADER PITCH,
   RESO GATE, PITCH VERB, DISTORTION, DUCK DOWN, BACK SPIN fade-out), FADER SYNTH with scale + base level, cyclic BACK SPIN / VINYL BRAKE,
   falling MOBIUS, HP/LP fine fluctuation, truly infinite ECHO HOLD, wet LPF, **eight chainable FX units** with their own tempo, colour FX 9
   TIME GATER, telemetry ABI 4 (`mix_peak`, `cue_bus_peak`); all 38 units re-wired (BEAT BREAK lists/editors only with published patterns,
-  ACTIVE LOOP markers only where a manual describes one, NA entries reviewed). Details: DECISIONS/ADR-068.md.
+  ACTIVE LOOP markers only where a manual describes one, NA entries reviewed). Details: DECISIONS/ADR-092.md.
 
 ### Works (verified here)
 - `engine_tests` 43/43; `cd host && cargo test -q --release` all ok, 0 failed (lib 24; library_analysis 1, live 1, multideck 2, security 4, set_maker 1, stems 1; `musicbrainz_live` and `soak` are ignored/opt-in); `tsc` 0 errors.

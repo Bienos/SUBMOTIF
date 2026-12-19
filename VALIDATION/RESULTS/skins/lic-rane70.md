@@ -81,6 +81,6 @@ PARAMETER keys, which have no function in HOT CUE mode (as the guide says); 15 a
 MIC 1 echo knob), session I/O 3, deck source 2, sampler level 1, crossfader tension 1 (mechanical). Mode-dependent NA: pads in FLIP / CUSTOM 1 / CUSTOM 2 /
 SAMPLER modes; N/A menu rows (device settings). (Echo type, flanger polarity and MAIN OUT mono are implemented since the round-2 engine features.)
 Test: scratchpad r70tools/behave.cjs (Playwright, 50 checks) — ALL PASS, no page errors.
-Since that run the FX section was re-wired to the eight chainable beat-FX units of ADR-068 (up to three software effects per deck, Flex effect per deck,
+Since that run the FX section was re-wired to the eight chainable beat-FX units of ADR-092 (up to three software effects per deck, Flex effect per deck,
 per-deck tempo, ECHO HOLD with beat_fx_freeze, one-shot BRAKE). That change is type-checked only: the Playwright checks above were NOT re-run for it and the
 FX rows marked "implemented, not fully verified" have not been heard or run in the real app. No control was added or removed, so the counts are unchanged.

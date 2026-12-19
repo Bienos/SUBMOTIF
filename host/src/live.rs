@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-/// `FxUnit`: one of the eight beat FX units (target 0 = FX 1, 1 = FX 2, 2..7 = extra modules for multi-effect chains, ADR-068).
+/// `FxUnit`: one of the eight beat FX units (target 0 = FX 1, 1 = FX 2, 2..7 = extra modules for multi-effect chains, ADR-092).
 pub enum Scope { Channel, Filter, Global, FxUnit }
 
 /// Number of targets a control scope accepts (channels 4, filters 2, beat FX units 8, global 1).

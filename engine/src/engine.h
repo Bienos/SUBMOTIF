@@ -17,7 +17,7 @@ constexpr int kMaxDecks = 4;
 constexpr int kControlTick = 32;  // control-rate decisions happen at absolute multiples of this frame count
 constexpr int kNumFilters = 2;
 constexpr int kMaxPending = 512;
-constexpr int kFxUnits = 8;  // beat FX units: FX 1/2 plus six more for multi-effect chains (ADR-068)
+constexpr int kFxUnits = 8;  // beat FX units: FX 1/2 plus six more for multi-effect chains (ADR-092)
 constexpr int kParamTargets = 8;  // widest `target` of any parameter (channels 4, filters 2, FX units 8)
 
 enum class Cmd : uint16_t {

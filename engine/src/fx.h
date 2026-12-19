@@ -119,7 +119,7 @@ enum BeatType : int {
   TimeSweepEcho, DuckingEcho, EchoOut, FillOut, HelixOut, HpFilter, LpFilter, FaderSynth, BackSpin,
   // appended (ADR-067)
   TimeWarp, EnigmaJet, Stretch, BitCrush, RevRoll, BeatBreak,
-  // appended (ADR-068)
+  // appended (ADR-092)
   Scratch, Pumper, OneShotSpin, OneShotBrake, Kill, FaderPitch, ResoGate, PitchVerb, Distortion, DuckDown, BackSpinFade,
   kBeatTypes
 };
@@ -180,7 +180,7 @@ struct BeatFx {
   double hxRead = 0, hxSpeed = 1, hxGain = 1, jetPhase = 0, stRead = 0, stGrainPh = 0, stGrainA = 0, stGrainB = 0;
   double crushHeld[2] = {0, 0}, bbRead = 0, fillCell = 0;
   int crushCount = 0, bbStep = -1, fillStep = -1;
-  // ADR-068 state: wet low-pass, KILL ramp, PUMPER gain, FADER PITCH / SYNTH smoothing, HP/LP fine LFO, RESO GATE
+  // ADR-092 state: wet low-pass, KILL ramp, PUMPER gain, FADER PITCH / SYNTH smoothing, HP/LP fine LFO, RESO GATE
   dsp::Svf wetLp, resoSvf;
   double wetLpApplied = -1, killT = 0, pumpG = 1.0, fineLfo = 0, pitchS = 0, synthHz = 220.0, synthPh2 = 0, scrRead = 0;
   double duckEnv2 = 0, bsT = 0;

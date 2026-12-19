@@ -9,7 +9,7 @@
 // BROWSE to reassign it), BEAT ◀▶ / TAP / LEVEL-DEPTH, FX levers (up = LOCK ON, down = ON), fader/crossfader start,
 // front-panel curves and reverse switches, booth, and the OLED effect display with the Utility menu (hold PANEL/UTILITY).
 // Beat FX list: the DJM-S7 operating instructions could not be fetched while writing this; the S7 is wired to the same 22 Beat
-// FX as the DJM-S11 manual (ADR-068: ONE-SHOT SPIN / ONE-SHOT BRAKE once per engage, BACK SPIN / VINYL BRAKE cyclic, KILL,
+// FX as the DJM-S11 manual (ADR-092: ONE-SHOT SPIN / ONE-SHOT BRAKE once per engage, BACK SPIN / VINYL BRAKE cyclic, KILL,
 // HP/LP FILTER with fine-fluctuation sub parameter, FADER PITCH, FADER SYNTH SINE/SAW/SQUARE — those two are played with the
 // channel fader, which then no longer sets the volume). Implemented, not fully verified against the S7's own manual.
 // Mic/Bluetooth/AUX inputs, the input selectors, the DJ-software sampler / Scratch Bank / Flip / software FX / user modes
@@ -380,7 +380,7 @@ const dim = (hex: string, k: number) => {
   return `rgb(${m(r)},${m(g)},${m(b)})`;
 };
 
-// --- beat FX (22 engine effects, ADR-068; the S7's own list could not be read, it follows the DJM-S11's) ---------------------
+// --- beat FX (22 engine effects, ADR-092; the S7's own list could not be read, it follows the DJM-S11's) ---------------------
 const BEATS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16, 32, 64];
 const REV_PCT = [1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const beatTxt = (b: number) => (b >= 1 ? String(b) : b === 0.75 ? "3/4" : `1/${Math.round(1 / b)}`);
@@ -433,7 +433,7 @@ const LOOP_MIDI: LmFn[][] = [
 const lmName = (fn: LmFn) => fn.k === "hot" ? `HOT CUE ${fn.slot + 1}` : fn.k === "key" ? (fn.dir > 0 ? "KEY UP" : "KEY DOWN") : fn.k === "censor" ? "CENSOR" : fn.k === "mute" ? "MUTE" : `SAMPLER ${fn.slot}`;
 const COLOR_FX: [string, number][] = [["FILTER", 0], ["DUB ECHO", 5], ["NOISE", 2], ["PITCH", 7], ["WIDE FILTER", 8]];
 const STORE = "s7.fx";
-/** Stored assignments from before ADR-068 used one "FADER SYNTH" (one saw voice): it is the SINE/SAW/SQUARE choice now — keep the saw voice it had. */
+/** Stored assignments from before ADR-092 used one "FADER SYNTH" (one saw voice): it is the SINE/SAW/SQUARE choice now — keep the saw voice it had. */
 const OLD_NAME = (x: string) => (x === "FADER SYNTH" ? "FADER SYNTH SAW" : x);
 type Bank = { slots: string[]; filter: number };
 type FxStore = { slots: string[]; filter: number; banks: [Bank, Bank]; fstart: boolean; led: number; bank: number; subs: Record<string, number> };

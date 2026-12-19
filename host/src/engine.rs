@@ -137,7 +137,7 @@ pub mod param {
     pub const SEND_CUE: u16 = 95;
     pub const BEAT_FX_PITCH: u16 = 96;
     pub const BEAT_FX_PATTERN: u16 = 97;
-    // ADR-068
+    // ADR-092
     pub const BEAT_FX_LPF: u16 = 98;
     pub const BEAT_FX_FINE: u16 = 99;
     pub const BEAT_FX_SCALE: u16 = 100;

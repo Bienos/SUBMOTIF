@@ -6,7 +6,7 @@
 // FX column (PRE/POST, FX ASSIGN, FX X-FADE, TFT screen, FX SELECT, BEAT ◀ ▶, MODE, TAP, INTERVAL, DECAY, FOCUS, LEVEL,
 // ON, CUE) with the CH FADER / XFADER curve switches. Behaviour follows the quick-start guide (AP10316_2) and the FX notes
 // (V1.00): the sixteen FX run on the engine's beat FX (insert) or send/return bus (SEND) as the nearest honest equivalent
-// (named in each control's title); RESO GATE, PITCH VERB and DISTORTION run on the engine's own PX5 types 38 / 39 / 40 (ADR-068). Controls needing hardware SUBMOTIF does not have (CH A inputs, input selectors, the
+// (named in each control's title); RESO GATE, PITCH VERB and DISTORTION run on the engine's own PX5 types 38 / 39 / 40 (ADR-092). Controls needing hardware SUBMOTIF does not have (CH A inputs, input selectors, the
 // external FX loop, MIDI clock out, the CONFIG menu) are drawn but disabled with the reason. No manufacturer logos or
 // wordmarks are reproduced; the model name is plain text.
 import { ComponentProps, ReactNode, useEffect, useRef, useState } from "react";

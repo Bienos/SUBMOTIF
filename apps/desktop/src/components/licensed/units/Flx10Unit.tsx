@@ -4,7 +4,7 @@
 // operating instructions' "Top panel" drawing (identical layout, +469 mm). Depth 392 mm (panel; the spec's 400.3 mm
 // includes the rear jacks). Colours sampled from the render. No manufacturer logos are drawn. Every control follows the
 // operating instructions (rekordbox mode); controls SUBMOTIF cannot honour stay drawn but disabled with the reason.
-// Beat FX (ADR-068): MOBIUS (SAW / TRI) takes negative beats (−64 … −1/16 = falling sweep) as signed `beat_fx_time`; RELEASE FX
+// Beat FX (ADR-092): MOBIUS (SAW / TRI) takes negative beats (−64 … −1/16 = falling sweep) as signed `beat_fx_time`; RELEASE FX
 // (SHIFT + ON/OFF) is one brake (ONE-SHOT BRAKE) because VINYL BRAKE is cyclic now. The DDJ-FLX10 manual could not be fetched
 // while writing this, so the signed MOBIUS list follows the ENIGMA JET convention: implemented, not verified against the manual.
 import { memo, ReactNode, useEffect, useRef, useState } from "react";

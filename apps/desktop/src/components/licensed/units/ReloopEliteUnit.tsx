@@ -8,7 +8,7 @@
 // + REVERSE (always acts on both channels), MASTER, BOOTH (+ STEREO/MONO), CUE VOL / CUE MIX / cue channel slider / SPLIT;
 // the two FX units (FX 1–3 arm — several at once in the Multi view, one in the Advanced view — hold + BEATS = effect select,
 // BEATS, LEVEL/DEPTH, ON / HOLD, SHIFT: BANK A/B presets, SAVE, MODE view, TAP, FX BPM per unit) on SUBMOTIF's beat-FX engine
-// (ADR-068: unit 1 → engine FX units 0…2, unit 2 → units 3…5, one per slot, chained in slot order; the TweakFX flangers use
+// (ADR-092: unit 1 → engine FX units 0…2, unit 2 → units 3…5, one per slot, chained in slot order; the TweakFX flangers use
 // units 6 / 7); the setup utility (SHIFT + BACK; MASTER OUTPUT, MASTER LIMITER, FX FADER CONTROL); the LOOP section (size / set, IN/OUT, KEY / KEY SYNC); the pads in
 // every buildable mode (hot cue, pitch play, loop roll, saved loop, transport, slicer, slicer loop) through api.transport /
 // api.setHotcue / api.addMemoryCue (saved loops = the track's memory loops) / api.deleteCue on the matching deck; BROWSE / LOAD / BACK. Mic, aux, sampler, input selectors, Flip, user
@@ -510,7 +510,7 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
   };
 
   // ---- FX units (unit 1 → deck 1, unit 2 → deck 2; manual p. 20: "this assignment cannot be changed") ----
-  // Engine mapping (ADR-068): FX unit c, slot k → engine beat-FX unit 3c + k, target bit c. Slots of one FX unit share the same
+  // Engine mapping (ADR-092): FX unit c, slot k → engine beat-FX unit 3c + k, target bit c. Slots of one FX unit share the same
   // target bits, so every armed slot chains in slot order (FX 1 → FX 2 → FX 3) = Serato's Multi mode, up to three effects per
   // module. The channel's TweakFX flanger is engine unit 6 + c, after the FX unit's chain.
   const [units, setUnits] = useState<Unit[]>([UNIT0, UNIT0]);

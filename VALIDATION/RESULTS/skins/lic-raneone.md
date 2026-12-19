@@ -1,7 +1,7 @@
 # lic-raneone — RANE ONE DJ controller: behaviour table (partial)
 
-Unit file: apps/desktop/src/components/licensed/units/RaneOneUnit.tsx. No full behaviour table existed before ADR-068; this file
-lists only the rows touched by ADR-068 (multi-effect chains and per-deck FX tempo). The rest of the unit is covered by the real-app
+Unit file: apps/desktop/src/components/licensed/units/RaneOneUnit.tsx. No full behaviour table existed before ADR-092; this file
+lists only the rows touched by ADR-092 (multi-effect chains and per-deck FX tempo). The rest of the unit is covered by the real-app
 sweep in realapp_sweep.md (raneone: 103 controls, 0 dead). Behaviour taken from the RANE ONE user guide named in the unit header.
 
 control | manual | implementation | status

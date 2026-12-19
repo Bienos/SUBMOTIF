@@ -1,4 +1,4 @@
-"""Real-app checks of the features added in ADR-068 (Beat FX 32-42, eight chainable FX units, per-unit tempo, wet LPF,
+"""Real-app checks of the features added in ADR-092 (Beat FX 32-42, eight chainable FX units, per-unit tempo, wet LPF,
 TIME GATER, unit wiring), driven through the host IPC and the licensed units' own controls.
 
 Usage: python3 -I e2e/licensed_newfeatures_adr068.py <licensed-app-binary> <out.json>  (same prerequisites as licensed_controls.py)
@@ -97,7 +97,7 @@ try:
     for i, v in (("beat_fx_unit_bpm", 0), ("beat_fx_tempo_deck", -1), ("beat_fx_scale", 0), ("beat_fx_lpf", 0), ("beat_fx_fine", -1), ("color_fx", 0), ("color_fx_ch", -1)):
         setc(i, 2 if i.startswith("beat") else 0, v)
     # ---- unit wiring (agent snippets below) -----------------------------------------------------------------------------
-    # ======================= group A: DJM-S11, DJM-S7, DDJ-REV7, DDJ-FLX10 (ADR-068 unit wiring) =======================
+    # ======================= group A: DJM-S11, DJM-S7, DDJ-REV7, DDJ-FLX10 (ADR-092 unit wiring) =======================
     # Insert at #AGENT_SNIPPETS (4-space indent, inside the try block). Uses ok / press / setc and the helpers of licensed_controls.py
     # (act, ctl, js, mount, HELPERS). Settings that the real unit reads at mount time (FX SELECT assignment, stored sub parameters)
     # are seeded through localStorage before mount(), because the touch-screen / OLED menus are not ARIA-addressable.
@@ -237,7 +237,7 @@ try:
     A_shift_click("Controller", "button", r"^Beat FX on/off"); time.sleep(0.7)
     ok("FLX10 second SHIFT+ON/OFF restores the previous effect (type 27, off)", round(ctl("beat_fx_type:0")) == 27 and ctl("beat_fx_on:0") < 0.5, f"type {ctl('beat_fx_type:0')} on {ctl('beat_fx_on:0')}")
     setc("beat_fx_on", 0, 0)
-    # ---- group B: X1850 PRIME / XONE:PX5 / KONTROL S4 MK3 / OPUS-QUAD (ADR-068 wiring) ---------------------------------------
+    # ---- group B: X1850 PRIME / XONE:PX5 / KONTROL S4 MK3 / OPUS-QUAD (ADR-092 wiring) ---------------------------------------
     # Not run by the author (no app available in the authoring session): lines follow the aria labels in the unit code.
     def stepn(unit, rx, key, n, pause=0.3):   # one key event at a time so each re-render sees the previous step
         for _ in range(n): act(unit, "slider", rx, None, "key", key, 1); time.sleep(pause)

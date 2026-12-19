@@ -10,7 +10,7 @@
 // tempo with ±8/16/50 %, KEY LOCK, SYNC, SLIP, CENSOR, KEY −/+ (key sync / reset), AUTO LOOP / ½X / 2X, deck pads,
 // Instant Scratch (scratch sounds = the "Scratch Bank" crate), performance pad modes, browse/LOAD/Instant Doubles, the
 // Utility settings on the jog display (hold BACK), FX SELECT + effect levers, Smooth Echo, Silent Cue, headphones cue
-// fader, CH curves / crossfader curve + reverse. Beat FX = the manual's 20 effects as engine effects (ADR-068): ONE-SHOT SPIN /
+// fader, CH curves / crossfader curve + reverse. Beat FX = the manual's 20 effects as engine effects (ADR-092): ONE-SHOT SPIN /
 // ONE-SHOT BRAKE (once per engage), DUCK DOWN (engine roll that fades while lowering its pitch), HP/LP FILTER with the
 // fine-fluctuation sub parameter, FADER SYNTH SINE/SAW/SQUARE (base level −3…+3, scale sub parameter; played with the
 // channel fader, which then no longer sets the volume — the manual says so). Behaviour table: scratchpad behaviour/lic-ddjrev7.md.
@@ -248,7 +248,7 @@ const FXC: Record<string, FxDef> = {
   TRANS: { t: 10, min: 1 / 16, max: 16 }, ROLL: { t: 11, min: 1 / 16, max: 16 },
   "FADER SYNTH SINE": { t: 24, min: 1, max: 1, lv: SYNTH_LV, shape: 0 }, "FADER SYNTH SAW": { t: 24, min: 1, max: 1, lv: SYNTH_LV, shape: 0.5 }, "FADER SYNTH SQUARE": { t: 24, min: 1, max: 1, lv: SYNTH_LV, shape: 1 },
 };
-/** Stored FX SELECT assignments from before ADR-068: SPIN / BRAKE were the unit's keys for BACK SPIN / VINYL BRAKE; the manual lists
+/** Stored FX SELECT assignments from before ADR-092: SPIN / BRAKE were the unit's keys for BACK SPIN / VINYL BRAKE; the manual lists
  *  them as ONE-SHOT SPIN / ONE-SHOT BRAKE. FADER SYNTH was one saw voice. */
 const OLD_FX: Record<string, string> = { SPIN: "ONE-SHOT SPIN", BRAKE: "ONE-SHOT BRAKE", "FADER SYNTH": "FADER SYNTH SAW" };
 const DUCK_LEN = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2];

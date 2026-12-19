@@ -984,11 +984,11 @@ TEST(active_loop_sync_ratio_colour_types_limiter_new_fx) {
     run(*b, 24000);
     b->send(param(Param::BeatFxOn, 0, 1));
     const double after = rms(run(*b, 48000), 0, 2, 36000);
-    CHECK(after < 1e-3, "one-shot spin ends silent %.4f", after);  // (BACK SPIN itself is cyclic since ADR-068)
+    CHECK(after < 1e-3, "one-shot spin ends silent %.4f", after);  // (BACK SPIN itself is cyclic since ADR-092)
   }
 }
 
-// ADR-068: ONE-SHOT SPIN ends silent and stays so; BACK SPIN repeats every cycle (so it sounds again in the next beat)
+// ADR-092: ONE-SHOT SPIN ends silent and stays so; BACK SPIN repeats every cycle (so it sounds again in the next beat)
 TEST(one_shot_spin_and_cyclic_back_spin) {
   auto render = [](int type) {
     std::unique_ptr<Engine> b(stereoEngine());
@@ -1066,7 +1066,7 @@ TEST(two_fx_units_timewarp_beat_break_stretch) {
   }
 }
 
-// ---- ADR-068 effects ----
+// ---- ADR-092 effects ----
 static PcmBuffer* ramp(double beatFrames, double seconds, uint32_t rate = 48000, double amp = 0.5) {  // sawtooth, one rise per beat
   const size_t n = size_t(seconds * rate);
   std::vector<float> v(n * 2);

@@ -135,7 +135,7 @@ moves `master_balance`; no JS errors. Full per-control sweep not re-run.
 Licensed build rebuilt. `e2e/licensed_controls.py --nosweep`: 344/349 pass, 0 fail, 5 not applicable.
 `e2e/licensed_newfeatures.py`: 10/10. Full per-control sweep not re-run.
 
-## 14 Dec 2026 (late) — after ADR-068 (Beat FX 32–42, eight FX units, per-unit tempo, telemetry ABI 4, unit wiring of 38 skins)
+## 14 Dec 2026 (late) — after ADR-092 (Beat FX 32–42, eight FX units, per-unit tempo, telemetry ABI 4, unit wiring of 38 skins)
 
 Licensed Linux build (`SUBMOTIF_LICENSED_SKINS=1 npx tauri build --no-bundle`, twice: the second build after the three fixes listed
 under "Findings"), Xvfb :99 + tauri-driver 2.2.0 + WebKitWebDriver, 7 synthetic fixture tracks (`engine/build/sm_fixture`, titles
@@ -211,5 +211,5 @@ default, SEVENTY-TWO patterns now start at the 0x1111 default (an earlier draft 
 
 ### Not verified by this run
 Sound of the new effects in the real app (checked in `engine_tests` on synthetic signals only); anything about the physical units; MIDI; the
-FLX10 and DJM-S7 manuals were not available (see ADR-068); effects of controls whose only function is on a unit's own screen were
+FLX10 and DJM-S7 manuals were not available (see ADR-092); effects of controls whose only function is on a unit's own screen were
 checked at the state level (aria value / registry), not as a visual comparison.

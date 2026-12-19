@@ -596,7 +596,7 @@ export function MixstreamUnit({ v, set, t, profile, decks, tr, colors }: Control
   const ended = decks.slice(0, 2).map((d) => !!d?.end_reached).join("");
   useEffect(() => { if (!contin) return; decks.slice(0, 2).forEach((d, dk) => { if (d?.end_reached) skipNext(dk); }); }, [ended]);
 
-  // ---- FX: FX SELECT keys + per-channel paddles on engine beat-FX unit 0; Touch FX on unit 1 and Fader Echo on unit 2 (ADR-068:
+  // ---- FX: FX SELECT keys + per-channel paddles on engine beat-FX unit 0; Touch FX on unit 1 and Fader Echo on unit 2 (ADR-092:
   // eight chained units), so paddle effect, Touch FX and Fader Echo all work together (a channel on several: the paddle effect,
   // then the Touch FX, then the echo, in unit order). Implemented, not fully verified. ----
   const [fxSel, setFxSel] = useState<number | null>(null);

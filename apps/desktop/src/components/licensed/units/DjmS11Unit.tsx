@@ -7,7 +7,7 @@
 // loop keys, the eight Serato pad modes (hot cue, roll, saved loop, pitch play, slicer loop, gate cue, cue loop, auto
 // loop, transport, combo pads), beat FX (select keys, beat ◀▶, TAP, LEVEL/DEPTH, FX paddles: up = LOCK ON, down = ON),
 // Smooth Echo, fader/crossfader start, booth, and the touch screen pages (waveform, browse, touch FX, FX setting).
-// All 22 Beat FX of the manual's list are engine effects (ADR-068): ONE-SHOT SPIN / ONE-SHOT BRAKE (once per engage),
+// All 22 Beat FX of the manual's list are engine effects (ADR-092): ONE-SHOT SPIN / ONE-SHOT BRAKE (once per engage),
 // BACK SPIN / VINYL BRAKE (cyclic: restart every cycle), KILL, HP/LP FILTER with the fine-fluctuation sub parameter, FADER
 // PITCH and FADER SYNTH SINE/SAW/SQUARE (the channel fader is the control: while one is on the fader no longer sets the
 // volume, as the manual says). Mic/AUX inputs, the input selectors, the DJ-software sampler / Scratch Bank / Flip and the
