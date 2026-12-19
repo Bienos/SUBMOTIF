@@ -12,7 +12,10 @@ no Windows host (Wine broken here).
 - Mockups the restyle follows (landing page, Set planner, Library) are on the owner's private design canvas.
 - Follow-up: neutral greys on the generic Booth hardware (licensed units untouched), lock icon instead of emoji,
   horizontal sidebar meter, quieter project list, 860 px prose width. Build passes; all seven screens screenshotted in
-  Chromium via `vite preview`. Tauri WebView and E2E smoke still not re-run.
+  Chromium via `vite preview`.
+- Native check (VALIDATION/RESULTS/ADR068_UI_REFRESH.md): release app built and driven under Xvfb; new style renders in
+  the Tauri WebView; E2E smoke best run 29 checks passed before WebKitWebDriver dropped the connection. The
+  pre-restyle build drops the same way here, so it is the container's driver; steps after REV/SLIP not re-verified.
 
 ## 14 Dec 2026 — licensed units
 - 38 licensed replica units (flag-gated, NOT LICENSED; rights holders in COMMERCIAL/LICENSED_SKINS.md). Engine gained beat FX
