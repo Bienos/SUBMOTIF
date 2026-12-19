@@ -25,6 +25,12 @@ pub struct Bars {
     /// Analysis v2 (empty for older analyses): 16-step accents (0..1), syncopation, onsets/beat, Bark dB.
     pub accent_low: Vec<[f32; 16]>, pub accent_high: Vec<[f32; 16]>, pub syncopation: Vec<f64>, pub onsets_per_beat: Vec<f64>,
     pub bark_db: Vec<[f32; 24]>, pub novelty: Vec<f64>,
+    /// Analyser 0.3 (empty for older analyses): per-bar pitch-class profile (rows sum to ≈ 1, or 0 without tonal peaks) and the
+    /// share of each bar's frames that had a tonal peak. Key is judged on the overlapping bars from these (models::overlap_tonal).
+    pub chroma: Vec<[f32; 12]>, pub tonal_share: Vec<f64>,
+    /// Analyser 0.4 (empty for older analyses): per bar, one bit per 16th (bit 0 = first) set while a lead/vocal-like line
+    /// (one dominant harmonic line above the bass range, a heuristic, not a singing-voice detector) sounds.
+    pub lead_mask: Vec<u16>,
 }
 
 /// Track-level groove summary (analysis v2); activity proxies, not instrument identification.
@@ -105,6 +111,8 @@ impl TrackModel {
             accent_low: rows::<16>(&b["accent_low"]), accent_high: rows::<16>(&b["accent_high"]),
             syncopation: arr_f(&b["syncopation"]), onsets_per_beat: arr_f(&b["onsets_per_beat"]),
             bark_db: rows::<24>(&b["bark_db"]), novelty: arr_f(&b["novelty"]),
+            chroma: rows::<12>(&b["chroma"]), tonal_share: arr_f(&b["tonal_share"]),
+            lead_mask: b["lead_mask"].as_array().map(|a| a.iter().map(|x| x.as_u64().unwrap_or(0).min(0xFFFF) as u16).collect()).unwrap_or_default(),
         };
         let gv = &s["groove"];
         let groove = gv.is_object().then(|| Groove {
@@ -214,6 +222,70 @@ impl TrackModel {
     pub fn mean_kick(&self) -> Option<f64> {
         if self.bars.kick_on.is_empty() { return None; }
         Some(self.bars.kick_on.iter().filter(|k| **k).count() as f64 / self.bars.kick_on.len() as f64)
+    }
+
+    /// What this recording can be in a set, from analysed low-end evidence only (R44 §5.2, ADR-070).
+    pub fn role_evidence(&self) -> RoleEvidence {
+        let b = &self.bars;
+        let pairs: Vec<(f64, bool)> = (0..b.low_db.len().min(b.rms_db.len())).filter_map(|i| {
+            let (l, r) = (b.low_db[i], b.rms_db[i]);
+            (l.is_finite() && r.is_finite()).then(|| (l - r, b.kick_on.get(i).copied().unwrap_or(false)))
+        }).collect();
+        let n = pairs.len() as f64;
+        let bass = |&&(d, _): &&(f64, bool)| d > BASS_BAR_DB;
+        let foundation_bars = (n > 0.0).then(|| pairs.iter().filter(bass).count() as f64 / n);
+        // the analyser's kick flag is relative to the track's own loudest low band, so on a track without any low
+        // end it flags almost every bar; a kick only counts where the low band is also really there
+        let kick_bars = (n > 0.0 && !b.kick_on.is_empty()).then(|| pairs.iter().filter(|p| p.1 && bass(&p)).count() as f64 / n);
+        let passage_foundation = self.passages.iter().map(|p| p.foundation).filter(|f| f.is_finite()).fold(None, |m: Option<f64>, f| Some(m.map_or(f, |x| x.max(f))));
+        let role = if pairs.len() < ROLE_MIN_BARS { MainRole::Unclear } else {
+            let (fb, kb) = (foundation_bars.unwrap_or(0.0), kick_bars.unwrap_or(0.0));
+            let tool = fb < TOOL_MAX_SHARE && kb < TOOL_MAX_SHARE && self.low_share.is_none_or(|s| s < TOOL_MAX_SHARE)
+                && passage_foundation.is_none_or(|f| f < 0.5);
+            // an absent kick flag (older analyses) cannot argue either way: bass-bearing bars alone then decide
+            let main = fb >= MAIN_MIN_FOUNDATION && kick_bars.is_none_or(|k| k >= MAIN_MIN_KICK);
+            if tool { MainRole::LayerTool } else if main { MainRole::Main } else { MainRole::Unclear }
+        };
+        RoleEvidence { role, foundation_bars, kick_bars, low_share: self.low_share, passage_foundation }
+    }
+
+    pub fn main_role(&self) -> MainRole { self.role_evidence().role }
+}
+
+/// A bar counts as bass-bearing when its low band is within this many dB of the whole bar (same scale as the
+/// analyser's passage `foundation` role, which is 0 at −12 dB).
+pub const BASS_BAR_DB: f64 = -12.0;
+/// A layer tool needs both bass-bearing bars and gated kick bars below this share (and a low track-level low share).
+pub const TOOL_MAX_SHARE: f64 = 0.10;
+/// A main-sequence track needs at least this share of bass-bearing bars and of gated kick bars.
+pub const MAIN_MIN_FOUNDATION: f64 = 0.30;
+pub const MAIN_MIN_KICK: f64 = 0.25;
+/// Fewer analysed bars than this: no judgement.
+pub const ROLE_MIN_BARS: usize = 16;
+
+/// `LayerTool`: percussion/texture/vocal-type material without a low-end foundation — kept for decks 3–4, not the
+/// main sequence. `Unclear`: the evidence is mixed or too short, so nothing is excluded (abstain).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MainRole { Main, LayerTool, Unclear }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RoleEvidence {
+    pub role: MainRole,
+    /// share of bars whose low band is within `BASS_BAR_DB` of the bar level
+    pub foundation_bars: Option<f64>,
+    /// share of bars flagged kick by the analyser *and* bass-bearing
+    pub kick_bars: Option<f64>,
+    pub low_share: Option<f64>,
+    /// strongest `foundation` role of any analysed passage
+    pub passage_foundation: Option<f64>,
+}
+
+impl RoleEvidence {
+    /// One line for diagnostics: the numbers behind the call.
+    pub fn describe(&self) -> String {
+        let pc = |x: Option<f64>| x.map_or("n/a".to_string(), |v| format!("{:.0}%", v * 100.0));
+        format!("bass in {} of bars, kick in {}, low-band share {}", pc(self.foundation_bars), pc(self.kick_bars), pc(self.low_share))
     }
 }
 

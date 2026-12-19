@@ -24,7 +24,7 @@ export function BlindPair({ items, startS, question, master, onChoose, reveal, o
   const [heard, setHeard] = useState<[boolean, boolean]>([false, false]);
   const [obj, setObj] = useState<{ chosen: string | null; correct: boolean | null } | null>(null);
   const [done, setDone] = useState<{ chosen: string | null; choice: Choice } | null>(null);
-  // a new pair of renders or another output route is a new trial (ADR-111)
+  // a new pair of renders or another output route is a new trial (ADR-114)
   const [current, setCurrent] = useState<0 | 1 | null>(null);
   const cov = useRef<[Coverage, Coverage]>([NO_COVERAGE, NO_COVERAGE]);
   useEffect(() => { setHeard([false, false]); setObj(null); setDone(null); setCurrent(null); cov.current = [NO_COVERAGE, NO_COVERAGE]; }, [items[0].cache_key, items[1].cache_key, master]);

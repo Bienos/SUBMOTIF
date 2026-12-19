@@ -187,7 +187,7 @@ mod tests {
         let len = |t: &TrackModel| ((t.bar_frame(8).unwrap() - t.bar_frame(0).unwrap())) as i64;
         let (la, lb) = (len(&a), len(&b));
         let seg = |id: &str, t: &TrackModel, o0: i64, l: i64| DeckSegment { id: id.into(), deck: 0, asset_id: t.id.clone(), source_start: t.bar_frame(0).unwrap(), source_end: t.bar_frame(8).unwrap(),
-            source_rate: t.sample_rate, out_start: o0, out_end: o0 + l, rate: 1.0 };
+            source_rate: t.sample_rate, out_start: o0, out_end: o0 + l, rate: 1.0, rate_steps: vec![], repeats: 1 };
         let sched = Schedule { rate_hz: fs, total_frames: la + lb, segments: vec![seg("p0", &a, 0, la), seg("p1", &b, la, lb)], automation: vec![] };
         (sched, vec![a, b])
     }

@@ -1,3 +1,4 @@
+import { LockIcon } from "./Controls";
 import { useState } from "react";
 import type { Schedule } from "../api";
 import { fmtTime } from "../api";
@@ -26,7 +27,7 @@ export function Timeline(p: { schedule: Schedule; titles: Record<string, string>
       <div className="timeline" role="group" aria-label={p.label}
         onKeyDown={(e) => { if (e.key === "+" || e.key === "=") setPps((v) => Math.min(40, v * 1.5)); if (e.key === "-") setPps((v) => Math.max(0.25, v / 1.5)); }} tabIndex={0}>
         <div style={{ width, position: "relative" }}>
-          <div style={{ height: 18, position: "relative", borderBottom: "1px solid #343834" }}>
+          <div style={{ height: 18, position: "relative", borderBottom: "1px solid var(--line)" }}>
             {ticks.map((s) => <span key={s} className="muted num" style={{ position: "absolute", left: s * pps + 2, fontSize: 10 }}>{fmtTime(s)}</span>)}
           </div>
           {Array.from({ length: Math.max(2, ...segs.map((g) => g.deck + 1)) }, (_, d) => d).map((d) => (
@@ -35,7 +36,7 @@ export function Timeline(p: { schedule: Schedule; titles: Record<string, string>
                 <button key={g.id} className={`clip d${d} ${p.locked?.has(g.id) ? "locked" : ""} ${p.selected === g.id ? "sel" : ""}`}
                   style={{ left: (g.out_start / fs) * pps, width: Math.max(4, ((g.out_end - g.out_start) / fs) * pps), color: "inherit", font: "inherit", textAlign: "left" }}
                   onClick={() => p.onSelect?.(g.id)} aria-label={`${p.titles[g.id] ?? g.asset_id} on deck ${d + 1}, ${fmtTime(g.out_start / fs)} to ${fmtTime(g.out_end / fs)}${p.locked?.has(g.id) ? ", locked" : ""}`}>
-                  {p.locked?.has(g.id) ? "🔒 " : ""}{p.titles[g.id] ?? g.asset_id}
+                  {p.locked?.has(g.id) ? <><LockIcon /> </> : ""}{p.titles[g.id] ?? g.asset_id}
                 </button>
               ))}
             </div>

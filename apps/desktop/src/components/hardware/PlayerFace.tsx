@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { api, CueInfo, DeckView, errText, fmtTime, TrackDetail, TransportCmd } from "../../api";
 import { useApp } from "../../ctx";
 import { Waveform } from "../Waveform";
+import { AnticipationLane } from "../AnticipationLane";
+import type { LanePoint } from "../../api";
 import { HwButton, HwFader, Screw } from "./Hw";
 
 const PAD_COLORS = ["#e2453c", "#f08a2e", "#f2d22e", "#62d26f", "#33c4c4", "#3f7cf0", "#9a5cf0", "#e65bbd"];
@@ -12,7 +14,8 @@ const RPM_DEG_PER_S = 200; // 33⅓ rpm platter
 
 export type Tr = (deck: number, c: TransportCmd) => void;
 
-export function PlayerFace({ n, d, tr, color, compact }: { n: number; d?: DeckView; tr: Tr; color: string; compact?: boolean }) {
+export function PlayerFace({ n, d, tr, color, compact, lane }: { n: number; d?: DeckView; tr: Tr; color: string; compact?: boolean;
+  /** Anticipation lane (advisory model estimates) and the suggested entry frame on this deck */ lane?: { points: LanePoint[]; mark: number | null } }) {
   const { notify } = useApp();
   const [detail, setDetail] = useState<TrackDetail | null>(null);
   const [remain, setRemain] = useState(false);
@@ -100,6 +103,7 @@ export function PlayerFace({ n, d, tr, color, compact }: { n: number; d?: DeckVi
           <Waveform label={`Deck ${n + 1} beat view`} placeholder={has ? undefined : " "} wf={detail?.waveform ?? null} height={compact ? 40 : 64}
             beats={detail?.grid?.beats} beatInBar={detail?.grid?.beat_in_bar} cues={detail?.cues} frames={detail?.frames ?? undefined} position={pos}
             view={[pos - fpb * zoom, pos + fpb * zoom]} />
+          {lane && has && <AnticipationLane points={lane.points} view={[pos - fpb * zoom, pos + fpb * zoom]} mark={lane.mark} color={color} height={compact ? 10 : 14} />}
         </div>
         <div className="hw-side">
           <HwButton shape="small" onClick={() => setZoom((z) => (z >= 32 ? 4 : z * 2))} title="Beat view zoom" ariaLabel={`Zoom ${zoom} beats`}>ZOOM<br />{zoom}</HwButton>
@@ -250,21 +254,21 @@ export function Jog({ n, d, tr, vinyl, color, size }: { n: number; d?: DeckView;
       }}
       onKeyUp={(e) => { if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && d?.playing) tr(n, { action: "nudge", amount: 0 }); }}>
       <svg viewBox="0 0 200 200" width="100%" height="100%" aria-hidden>
-        <circle cx="100" cy="100" r="99" fill="#0a0b0a" />
+        <circle cx="100" cy="100" r="99" fill="#0a0a0a" />
         <circle cx="100" cy="100" r="96" fill="url(#hw-ring)" />
         {Array.from({ length: 120 }, (_, i) => i * 3).map((a) => {
           const [x0, y0] = pt(100, 100, 95, a), [x1, y1] = pt(100, 100, a % 30 === 0 ? 88 : 91, a);
-          return <line key={a} x1={x0} y1={y0} x2={x1} y2={y1} stroke="#1d1f1c" strokeWidth={a % 30 === 0 ? 1.4 : 0.7} />;
+          return <line key={a} x1={x0} y1={y0} x2={x1} y2={y1} stroke="#1d1d1d" strokeWidth={a % 30 === 0 ? 1.4 : 0.7} />;
         })}
-        <circle cx="100" cy="100" r="86" fill="url(#hw-platter)" stroke="#060706" strokeWidth={2} />
+        <circle cx="100" cy="100" r="86" fill="url(#hw-platter)" stroke="#060606" strokeWidth={2} />
         <g transform={`rotate(${rot} 100 100)`}>
           {[0, 1, 2, 3, 4, 5].map((k) => <circle key={k} cx="100" cy="100" r={80 - k * 6} fill="none" stroke="rgba(255,255,255,0.035)" strokeWidth={1} />)}
           <rect x="98" y="16" width="4" height="22" rx="2" fill={color} />
         </g>
-        <circle cx="100" cy="100" r="42" fill="#050605" stroke={touch ? color : "#2a2d29"} strokeWidth={touch ? 2.5 : 1.5} />
+        <circle cx="100" cy="100" r="42" fill="#050505" stroke={touch ? color : "#2b2b2b"} strokeWidth={touch ? 2.5 : 1.5} />
         <text x="100" y="88" textAnchor="middle" className="jog-mode">{touch === "scratch" ? "SCRATCH" : touch === "bend" ? "BEND" : vinyl ? "VINYL" : "BEND"}</text>
         <text x="100" y="108" textAnchor="middle" className="jog-time">{fmtTime(d?.position_s)}</text>
-        <circle cx="100" cy="100" r="36" fill="none" stroke="#1e211d" strokeWidth={3} />
+        <circle cx="100" cy="100" r="36" fill="none" stroke="#1f1f1f" strokeWidth={3} />
         <circle cx="100" cy="100" r="36" fill="none" stroke={color} strokeWidth={3} strokeLinecap="round"
           strokeDasharray={`${2 * Math.PI * 36 * Math.min(1, (d?.position_s ?? 0) / Math.max(1, d?.duration_s ?? 1))} 999`} transform="rotate(-90 100 100)" />
       </svg>

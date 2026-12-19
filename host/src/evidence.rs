@@ -56,14 +56,15 @@ pub fn marks_for(db: &Db, m: &TrackModel) -> Result<Vec<DrumMark>> {
 pub struct MarkView { pub id: String, pub label: String, pub from_bar: i64, /// exclusive
     pub to_bar: i64, pub start_frame: i64, pub end_frame: i64 }
 
-/// 0-based bar containing a source frame (None before the first bar).
-fn bar_of(m: &TrackModel, frame: f64) -> Option<i64> { let n = m.bars.start_frame.partition_point(|s| *s <= frame); (n > 0).then(|| n as i64 - 1) }
+/// 0-based bar containing a source frame (None before the first bar). `tol` lets a whole-frame mark start match a
+/// fractional bar start (marks store whole frames).
+fn bar_of(m: &TrackModel, frame: f64, tol: f64) -> Option<i64> { let n = m.bars.start_frame.partition_point(|s| *s <= frame + tol); (n > 0).then(|| n as i64 - 1) }
 
 /// Marks for review, expressed in bars of the current grid.
 pub fn mark_views(db: &Db, m: &TrackModel) -> Result<Vec<MarkView>> {
     Ok(marks_for(db, m)?.into_iter().map(|k| {
-        let a = bar_of(m, k.start_frame as f64).unwrap_or(0);
-        let b = bar_of(m, (k.end_frame - 1) as f64).unwrap_or(a) + 1;
+        let a = bar_of(m, k.start_frame as f64, 1.0).unwrap_or(0);
+        let b = bar_of(m, (k.end_frame - 1) as f64, 0.0).unwrap_or(a) + 1;
         MarkView { id: k.id, label: k.label, from_bar: a, to_bar: b, start_frame: k.start_frame, end_frame: k.end_frame }
     }).collect())
 }
@@ -98,6 +99,17 @@ pub fn passage(m: &TrackModel, marks: &[DrumMark], from_bar: i64, to_bar: i64) -
 mod tests {
     use super::*;
     use crate::planner::tests::synth;
+
+    #[test]
+    fn marks_over_fractional_bar_starts_read_back_in_the_same_bars() {
+        let db = Db::open(&std::env::temp_dir().join(format!("submotif-evidence-{}", new_id()))).unwrap();
+        let mut t = synth("A", 32, &[(0, 32, "core")], &[]);
+        for s in t.bars.start_frame.iter_mut() { *s += 0.6; }
+        // what the app does: whole-frame truncation of a fractional bar start
+        add_mark(&db, &t, t.bars.start_frame[3] as i64, t.bars.start_frame[8] as i64, "kick").unwrap();
+        let v = mark_views(&db, &t).unwrap();
+        assert_eq!((v[0].from_bar, v[0].to_bar), (3, 8));
+    }
 
     #[test]
     fn identity_only_from_a_person_and_scoped_to_asset_and_grid() {

@@ -33,14 +33,14 @@ X2 TEMPO + LED | double LFO speed | filter_lfo_hz ×2 / ÷2 | works
 TEMPO ADJ / START-STOP (MIDI) | MIDI clock | — | disabled (MIDI clock out)
 MIX 1 | master level, max = unity | master_db −60…0 | works
 MIX 2 | second master output, max +10 | — | disabled (second master output hardware)
-MIX/MONITOR meters | headphone source: mix, or cue when active; SPLIT: L cue / R program mono | master_peak / cue_peak | works
+MIX/MONITOR meters | headphone source: mix, or cue when active; SPLIT: L cue / R program mono; "0" = +4 dBu at the MIX 1 outputs, MIX knobs only set output level | mix = t.mix_peak (mix bus before MIX 1 level / attenuator / balance / limiter / mono); cue = t.cue_bus_peak (cue bus before CUE/ADD MIX and headphone level); split: L = max(cue L,R), R = max(mix L,R) | works (telemetry ABI 4 taps; implemented, not fully verified)
 BOOTH level | booth monitor level | booth_db (interface outputs 5/6) | works
 BOOTH MUTE + red LED | mute booth only | local mute, booth_db = −60 (true silence in the engine), level restored on unmute | works
 BOOTH MONO | sum booth L/R (headphones unaffected) | booth_mono 0/1, lit when on | works
 CUE ACTIVE LED | lit when any channel cue | any cue | works
 POST EQ | up = pre-EQ cue, pressed = post-EQ | cue_pre_eq 1 / 0 (lit = post) | works
-SPLIT CUE | cue left / program right | output_mode 3 | works
+SPLIT CUE | cue left / program right; overrides CUE/ADD MIX | output_mode 3; while split is on and a cue is active the engine cue_mix is held at 0 (pure cue bus), the knob position is kept | works (override implemented, not fully verified; engine split = cue mono left, programme mono right)
 AUX 1 / AUX 2 monitor | aux mix as monitor source | — | disabled (AUX mixes: external send hardware)
-CUE/ADD MIX | only cue when CCW; adds mix CW; overridden by SPLIT | local knob → cue_mix while a cue is active; cue_mix = 1 (headphones hear main mix) when no cue | works
+CUE/ADD MIX | only cue when CCW; adds mix CW; overridden by SPLIT | local knob → cue_mix while a cue is active and split is off (held at 0 while split + cue); cue_mix = 1 (headphones hear main mix) when no cue | works
 Headphone LEVEL | phones level | cue_db | works
 Headphone jacks | outputs | drawn only | n/a

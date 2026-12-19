@@ -401,7 +401,11 @@ function useDetail(id: string | null | undefined): [TrackDetail | null, () => vo
   return [det, load];
 }
 
-// ACTIVE LOOP (rekordbox): a memory / hot loop flagged "active" engages by itself when playback reaches it. The flag
+// ACTIVE LOOP (rekordbox): a memory / hot loop flagged "active" engages by itself when playback reaches it. DISPLAY: the
+// XDJ-RX3 manual (p.67, "Using Active Loop") describes only the function: "Load a track that has an Active Loop set. After
+// the playback point passes the set point, loop playback automatically starts." It does not describe how an active loop is
+// marked on the waveform / overview, so no marker is drawn here (nothing invented); the loop shows as a normal loop once it plays.
+// The flag
 // is set on the library side (this player only reads it): `cues[i].active` in the track detail (written with api.setCueActive).
 // Older builds kept the flags in localStorage (`activeloops.<asset>`): migrated once when the track detail loads (ids that
 // are still saved loops get the library flag, then the key is removed). A change is announced with the window event
@@ -612,6 +616,8 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
     tr(k, { action: "seek", frame: Math.max(0, pos + dir * HALF) });
     scanT.current = window.setTimeout(scan, 450);
   };
+  // Super Fast Search (manual p.59: "Turn the jog wheel while pressing the [SEARCH] button ... with extra speed"): while a SEARCH button is held, the jog's speed is tripled.
+  const jogTr: Tr = (deck, c) => { if (c.action === "scratch" && c.touch && scanning.current) tr(deck, { ...c, speed: Math.max(-8, Math.min(8, c.speed * 3)) }); else tr(deck, c); };
   const searchUp = () => {
     if (scanT.current) { window.clearTimeout(scanT.current); scanT.current = null; }
     if (scanning.current) { scanning.current = false; tr(k, { action: "scratch", touch: false, speed: 0 }); }
@@ -634,7 +640,12 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
   };
   const syncBtn = press("sync", () => tr(k, { action: "sync", on: !d?.sync }), () => instDoubles(k));
   const engine = local && Date.now() - local.at < 500 ? local.v : d ? (d.rate - 1) * 100 : 0;
-  const setPitch = (x: number) => { setLocal({ v: x, at: Date.now() }); tr(k, { action: "rate", rate: Math.max(0.25, 1 + x / 100) }); };
+  // WIDE (manual p.55: "The track stops when it's set to -100%"): the engine's minimum rate is 0.25, so -100 % is mapped to pause.
+  const setPitch = (x: number) => {
+    setLocal({ v: x, at: Date.now() });
+    if (ui.range === 100 && x <= -99.5) { tr(k, { action: "pause" }); return; }
+    tr(k, { action: "rate", rate: Math.max(0.25, 1 + x / 100) });
+  };
 
   // ---- performance pads
   const beatMs = () => 60000 / Math.max(40, (d?.bpm || 120) * (d?.rate || 1));
@@ -809,14 +820,14 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
         aria={d?.playing ? `Deck ${k + 1} pause` : `Deck ${k + 1} play`} disabled={!has} lit={d?.playing} blink={has && !d?.playing}
         onClick={() => { if (gate.current) gate.current.keep = true; tr(k, d?.playing ? { action: "pause" } : { action: "play", quantize: ui.quant }); }} />
       {/* jog */}
-      <SJog cx={P(JX)} cy={Y(JY)} r={L(JR)} innerR={L(144)} n={k} d={d} tr={tr} vinyl={ui.vinyl} sensitivity={1.5 - ui.jogW} color={color} />
+      <SJog cx={P(JX)} cy={Y(JY)} r={L(JR)} innerR={L(144)} n={k} d={d} tr={jogTr} vinyl={ui.vinyl} sensitivity={1.5 - ui.jogW} color={color} />
       <JogFace k={k} d={d} vinyl={ui.vinyl} cfg={cfg} detail={detail} />
       {/* sync / tempo */}
       {sq(978, 1150, 1023, 1190, "SYNC", { aria: `Deck ${k + 1} beat sync / instant doubles`, size: 2.2, fill: "#2a2a2a", color: ORANGE, litText: "#2a1400", lit: d?.sync, disabled: !has && !shift, ...syncBtn,
         title: "BEAT SYNC: press = sync on/off; press and hold = INSTANT DOUBLES (copy the other deck's track and position)" })}
       {sq(1046, 1150, 1091, 1190, "MASTER", { aria: `Deck ${k + 1} master`, size: 1.9, fill: "#2a2a2a", color: ORANGE, litText: "#2a1400", lit: d?.is_master, disabled: !has, onClick: () => tr(k, { action: "master" }) })}
       {rnd(1035, 1300, 18, "", { aria: `Tempo range ±${ui.range === 100 ? "WIDE" : ui.range}`, onClick: () => upd({ range: RANGES[(RANGES.indexOf(ui.range) + 1) % RANGES.length] }),
-        title: "TEMPO ±6/±10/±16/WIDE: tempo slider range (WIDE = ±100 %; the engine's slowest rate is 25 %)" })}
+        title: "TEMPO ±6/±10/±16/WIDE: tempo slider range (WIDE = ±100 %: −100 % stops the deck (pause); −75…−99.5 % plays at the engine's slowest rate, 25 %)" })}
       {rnd(1035, 1398, 18, "●", { aria: `Deck ${k + 1} master tempo`, size: 2.4, textColor: "#5a1a1a", litText: "#fff", color: RED, lit: d?.keylock, disabled: !has, onClick: () => tr(k, { action: "keylock", on: !d?.keylock }) })}
       <SFader x={P(1031)} y={Y(1500)} w={L(8)} h={L(440)} aria={`Deck ${k + 1} tempo`} value={pitch} min={-ui.range} max={ui.range} def={0} invert centerDetent
         onChange={has && !d?.sync ? setPitch : undefined} format={(x) => `${x >= 0 ? "+" : ""}${x.toFixed(2)} %`} capw={L(80)} caph={L(84)} tickSide="none"
@@ -1143,10 +1154,31 @@ export function Rx3Unit({ n, v, set, t, profile, decks, tr, colors }: Controller
   const settings = page === "utility" ? utilSet : page === "filter" ? filterSet : [...deckSet, ...mixSet];
 
   // ---- grid adjust (Grid Adjust mode on the waveform screen): shifts the active deck's beatgrid as a new grid revision
-  const gridOp = async (op: { op: "shift"; frames: number } | { op: "set_downbeat"; frame: number }) => {
+  type GOp = { op: "shift"; frames: number } | { op: "set_downbeat"; frame: number };
+  const gridLog = useRef<GOp[][]>([[], []]);        // inverse operations of this Grid Adjust session, per deck (for RESET)
+  useEffect(() => { gridLog.current[0] = []; }, [decks[0]?.asset_id]);
+  useEffect(() => { gridLog.current[1] = []; }, [decks[1]?.asset_id]);
+  useEffect(() => { if (!grid) gridLog.current = [[], []]; }, [grid]);
+  const gridOp = async (op: GOp) => {
     const det = dets[active], id = decks[active]?.asset_id;
     if (!det?.grid || !id) { flash(active, "NO BEATGRID"); return; }
-    try { await api.correctGrid(id, det.grid.id, op); rels[active](); } catch (e) { fail(e); }
+    const bib = det.grid.beat_in_bar, bi = bib.findIndex((x) => x === 0);
+    const inverse: GOp = op.op === "shift" ? { op: "shift", frames: -op.frames } : { op: "set_downbeat", frame: det.grid.beats[bi >= 0 ? bi : 0] ?? 0 };
+    try { await api.correctGrid(id, det.grid.id, op); gridLog.current[active].push(inverse); rels[active](); } catch (e) { fail(e); }
+  };
+  // [RESET] (manual p.75: "Touch [RESET] to reset to the original beatgrid"): the inverse operations of this session are applied as new grid revisions.
+  const gridReset = async () => {
+    const det = dets[active], id = decks[active]?.asset_id, ops = gridLog.current[active].splice(0).reverse();
+    if (!det?.grid || !id || !ops.length) { flash(active, "NOTHING TO RESET"); return; }
+    let base = det.grid.id;
+    try { for (const op of ops) base = (await api.correctGrid(id, base, op)).id; rels[active](); } catch (e) { fail(e); }
+  };
+  // [SHIFT GRID] (manual p.75: "Applies the settings (Pitch Bend, etc.) adjusted during synchronization"): the beat offset to the sync master.
+  const gridShiftToMaster = () => {
+    const dk = decks[active], m = decks.slice(0, 2).find((x, i) => i !== active && x?.is_master && x.has_track), fpbG = dets[active]?.grid?.frames_per_beat;
+    if (!dk || !m || !fpbG) { flash(active, "SHIFT GRID: NO SYNC MASTER"); return; }
+    let dl = (((dk.beat - m.beat) % 1) + 1) % 1; if (dl >= 0.5) dl -= 1;
+    if (Math.abs(dl) > 0.001) gridOp({ op: "shift", frames: dl * fpbG });
   };
   const gridTurn = (dd: number) => {
     const sr = dets[active]?.sample_rate ?? 44100, p = gridPend.current;
@@ -1521,7 +1553,7 @@ export function Rx3Unit({ n, v, set, t, profile, decks, tr, colors }: Controller
   // ---- the screen
   const ps = [padStatus(0), padStatus(1)];
   const screen = (
-    <div style={{ width: 1280, height: 800, transform: `scale(${L(931) / 1280})`, transformOrigin: "0 0", position: "relative", background: "#000", color: "#eee", fontFamily: "Inter, 'Helvetica Neue', Arial, sans-serif", ...lcdF }}>
+    <div style={{ width: 1280, height: 800, position: "relative", background: "#000", color: "#eee", fontFamily: "Inter, 'Helvetica Neue', Arial, sans-serif", ...lcdF }}>
       {/* top bar: countdown timer, Master Rec timer, INFO */}
       <div role="button" aria-label="Countdown timer" title="Countdown timer: touch to set 15/30/45/60/90/120 min (touch again to change, after 120 = off)"
         onClick={() => setTimer((tm) => { const opts = [0, 15, 30, 45, 60, 90, 120]; const nx = opts[(opts.indexOf(tm?.min ?? 0) + 1) % opts.length]; return nx ? { min: nx, start: Date.now() } : null; })}
@@ -1551,6 +1583,8 @@ export function Rx3Unit({ n, v, set, t, profile, decks, tr, colors }: Controller
             <span role="button" onClick={() => gridOp({ op: "shift", frames: -Math.round((dets[active]?.grid?.frames_per_beat ?? 22050) / 2) })} style={btn(false, { fontSize: 16 })}>&lt;1/2</span>
             <span role="button" onClick={() => gridOp({ op: "shift", frames: Math.round((dets[active]?.grid?.frames_per_beat ?? 22050) / 2) })} style={btn(false, { fontSize: 16 })}>1/2&gt;</span>
             <span role="button" onClick={() => { const dk = decks[active]; if (dk) gridOp({ op: "set_downbeat", frame: dk.cue_s * (dets[active]?.sample_rate ?? 44100) }); }} style={btn(false, { fontSize: 16 })}>SNAP GRID(CUE)</span>
+            <span role="button" onClick={gridShiftToMaster} style={btn(false, { fontSize: 16 })}>SHIFT GRID</span>
+            <span role="button" onClick={gridReset} style={btn(false, { fontSize: 16 })}>RESET</span>
           </div>}
         </div>
         {/* Beat FX panel */}
@@ -1654,7 +1688,7 @@ export function Rx3Unit({ n, v, set, t, profile, decks, tr, colors }: Controller
           sqm(cx - 66, 98, cx + 66, 137, lb, { size: 2.3, lit: page === p, color: "#d8d8d8", aria: lb, onClick: () => openPage(p) }))}
         {sqm(1922, 98, 2054, 137, "MENU", { size: 2.3, aria: "Menu / utility", lit: page === "utility", color: "#d8d8d8", ...hold("menu", () => (page === "utility" ? setPage("wave") : menuKey()), () => openPage("utility")),
           title: "MENU: menu for the current list (sort / tag list menu); press and hold = UTILITY" })}
-        <SScreen x={X(1135)} y={Y(180)} w={L(931)} h={L(582)}>{screen}</SScreen>
+        <SScreen x={X(1135)} y={Y(180)} w={L(931)} h={L(582)} native={[1280, 800]}>{screen}</SScreen>
 
         {/* ---- encoder pod */}
         {sqm(2138, 255, 2196, 302, "BACK", { size: 2.0, aria: "Back", ...hold("back", back, backHold), title: "BACK: previous level; press and hold = top level" })}
@@ -1743,7 +1777,7 @@ export function Rx3Unit({ n, v, set, t, profile, decks, tr, colors }: Controller
         <Kn x={1257} y={1515} r={30} aria="Sound color FX parameter" value={v("color_res", 0, 0.3)} min={0} max={1} def={0.3} format={(x) => `${Math.round(x * 100)}%`} onChange={(x) => set("color_res", 0, x)} />
         {/* ---- HEADPHONES */}
         <SPush x={X(1163)} y={Y(1620)} w={L(40)} h={L(30)} rx={0.6} label="CUE" size={1.7} fill="#2a1a08" ring={ORANGE} ringWidth={0.6} textColor={ORANGE} aria="Cue (link)"
-          {...DEAD("touch preview / link cue — SUBMOTIF's preview player plays rendered transitions, not library tracks")} />
+          {...DEAD("touch preview / link cue (manual p.42) — needs a host command that plays a library track on the cue bus; audition() plays only rendered transition previews")} />
         <Kn x={1257} y={1700} r={30} aria="Headphones mixing" value={v("cue_mix", 0, 0)} min={0} max={1} def={0} centre={0.5} format={(x) => (x < 0.02 ? "CUE" : x > 0.98 ? "MASTER" : `${Math.round(x * 100)}% master`)} onChange={(x) => set("cue_mix", 0, x)} />
         <Kn x={1257} y={1815} r={30} aria="Headphones level" value={v("cue_db", 0, -10)} min={-60} max={6} def={-10} format={dbFmt} onChange={(x) => set("cue_db", 0, x)} />
         {/* ---- BOOTH */}

@@ -596,8 +596,9 @@ export function MixstreamUnit({ v, set, t, profile, decks, tr, colors }: Control
   const ended = decks.slice(0, 2).map((d) => !!d?.end_reached).join("");
   useEffect(() => { if (!contin) return; decks.slice(0, 2).forEach((d, dk) => { if (d?.end_reached) skipNext(dk); }); }, [ended]);
 
-  // ---- FX: FX SELECT keys + per-channel paddles on engine beat-FX unit 1; Touch FX (or, when it is idle, Fader Echo) on
-  // unit 2, so they work while a paddle effect is on (a channel on both: the paddle effect, then the echo / Touch FX) ----
+  // ---- FX: FX SELECT keys + per-channel paddles on engine beat-FX unit 0; Touch FX on unit 1 and Fader Echo on unit 2 (ADR-092:
+  // eight chained units), so paddle effect, Touch FX and Fader Echo all work together (a channel on several: the paddle effect,
+  // then the Touch FX, then the echo, in unit order). Implemented, not fully verified. ----
   const [fxSel, setFxSel] = useState<number | null>(null);
   const [fxBeats, setFxBeats] = useState(FXS.map((x) => x.beats.indexOf(x.def)));
   const [fxAmt, setFxAmt] = useState([0.5, 0.5, 0.5, 0.5]);
@@ -628,7 +629,9 @@ export function MixstreamUnit({ v, set, t, profile, decks, tr, colors }: Control
       : touch.fx === 1 ? { on: 1, type: 4, time: touch.slider, depth: touch.x, target: touchTarget, bands: 7, param: -1 }
       : touch.fx === 2 ? { on: 1, type: 11, time: tBeats, depth: 1, target: touchTarget, bands: 7, param: -1 }
       : { on: 1, type: 1, time: 1 / 2, depth: 0.5, target: touchTarget, bands: 7, param: touch.slider }   // LFO Echo: slider = echo FEEDBACK
-    : echoMask ? { on: 1, type: 1, time: FE_BEATS[feBeats], depth: 0.7, target: echoMask, bands: 7, param: feFb }
+    : { on: 0, type: 1, time: 1, depth: 0.5, target: 3, bands: 7, param: -1 };
+  // Fader Echo: its own engine unit (2), independent of Touch FX
+  const fx3: Fx = echoMask ? { on: 1, type: 1, time: FE_BEATS[feBeats], depth: 0.7, target: echoMask, bands: 7, param: feFb }
     : { on: 0, type: 1, time: 1, depth: 0.5, target: 3, bands: 7, param: -1 };
   const sendFx = (u: number, x: Fx) => {
     set("beat_fx_type", u, x.type); set("beat_fx_time", u, x.time); set("beat_fx_depth", u, x.depth); set("beat_fx_param", u, x.param);
@@ -636,6 +639,7 @@ export function MixstreamUnit({ v, set, t, profile, decks, tr, colors }: Control
   };
   useEffect(() => sendFx(0, fx1), [fx1.on, fx1.type, fx1.time, fx1.depth, fx1.target, fx1.bands, fx1.param]);
   useEffect(() => sendFx(1, fx2), [fx2.on, fx2.type, fx2.time, fx2.depth, fx2.target, fx2.bands, fx2.param]);
+  useEffect(() => sendFx(2, fx3), [fx3.on, fx3.type, fx3.time, fx3.depth, fx3.target, fx3.bands, fx3.param]);
   // Touch FX filter part (filter unit 1 assigned to the touched deck(s))
   const tf = (() => {
     if (!touchActive) return { assign: 0, mode: 0, cut: 20000, res: 0, lfo: 0, hz: 1 };

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Bezpieczeństwo · SUBMOTIF</title>
+<meta name="description" content="Jak zgłosić problem z bezpieczeństwem w SUBMOTIF i jak sprawdzić, że pobrany plik jest oryginalny.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#101110">
+<link rel="alternate" hreflang="en" href="../security.html">
+<link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../legal.css">
+</head>
+<body class="legal">
+<a class="skip" href="#main">Przejdź do treści</a>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="index.html"><img class="brand-logo" src="../assets/logo.svg" alt="" width="28" height="28">SUBMOTIF</a>
+    <nav class="nav" aria-label="Strony prawne"><a href="terms.html">Warunki</a><a href="privacy.html">Prywatność</a><a href="security.html" aria-current="page">Bezpieczeństwo</a><a href="licences.html">Licencje</a></nav>
+    <nav class="lang" aria-label="Język"><a href="../security.html" lang="en" hreflang="en">EN</a><a href="security.html" lang="pl" hreflang="pl" aria-current="true">PL</a></nav>
+  </div>
+</header>
+<main id="main" class="wrap doc">
+<p class="kicker">Informacje prawne</p>
+<h1>Bezpieczeństwo</h1>
+<p class="meta">Ostatnia zmiana 19 grudnia 2026 · Wersja robocza na czas bety. Nie została jeszcze sprawdzona przez prawnika.</p>
+<p class="lead">Jeśli znajdziesz problem z bezpieczeństwem w SUBMOTIF albo na tej stronie, najpierw powiedz nam o nim prywatnie, żeby można go było naprawić, zanim stanie się publiczny.</p>
+<h2>1. Zgłaszanie podatności</h2>
+<p>Użyj opcji <strong>Report a vulnerability</strong> w <a href="https://github.com/Bienos/SUBMOTIF/security">zakładce Security repozytorium</a> na GitHubie, jeśli jest tam dostępna. Jeśli nie, załóż <a href="https://github.com/Bienos/SUBMOTIF/issues">zgłoszenie na GitHubie</a>, w którym napiszesz tylko, że masz zgłoszenie dotyczące bezpieczeństwa, bez szczegółów, a ustalimy prywatny sposób przekazania. Podaj wersję, system operacyjny i kroki, które odtwarzają problem.</p>
+<p>Potwierdzimy zgłoszenie, będziemy Cię informować i, jeśli chcesz, wymienimy Cię z imienia. Nie testuj na cudzych komputerach ani danych.</p>
+<h2>2. Sprawdzanie pobranego pliku</h2>
+<p>Pakiety bety nie są jeszcze podpisane przez Apple ani Microsoft, więc system ostrzega przed ich otwarciem. Żeby upewnić się, że plik jest tym, który opublikowaliśmy, porównaj jego sumę kontrolną SHA-256 z tą na <a href="index.html#download">karcie pobierania</a>; karta pokazuje też polecenie, które ją oblicza. Pobieraj SUBMOTIF tylko z tej strony albo z GitHuba.</p>
+<h2>3. Jak SUBMOTIF ogranicza ryzyko</h2>
+<ul>
+<li>Aplikacja działa offline. Jej jedyny kod sieciowy to opcjonalne wyszukiwanie w MusicBrainz, wyłączone, dopóki go nie włączysz.</li>
+<li>Pliki audio, pliki projektów i inne dane wejściowe są sprawdzane przed użyciem; uszkodzone, za duże i zmodyfikowane pliki są odrzucane bez awarii (zobacz <a href="index.html#status">Stan prac</a>).</li>
+<li>Interfejs nie może uruchamiać poleceń powłoki, a sekrety, jeśli kiedykolwiek będą potrzebne, trafiają do pęku kluczy systemu, nigdy do logów.</li>
+<li>Ta strona nie ładuje niczego z innych witryn, nie używa ciasteczek i ma ścisłą politykę Content-Security-Policy.</li>
+</ul>
+</main>
+<footer class="doc-foot"><div class="wrap"><a href="index.html">&larr; Wróć do SUBMOTIF</a><span>© 2026 Twórcy SUBMOTIF.</span></div></footer>
+</body>
+</html>

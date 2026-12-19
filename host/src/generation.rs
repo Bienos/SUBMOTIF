@@ -75,7 +75,7 @@ impl<P: Provider> Studio<P> {
         Ok(q)
     }
     /// The person confirms one exact quote. The cost is reserved here, in the same step as the check, so two
-    /// confirmations can never both fit a budget that holds one (ADR-111). Confirming the same quote again is a no-op.
+    /// confirmations can never both fit a budget that holds one (ADR-114). Confirming the same quote again is a no-op.
     pub fn confirm(&mut self, id: &str, quote_id: &str) -> Result<()> {
         self.gate()?;
         let (cost, state) = { let j = self.job(id)?; let q = j.quote.clone().ok_or_else(|| HostError::conflict("no quote"))?; if q.id != quote_id || q.prompt_hash != h(&j.prompt) { return Err(HostError::conflict("quote does not match")); } (q.cost_cents, j.state) };

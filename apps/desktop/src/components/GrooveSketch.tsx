@@ -12,7 +12,7 @@ const ACTIONS: { id: GrooveAction; en: string; pl: string; lane: GrooveLane }[] 
   { id: "kick_break", en: "Drop the kick", pl: "Wyłącz stopę", lane: "kick" },
 ];
 
-/** Groove sketch (ADR-111): an original four-bar loop you can change one part at a time. A is the current take, B the
+/** Groove sketch (ADR-114): an original four-bar loop you can change one part at a time. A is the current take, B the
  *  experiment. Everything plays on the cue route; nothing touches the set. Takes keep the editable pattern. */
 export function GrooveSketch({ projectId, revisionId, projectBpm }: { projectId: string; revisionId: string; projectBpm: number | null }) {
   const { notify, navArg } = useApp();

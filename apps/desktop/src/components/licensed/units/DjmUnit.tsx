@@ -2,7 +2,10 @@
 // the panel itself without the rear connector strip). Every position below is measured in pixels on the official
 // 1000 × 1137 top-down product image (panel spans x 50…950, y 138…1075) and converted with X()/Y()/L().
 // Enabled controls drive the engine; mic, CUE B / headphones B, Bluetooth, MIDI, USB audio and multi I/O are drawn but
-// disabled with the reason.
+// disabled with the reason. The UTILITY screen (hold QUANTIZE/UTILITY; BEAT ◀▶ or TIME select, TAP enters / confirms, AUTO/TAP
+// cancels, QUANTIZE closes) offers the settings that have an engine equivalent (balance, master / booth ATT and MONO/STEREO,
+// peak limiter ON/OFF, HEADPHONES A MONO SPLIT, BEAT FX QUANTIZE). MOBIUS reaches negative (falling) beats and times;
+// the REVERB X-PAD drives the engine's wet low-pass (beat_fx_lpf).
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { EqProfile, Telemetry } from "../../../api";
 import { Label, SFader, SKnob, SMeter, SPush, Unit } from "../../rig/Svg";
@@ -383,16 +386,33 @@ const FX: [string, number, number, number][] = [["SPACE", 4, 0, 0], ["DUB ECHO",
 const B_STD = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16];
 const B_LONG = [...B_STD, 32, 64];   // FLANGER / PHASER / FILTER / MOBIUS reach 64 beats
 const B_TRI = [1 / 12, 1 / 6, 1 / 3, 2 / 3, 1, 4 / 3, 2, 8 / 3, 4];
+/** MOBIUS: 1/16 … 64 beats and −64 … −1/16 beats (falling cycle); the manual's list has no 3/4. */
+const B_MOB = [-64, -32, -16, -8, -4, -2, -1, -1 / 2, -1 / 4, -1 / 8, -1 / 16, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32, 64];
 const B_REV = [0.01, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
 const SEL: [number, string, number, number, number[]][] = [
   [0, "DELAY", 1, 4000, B_STD], [1, "ECHO", 1, 4000, B_STD], [2, "PING PONG", 10, 4000, B_STD], [3, "SPIRAL", 10, 4000, B_STD],
   [15, "HELIX", 10, 4000, B_STD], [4, "REVERB", 0, 0, B_REV], [6, "FLANGER", 10, 32000, B_LONG], [7, "PHASER", 10, 32000, B_LONG],
   [8, "FILTER", 10, 32000, B_LONG], [9, "TRIPLET FILTER", 10, 32000, B_TRI], [10, "TRANS", 10, 16000, B_STD], [11, "ROLL", 10, 4000, B_STD],
-  [12, "TRIPLET ROLL", 10, 4000, B_TRI], [16, "MOBIUS", 10, 32000, B_LONG],
+  [12, "TRIPLET ROLL", 10, 4000, B_TRI], [16, "MOBIUS", 10, 32000, B_MOB],
 ];
 const REVERB = 4;
 const FRAC: Record<string, string> = { "0.0625": "1/16", "0.125": "1/8", "0.25": "1/4", "0.5": "1/2", "0.75": "3/4", "0.0833": "1/12", "0.1667": "1/6", "0.3333": "1/3", "0.6667": "2/3", "1.3333": "4/3", "2.6667": "8/3" };
-const beatLabel = (b: number, type: number) => (type === REVERB ? `${Math.round(b * 100)}` : FRAC[b.toFixed(4).replace(/0+$/, "").replace(/\.$/, "")] ?? FRAC[b.toFixed(4)] ?? `${+b.toFixed(2)}`);
+const beatLabel = (b: number, type: number): string => (b < 0 ? `−${beatLabel(-b, type)}` : type === REVERB ? `${Math.round(b * 100)}` : FRAC[b.toFixed(4).replace(/0+$/, "").replace(/\.$/, "")] ?? FRAC[b.toFixed(4)] ?? `${+b.toFixed(2)}`);
+
+// UTILITY screen items that have an engine equivalent (manual "Utility settings": MIXER SETTINGS / MY SETTINGS; values are the manual's)
+type UItem = { name: string; opts?: string[] };   // opts undefined = BALANCE (L128 … R127)
+const ATT_STEPS = [-12, -9, -6, -3, 0];
+const ATT_OPTS = ["-12dB", "-9dB", "-6dB", "-3dB", "0dB"];
+const UMENU: { name: string; items: UItem[] }[] = [
+  { name: "MIXER SETTINGS", items: [
+    { name: "BALANCE" }, { name: "MASTER OUT PEAK LIMITER", opts: ["OFF", "ON"] }, { name: "MASTER OUT ATT.", opts: ATT_OPTS },
+    { name: "MASTER OUT MONO/STEREO", opts: ["MONO", "STEREO"] }, { name: "BOOTH OUT ATT.", opts: ATT_OPTS }, { name: "BOOTH OUT MONO/STEREO", opts: ["MONO", "STEREO"] }] },
+  { name: "MY SETTINGS", items: [{ name: "HEADPHONES A MONO SPLIT", opts: ["STEREO", "MONO SPLIT"] }, { name: "BEAT FX QUANTIZE", opts: ["OFF", "ON"] }] },
+];
+type UState = { lvl: 0 | 1 | 2; menu: number; item: number; pend: number };   // lvl: 0 menu, 1 item, 2 value
+const nearestIdx = (list: number[], x: number) => list.reduce((bi, y, k) => (Math.abs(y - x) < Math.abs(list[bi] - x) ? k : bi), 0);
+const balLabel = (b: number) => (b < 0 ? `L${-b}` : b === 0 ? "0" : `R${b}`);
+const clampN = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const CHSEL: [string, number | null][] = [["1", 1], ["2", 2], ["3", 4], ["4", 8], ["MIC", null], ["CF.A", 16], ["CF.B", 32], ["MST", 64]];
 const BOOTH = "Booth output: interface outputs 5/6";
 
@@ -441,6 +461,7 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
   const selIdx = Math.max(0, SEL.findIndex((e) => e[0] === bType));
   const [, name, msMin, msMax, beats] = SEL[selIdx];
   const isRev = bType === REVERB;
+  const isMob = bType === 16;
   const master = t?.decks?.find((d) => d.is_master && d.playing && d.grid_valid && d.bpm > 0);
   const lastBpm = useRef(120);
   if (master) lastBpm.current = master.bpm;
@@ -452,8 +473,12 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
   const [quant, setQuant] = useState(false);
   const pending = useRef<number | null>(null);
   useEffect(() => () => { if (pending.current) window.clearTimeout(pending.current); }, []);
-  // the A9 has no sub-parameter control: the engine's beat FX sub-parameters stay at the type defaults (X-PAD excepted)
-  useEffect(() => { if (v("beat_fx_param", 0, -1) !== -1) set("beat_fx_param", 0, -1); if (v("beat_fx_shape", 0, -1) !== -1) set("beat_fx_shape", 0, -1); }, []);
+  // the A9 has no sub-parameter control: the engine's beat FX sub-parameters / wet low-pass stay at the type defaults (X-PAD excepted)
+  useEffect(() => {
+    if (v("beat_fx_param", 0, -1) !== -1) set("beat_fx_param", 0, -1);
+    if (v("beat_fx_shape", 0, -1) !== -1) set("beat_fx_shape", 0, -1);
+    if (v("beat_fx_lpf", 0, 0) !== 0) set("beat_fx_lpf", 0, 0);
+  }, []);
   const cancelPending = () => { if (pending.current) { window.clearTimeout(pending.current); pending.current = null; } };
   /** ON (with QUANTIZE: on the next beat of the master deck's grid). */
   const engage = () => {
@@ -473,13 +498,67 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
     timeMem.current[bType] = bTime;
     set("beat_fx_type", 0, id);
     set("beat_fx_time", 0, timeMem.current[id] ?? (id === REVERB ? 0.5 : 1));
-    set("beat_fx_param", 0, -1); set("beat_fx_shape", 0, -1);  // the X-PAD parameter starts from the type's default
+    set("beat_fx_param", 0, -1); set("beat_fx_shape", 0, -1); set("beat_fx_lpf", 0, 0);  // the X-PAD parameter starts from the type's default
   };
+  // ---- UTILITY screen: hold QUANTIZE/UTILITY ≥ 0.8 s; BEAT ◀▶ / TIME select, TAP enters / confirms, AUTO/TAP goes back, QUANTIZE closes ----
+  const [util, setUtil] = useState<UState | null>(null);
+  const qHold = useRef<{ timer: number; used: boolean } | null>(null);
+  const utilPad = useRef(false);
+  useEffect(() => () => { if (qHold.current) window.clearTimeout(qHold.current.timer); }, []);
+  const uCur = (m: number, i: number): number => {
+    if (m === 0) {
+      if (i === 0) return clampN(Math.round(v("master_balance", 0, 0) * 128), -128, 127);
+      if (i === 1) return v("master_limiter", 0, 0) > 0.5 ? 1 : 0;
+      if (i === 2) return nearestIdx(ATT_STEPS, v("master_att", 0, 0));
+      if (i === 3) return v("master_mono", 0, 0) > 0.5 ? 0 : 1;
+      if (i === 4) return nearestIdx(ATT_STEPS, v("booth_att", 0, 0));
+      return v("booth_mono", 0, 0) > 0.5 ? 0 : 1;
+    }
+    return i === 0 ? (split ? 1 : 0) : quant ? 1 : 0;
+  };
+  const uApply = (m: number, i: number, k: number) => {
+    if (m === 0) {
+      if (i === 0) set("master_balance", 0, clampN(k / 128, -1, 1));
+      else if (i === 1) set("master_limiter", 0, k);
+      else if (i === 2) set("master_att", 0, ATT_STEPS[k]);
+      else if (i === 3) set("master_mono", 0, k === 0 ? 1 : 0);
+      else if (i === 4) set("booth_att", 0, ATT_STEPS[k]);
+      else set("booth_mono", 0, k === 0 ? 1 : 0);
+      return;
+    }
+    if (i === 0) set("output_mode", 0, k ? 3 : 0); else setQuant(k === 1);
+  };
+  const utilMove = (d: number) => setUtil((u) => {
+    if (!u) return u;
+    const items = UMENU[u.menu].items;
+    if (u.lvl === 0) return { ...u, menu: clampN(u.menu + d, 0, UMENU.length - 1) };
+    if (u.lvl === 1) return { ...u, item: clampN(u.item + d, 0, items.length - 1) };
+    const o = items[u.item].opts;
+    return { ...u, pend: o ? clampN(u.pend + d, 0, o.length - 1) : clampN(u.pend + d, -128, 127) };
+  });
+  /** TIME knob while UTILITY is open: the knob position picks the menu / item / value. */
+  const utilKnob = (x: number) => setUtil((u) => {
+    if (!u) return u;
+    const items = UMENU[u.menu].items;
+    if (u.lvl === 0) return { ...u, menu: Math.round(x * (UMENU.length - 1)) };
+    if (u.lvl === 1) return { ...u, item: Math.round(x * (items.length - 1)) };
+    const o = items[u.item].opts;
+    return { ...u, pend: o ? Math.round(x * (o.length - 1)) : Math.round(x * 255) - 128 };
+  });
+  const utilTap = () => {
+    if (!util) return;
+    if (util.lvl === 0) setUtil({ ...util, lvl: 1, item: 0 });
+    else if (util.lvl === 1) setUtil({ ...util, lvl: 2, pend: uCur(util.menu, util.item) });
+    else { uApply(util.menu, util.item, util.pend); setUtil({ ...util, lvl: 1 }); }
+  };
+  const utilBack = () => { if (util) setUtil(util.lvl === 0 ? null : { ...util, lvl: (util.lvl - 1) as 0 | 1 }); };
+  const utilPadAt = (frac: number) => { if (util && util.lvl === 2 && util.menu === 0 && util.item === 0) setUtil({ ...util, pend: clampN(Math.round(frac * 255) - 128, -128, 127) }); };
   const [selPos, setSelPos] = useState<number | null>(null);
   const [tapHeld, setTapHeld] = useState(false);
   const taps = useRef<number[]>([]);
   const setBpm = (x: number) => set("beat_fx_bpm", 0, Math.round(Math.min(300, Math.max(40, x)) * 10) / 10);
   const onTap = () => {
+    if (util) { utilTap(); return; }
     setTapHeld(true);
     const now = performance.now();
     const last = taps.current[taps.current.length - 1];
@@ -491,6 +570,7 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
     }
   };
   const step = (dir: 1 | -1) => {
+    if (util) { utilMove(dir); return; }
     if (tapHeld) { setBpm(bpm + dir * 0.1); return; }
     const next = dir > 0 ? beats.find((b) => b > bTime + 1e-6) : [...beats].reverse().find((b) => b < bTime - 1e-6);
     if (next != null) set("beat_fx_time", 0, next);
@@ -500,25 +580,33 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
   // TIME knob: a rotary encoder; ms on a log scale (REVERB: 1…100 %); with TAP held it sets the BPM
   const lo = Math.max(msMin, 1), hi = Math.max(lo * 1.01, Math.min(msMax, 64 * beatMs));
   const msNow = bTime * beatMs;
-  const timeU = tapHeld ? (bpm - 40) / 260 : isRev ? bTime : Math.log(Math.min(hi, Math.max(lo, msNow)) / lo) / Math.log(hi / lo);
+  // MOBIUS TIME runs from −32000 … −10 ms (left half, falling) through 10 … 32000 ms (right half, rising)
+  const logU = (ms: number) => Math.log(Math.min(hi, Math.max(lo, Math.abs(ms))) / lo) / Math.log(hi / lo);
+  const timeU = tapHeld ? (bpm - 40) / 260 : isRev ? bTime : isMob ? 0.5 + (bTime < 0 ? -0.5 : 0.5) * logU(msNow) : logU(msNow);
   const onTime = (u: number) => {
+    if (util) { utilKnob(u); return; }
     if (tapHeld) { setBpm(40 + u * 260); return; }
     if (isRev) { set("beat_fx_time", 0, Math.max(0.01, u)); return; }
+    if (isMob) {
+      const sgn = u < 0.5 ? -1 : u > 0.5 ? 1 : bTime < 0 ? -1 : 1;
+      set("beat_fx_time", 0, (sgn * lo * (hi / lo) ** (Math.abs(u - 0.5) * 2)) / beatMs);
+      return;
+    }
     set("beat_fx_time", 0, (lo * (hi / lo) ** u) / beatMs);
   };
   // X-PAD: touch engages the effect at the touched beat value; release restores. REVERB: the pad sets the cut-off of the
-  // effect's filter, modelled by the engine's reverb tone sub-parameter (left dark … right bright); MOBIUS: the pad sets the
-  // oscillator waveform (beat_fx_shape: left third saw up, middle triangle, right third saw down); release returns to default.
+  // effect's filter = the engine's wet low-pass (beat_fx_lpf 0 off … 1 = 200 Hz; left = 200 Hz, right = open — the manual does
+  // not say which side is which); MOBIUS: the pad sets the oscillator waveform (beat_fx_shape: left third saw up, middle
+  // triangle, right third saw down); release returns to default.
   const [pad, setPad] = useState<number | null>(null);
   const padHold = useRef<{ time: number; wasOn: boolean } | null>(null);
   const padRef = useRef<SVGRectElement>(null);
-  const isMob = bType === 16;
   const padParam = !isRev && !isMob;
   const padAt = (frac: number) => {
     const f0 = Math.min(0.999, Math.max(0, frac));
     setPad(f0);
     if (padParam) set("beat_fx_time", 0, beats[Math.floor(f0 * beats.length)]);
-    else if (isRev) set("beat_fx_param", 0, f0);
+    else if (isRev) set("beat_fx_lpf", 0, 1 - f0);
     else if (isMob) set("beat_fx_shape", 0, f0);
   };
   const padDown = (frac: number) => {
@@ -532,13 +620,38 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
     padHold.current = null;
     setPad(null);
     if (padParam) set("beat_fx_time", 0, h.time);
-    else if (isRev) set("beat_fx_param", 0, -1);
+    else if (isRev) set("beat_fx_lpf", 0, 0);
     else if (isMob) set("beat_fx_shape", 0, -1);
     if (!h.wasOn) disengage();
   };
   const padFrac = (e: React.PointerEvent) => { const r = padRef.current!.getBoundingClientRect(); return (e.clientX - r.left) / r.width; };
-  const fmtMs = (ms: number) => (ms >= 1000 ? Math.round(ms).toString() : ms >= 100 ? Math.round(ms).toString() : ms.toFixed(1));
+  const fmtMs = (ms: number) => { const a = Math.abs(ms), t = a >= 100 ? Math.round(a).toString() : a.toFixed(1); return ms < 0 ? `−${t}` : t; };
   const chLed = (bit: number) => ({ on: bTarget === bit, blink: bOn });
+
+  const utilView = util && (() => {
+    const mn = UMENU[util.menu], items = mn.items, it = items[util.item];
+    const x0 = X(791), w = L(120), rowH = L(14), top = Y(358);
+    const valOf = (m: number, i: number) => { const c = uCur(m, i), o = UMENU[m].items[i].opts; return o ? o[c] : balLabel(c); };
+    const row = (k: number, name: string, val: string, sel: boolean) => (
+      <g key={name}>
+        {sel && <rect x={x0} y={top + k * rowH} width={w} height={rowH - 0.6} fill="#f4f4f4" />}
+        <Label x={x0 + 1.2} y={top + k * rowH + rowH / 2 + 0.9} size={2.4} weight={700} fill={sel ? "#111" : "#e8e8e8"} anchor="start">{name}</Label>
+        {val && <Label x={x0 + w - 1.2} y={top + k * rowH + rowH / 2 + 0.9} size={2.4} weight={700} fill={sel ? "#111" : "#9a9a9a"} anchor="end">{val}</Label>}
+      </g>);
+    const first = clampN(util.item - 1, 0, Math.max(0, items.length - 4));
+    return <>
+      <Label x={x0 + 0.6} y={Y(352.5)} size={2.6} weight={800} fill="#f4f4f4" anchor="start">{util.lvl === 0 ? "UTILITY" : mn.name}</Label>
+      {util.lvl === 1 && <Label x={x0 + w - 0.6} y={Y(352.5)} size={2.2} weight={600} fill="#9a9a9a" anchor="end">{`${util.item + 1}/${items.length}`}</Label>}
+      <rect x={x0} y={Y(355.2)} width={w} height={0.25} fill="#5a5a5a" />
+      {util.lvl === 0 && UMENU.map((m, k) => row(k, m.name, "", k === util.menu))}
+      {util.lvl === 1 && items.slice(first, first + 4).map((m, k) => row(k, m.name, valOf(util.menu, first + k), first + k === util.item))}
+      {util.lvl === 2 && <>
+        <Label x={x0 + 0.6} y={Y(366)} size={2.4} weight={700} fill="#e8e8e8" anchor="start">{it.name}</Label>
+        <Label x={x0 + w / 2} y={Y(395)} size={6.4} weight={800} fill="#ffffff">{it.opts ? it.opts[util.pend] : balLabel(util.pend)}</Label>
+        <Label x={x0 + w / 2} y={Y(425)} size={1.9} weight={600} fill="#9a9a9a">{it.opts ? "BEAT ◀ ▶ / TIME: change   TAP: OK   AUTO/TAP: CANCEL" : "X-PAD / BEAT ◀ ▶ / TIME: change   TAP: OK   AUTO/TAP: CANCEL"}</Label>
+      </>}
+    </>;
+  })();
 
   return (
     <Unit w={W} h={H} bg={BG} label="Mixer" className="lic-unit">
@@ -668,7 +781,8 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
       <Led x0={896} y0={278} x1={906} y1={283} title={NA("USB charging port indicator")} />
 
       {/* ---- BEAT FX screen: QUANTIZE / AUTO-TAP / BPM / effect / beat row / time / X-PAD status */}
-      <g role="status" aria-label={`Beat FX ${name}, ${tap ? "TAP" : "AUTO"} ${bpm.toFixed(1)} BPM, ${isRev ? `${Math.round(bTime * 100)} %` : `${fmtMs(msNow)} ms`}, ${bOn ? "on" : "off"}`} style={{ pointerEvents: "none" }}>
+      <g role="status" aria-label={util ? `UTILITY ${UMENU[util.menu].name}` : `Beat FX ${name}, ${tap ? "TAP" : "AUTO"} ${bpm.toFixed(1)} BPM, ${isRev ? `${Math.round(bTime * 100)} %` : `${fmtMs(msNow)} ms`}, ${bOn ? "on" : "off"}`} style={{ pointerEvents: "none" }}>
+        {util ? utilView : <>
         {quant && <><rect x={X(791)} y={Y(346)} width={L(25)} height={L(8.5)} fill="none" stroke={master ? "#ff4a2a" : "#8a8a8a"} strokeWidth={0.3} />
           <Label x={X(803.5)} y={Y(350.3) + 0.7} size={2.0} weight={700} fill={master ? "#ff4a2a" : "#8a8a8a"}>QUANTIZE</Label></>}
         <rect x={X(819)} y={Y(346)} width={L(16)} height={L(8.5)} fill="#f2f2f2" />
@@ -694,30 +808,35 @@ export function DjmUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t?
         {pad != null
           ? <rect x={X(791) + pad * L(120) - 0.6} y={Y(418)} width={1.2} height={L(14)} fill="#ffffff" />
           : padParam && curBeat >= 0 && <rect x={X(791) + (curBeat * L(120)) / beats.length + 0.3} y={Y(424)} width={L(120) / beats.length - 0.6} height={L(3)} fill="#6a6a6a" />}
+        </>}
       </g>
       <rect ref={padRef} x={X(778)} y={Y(470)} width={L(147)} height={L(31)} fill="transparent" role="slider" tabIndex={0} aria-label="X-PAD"
         aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((pad ?? 0) * 100)} aria-valuetext={pad != null ? (padParam ? `touched: ${beatLabel(beats[Math.floor(pad * beats.length)], bType)}` : isRev ? `touched: filter ${Math.round(pad * 100)} %` : "touched") : "released"}
         style={{ cursor: "pointer", touchAction: "none", outline: "none" }}
-        onPointerDown={(e) => { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* */ } padDown(padFrac(e)); }}
-        onPointerMove={(e) => { if (padHold.current) padAt(padFrac(e)); }}
-        onPointerUp={padUp} onPointerCancel={padUp}
+        onPointerDown={(e) => { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* */ } if (util) { utilPad.current = true; utilPadAt(padFrac(e)); return; } padDown(padFrac(e)); }}
+        onPointerMove={(e) => { if (utilPad.current) utilPadAt(padFrac(e)); else if (padHold.current) padAt(padFrac(e)); }}
+        onPointerUp={() => { if (utilPad.current) utilPad.current = false; else padUp(); }} onPointerCancel={() => { if (utilPad.current) utilPad.current = false; else padUp(); }}
         onKeyDown={(e) => {
+          if (util) return;
           if ((e.key === " " || e.key === "Enter") && !e.repeat && !padHold.current) { padDown((nearBeat + 0.5) / beats.length); e.preventDefault(); }
           if (padHold.current && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { padAt((pad ?? 0) + (e.key === "ArrowRight" ? 1 : -1) / beats.length); e.preventDefault(); }
         }}
         onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") padUp(); }}>
-        <title>X-PAD: touch to turn the effect on at that beat value, release to turn it off{padParam ? "" : isRev ? " (REVERB: the pad sets the filter cut-off — left dark, right bright; modelled by the reverb tone)" : " (MOBIUS: the pad sets the oscillator waveform — left saw up, middle triangle, right saw down)"}</title>
+        <title>X-PAD: touch to turn the effect on at that beat value, release to turn it off{util ? " (UTILITY open: the pad sets BALANCE while it is being edited)" : padParam ? "" : isRev ? " (REVERB: the pad sets the filter cut-off — wet low-pass, left 200 Hz … right open; the manual does not give the direction)" : " (MOBIUS: the pad sets the oscillator waveform — left saw up, middle triangle, right saw down)"}</title>
       </rect>
       <SPush {...key(795, 525, 832, 542)} fill="#141414" ring="#4a4a4a" ringWidth={0.6} textColor="#eeeeee" label="◀" size={3.4} aria="Beat FX beat left" onClick={() => step(-1)}
         title={tapHeld ? "BPM −0.1" : "Shorter beat value"} />
       <SPush {...key(870, 525, 906, 542)} fill="#141414" ring="#4a4a4a" ringWidth={0.6} textColor="#eeeeee" label="▶" size={3.4} aria="Beat FX beat right" onClick={() => step(1)}
         title={tapHeld ? "BPM +0.1" : "Longer beat value"} />
       <SPush cx={X(807)} cy={Y(578)} r={L(8.5)} label="" fill="#121212" ring="#3c3c3c" ringWidth={0.7} aria="Beat FX auto/tap"
-        onClick={() => (tap ? set("beat_fx_bpm", 0, 0) : setBpm(bpm))} title={`BPM mode: ${tap ? "TAP (press for AUTO)" : "AUTO from the master deck (press for TAP)"}`} />
+        onClick={() => { if (util) { utilBack(); return; } if (tap) set("beat_fx_bpm", 0, 0); else setBpm(bpm); }} title={`BPM mode: ${tap ? "TAP (press for AUTO)" : "AUTO from the master deck (press for TAP)"}`} />
       <SPush cx={X(850)} cy={Y(573)} r={L(14)} label="TAP" size={3.4} fill="#1a1518" ring="#22e322" ringWidth={1.1} textColor="#22e322" color="#22e322" lit={tapHeld} aria="Beat FX tap"
         onDown={onTap} onUp={() => setTapHeld(false)} title="TAP: tap 3+ times in time to set the BPM (beat → 1/1); hold and turn TIME or press BEAT ◀ ▶ to adjust" />
       <SPush cx={X(892)} cy={Y(578)} r={L(8.5)} label="●" size={3.2} fill="#121212" ring="#3c3c3c" ringWidth={0.7} textColor="#4a1a1a" color="#141414" litText="#ff3a3a" aria="Beat FX quantize"
-        lit={quant} onClick={() => setQuant((q) => !q)} title={`QUANTIZE ${quant ? "on" : "off"}: ON / X-PAD engage on the next beat of the master deck's grid (UTILITY menu: ${NA("unit settings")})`} />
+        lit={quant}
+        onDown={() => { qHold.current = { used: false, timer: window.setTimeout(() => { if (qHold.current) { qHold.current.used = true; setUtil({ lvl: 0, menu: 0, item: 0, pend: 0 }); } }, 800) }; }}
+        onUp={() => { const h = qHold.current; qHold.current = null; if (!h) return; window.clearTimeout(h.timer); if (h.used) return; if (util) setUtil(null); else setQuant((q) => !q); }}
+        title={`QUANTIZE ${quant ? "on" : "off"}: ON / X-PAD engage on the next beat of the master deck's grid. Hold (≥ 0.8 s) = UTILITY screen; press while it is open = close it`} />
       {["LOW", "MID", "HI"].map((l, i) => {
         const bit = 1 << i, onB = (bBands & bit) !== 0;
         return <SPush key={l} {...key(792 + i * 43, 617, 823 + i * 43, 637.5)} {...BLUE} label={l} size={3} lit={onB} aria={`FX frequency ${l}`}

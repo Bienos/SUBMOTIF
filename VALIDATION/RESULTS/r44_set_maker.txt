@@ -1,0 +1,73 @@
+R44 / ADR-068 / ADR-069 — Set Maker verification, 14 Dec 2026
+Environment: Linux x86_64 container, no audio hardware (null device), synthetic sm_fixture tracks only (no listening value).
+
+## Commands
+cmake -S engine -B engine/build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build engine/build
+cd host && cargo test -q --lib
+cd host && cargo test -q --test set_maker --test multideck --test library_analysis --test security --test live
+SUBMOTIF_SOAK_JOURNEY=wave SUBMOTIF_SOAK_PACE=112 SUBMOTIF_SOAK_PROBE=1 SUBMOTIF_SOAK_PROBE_MIN=30,60 SUBMOTIF_SOAK_TRACKS=40 SUBMOTIF_SOAK_MINUTES=5 cargo test -q --release --test soak -- --ignored --nocapture
+cd apps/desktop && npx tsc --noEmit -p . && npm run build
+cd apps/desktop/src-tauri && CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --release --features tauri/custom-protocol
+XDG_DATA_HOME=<empty> xvfb-run -a -s "-screen 0 1600x1000x24" bash run.sh   # tauri-driver 2.2.0 on :4444, then
+  SUBMOTIF_ANALYZER=engine/build/submotif-analyze python3 -I apps/desktop/e2e/smoke.py <release binary> <fixtures> <out>
+Smoke fixtures (sm_fixture): Alpha 126/9m s1, Beta 127/4m s2, Gamma 128/2m s3, Delta 128/7m s4 (intro16,groove48,outro16),
+Epsilon 129/0M s5, Zeta 127/9m s7, Tool - Shaker 127/9m s11 --style perc.
+
+## Results (verbatim summary lines)
+cargo: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.70s
+cargo: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.04s
+cargo: test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 66.58s
+cargo: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.37s
+cargo: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 111.28s
+cargo: test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.82s
+[probe] 30 min: estimated cands 2 expanded 108454 4279 ms tracks Some(12) mean play Some(87.0) bars ending Some(PlayOut) shared Some(0.16666666666666666)
+[probe] 60 min: estimated cands 2 expanded 162676 6423 ms tracks Some(23) mean play Some(87.0) bars ending Some(PlayOut) shared Some(0.5769230769230769)
+
+## App smoke (apps/desktop/e2e/smoke.py, release build)
+PASS app starts on Library with empty state and getting-started steps
+PASS analyser available  [submotif-engine 0.1.0 (dsp rev 1)]
+PASS import adds fixtures  [{"scanned": 7, "added": 7, "duplicates": 0, "relinked": 0, "unsupported": 0, "errors": 0}]
+PASS background analysis completes  [7.2s]
+PASS library table shows BPM and key
+PASS inspector shows grid tools and marker
+PASS grid correction creates verified revision
+PASS discovery modes rank mixable ideas (complement)  [top: Shaker]
+PASS online lookups are off by default (default deny)
+PASS release build: research stems off and refused
+PASS rendered preview plays  [pos 7.42s]
+PASS A/B comparison recorded and the preference model reports its status  [needs at least 12 comparisons (have 1)]
+PASS Learn: A/B lessons built from the library and an example plays  [bass: Band collision A 0.50 B 0.00; phrase: Phrase fit A 0.93 B 0.60; filter: Outgoing presence A 0.53 B 0.41; groove: High-band collision A 0.13 B 0.99, Combined density A 5.11 B 4.34; tempo: Tempo change (%) A 0.00 B 2.38, Pitch shift (semitones) A 0.00 B 0.41]
+PASS accepting a set feeds the set-preference model  [2 pairs, needs at least 12 comparisons (have 2)]
+PASS accepted set is a new revision  [4 tracks, 489s]
+PASS accepted set shows its development and explains each transition  [little frequency overlap (band collision 0.00); percussion interlocks | changes land on phrase boundaries; little frequency overlap (band collision 0.00)]
+PASS lock recorded
+PASS regenerate keeps locked opening
+PASS undo moves head back
+PASS full set renders and passes gates  [489s peak -0.50 dBFS]
+PASS cue sheet exported
+PASS portable project exports and re-imports as a new project  [4 tracks, 3011063 bytes, locks re-hashed 1]
+PASS malformed project file refused  [import_project: {'retryable': False, 'code': 'invalid_input', 'message': 'not a ]
+PASS deck plays on engine clock  [1.51s advanced]
+PASS key lock engages on a playing deck  [150 ms look-ahead]
+PASS deck loop IN/OUT sets a manual loop  [1.52 s loop]
+PASS hot cue pad A stores a cue and jumps back to it  [cue 1.77s, now 2.18s]
+PASS jog scratch moves a paused deck forward and leaves it paused  [moved +1.73s, playing False]
+PASS REV plays backwards; with SLIP it resumes where playback would have been  [4.49s → reversed to 3.48s → resumed at 5.84s]
+PASS 4-deck Booth: deck 3 loads and plays  [Delta]
+PASS club mixer model: 3-band EQ/ISO switch and per-channel colour filter drive the engine  [colour ch1 -0.25]
+PASS turntable model: 45 plays 35% faster, 33 back to normal  [45 → 1.35, 33 → 1]
+PASS analogue mixer model restores its 4-band isolator
+PASS MIDI status is reported honestly  [MIDI unavailable: MIDI support could not be initialized]
+PASS MIDI learn arms and cancels
+PASS Booth knobs show host values after navigating away and back  [host -2.15 ui -2.15]
+PASS taste profile: avoided track and technique are not used, and this is reported  [profile v2, 3 options; avoided ['filter_out']; zeta used False; recipes ['bass_swap', 'blend', 'percussion_first']]
+PASS musical models active (analysis v2 in the packaged analyser)  [tension [0.94, 0.82, 0.82, 0.75], novelty [0, 0.52, 0.0, 0.03]]
+PASS three-deck brief plans validly (layers where they complement, never avoided tracks)  [1 layer(s): Shaker deck 3]
+PASS taste profile reset deletes profile and recorded choices
+PASS exports can never overwrite the live library
+PASS invalid export destinations are refused
+PASS restore refused while a deck is playing
+PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261214T171119Z-7c60b691.sqlite]
+PASS notifications expire on their own
+PASS no uncaught UI errors
+46 passed, 0 failed

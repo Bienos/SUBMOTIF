@@ -62,7 +62,7 @@ pub fn plan(snap: &Snapshot, models: &[TrackModel], placement_id: &str, take_id:
     let deck = (2u16..4).find(|&d| !busy(d)).ok_or_else(|| HostError::conflict("Decks 3 and 4 are both busy there."))?;
     let mut warnings = Vec::new();
     let (complement, risk, col, mut reasons) = match layering::assess(base, (kb0, kb0 + len), take, (span.start_bar, span.start_bar + len), g.rate, rate) {
-        Some(x) => x,
+        Some(a) => (a.complement, a.risk, a.col, a.why),
         None => { warnings.push("The models could not score this pair (older analysis); listen carefully.".into()); (0.0, 0.0, 0.0, vec![]) }
     };
     if risk > 0.45 { warnings.push(format!("The models expect a clash (risk {:.0}%): frequency overlap, density or key.", risk * 100.0)); }
@@ -74,11 +74,12 @@ pub fn plan(snap: &Snapshot, models: &[TrackModel], placement_id: &str, take_id:
         segment_id: format!("take{}", snap.layers.len()), deck, asset_id: take.id.clone(), sha256: take.sha256.clone(), title: take.title.clone(),
         over_asset_id: base.id.clone(), source_bar: span.start_bar, bars: len, out_start, out_end, gain_db: layering::LAYER_GAIN_DB,
         mid_cut_db: if col > 0.25 { -6.0 } else { 0.0 }, complement, risk, reasons, kind: "take".into(), bridge_to: None,
+        role: layering::Role::default(), loop_bars: 0, refresh: false, model_surprise: None,
     };
     while snap.schedule.segments.iter().any(|s| s.id == layer.segment_id) { layer.segment_id.push('b'); }
     let mut out = snap.clone();
     out.schedule.segments.push(DeckSegment { id: layer.segment_id.clone(), deck, asset_id: take.id.clone(), source_start: src0, source_end: src1,
-        source_rate: take.sample_rate, out_start, out_end, rate });
+        source_rate: take.sample_rate, out_start, out_end, rate, rate_steps: vec![], repeats: 1 });
     // appended, not re-sorted: lock hashes cover each placement's automation in list order (the renderer sorts)
     layering::apply_automation(&mut out.schedule.automation, &layer, take, fs);
     out.schedule.total_frames = out.schedule.total_frames.max(out_end);

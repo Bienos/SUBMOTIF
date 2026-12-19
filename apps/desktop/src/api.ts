@@ -10,7 +10,7 @@ export function errText(e: unknown): string {
 
 export interface ControlDef { id: string; label: string; scope: "channel" | "filter" | "global" | "fx_unit"; min: number; max: number; default: number; unit: string }
 export interface RecipeInfo { id: Recipe; name: string; summary: string; overlaps: number[] }
-export type Recipe = "blend" | "bass_swap" | "percussion_first" | "filter_out" | "breakdown";
+export type Recipe = "blend" | "bass_swap" | "percussion_first" | "filter_out" | "breakdown" | "staggered";
 export interface AppInfo { research_stems: boolean; engine: string; sqlite: string; data_dir: string; analyzer_found: boolean; planner: string; audio_warning: string | null; controls: ControlDef[]; recipes: RecipeInfo[]; eq_profiles: EqProfile[] }
 export interface EqProfile { id: number; name: string; summary: string; bands: { control: string; label: string; min: number; max: number; kill: boolean; hz: number }[] }
 
@@ -34,8 +34,12 @@ export interface Similar { id: string; title: string; distance: number; contribu
 export interface Filter { bpm_min?: number; bpm_max?: number; target_bpm?: number; max_rate_change?: number; harmonic_with?: string; energy_min_db?: number; energy_max_db?: number; label?: string; grid_qualified_only?: boolean; members?: string[] }
 
 export interface Issue { severity: string; code: string; message: string }
-export interface Junction { recipe: Recipe; exit_bar: number; entry_bar: number; overlap_bars: number }
-export interface Estimate { families: [string, number][]; missing: string[]; key_relation: KeyRelation; rate_in: number; pitch_shift_semitones: number; alignment_p95_ms: number | null; low_clash: number | null; energy_step_db: number | null; score: number; worst: number; notes: string[];
+export interface Junction { recipe: Recipe; exit_bar: number; entry_bar: number; overlap_bars: number; reveal?: Reveal }
+/** Key judged on the overlapping bars (pitch-class consonance, 0 = the most consonant alignment of the pair, 1 = the least) */
+export interface Tonal { excess_dissonance: number; position: number; tonal_share: [number, number]; best_shift: number; risk: number }
+/** lead/vocal-like activity sounding together over an overlap (analyser 0.4 heuristic: one dominant harmonic line; not a singing-voice detector) */
+export interface LeadReport { seconds_both: number; seconds_a: number; seconds_b: number; overlap_s: number }
+export interface Estimate { families: [string, number][]; missing: string[]; key_relation: KeyRelation; tonal?: Tonal | null; tonal_basis?: "overlap" | "whole_track_label" | "abstained"; lead?: LeadReport | null; rate_in: number; pitch_shift_semitones: number; alignment_p95_ms: number | null; low_clash: number | null; energy_step_db: number | null; score: number; worst: number; notes: string[];
   masking: { mutual_masking: number; collision: number; outgoing_presence: number; risk: number } | null;
   groove: { pulse_agreement: number; high_collision: number; combined_density: number; risk: number } | null;
   anticipation: { phrase_fit: number; build_release: boolean; risk: number } | null }
@@ -44,10 +48,10 @@ export interface Proposal { junction: Junction; rate_out: number; rate_in: numbe
 export interface StepInsight { placement_id: string; score: number | null; notes: string[] }
 export interface Insight { development: Development | null; steps: StepInsight[] }
 export interface LessonExample { label: string; from_id: string; to_id: string; from_title: string; to_title: string; proposal: Proposal; listen_for: string }
-export interface LessonMeasure { name: string; a: number | null; b: number | null; better: "lower" | "higher"; explain: string }
+export interface LessonMeasure { name: string; a: number | null; b: number | null; better: "lower" | "higher" | "neither"; explain: string }
 export interface Lesson { id: string; title: string; idea: string; examples: LessonExample[]; measures: LessonMeasure[]; unavailable: string | null }
-export interface Metrics { peak_dbfs: number; clipped_samples: number; nonfinite_samples: number; bar_rms_db: number[]; bar_low_db: number[]; overlap_bars: [number, number]; max_bar_step_db: number; loudness_change_db: number; low_excess_db: number; dip_db: number; stereo_correlation: number; alignment_p95_ms: number | null; gates: Issue[]; status: string }
-export interface DeckSegment { id: string; deck: number; asset_id: string; source_start: number; source_end: number; source_rate: number; out_start: number; out_end: number; rate: number }
+export interface Metrics { peak_dbfs: number; clipped_samples: number; nonfinite_samples: number; bar_rms_db: number[]; bar_low_db: number[]; overlap_bars: [number, number]; max_bar_step_db: number; loudness_change_db: number; low_excess_db: number; dip_db: number; flatness_db: number | null; band_flatness_db: (number | null)[]; stereo_correlation: number; alignment_p95_ms: number | null; gates: Issue[]; status: string }
+export interface DeckSegment { /** the source span is played this many times back to back (looped layer); absent = 1 */ repeats?: number; id: string; deck: number; asset_id: string; source_start: number; source_end: number; source_rate: number; out_start: number; out_end: number; rate: number }
 export interface Automation { frame: number; target: number; control: string; value: number; owner: string }
 export interface Schedule { rate_hz: number; total_frames: number; segments: DeckSegment[]; automation: Automation[] }
 export interface LandingVariant { variant_id: "scheduled" | "earlier_low_exit"; path: string; cache_key: string; gain_db: number; metrics: Metrics }
@@ -61,7 +65,9 @@ export interface TransferCandidate { from_id: string; to_id: string; from_title:
 export interface TransferProgress { exposures: number; repeats: number; correct: number; unsure: number; last_exposure_at: string | null; can_repeat: boolean }
 export interface Preview { path: string; schedule: Schedule; overlap: [number, number]; metrics: Metrics; cache_key: string; cached: boolean }
 
-export interface Layer { kind: string; bridge_to: string | null; segment_id: string; deck: number; asset_id: string; sha256: string; title: string; over_asset_id: string; source_bar: number; bars: number; out_start: number; out_end: number; gain_db: number; mid_cut_db: number; complement: number; risk: number; reasons: string[] }
+/** what a layer is: percussion prefers deck 3, texture and vocal/lead deck 4 */
+export type LayerRole = "percussion" | "texture" | "vocal";
+export interface Layer { role?: LayerRole; /** 0 = played through; otherwise this many bars repeated across `bars` */ loop_bars?: number; kind: string; bridge_to: string | null; segment_id: string; deck: number; asset_id: string; sha256: string; title: string; over_asset_id: string; source_bar: number; bars: number; out_start: number; out_end: number; gain_db: number; mid_cut_db: number; complement: number; risk: number; reasons: string[]; refresh?: boolean; model_surprise?: number | null }
 export type ChapterLane = "low_pulse" | "upper_density" | "brightness" | "repeat_2";
 export interface Chapter { id: string; from_frame: number; until_frame: number; intent: "hold" | "build" | "space" | "return"; goals: Partial<Record<ChapterLane, { min: number; max: number; weight: number }>>; reference_placement_id?: string | null; fixed_landing_frame?: number | null }
 export interface LaneResult { chapter_id: string; lane: ChapterLane; target_min: number; target_max: number; weight: number; achieved: number | null; distance: number | null; coverage: number }
@@ -69,9 +75,27 @@ export interface Brief {
   duration_s: number; tolerance_s: number; pool?: string[] | null; start?: string | null; end?: string | null; exclude: string[];
   master_bpm?: number | null; max_rate_change: number; recipes?: Recipe[] | null; energy_corridor: [number, number, number][]; seed: number;
   beam_width: number; alternatives: number; min_play_bars: number; time_budget_ms: number; project_rate: number; max_decks?: number; chapters?: Chapter[];
+  /** soft pace: desired bars per track (null = no preference) */
+  target_play_bars?: number | null;
+  /** allow closing with a phrase-aligned fade when the last track's natural end overshoots */
+  fade_end?: boolean;
+  /** let percussion/texture tools (no low-end foundation) into the main sequence; default off: they are layer material */
+  tools_in_main?: boolean;
+  /** tempo ride: BPM the master tempo moves per transition (0 / absent = constant master tempo; |x| ≤ 2) */
+  tempo_ride?: number;
+  /** vocal/lead veto: seconds of lead/vocal-like lines sounding on both tracks above which a transition or layer is dropped (absent = 2 s default, null = no veto) */
+  lead_overlap_max_s?: number | null;
+  /** with 3–4 decks: offer short loops (1–8 bars repeated) besides played-through passages (absent = true) */
+  layer_loops?: boolean;
+  /** drawn Anticipation shape (ADR-099 E4) */
+  expectation_target?: ExpectationTarget | null;
+  /** model stream weights: rhythm, timbre, density, key (E5); null = defaults */
+  stream_weights?: [number, number, number, number] | null;
 }
-export interface Step { asset_id: string; title: string; entry_bar: number; junction: Junction | null; estimate: Estimate | null; rate: number; start_s: number }
-export interface Candidate { id: string; status: string; steps: Step[]; duration_s: number; master_bpm: number; transition_mean: number; worst_transition: number; journey_penalty: number; score: number; schedule: Schedule; issues: Issue[]; development: Development; layers: Layer[]; chapter_lanes?: LaneResult[]; chapter_penalty?: number }
+export interface Gap { kind: "pool" | "bridge"; before_step: number | null; tracks_needed: number | null; bpm_min: number; bpm_max: number; keys: string[]; wants: string[]; reason: string; library_fits: [string, string][] }
+export type Ending = { kind: "play_out" } | { kind: "fade_out"; bar: number; bars: number };
+export interface Step { asset_id: string; title: string; entry_bar: number; junction: Junction | null; estimate: Estimate | null; rate: number; start_s: number; locked_id?: string }
+export interface Candidate { id: string; status: string; steps: Step[]; duration_s: number; master_bpm: number; end_master_bpm?: number; transition_mean: number; worst_transition: number; journey_penalty: number; score: number; schedule: Schedule; issues: Issue[]; development: Development; layers: Layer[]; ending: Ending; shared_with_first: number; mean_play_bars: number; anticipation?: (StepWhy | null)[]; chapter_lanes?: LaneResult[]; chapter_penalty?: number }
 export interface PlanResult { status: string; candidates: Candidate[]; expanded_states: number; elapsed_ms: number; planner: string; diagnostics: string[] }
 export type Leaning = "prefer" | "neutral" | "avoid";
 export interface Profile { version: number; updated_at: string; neutral: boolean; favourites: string[]; avoid: string[]; recipes: [Recipe, Leaning][]; play_length: "short" | "medium" | "long" }
@@ -94,6 +118,8 @@ export interface DeckView { asset_id: string | null; title: string | null; playi
 export interface Telemetry {
   controls?: Record<string, number>;
   frame?: number; sample_rate?: number; output_channels?: number; output_mode?: number; master_peak?: [number, number]; cue_peak?: [number, number]; submix_peak?: [number, number];
+  /** ABI 4: mix bus before the master level/attenuator/balance/limiter/mono, and the cue bus before CUE/MIX and the phones level. */
+  mix_peak?: [number, number]; cue_bus_peak?: [number, number];
   preview_playing?: boolean; preview_swap_pending?: boolean; preview_position_s?: number; preview_duration_s?: number; command_overflows?: number; late_commands?: number; nonfinite_samples?: number;
   decks?: DeckView[]; device?: DeviceInfo | null; device_is_null?: boolean; over_deadline?: number; callbacks?: number; rejections: string[]; analysis_pending: number;
 }
@@ -115,8 +141,63 @@ export interface ProviderCap { id: string; status: "available" | "opt_in" | "nee
 export interface Provider { id: string; name: string; capabilities: ProviderCap[]; outstanding: string }
 export interface ExternalMatch { id: string; provider: string; external_id: string; status: "hypothesis" | "confirmed" | "rejected"; confidence: number; licence: string; fetched_at: string;
   data: { title: string; artist: string; length_s: number | null; isrcs: string[]; releases: [string, string][]; disambiguation: string | null } }
+export interface Licence { url: string; name: string; attribution: boolean; commercial: boolean; adaptations: boolean; share_alike: boolean }
+export interface FreeTrack { provider: string; external_id: string; title: string; artist: string; duration_s: number | null; licence: Licence; page_url: string; download_url: string; format: string; bytes: number | null; link_only?: boolean }
+export interface FreeRelease { provider: string; id: string; title: string; artist: string; year: string | null; licence: Licence; page_url: string }
+export interface FreeLibrary { id: string; name: string; ready: boolean; needs: string | null; downloads: boolean }
+export interface FreeMusicView { enabled: boolean; jamendo_client_id_set: boolean; funkwhale_pod: string | null; libraries: FreeLibrary[] }
+export interface OpenLicence { id: "cc0" | "pd" | "cc-by" | "cc-by-sa"; url: string; label: string }
+export interface OpenHit { provider: string; item_id: string; title: string; creator: string; licence: OpenLicence; page_url: string; size_bytes: number | null }
+export interface OpenFile { name: string; format: string; size_bytes: number | null; title: string | null }
+export interface OpenItem { hit: OpenHit; files: OpenFile[] }
+export interface OpenSearch { hits: OpenHit[]; refused: [string, number][] }
+export interface OpenImported { asset_id: string; path: string; licence: OpenLicence; title: string; creator: string; duplicate: boolean }
+export interface OpenCredit { title: string; creator: string; provider: string; licence_id: string; licence_label: string; licence_url: string; page_url: string }
+export interface SecretsView { available: boolean; error: string | null; items: { name: string; label: string; set: boolean }[] }
 export interface Discovery { id: string; title: string; artist: string | null; score: number; similarity: number; rate: number; key_relation: string; reasons: string[] }
 
+// Anticipation (ADR-099): model estimates of musical expectation, advisory only.
+export type Intent = "keep" | "lift" | "reset";
+export type LanePoint = { bar: number; frame: number; surprise: number; saturation: number; phrase: boolean; past: boolean };
+export type Moment = { exit_bar: number; exit_frame: number; entry_bar: number; entry_frame: number; bars_until: number; beats_until: number;
+  surprise: number; risk: number; score: number; on_phrase: boolean; build_release: boolean };
+export type EntryAdvice = { deck: number; outgoing_deck: number; moments: Moment[]; suggestion: number | null; reason: string };
+export type NextTrack = { id: string; title: string; artist: string | null; score: number; surprise: number; risk: number; entry_bar: number;
+  entry_frame: number; bars_until: number; rate: number; key_relation: string; reason: string };
+export type BoothAnticipation = { intent: Intent; now: { deck: number; surprise: number; uncertainty: number; saturation: number; groove_bars: number;
+  cause: string; warming_up: boolean; bars_to_phrase: number | null } | null; lanes: { deck: number; points: LanePoint[] }[];
+  entry: EntryAdvice[]; next: NextTrack[]; not_analysed: number; too_risky: number; note: string | null };
+
+export type Reveal = "early" | "phrase" | "after_build";
+export const REVEAL_NAMES: Record<Reveal, string> = { early: "Early", phrase: "On the phrase", after_build: "After the build" };
+export type RevealCurve = { reveal: Reveal; reveal_bar: number; surprise: number[]; peak_bar: number };
+export type TrackMap = { surprise: number[]; uncertainty: number[]; saturation: number[]; bar_frames: number[];
+  reveals: { bar: number; frame: number; surprise: number; cause: string; release: boolean }[]; advice: string[] };
+export type RunnerUp = { asset_id: string; title: string; entry_bar: number; junction: Junction; surprise: number | null; local_score: number };
+export type StepWhy = { surprise: number; uncertainty: number; cause: string; target: number; target_uncertainty: number | null; local_score: number; runner_up: RunnerUp | null };
+export const DEFAULT_WEIGHTS: [number, number, number, number] = [0.4, 0.3, 0.2, 0.1];
+export type TargetPoint = { x: number; surprise: number; uncertainty?: number | null };
+export type ExpectationTarget = { points: TargetPoint[]; pinned: [number, number][]; influence: number };
+export const SHAPES: [string, string][] = [["hypnotic", "Hypnotic (settled)"], ["journey", "Journey (builds, then lands)"], ["exploratory", "Exploratory (open, varied)"], ["warm_up", "Warm-up (slowly opens)"]];
+export type MapBar = { bar: number; time_s: number; surprise: number; uncertainty: number; saturation: number; groove_bars: number; cause: string;
+  streams: { surprise: number; uncertainty: number }[]; warming_up: boolean; tension: number | null; release: boolean; tracks: string[] };
+export type ExpectationMap = { source: "estimated" | "rendered"; key: string; model_version: number; bar_s: number; bars: MapBar[]; stream_weights: number[];
+  agreement: number | null; compared_bars: number; notes: string[] };
+export interface Wanted { artist: string | null; title: string; duration_s: number | null; source: string; uri: string | null }
+export interface PlaylistRow { wanted: Wanted; track_id: string | null; local_title: string | null; score: number; note: string | null }
+
+export interface Licence { url: string; name: string; commercial_use: boolean; summary: string }
+export interface StarterReport { tracks: number; added: number; crate_id: string; folder: string }
+
+export interface SourcesView { online: boolean; jamendo_client_id: string | null; spotify_client_id: string | null; spotify_connected: boolean; spotify_redirect: string }
+export type Style = "deep" | "techno" | "minimal" | "melodic";
+export interface Design { title: string; bpm: number; root: number; minor: boolean; style: Style; seed: number; length: number }
+export interface DesignPreview { cache_key: string; drop_s: number; duration_s: number; sections: [string, number][] }
+export interface PlEntry { artist: string; title: string; album: string | null; length_s: number | null; isrc: string | null; link: string | null }
+export interface PlLine { entry: PlEntry; status: "have" | "other_version" | "missing"; asset_id: string | null; asset_title: string | null; note: string; links: [string, string][] }
+export interface PlReport { id: string; name: string; source: string; link: string | null; have: number; other_version: number; missing: number; lines: PlLine[] }
+export interface PlSummary { id: string; name: string; source: string; entries: number; imported_at: string }
+export interface SpotifyPlaylist { id: string; name: string; owner: string; total: number | null; link: string | null }
 export type MusicPart = "kick" | "bass" | "vocals" | "snare" | "hats" | "pads" | "melody";
 export interface MusicBrief { kind: "instrumental" | "song"; bpm: number; bars: number; style: string; exclude: MusicPart[] }
 export type TalkCommand = { action: "preview_low_exit"; advance_beats: 4 | 8 } | { action: "draft_music"; brief: MusicBrief } | { action: "clarify"; question: string } | { action: "stop" } | { action: "preview_take_layer"; take_asset_id: string | null; near_end: boolean; placement_id: string | null } | { action: "show_lesson"; lesson: string } | { action: "edit_take"; instruction: string; take_id: string | null }
@@ -157,6 +238,17 @@ export interface GrooveTake { id: string; project_id: string | null; parent_id: 
 export interface GrooveStep { groove: Groove; change: string; name: string; listen_for: string | null }
 
 export const api = {
+  shapePreset: (name: string, current: ExpectationTarget | null) => invoke<ExpectationTarget>("shape_preset", { name, current }),
+  anticipationMap: (project_id: string, rendered: boolean, weights?: number[] | null) => invoke<ExpectationMap>("anticipation_map", { project_id, rendered, weights: weights ?? null }),
+  anticipationFeedback: (project_id: string, rendered: boolean, weights: number[] | null, bar: number, felt: "more" | "less") =>
+    invoke<number>("anticipation_feedback", { project_id, rendered, weights, bar, felt }),
+  revealCurves: (from_id: string, to_id: string, junction: Junction) => invoke<RevealCurve[]>("reveal_curves", { from_id, to_id, junction }),
+  trackAnticipation: (id: string) => invoke<TrackMap | null>("track_anticipation", { id }),
+  swapStep: (token: string, candidate_id: string, step: number) => invoke<PlanView>("swap_step", { token, candidate_id, step }),
+  anticipationPlay: (project_id: string, from_s: number, to_master: boolean) => invoke<void>("anticipation_play", { project_id, from_s, to_master }),
+  boothAnticipation: (k?: number) => invoke<BoothAnticipation>("booth_anticipation", { k: k ?? null }),
+  setBoothIntent: (intent: Intent) => invoke<void>("set_booth_intent", { intent }),
+  resetAnticipation: () => invoke<void>("reset_anticipation"),
   appInfo: () => invoke<AppInfo>("app_info"),
   importFolder: (path: string) => invoke<ImportReport>("import_folder", { path }),
   listTracks: (search: string) => invoke<TrackSummary[]>("list_tracks", { search }),
@@ -218,7 +310,7 @@ export const api = {
   keepTakeLayer: (project_id: string, base_rev: string, placement_id: string, take_asset_id: string) => invoke<string>("keep_take_layer", { project_id, base_rev, placement_id, take_asset_id }),
   musicImport: (id: string) => invoke<{ asset_id: string; added: boolean; crate_id: string }>("music_import", { id }),
   keepLanding: (project_id: string, base_rev: string, placement_id: string, advance_beats: 4 | 8) => invoke<string>("keep_landing", { project_id, base_rev, placement_id, advance_beats }),
-  repairOptions: (project_id: string, from: number, to: number, spec?: RepairSpec) => invoke<[string, { id: string; titles: string[]; mean_estimate: number; duration_delta_s: number; intent_fit: number | null }[]]>("repair_options", { project_id, from, to, spec }),
+  repairOptions: (project_id: string, from: number, to: number, spec?: RepairSpec) => invoke<[string, { id: string; titles: string[]; detail: string; mean_estimate: number; duration_delta_s: number; intent_fit: number | null }[]]>("repair_options", { project_id, from, to, spec }),
   applyRepair: (project_id: string, base_rev: string, from: number, to: number, option_id: string, spec?: RepairSpec) => invoke<string>("apply_repair", { project_id, base_rev, from, to, option_id, spec }),
   evaluateChapters: (project_id: string) => invoke<LaneResult[]>("evaluate_chapters", { project_id }),
   whyThisMoment: (project_id: string, idx: number) => invoke<WhyClaim[]>("why_this_moment", { project_id, idx }),
@@ -241,6 +333,7 @@ export const api = {
   getProject: (project_id: string) => invoke<ProjectView>("get_project", { project_id }),
   generateSet: (project_id: string, base_rev: string, brief: Brief, journey: string) => invoke<PlanView>("generate_set", { project_id, base_rev, brief, journey }),
   regenerateAfterLocks: (project_id: string, base_rev: string, seed: number) => invoke<PlanView>("regenerate_after_locks", { project_id, base_rev, seed }),
+  planGaps: (token: string, candidate_id: string) => invoke<Gap[]>("plan_gaps", { token, candidate_id }),
   acceptCandidate: (token: string, candidate_id: string) => invoke<string>("accept_candidate", { token, candidate_id }),
   lockPlacements: (project_id: string, base_rev: string, placement_ids: string[]) => invoke<string>("lock_placements", { project_id, base_rev, placement_ids }),
   unlockAll: (project_id: string, base_rev: string) => invoke<string>("unlock_all", { project_id, base_rev }),
@@ -261,11 +354,44 @@ export const api = {
   getProfile: () => invoke<ProfileView>("get_profile"),
   providers: () => invoke<{ online: boolean; providers: Provider[] }>("providers"),
   setOnline: (enabled: boolean) => invoke<{ online: boolean; providers: Provider[] }>("set_online", { enabled }),
+  openCatalogSearch: (provider: string, query: string, limit: number) => invoke<OpenSearch>("open_catalog_search", { provider, query, limit }),
+  openCatalogItem: (provider: string, item_id: string) => invoke<OpenItem>("open_catalog_item", { provider, item_id }),
+  openCatalogImport: (provider: string, item_id: string, file_name: string) => invoke<OpenImported>("open_catalog_import", { provider, item_id, file_name }),
+  assetCredits: (id: string) => invoke<OpenCredit[]>("asset_credits", { id }),
   identifyTrack: (id: string) => invoke<ExternalMatch[]>("identify_track", { id }),
   externalMetadata: (id: string) => invoke<ExternalMatch[]>("external_metadata", { id }),
   decideMatch: (match_id: string, confirm: boolean) => invoke<void>("decide_match", { match_id, confirm }),
+  playlistMatchText: (text: string) => invoke<PlaylistRow[]>("playlist_match_text", { text }),
+    soundcloudImport: (client_id: string, client_secret: string, url: string) => invoke<PlaylistRow[]>("soundcloud_import", { client_id, client_secret, url }),
   storeLinks: (id: string) => invoke<[string, string][]>("store_links", { id }),
-  discoverMode: (seed_id: string, mode: "familiar" | "complement" | "fresh", max_rate_change: number) => invoke<Discovery[]>("discover_mode", { seed_id, mode, max_rate_change }),
+  discoverSurprise: (seed_id: string, target: number, exit_bar: number | null, max_rate_change: number, exclude: string[]) =>
+    invoke<Discovery[]>("discover_surprise", { seed_id, target, exit_bar, max_rate_change, exclude }),
+  discoverMode: (seed_id: string, mode: "familiar" | "complement" | "fresh", max_rate_change: number, limit?: number) => invoke<Discovery[]>("discover_mode", { seed_id, mode, max_rate_change, limit }),
+  freeMusicStatus: () => invoke<FreeMusicView>("free_music_status"),
+  setFreeMusic: (enabled: boolean, jamendo_client_id?: string) => invoke<FreeMusicView>("set_free_music", { enabled, jamendo_client_id: jamendo_client_id ?? null }),
+  freeSearch: (provider: string, query: string) => invoke<{ releases: FreeRelease[]; tracks: FreeTrack[]; skipped_unlicensed: number }>("free_search", { provider, query }),
+  freeReleaseTracks: (provider: string, id: string) => invoke<FreeTrack[]>("free_release_tracks", { provider, id }),
+  freeAdd: (track: FreeTrack) => invoke<{ asset_id: string; title: string; already_in_library: boolean }>("free_add", { track }),
+  freeSource: (id: string) => invoke<FreeTrack | null>("free_source", { id }),
+  installStarterPack: () => invoke<StarterReport>("install_starter_pack"),
+  sourcesConfig: () => invoke<SourcesView>("sources_config"),
+  setClientId: (service: "jamendo" | "spotify", client_id: string) => invoke<void>("set_client_id", { service, client_id }),
+  designPreview: (design: Design) => invoke<DesignPreview>("design_preview", { design }),
+  designKeep: (design: Design) => invoke<{ asset_id: string; title: string }>("design_keep", { design }),
+  playlistImportText: (name: string, text: string) => invoke<PlReport>("playlist_import_text", { name, text }),
+  playlists: () => invoke<PlSummary[]>("playlists"),
+  playlistReport: (id: string) => invoke<PlReport>("playlist_report", { id }),
+  playlistDelete: (id: string) => invoke<void>("playlist_delete", { id }),
+  playlistCrate: (id: string) => invoke<string>("playlist_crate", { id }),
+  spotifyBegin: () => invoke<string>("spotify_begin"),
+  spotifyFinish: () => invoke<void>("spotify_finish"),
+  spotifyPlaylists: () => invoke<SpotifyPlaylist[]>("spotify_playlists"),
+  spotifyImport: (playlist: string) => invoke<PlReport>("spotify_import", { playlist }),
+  setFunkwhalePod: (pod: string) => invoke<FreeMusicView>("set_funkwhale_pod", { pod }),
+  secretsStatus: () => invoke<SecretsView>("secrets_status"),
+  setSecret: (name: string, value: string) => invoke<SecretsView>("set_secret", { name, value }),
+  deleteSecret: (name: string) => invoke<SecretsView>("delete_secret", { name }),
+  openverseRegister: (name: string, description: string, email: string) => invoke<SecretsView>("openverse_register", { name, description, email }),
   saveProfile: (base_version: number, profile: Profile) => invoke<ProfileView>("save_profile", { base_version, profile }),
   tasteExport: (dest: string) => invoke<void>("taste_export", { dest }),
   compareTransitions: (a: CompareSide, b: CompareSide, choice: "a" | "b" | "equal" | "neither") => invoke<ProfileView>("compare_transitions", { a, b, choice }),
@@ -287,7 +413,7 @@ export const FAMILY_NAMES: Record<string, string> = {
   timing: "Beat alignment", bass: "Low-end overlap", tonal: "Key relation", stretch: "Tempo change", energy_step: "Level step",
   structure: "Section fit", masking: "Masking / frequency clash", groove: "Groove fit", anticipation: "Phrase expectation",
 };
-export const RECIPE_NAMES: Record<Recipe, string> = { blend: "Extended blend", bass_swap: "Bass exchange", percussion_first: "Percussion first", filter_out: "Filter-assisted", breakdown: "Breakdown handover" };
+export const RECIPE_NAMES: Record<Recipe, string> = { blend: "Extended blend", bass_swap: "Bass exchange", percussion_first: "Percussion first", filter_out: "Filter-assisted", breakdown: "Breakdown handover", staggered: "Staggered handover" };
 
 export interface WhyClaim { key: string; source_kind: "programmed" | "manual" | "analysed" | "rendered" | "listener"; span_bars: [number, number] | null; value: number | null; unit: string | null; estimated: boolean; missing: string | null; text_en: string; text_pl: string }
 export interface DrumMarkView { id: string; label: "kick" | "no_kick" | "clap" | "hat" | "bass_only"; from_bar: number; to_bar: number; start_frame: number; end_frame: number }

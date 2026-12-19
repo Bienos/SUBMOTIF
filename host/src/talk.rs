@@ -105,7 +105,7 @@ pub struct Pin {
     pub revision_id: String,
     pub placement_id: Option<String>,
     pub turn: u64,
-    /// The groove sketch is open (ADR-111): its pinned parts, so a request for a pinned part becomes a question.
+    /// The groove sketch is open (ADR-114): its pinned parts, so a request for a pinned part becomes a question.
     #[serde(default)]
     pub sketch: Option<SketchCtx>,
 }

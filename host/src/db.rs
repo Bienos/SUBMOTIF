@@ -5,6 +5,68 @@ use rusqlite::{params, Connection, OpenFlags};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
+/// Every table a 0.x beta library may lack, whichever branch built it (all IF NOT EXISTS; see migrations 8, 10, 11).
+macro_rules! catch_up { () => { r#"
+CREATE TABLE IF NOT EXISTS asset_licences(
+  asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  page_url TEXT NOT NULL,
+  download_url TEXT NOT NULL,
+  title TEXT NOT NULL,
+  creator TEXT NOT NULL,
+  licence TEXT NOT NULL CHECK(licence IN ('cc0','pd','cc-by','cc-by-sa')),
+  licence_url TEXT NOT NULL,
+  licence_label TEXT NOT NULL,
+  retrieved_at TEXT NOT NULL,
+  PRIMARY KEY(asset_id, provider, item_id)
+);
+CREATE TABLE IF NOT EXISTS transfer_trials(
+  id TEXT PRIMARY KEY,
+  from_id TEXT NOT NULL,
+  to_id TEXT NOT NULL,
+  advance_beats INTEGER NOT NULL CHECK(advance_beats IN (4,8)),
+  kind TEXT NOT NULL CHECK(kind IN ('exposure','repeat')),
+  answer TEXT,
+  correct INTEGER CHECK(correct IN (0,1)),
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS drum_marks(
+  id TEXT PRIMARY KEY,
+  asset_sha256 TEXT NOT NULL,
+  grid_id TEXT NOT NULL,
+  start_frame INTEGER NOT NULL,
+  end_frame INTEGER NOT NULL CHECK(end_frame > start_frame),
+  label TEXT NOT NULL CHECK(label IN ('kick','no_kick','clap','hat','bass_only')),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS drum_marks_asset ON drum_marks(asset_sha256, grid_id);
+CREATE TABLE IF NOT EXISTS music_jobs(
+  id TEXT PRIMARY KEY,
+  request_id TEXT NOT NULL UNIQUE,
+  model TEXT NOT NULL,
+  brief_json TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  price_usd REAL NOT NULL CHECK(price_usd >= 0),
+  status TEXT NOT NULL CHECK(status IN ('queued','running','succeeded','failed','blocked','unknown_submission','discarded')),
+  billed TEXT NOT NULL CHECK(billed IN ('no','yes','unknown')),
+  error TEXT,
+  provider_id TEXT,
+  plan_text TEXT,
+  wav_sha256 TEXT,
+  wav_info_json TEXT,
+  asset_id TEXT REFERENCES assets(id) ON DELETE SET NULL,
+  project_id TEXT,
+  created_at TEXT NOT NULL,
+  finished_at TEXT,
+  editable INTEGER NOT NULL DEFAULT 0 CHECK(editable IN (0,1)),
+  parent_id TEXT REFERENCES music_jobs(id),
+  instruction TEXT
+);
+CREATE INDEX IF NOT EXISTS music_jobs_created ON music_jobs(created_at);
+"# } }
+
 const MIGRATIONS: &[(i64, &str)] = &[(1, r#"
 CREATE TABLE assets(
   id TEXT PRIMARY KEY,
@@ -229,69 +291,11 @@ CREATE TABLE IF NOT EXISTS drum_marks(
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS drum_marks_asset ON drum_marks(asset_sha256, grid_id);
-"#), (10, r#"
+"#), (10, concat!(r#"
 -- the Talk line of the 0.x betas numbered 6-9 differently (6 transfer_trials, 7-8 music_jobs, 9 drum_marks);
 -- this and the column check in migrate() bring a library from either line to the same schema
-CREATE TABLE IF NOT EXISTS asset_licences(
-  asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
-  provider TEXT NOT NULL,
-  item_id TEXT NOT NULL,
-  page_url TEXT NOT NULL,
-  download_url TEXT NOT NULL,
-  title TEXT NOT NULL,
-  creator TEXT NOT NULL,
-  licence TEXT NOT NULL CHECK(licence IN ('cc0','pd','cc-by','cc-by-sa')),
-  licence_url TEXT NOT NULL,
-  licence_label TEXT NOT NULL,
-  retrieved_at TEXT NOT NULL,
-  PRIMARY KEY(asset_id, provider, item_id)
-);
-CREATE TABLE IF NOT EXISTS transfer_trials(
-  id TEXT PRIMARY KEY,
-  from_id TEXT NOT NULL,
-  to_id TEXT NOT NULL,
-  advance_beats INTEGER NOT NULL CHECK(advance_beats IN (4,8)),
-  kind TEXT NOT NULL CHECK(kind IN ('exposure','repeat')),
-  answer TEXT,
-  correct INTEGER CHECK(correct IN (0,1)),
-  created_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS drum_marks(
-  id TEXT PRIMARY KEY,
-  asset_sha256 TEXT NOT NULL,
-  grid_id TEXT NOT NULL,
-  start_frame INTEGER NOT NULL,
-  end_frame INTEGER NOT NULL CHECK(end_frame > start_frame),
-  label TEXT NOT NULL CHECK(label IN ('kick','no_kick','clap','hat','bass_only')),
-  created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS drum_marks_asset ON drum_marks(asset_sha256, grid_id);
-CREATE TABLE IF NOT EXISTS music_jobs(
-  id TEXT PRIMARY KEY,
-  request_id TEXT NOT NULL UNIQUE,
-  model TEXT NOT NULL,
-  brief_json TEXT NOT NULL,
-  prompt TEXT NOT NULL,
-  digest TEXT NOT NULL,
-  price_usd REAL NOT NULL CHECK(price_usd >= 0),
-  status TEXT NOT NULL CHECK(status IN ('queued','running','succeeded','failed','blocked','unknown_submission','discarded')),
-  billed TEXT NOT NULL CHECK(billed IN ('no','yes','unknown')),
-  error TEXT,
-  provider_id TEXT,
-  plan_text TEXT,
-  wav_sha256 TEXT,
-  wav_info_json TEXT,
-  asset_id TEXT REFERENCES assets(id) ON DELETE SET NULL,
-  project_id TEXT,
-  created_at TEXT NOT NULL,
-  finished_at TEXT,
-  editable INTEGER NOT NULL DEFAULT 0 CHECK(editable IN (0,1)),
-  parent_id TEXT REFERENCES music_jobs(id),
-  instruction TEXT
-);
-CREATE INDEX IF NOT EXISTS music_jobs_created ON music_jobs(created_at);
-"#), (11, r#"
--- groove sketch (ADR-111); was 10 on claude/laughing-keller-lmwzkm before the migration registry
+"#, catch_up!())), (11, concat!(r#"
+-- the Talk line used 10 for groove_takes; libraries from either line get every table
 CREATE TABLE IF NOT EXISTS groove_takes(
   id TEXT PRIMARY KEY,
   project_id TEXT,
@@ -305,7 +309,7 @@ CREATE TABLE IF NOT EXISTS groove_takes(
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS groove_takes_project ON groove_takes(project_id, created_at);
-"#)];
+"#, catch_up!()))];
 
 pub struct Db {
     pub conn: Connection,

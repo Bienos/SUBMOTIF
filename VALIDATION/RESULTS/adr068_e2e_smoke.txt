@@ -1,38 +1,33 @@
+note: document.visibilityState = visible (hidden => WebKit throttles timers under Xvfb)
 PASS app starts on Library with empty state and getting-started steps
 PASS analyser available  [submotif-engine 0.1.0 (dsp rev 1)]
 PASS import adds fixtures  [{"scanned": 14, "added": 7, "duplicates": 0, "relinked": 0, "unsupported": 7, "errors": 0}]
-PASS background analysis completes  [6.1s]
+PASS background analysis completes  [7.2s]
 PASS library table shows BPM and key
 PASS inspector shows grid tools and marker
 PASS grid correction creates verified revision
-PASS discovery modes rank mixable ideas (complement)  [top: Beta]
+PASS discovery modes rank mixable ideas (complement)  [top: Tool]
 PASS online lookups are off by default (default deny)
 PASS release build: research stems off and refused
-PASS rendered preview plays  [pos 7.42s]
+PASS rendered preview plays  [pos 7.41s]
 PASS A/B comparison recorded and the preference model reports its status  [needs at least 12 comparisons (have 1)]
-PASS Learn: A/B lessons built from the library and an example plays  [bass: Band collision A 0.50 B 0.00; phrase: Phrase fit A 1.00 B 0.67; filter: Outgoing presence A 0.53 B 0.41; groove: The analysed grooves in this library are too similar to give a contrast; add percussion tools or tracks with different hat patterns.; tempo: Tempo change (%) A 0.00 B 2.38, Pitch shift (semitones) A 0.00 B 0.41]
+PASS Learn: A/B lessons built from the library and an example plays  [bass: Band collision A 0.50 B 0.00; phrase: Phrase fit A 1.00 B 0.67; filter: Outgoing presence A 0.53 B 0.42; groove: High-band collision A 0.11 B 0.99, Combined density A 5.19 B 4.61; tempo: Tempo change (%) A 0.00 B 3.23, Pitch shift (semitones) A 0.00 B 0.55]
 PASS accepting a set feeds the set-preference model  [2 pairs, needs at least 12 comparisons (have 2)]
-PASS accepted set is a new revision  [4 tracks, 504s]
-PASS accepted set shows its development and explains each transition  [hands over as the outgoing builds, into the incoming kick; little frequency overlap (band collision 0.00) | hands over as the outgoing builds, into the incoming kick; little frequency overlap (band collision 0.00)]
-PASS Talk: 'bass out one bar earlier' renders the 4-beat comparison and commits nothing  [2 revisions]
-PASS Talk: Polish 'dwa takty' is 8 beats
-PASS Talk: 'two beats' is not mistaken for two bars
-PASS Talk: a music request becomes a priced draft; nothing is sent while generation is off
-PASS Talk: stale revision refused; microphone stays closed until spoken requests are set up
-PASS Google: off by default, no key, typed requests need nothing  [key saved: False, keychain: the system keychain is not available (Platform failure: zbus error: Failed to connect to address `unix:path=/run/user/0/bus`: No such file or directory (os error 2)); unlock or install a keyring service (on Linux: GNOME Keyring or KWallet) and try again, inputs: 1]
+PASS accepted set is a new revision  [5 tracks, 702s]
+PASS accepted set shows its development and explains each transition  [changes land on phrase boundaries; little frequency overlap (band collision 0.00) | changes land on phrase boundaries; little frequency overlap (band collision 0.00)]
 PASS lock recorded
 PASS regenerate keeps locked opening
 PASS undo moves head back
-PASS full set renders and passes gates  [504s peak -1.19 dBFS]
+PASS full set renders and passes gates  [702s peak -0.23 dBFS]
 PASS cue sheet exported
-PASS portable project exports and re-imports as a new project  [4 tracks, 1959517 bytes, locks re-hashed 1]
+PASS portable project exports and re-imports as a new project  [5 tracks, 4453396 bytes, locks re-hashed 1]
 PASS malformed project file refused  [import_project: {'retryable': False, 'code': 'invalid_input', 'message': 'not a ]
-PASS deck plays on engine clock  [1.51s advanced]
+PASS deck plays on engine clock  [1.61s advanced]
 PASS key lock engages on a playing deck  [150 ms look-ahead]
-PASS deck loop IN/OUT sets a manual loop  [1.54 s loop]
-PASS hot cue pad A stores a cue and jumps back to it  [cue 1.76s, now 2.17s]
-PASS jog scratch moves a paused deck forward and leaves it paused  [moved +1.65s, playing False]
-PASS REV plays backwards; with SLIP it resumes where playback would have been  [4.38s → reversed to 3.35s → resumed at 5.74s]
+PASS deck loop IN/OUT sets a manual loop  [2.04 s loop]
+PASS hot cue pad A stores a cue and jumps back to it  [cue 3.65s, now 4.13s]
+PASS jog scratch moves a paused deck forward and leaves it paused  [moved +2.31s, playing False]
+PASS REV plays backwards; with SLIP it resumes where playback would have been  [7.69s → reversed to 6.56s → resumed at 9.67s]
 PASS 4-deck Booth: deck 3 loads and plays  [Delta]
 PASS club mixer model: 3-band EQ/ISO switch and per-channel colour filter drive the engine  [colour ch1 -0.25]
 PASS turntable model: 45 plays 35% faster, 33 back to normal  [45 → 1.35, 33 → 1]
@@ -40,15 +35,14 @@ PASS analogue mixer model restores its 4-band isolator
 PASS MIDI status is reported honestly  [MIDI unavailable: MIDI support could not be initialized]
 PASS MIDI learn arms and cancels
 PASS Booth knobs show host values after navigating away and back  [host -2.15 ui -2.15]
-PASS taste profile: avoided track and technique are not used, and this is reported  [profile v2, 3 options; avoided ['filter_out']; zeta used False; recipes ['percussion_first']]
-PASS musical models active (analysis v2 in the packaged analyser)  [tension [0.8, 0.82, 0.82, 0.8], novelty [0, 0.03, 0.0, 0.0]]
-PASS three-deck brief plans validly (layers where they complement, never avoided tracks)  [1 layer(s): Gamma deck 3]
+PASS taste profile: avoided track and technique are not used, and this is reported  [profile v2, 3 options; avoided ['filter_out']; zeta used False; recipes ['bass_swap', 'percussion_first']]
+PASS musical models active (analysis v2 in the packaged analyser)  [tension [0.93, 0.83, 0.83], novelty [0, 0.52, 0.06]]
+PASS three-deck brief plans validly (layers where they complement, never avoided tracks)  [3 layer(s): Beta deck 3; Tool deck 3; Gamma deck 3]
 PASS taste profile reset deletes profile and recorded choices
 PASS exports can never overwrite the live library
 PASS invalid export destinations are refused
 PASS restore refused while a deck is playing
-PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261219T112818Z-a9259fcd.sqlite]
+PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261219T135347Z-93a84e15.sqlite]
 PASS notifications expire on their own
 PASS no uncaught UI errors
-52 passed, 0 failed
-wall 48 s
+46 passed, 0 failed

@@ -3,12 +3,18 @@
 // top-down product render, 638 × 927 px panel ⇒ 2.2386 px/mm), with the front panel's control band (contour
 // knobs, reverse / deck-swap switches, MIC 2, headphones) drawn underneath at the same scale from the official front
 // render (1334 px = 285 mm). Layout follows the original SEVENTY-TWO user guide's top/front panel descriptions.
-// Behaviour follows the user guide (table: scratchpad behaviour/lic-rane72.md): deck LEVEL / HIGH / MID / LOW / LP-HP,
+// Behaviour follows the user guide (table: VALIDATION/RESULTS/skins/lic-rane72.md): deck LEVEL / HIGH / MID / LOW / LP-HP,
 // CUE, faders with REVERSE and DECK SWAP, crossfader with contour and REVERSE, MAIN, BOOTH (interface outputs 5/6),
 // CUE LEVEL / MIX, SPLIT CUE; pads in every buildable mode (hot cues, Pitch Play, auto / manual loops, roll, Pad FX,
 // Fader FX 5–8, slicer, transport) through api.transport / api.setHotcue / api.deleteCue on the matching deck; FX banks
-// (FX 1–3 / FLEX FX build each bank's chain FX1 > FX2 > FX3 > FLEX; banks A and B run on the engine's two beat-FX units),
-// BANK parameter encoders, DEPTH, the paddles (latch / momentary), Touch FX and SHIFT+TAP tempo on the engine's beat FX; VIEW / BACK / LOAD-SCROLL / EFFECTS drive
+// (FX 1–3 / FLEX FX build each bank's chain FX1 > FX2 > FX3 > FLEX; bank A = engine beat-FX units 0–3, bank B = units 4–7,
+// so up to eight effects chain at once; each bank is routed to deck 1 / 2 through the routing chips of the Effects view,
+// default A -> deck 1, B -> deck 2; Sampler routing is not built), BANK parameter encoders, DEPTH, the paddles (latch /
+// momentary), Touch FX and the FX tempo PER DECK (SHIFT + TAP taps the deck in focus; AUTO follows that deck's tempo) on the
+// engine's beat FX; the BEAT BREAKER pattern number (the Time parameter) and its block editor (SHIFT + press of the BANK
+// parameter encoder, turn = move, press = raise / lower a block; the three published example patterns plus default patterns
+// in a 16-pattern list kept in the app's storage, only 11–16 survive a restart as the guide says); Pad FX with BACKSPIN
+// (engine BACK SPIN fade-out) and the combinable ECHO; VIEW / BACK / LOAD-SCROLL / EFFECTS drive
 // the touch screen's Waveform, Library, Effects, Touch FX and menu pages. Mic, session I/O, deck source, sampler,
 // click-flare Fader FX and device menus are drawn but disabled with the reason.
 // The crossfader on this mixer always acts on both channels (no THRU), so a channel left on THRU is put on its side.
@@ -214,17 +220,22 @@ const frac = (b: number) => (b >= 1 ? `${b}` : `1/${Math.round(1 / b)}`);
 // PITCH PLAY layouts (pads 1–8, semitones) for the Up / Middle / Down ranges of the guide's diagrams
 const PITCH: number[][] = [[-3, -2, -1, 0, -7, -6, -5, -4], [0, 1, 2, 3, -4, -3, -2, -1], [4, 5, 6, 7, 0, 1, 2, 3]];
 const PITCH_RANGE = ["DOWN", "MIDDLE", "UP"];
-// PAD FX (top row selects, bottom row triggers sizes 1–4, shortest → longest). BACKSPIN = the engine's BACK SPIN (25): the
-// audio spins backwards and stops over the size in beats (the guide gives no beat values for the sizes: 1 / 2 / 4 / 8 as
-// for VINYL BRAKE).
+// PAD FX (top row selects, bottom row triggers sizes 1–4, shortest → longest; the guide gives no beat values for the sizes:
+// 1 / 2 / 4 / 8 beats for the two stopping effects). VINYL BRAKE ("slows as if a platter has stopped, fading out to silence
+// after the time selected") = the engine's ONE-SHOT BRAKE (35: slows once and ends silent; the cyclic VINYL BRAKE 14 would
+// restart while the pad is held); BACKSPIN ("plays backwards and speeds up ... fading out to silence after the time
+// selected") = the engine's BACK SPIN fade-out variant (42). ECHO can be combined with the other effect ("All other effects
+// are exclusive").
 const PADFX: { name: string; type: number | null; sizes: number[] }[] = [
-  { name: "VINYL BRAKE", type: 14, sizes: [1, 2, 4, 8] }, { name: "BACKSPIN", type: 25, sizes: [1, 2, 4, 8] },
+  { name: "VINYL BRAKE", type: 35, sizes: [1, 2, 4, 8] }, { name: "BACKSPIN", type: 42, sizes: [1, 2, 4, 8] },
   { name: "GATE", type: 10, sizes: [1 / 8, 1 / 4, 1 / 2, 1] }, { name: "ECHO", type: 1, sizes: [1 / 4, 1 / 2, 3 / 4, 1] }];
+const isEchoFx = (sel: number) => PADFX[sel].type === 1;
 // FADER FX pads 5–8: rhythmic gates (TRANS) at the pattern's rate; the click-flare pads 1–4 need a fader-pattern sequencer
 const FADERFX = [{ name: "TRANSFORMERS", beats: 1 / 4 }, { name: "2-TO-1 ALTERNATOR", beats: 1 / 2 }, { name: "TRI-FORMS", beats: 1 / 3 }, { name: "UZI", beats: 1 / 16 }];
 const SLICE_DOMAIN = [2, 4, 8, 16, 32];
-// Beat FX: each bank's FX 1–3 / FLEX FX toggle slots in its chain (FX1 > FX2 > FX3 > FLEX FX). The engine has two
-// beat-FX units, so at most two different effects sound at once (both banks one each, or a two-effect chain).
+// Beat FX: each bank's FX 1–3 / FLEX FX toggle slots in its chain (FX1 > FX2 > FX3 > FLEX FX). Bank A runs on engine beat-FX
+// units 0–3 and bank B on units 4–7 (unit order = chain order), so up to the guide's eight effects sound at once; Pad FX /
+// Fader FX take a free unit (from the top) while held.
 const FX_NAMES = ["DELAY", "ECHO", "PING PONG", "SPIRAL", "REVERB", "SHIMMER", "FLANGER", "PHASER", "FILTER", "TRIPLET FILTER", "TRANS", "ROLL", "TRIPLET ROLL",
   "PITCH", "VINYL BRAKE", "HELIX", "MOBIUS",
   "TIME SWEEP ECHO", "DUCKING ECHO", "ECHO OUT", "FILL OUT", "HELIX OUT", "HP FILTER", "LP FILTER", "FADER SYNTH", "BACK SPIN",
@@ -234,8 +245,28 @@ const fxTime = (type: number, i: number) => (type === 4 || type === 5 ? i / (FX_
 const fxTimeText = (type: number, i: number) => (type === 29 || type === 31 ? "—" : type === 4 || type === 5 ? `SIZE ${Math.round(fxTime(type, i) * 100)}%` : type === 13 ? `PITCH ${fxTime(type, i) > 0 ? "+" : ""}${Math.round(fxTime(type, i) * 100)}%`
   : `${frac(FX_BEATS[i])} BEAT`);
 const SLOT_NAMES = ["FX 1", "FX 2", "FX 3", "FLEX FX"];
-type Bank = { types: number[]; beats: number[]; on: boolean[]; focus: number; depth: number; select: boolean };
-const BANK0: Bank = { types: [1, 4, 6, 7], beats: [5, 5, 5, 5], on: [false, false, false, false], focus: 0, depth: 0.5, select: false };
+const BEAT_BREAK = 31;
+// BEAT BREAKER pattern list (guide: the pattern NUMBER is the Time parameter; SHIFT + press of the parameter knob edits it by
+// raising / lowering blocks; only patterns 11–16 are saved at power-off). The factory patterns are NOT published anywhere we
+// could find (this guide prints no pattern or example at all), so none are invented: every pattern starts as the default
+// (a hit on each beat) and is user-editable. Bit k = re-strike on 16th k of the bar; the engine always re-strikes the
+// four main beats (bits 0, 4, 8, 12), so those blocks are fixed.
+const BB_MAIN = 0x1111;
+const BB_INIT = Array(16).fill(0x1111) as number[];
+const BB_EDIT = Array.from({ length: 16 }, (_, k) => k).filter((k) => k % 4);   // the 12 editable blocks
+const BB_STORE = "submotif.lic.rane72.beatbreaker";
+const loadBB = (): number[] => {
+  const pats = [...BB_INIT];
+  try {
+    const j = JSON.parse(localStorage.getItem(BB_STORE) ?? "{}");   // only patterns 11–16 are ever stored
+    if (Array.isArray(j.saved) && j.saved.length === 6) j.saved.forEach((m: unknown, i: number) => { if (Number.isInteger(m) && (m as number) >= 0 && (m as number) <= 0xffff) pats[10 + i] = (m as number) | BB_MAIN; });
+  } catch { /* storage unavailable: defaults */ }
+  return pats;
+};
+const saveBB = (pats: number[]) => { try { localStorage.setItem(BB_STORE, JSON.stringify({ saved: pats.slice(10) })); } catch { /* storage unavailable */ } };
+type Bank = { types: number[]; beats: number[]; pat: number[]; on: boolean[]; focus: number; depth: number; select: boolean; route: boolean[] };
+/** Default banks: A routed to deck 1, B to deck 2 (the guide: "by default, effects are routed to Deck 1 and Deck 2"). */
+const bank0 = (c: number): Bank => ({ types: [1, 4, 6, 7], beats: [5, 5, 5, 5], pat: [0, 0, 0, 0], on: [false, false, false, false], focus: 0, depth: 0.5, select: false, route: [c === 0, c === 1] });
 /** The slot Touch FX's X axis times: the Flex FX when it is on, else the first active slot (−1 = none). */
 const touchSlot = (b: Bank) => (b.on[3] ? 3 : b.on.indexOf(true));
 type Page = "deck" | "library" | "effects" | "touch" | "menu";
@@ -350,6 +381,7 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
       next = "man2";
     } else next = cur === m.a ? m.b : m.a;
     if (held?.c === c) padUp(c, held.k);   // a new pad mode disables any active pad FX / roll on that deck
+    setPfx((a) => a.filter((x) => x.c !== c));
     upd(setMode, c, next);
     setOverlay({ c, at: Date.now() });
   };
@@ -430,10 +462,13 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
         setHeld({ c, k, kind: m, own, at: Date.now() });
         return;
       }
-      case "padfx":
+      case "padfx": {
         if (k < 4) { if (PADFX[k].type != null) upd(setPadFxSel, c, k); return; }
-        setHeld({ c, k, kind: m, at: Date.now() });
+        // ECHO combines with one other effect; the others are exclusive (a new one replaces the previous non-echo effect)
+        const sel = padFxSel[c], echo = isEchoFx(sel);
+        setPfx((a) => [...a.filter((x) => x.c !== c || isEchoFx(x.sel) !== echo), { c, k, sel, at: Date.now() }]);
         return;
+      }
       case "faderfx":
         if (k >= 4) setHeld({ c, k, kind: m, at: Date.now() });
         return;
@@ -460,6 +495,7 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
     }
   };
   function padUp(c: number, k: number) {
+    setPfx((a) => (a.some((x) => x.c === c && x.k === k) ? a.filter((x) => !(x.c === c && x.k === k)) : a));
     if (!held || held.c !== c || held.k !== k) return;
     if (held.kind === "roll" || held.kind === "slicer") { tr(c, { action: "loop_exit" }); if (held.own) tr(c, { action: "slip", on: false }); }
     if (held.kind === "transport") tr(c, { action: "nudge", amount: 0 });
@@ -485,52 +521,78 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
   };
   const paramNote = (m: Mode) => (["cue", "padfx", "faderfx", "transport"].includes(m) ? `PARAMETER has no function in ${MODE_NAME[m]} mode` : undefined);
 
-  // ---- effects: banks A/B, paddles, Touch FX, Pad FX / Fader FX → the engine's beat-FX unit ----
-  const [banks, setBanks] = useState<Bank[]>([BANK0, BANK0]);
+  // ---- effects: banks A/B, paddles, Touch FX, Pad FX / Fader FX → the engine's eight beat-FX units ----
+  const [banks, setBanks] = useState<Bank[]>([bank0(0), bank0(1)]);
   const bankUpd = (c: number, f: (b: Bank) => Bank) => setBanks((a) => a.map((b, i) => (i === c ? f(b) : b)));
   const [paddle, setPaddle] = useState([0, 0]);          // 0 centre, 1 latched (pushed away), 2 momentary (pulled)
   const [paddleAt, setPaddleAt] = useState([0, 0]);
   const setPad = (c: number, p: number) => { upd(setPaddle, c, p); upd(setPaddleAt, c, Date.now()); };
   const [touch, setTouch] = useState<{ c: number; on: boolean; x: number; y: number; at: number; col: number }>({ c: 0, on: false, x: 0.5, y: 0.5, at: 0, col: 0 });
-  const [tapBpm, setTapBpm] = useState(0);
+  const [pfx, setPfx] = useState<{ c: number; k: number; sel: number; at: number }[]>([]);   // Pad FX pads held (ECHO combines with one other)
+  // BEAT BREAKER: the 16-pattern list (11–16 persist) and the block editor (bank, slot, cursor over the 12 editable blocks)
+  const [bbPats, setBbPats] = useState<number[]>(loadBB);
+  const [bbEdit, setBbEdit] = useState<{ c: number; slot: number; cur: number } | null>(null);
+  const editing = !!bbEdit && banks[bbEdit.c].focus === bbEdit.slot && banks[bbEdit.c].types[bbEdit.slot] === BEAT_BREAK;
+  const bbToggle = (p: number, k: number) => { const m = bbPats.slice(); m[p] = (m[p] ^ (1 << k)) | BB_MAIN; setBbPats(m); saveBB(m); };
+  // FX tempo per deck (guide: "per channel"): SHIFT + TAP taps the deck in focus; 0 = AUTO = follow that deck's tempo
+  const [tapBpm, setTapBpm] = useState([0, 0]);
+  const [fxDeck, setFxDeck] = useState(0);               // deck in focus for TAP (Touch FX deck arrows, Effects view tempo fields)
   const taps = useRef<number[]>([]);
+  const focusDeck = (c: number) => { if (c !== fxDeck) taps.current = []; setFxDeck(c); };
   const tap = () => {
-    const now = performance.now(), a = taps.current.filter((x) => now - x < 2500);
+    const c = fxDeck, now = performance.now(), a = taps.current.filter((x) => now - x < 2500);
     a.push(now); taps.current = a.slice(-5);
-    if (a.length >= 2) { const iv = (a[a.length - 1] - a[0]) / (a.length - 1); if (iv > 150 && iv < 2000) { const b = Math.round(60000 / iv * 10) / 10; setTapBpm(b); set("beat_fx_bpm", 0, b); } }
+    if (a.length >= 2) { const iv = (a[a.length - 1] - a[0]) / (a.length - 1); if (iv > 150 && iv < 2000) { const b = Math.round(60000 / iv * 10) / 10; upd(setTapBpm, c, b); } }
   };
-  // Requests: each engaged paddle / Touch FX asks for its bank's chain (in FX1 > FX2 > FX3 > FLEX order), Pad FX and
-  // Fader FX for one effect. Units FX 1 / FX 2 are filled newest request first; an identical effect on both decks shares
-  // one unit (target bits OR-ed); a deck's later chain position goes to FX 2 (stacked after FX 1). Beyond two: the newest.
-  type Eng = { c: number; type: number; time: number; depth: number; k: number; what: string };
-  const groups: { at: number; items: Eng[] }[] = [];
-  const chain = (c: number, what: string, timeAt?: number) => {
-    const b = banks[c], ts = touchSlot(b);
-    return b.on.flatMap((o, i) => (o ? [{ c, type: b.types[i], time: fxTime(b.types[i], i === ts && timeAt != null ? timeAt : b.beats[i]), depth: b.depth, k: i, what: `${what} ${SLOT_NAMES[i]}` }] : []));
+  const autoBpm = (c: number) => { const d = dk(c); return d?.bpm ? d.bpm * (d.rate || 1) : 0; };
+  const deckBpm = (c: number) => tapBpm[c] || autoBpm(c);
+  /** One slot's engine settings: Beat Breaker = pattern number (the Time parameter; Touch FX X sweeps 1…16), otherwise the beat value. */
+  const slotCfg = (b: Bank, i: number, tx?: number) => {
+    const type = b.types[i];
+    if (type === BEAT_BREAK) { const p = tx != null ? Math.round(tx / (FX_BEATS.length - 1) * 15) : b.pat[i]; return { type, time: 1, pattern: bbPats[p] | BB_MAIN, text: `PATTERN ${p + 1}` }; }
+    const bi = tx ?? b.beats[i];
+    return { type, time: fxTime(type, bi), pattern: BB_MAIN, text: fxTimeText(type, bi) };
   };
-  for (const c of [0, 1]) if (live(c) && paddle[c]) groups.push({ at: paddleAt[c], items: chain(c, "PADDLE") });
-  if (page === "touch" && touch.on && live(touch.c)) groups.push({ at: touch.at, items: chain(touch.c, "TOUCH FX", Math.round(touch.x * (FX_BEATS.length - 1))) });
-  if (held?.kind === "padfx") { const f = PADFX[padFxSel[held.c]]; groups.push({ at: held.at, items: [{ c: held.c, type: f.type ?? 1, time: f.sizes[held.k - 4], depth: 1, k: 0, what: `PAD FX ${f.name}` }] }); }
-  if (held?.kind === "faderfx") { const f = FADERFX[held.k - 4]; groups.push({ at: held.at, items: [{ c: held.c, type: 10, time: f.beats, depth: 1, k: 0, what: `FADER FX ${f.name}` }] }); }
-  const units: (Eng & { key: string; target: number })[] = [];
-  for (const g of [...groups].sort((x, y) => y.at - x.at)) for (const it of g.items) {
-    const key = `${it.type}|${it.time}|${it.depth}`, u = units.find((x) => x.key === key);
-    if (u) u.target |= 1 << it.c; else if (units.length < 2) units.push({ ...it, key, target: 1 << it.c });
-  }
-  units.sort((x, y) => x.k - y.k);
-  const top = units[0];
-  const lastKey = useRef(["off", "off"]);
-  const unitsKey = units.map((u) => `${u.key}|${u.target}`).join("/");
+  // Requests. A deck is engaged by its paddle (latched / momentary) or Touch FX. A slot that is on and whose bank is routed to an
+  // engaged deck takes engine unit 4·bank + slot with beat_fx_target = the channel bits of those decks, so the engine chains
+  // FX1 > FX2 > FX3 > FLEX FX of bank A, then of bank B. Pad FX / Fader FX (single effects) take the highest free unit; with all
+  // eight units busy the newest one takes unit 7. The tempo of a unit follows the newest engaged deck it serves.
+  type Slot = { type: number; time: number; pattern: number; depth: number; target: number; deck: number; name: string };
+  const touchOn = page === "touch" && touch.on && live(touch.c);
+  const engaged = (c: number) => live(c) && (paddle[c] > 0 || (touchOn && touch.c === c));
+  const engAt = (c: number) => Math.max(paddle[c] ? paddleAt[c] : 0, touchOn && touch.c === c ? touch.at : 0);
+  const slots: (Slot | null)[] = Array(8).fill(null);
+  banks.forEach((bk, bi) => bk.on.forEach((on, i) => {
+    const ds = [0, 1].filter((c) => engaged(c) && bk.route[c]);
+    if (!on || !ds.length) return;
+    const tdeck = ds.includes(touch.c) && touchOn && i === touchSlot(bk);
+    const cfg = slotCfg(bk, i, tdeck ? Math.round(touch.x * (FX_BEATS.length - 1)) : undefined);
+    slots[bi * 4 + i] = { type: cfg.type, time: cfg.time, pattern: cfg.pattern, depth: bk.depth, target: ds.reduce((m, c) => m | (1 << c), 0),
+      deck: ds.reduce((a, c) => (engAt(c) > engAt(a) ? c : a), ds[0]), name: FX_NAMES[cfg.type] };
+  }));
+  const singles: { c: number; type: number; time: number; name: string; at: number }[] = pfx.map((h) => { const f = PADFX[h.sel]; return { c: h.c, type: f.type ?? 1, time: f.sizes[h.k - 4], name: f.name, at: h.at }; });
+  if (held?.kind === "faderfx") { const f = FADERFX[held.k - 4]; singles.push({ c: held.c, type: 10, time: f.beats, name: f.name, at: held.at }); }
+  const free = [7, 6, 5, 4, 3, 2, 1, 0].filter((u) => !slots[u]);
+  for (const sg of singles.sort((x, y) => y.at - x.at)) slots[free.length ? free.shift()! : 7] = { type: sg.type, time: sg.time, pattern: BB_MAIN, depth: 1, target: 1 << sg.c, deck: sg.c, name: sg.name };
+  const slotKey = (x: Slot | null) => (x ? `${x.type}|${x.time}|${x.pattern}|${x.depth}|${x.target}|${tapBpm[x.deck]}|${x.deck}` : "off");
+  const lastKey = useRef<string[]>(Array(8).fill("off"));
+  const slotsKey = slots.map(slotKey).join("/");
   useEffect(() => {
-    for (const u of [0, 1]) {
-      const x = units[u], key = x ? `${x.key}|${x.target}` : "off";
-      if (key === lastKey.current[u]) continue;
+    slots.forEach((x, u) => {
+      const key = slotKey(x);
+      if (key === lastKey.current[u]) return;
       lastKey.current[u] = key;
-      if (!x) { set("beat_fx_on", u, 0); continue; }
-      set("beat_fx_type", u, x.type); set("beat_fx_time", u, x.time); set("beat_fx_depth", u, x.depth);
-      set("beat_fx_bands", u, 7); set("beat_fx_target", u, x.target); set("beat_fx_on", u, 1);
-    }
-  }, [unitsKey]);
+      if (!x) { set("beat_fx_on", u, 0); return; }
+      set("beat_fx_type", u, x.type); set("beat_fx_time", u, x.time); set("beat_fx_depth", u, x.depth); set("beat_fx_bands", u, 7);
+      if (x.type === BEAT_BREAK) set("beat_fx_pattern", u, x.pattern);
+      // per-deck tempo: a tapped tempo is the unit's own (beat_fx_unit_bpm), AUTO follows the deck (beat_fx_tempo_deck)
+      if (tapBpm[x.deck] > 0) { set("beat_fx_unit_bpm", u, tapBpm[x.deck]); set("beat_fx_tempo_deck", u, -1); }
+      else { set("beat_fx_unit_bpm", u, 0); set("beat_fx_tempo_deck", u, x.deck); }
+      set("beat_fx_target", u, x.target); set("beat_fx_on", u, 1);
+    });
+  }, [slotsKey]);
+  const soundsOn = (c: number) => slots.filter((x): x is Slot => !!x && !!(x.target & (1 << c)));
+  const chainText = [0, 1].map((c) => ({ c, l: soundsOn(c).map((x) => x.name) })).filter((x) => x.l.length).map((x) => `CH ${x.c + 1}: ${x.l.join(" > ")}`).join(" · ");
   // Touch FX Y axis: high-pass (up) / low-pass (down) on the deck in focus, released → back to the knob's setting
   const touchMove = (x: number, y: number, start: boolean) => {
     const c = touch.c;
@@ -608,18 +670,27 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
         <Label x={x} y={28.2} size={2.5} fill={INK} weight={700}>LOAD</Label>
         <Encoder x={x} y={36.6} r={5.9} aria={`Load / scroll (deck ${c + 1})`} text={tracks[sel]?.title ?? "library empty"} onStep={scroll} onPress={() => loadPress(c)} />
         <Label x={x} y={46.6} size={2.5} fill={INK} weight={700}>SCROLL</Label>
-        <Encoder x={x} y={61.6} r={5.9} aria={`Bank ${bn} parameter`} text={`${SLOT_NAMES[b.focus]} ${FX_NAMES[b.types[b.focus]]} ${fxTimeText(b.types[b.focus], b.beats[b.focus])}${b.select ? " (FX select)" : ""}`}
+        <Encoder x={x} y={61.6} r={5.9} aria={`Bank ${bn} parameter`}
+          text={`${SLOT_NAMES[b.focus]} ${FX_NAMES[b.types[b.focus]]} ${slotCfg(b, b.focus).text}${b.select ? " (FX select)" : ""}${editing && bbEdit!.c === c ? " (pattern edit)" : ""}`}
           onStep={(d) => {
             if (page !== "touch") setPage("effects");
             const f = b.focus;
+            if (editing && bbEdit!.c === c) { setBbEdit((e) => (e ? { ...e, cur: (e.cur + d + BB_EDIT.length) % BB_EDIT.length } : e)); return; }
             if (b.select || sh()) bankUpd(c, (q) => ({ ...q, types: q.types.map((y, i) => (i === f ? (y + d + FX_NAMES.length) % FX_NAMES.length : y)) }));
+            else if (b.types[f] === BEAT_BREAK) bankUpd(c, (q) => ({ ...q, pat: q.pat.map((y, i) => (i === f ? Math.max(0, Math.min(15, y + d)) : y)) }));   // the Time parameter = pattern number 1…16
             else bankUpd(c, (q) => ({ ...q, beats: q.beats.map((y, i) => (i === f ? Math.max(0, Math.min(FX_BEATS.length - 1, y + d)) : y)) }));
           }}
-          onPress={() => { if (page !== "touch") setPage("effects"); bankUpd(c, (q) => ({ ...q, select: !q.select })); }} />
+          onPress={() => {
+            if (page !== "touch") setPage("effects");
+            // SHIFT + press on a Beat Breaker slot: enter / leave the pattern editor; in the editor a press raises / lowers the block
+            if (sh() && (b.types[b.focus] === BEAT_BREAK || (editing && bbEdit!.c === c))) { used(); setBbEdit((e) => (e && e.c === c ? null : { c, slot: b.focus, cur: 0 })); return; }
+            if (editing && bbEdit!.c === c) { bbToggle(b.pat[bbEdit!.slot], BB_EDIT[bbEdit!.cur]); return; }
+            bankUpd(c, (q) => ({ ...q, select: !q.select }));
+          }} />
         <Label x={x} y={71.6} size={2.5} fill={INK} weight={700}>BANK {bn}</Label>
         {[0, 1, 2, 3].map((i) => <g key={i}>
           <Key x={x - 6.3} y={[76.2, 88, 99.8, 112.1][i]} w={12.5} h={i === 3 ? 7.2 : 6.9} tint={i === 3 ? "#7cc4ff" : "#ffb43c"} lit={b.on[i]}
-            aria={`${SLOT_NAMES[i]} bank ${bn}`} note={`${SLOT_NAMES[i]}: ${FX_NAMES[b.types[i]]} — press to add to / remove from bank ${bn}'s chain (FX1 > FX2 > FX3 > FLEX FX; two effects sound at once in SUBMOTIF)`}
+            aria={`${SLOT_NAMES[i]} bank ${bn}`} note={`${SLOT_NAMES[i]}: ${FX_NAMES[b.types[i]]} — press to add to / remove from bank ${bn}'s chain (FX1 > FX2 > FX3 > FLEX FX on engine units ${c * 4}–${c * 4 + 3})`}
             onClick={() => { bankUpd(c, (q) => ({ ...q, on: q.on.map((o, j) => (j === i ? !o : o)), focus: i })); if (page !== "touch") setPage("effects"); }} />
           <Label x={x} y={[86.1, 97.9, 109.8, 122.6][i]} size={2.5} fill={INK} weight={700}>{SLOT_NAMES[i]}</Label>
         </g>)}
@@ -631,7 +702,7 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
   };
 
   const paddleEl = (c: number) => {
-    const x = c === 0 ? 104.7 : M(104.7), p = paddle[c], ok = live(c), sounding = p > 0 && units.some((u) => u.target & (1 << c));
+    const x = c === 0 ? 104.7 : M(104.7), p = paddle[c], ok = live(c), sounding = p > 0 && soundsOn(c).length > 0;
     const off = p === 1 ? -2.4 : p === 2 ? 2.4 : 0, on = "#3dff6e", dim = "#1f5c2c";
     const keyDown = (e: React.KeyboardEvent) => {
       if (e.key === "ArrowUp" || e.key === " " || e.key === "Enter") { e.preventDefault(); setPad(c, p === 1 ? 0 : 1); }
@@ -672,7 +743,7 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
       }
       case "roll": return { tint: MODE_LED.roll, lit: isHeld };
       case "padfx":
-        return k < 4 ? { tint: "#ffe94a", lit: padFxSel[c] === k } : { tint: "#ff9a4a", lit: isHeld, blink: isHeld };
+        { const on = pfx.some((x) => x.c === c && x.k === k); return k < 4 ? { tint: "#ffe94a", lit: padFxSel[c] === k } : { tint: "#ff9a4a", lit: on, blink: on }; }
       case "sampler": return { tint: MODE_LED.sampler, off: true, why: "the software sampler (not built)" };
       case "faderfx": return k < 4 ? { tint: MODE_LED.faderfx, off: true, why: "click-flare fader patterns (no fader-pattern sequencer)" } : { tint: MODE_LED.faderfx, lit: isHeld };
       case "slicer": { const s = slices(c); return s ? { tint: MODE_LED.slicer, lit: isHeld || s.cur === k } : { tint: MODE_LED.slicer, off: true, note: "Slicer needs a track with a beat grid" }; }
@@ -714,7 +785,6 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
   const pk = (c: number) => (live(c) ? t?.decks?.[c]?.peak ?? 0 : 0);
   const bar = (p: number) => Math.max(0, Math.min(1, (20 * Math.log10(Math.max(p, 1e-6)) + 48) / 48));
   const xp = v("xf_pos", 0, 0);
-  const masterBpm = tapBpm || (t?.decks?.find((d) => d?.is_master)?.bpm ?? 0) * (t?.decks?.find((d) => d?.is_master)?.rate ?? 1) || 120;
 
   // ---- screen pages ----
   const S = { lab: { color: "#8e989d" }, row: { display: "flex", justifyContent: "space-between", borderBottom: "0.2px solid #1d2226", paddingBottom: 0.3 } as const };
@@ -790,23 +860,52 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
       </>
     );
   };
+  const bankChips = (c: number) => {
+    const b = banks[c], bn = c === 0 ? "A" : "B";
+    return <span style={{ display: "inline-flex", gap: 0.5 }}>
+      {[0, 1].map((d) => <span key={d} role="button" tabIndex={0} aria-label={`Bank ${bn} routed to deck ${d + 1}`} aria-pressed={b.route[d]} title={`Route bank ${bn}'s effects to deck ${d + 1}${b.route[d] ? " (on)" : " (off)"}`}
+        style={{ cursor: "pointer", padding: "0 0.5px", borderRadius: 0.4, background: b.route[d] ? "#1f4fd8" : "#15181b", color: b.route[d] ? "#fff" : "#8e989d" }}
+        onClick={() => bankUpd(c, (q) => ({ ...q, route: q.route.map((r, j) => (j === d ? !r : r)) }))}>{d + 1}</span>)}
+      <span role="button" aria-label={`Bank ${bn} routed to sampler`} aria-disabled title={NA("the software sampler (not built)")} style={{ padding: "0 0.5px", borderRadius: 0.4, background: "#15181b", color: "#4a5358", cursor: "not-allowed" }}>S</span>
+    </span>;
+  };
+  const bbEditor = () => {
+    if (!editing) return null;
+    const { c, slot, cur } = bbEdit!, p = banks[c].pat[slot], mask = bbPats[p] | BB_MAIN;
+    return (
+      <div role="group" aria-label="Beat Breaker pattern editor" style={{ position: "absolute", left: 1, right: 1, bottom: 1, zIndex: 2, background: "#101418", border: "0.3px solid #ffb43c", borderRadius: 0.6, padding: 0.8 }}>
+        <div style={{ fontWeight: 800, color: "#ffb43c", fontSize: 2.4 }}>BEAT BREAKER · BANK {c === 0 ? "A" : "B"} · PATTERN {p + 1}{p >= 10 ? " (saved)" : " (until restart)"}</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(16,1fr)", gap: 0.3, height: 4, alignItems: "end", margin: "0.6px 0" }}>
+          {Array.from({ length: 16 }, (_, k) => {
+            const main = k % 4 === 0, on = main || ((mask >> k) & 1) === 1, here = !main && BB_EDIT[cur] === k;
+            return <span key={k} role="button" aria-label={`Pattern ${p + 1} block ${k + 1}`} aria-pressed={on} title={main ? "main beat: the engine always re-strikes it" : `block ${k + 1}: ${on ? "raised" : "lowered"} (click to ${on ? "lower" : "raise"})`}
+              onClick={() => { if (!main) { setBbEdit({ c, slot, cur: BB_EDIT.indexOf(k) }); bbToggle(p, k); } }}
+              style={{ height: on ? 3.6 : 1.2, background: main ? "#8e989d" : on ? "#ffb43c" : "#2a3136", outline: here ? "0.3px solid #f1f4f5" : "none", cursor: main ? "default" : "pointer" }} />;
+          })}
+        </div>
+        <div style={{ ...S.lab, fontSize: 2.2 }}>turn: move · press: raise / lower · SHIFT + press: exit</div>
+      </div>
+    );
+  };
+  const tempoFields = () => [0, 1].map((c) => (
+    <span key={c} role="button" tabIndex={0} aria-label={`Deck ${c + 1} FX tempo`} title={`Deck ${c + 1} FX tempo: ${tapBpm[c] ? "tapped" : "AUTO (follows the deck)"}. Click: focus this deck for TAP; click the focused deck again: back to AUTO`}
+      style={{ cursor: "pointer", color: tapBpm[c] ? "#ffb43c" : "#8e989d", outline: fxDeck === c ? "0.3px solid #f1f4f5" : "none", padding: "0 0.5px" }}
+      onClick={() => { if (fxDeck === c) upd(setTapBpm, c, 0); else focusDeck(c); }}>D{c + 1} {tapBpm[c] ? "TAP" : "AUTO"} {deckBpm(c) ? deckBpm(c).toFixed(1) : "—"}</span>));
   const fxPage = () => (
     <>
-      <div style={{ display: "flex", justifyContent: "space-between", color: "#38c2f2", fontWeight: 800 }}><span>EFFECTS</span>
-        <span role="button" tabIndex={0} title="Tap to return to AUTO tempo (SHIFT + TAP sets the FX tempo)" style={{ cursor: "pointer", color: tapBpm ? "#ffb43c" : "#8e989d" }}
-          onClick={() => { setTapBpm(0); set("beat_fx_bpm", 0, 0); }}>{tapBpm ? "TAP" : "AUTO"} {masterBpm.toFixed(1)}</span></div>
+      <div style={{ display: "flex", justifyContent: "space-between", color: "#38c2f2", fontWeight: 800 }}><span>EFFECTS</span><span style={{ display: "flex", gap: 1 }}>{tempoFields()}</span></div>
       <div style={{ flex: 1, display: "flex", gap: 1.6, minHeight: 0 }}>
         {[0, 1].map((c) => {
           const b = banks[c];
           return <div key={c} style={{ flex: 1, display: "flex", flexDirection: "column", gap: 0.9, minWidth: 0 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800 }}><span>BANK {c === 0 ? "A" : "B"}</span><span style={S.lab}>→ {c + 1}</span></div>
+            <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800 }}><span>BANK {c === 0 ? "A" : "B"}</span><span style={{ ...S.lab, display: "flex", gap: 0.5 }}>→ {bankChips(c)}</span></div>
             {[0, 1, 2, 3].map((i) => {
               const act = b.on[i], foc = b.focus === i;
               return <div key={i} role="button" tabIndex={0} onClick={() => bankUpd(c, (q) => ({ ...q, focus: i }))}
                 style={{ cursor: "pointer", border: `0.3px solid ${foc ? "#f1f4f5" : "#1d2226"}`, borderRadius: 0.5, padding: "0.4px 0.7px", background: act ? (i === 3 ? "#174a7a" : "#6a4512") : "transparent" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 2.3, ...S.lab }}><span>{foc ? "▸ " : ""}{SLOT_NAMES[i]}</span><span>{act ? "ON" : ""}</span></div>
                 <div style={{ fontWeight: 800, whiteSpace: "nowrap", color: foc && b.select ? "#ffb43c" : "#e9eef0" }}>{FX_NAMES[b.types[i]]}</div>
-                <div style={{ fontSize: 2.3 }}>{fxTimeText(b.types[i], b.beats[i])}</div>
+                <div style={{ fontSize: 2.3 }}>{slotCfg(b, i).text}</div>
               </div>;
             })}
             <div style={S.row}><span style={S.lab}>DEPTH</span><b>{Math.round(b.depth * 100)}%</b></div>
@@ -814,16 +913,17 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
           </div>;
         })}
       </div>
-      <div style={{ fontSize: 2.3, color: top ? "#3dff6e" : "#8e989d" }}>{top ? units.map((u, k) => `FX${k + 1} ${FX_NAMES[u.type]} → CH ${[0, 1].filter((c) => u.target & (1 << c)).map((c) => c + 1).join("+")}`).join(" · ") : "FX OFF — use the paddles"}</div>
+      <div style={{ fontSize: 2.3, color: chainText ? "#3dff6e" : "#8e989d" }}>{chainText || "FX OFF — use the paddles"}</div>
     </>
   );
   const touchPage = () => {
-    const c = touch.c, b = banks[c], i = Math.round(touch.x * (FX_BEATS.length - 1)), ts = touchSlot(b);
+    const c = touch.c, i = Math.round(touch.x * (FX_BEATS.length - 1));
+    const bi = banks.findIndex((q) => q.route[c] && touchSlot(q) >= 0), b = bi >= 0 ? banks[bi] : null, ts = b ? touchSlot(b) : -1;
     const at = (e: React.PointerEvent<HTMLDivElement>) => { const r = e.currentTarget.getBoundingClientRect(); return [Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))]; };
     return (
       <>
         <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800 }}>
-          {[0, 1].map((k) => <span key={k} role="button" tabIndex={0} onClick={() => { touchEnd(); setTouch((s) => ({ ...s, c: k })); }}
+          {[0, 1].map((k) => <span key={k} role="button" tabIndex={0} onClick={() => { touchEnd(); setTouch((q) => ({ ...q, c: k })); focusDeck(k); }}
             style={{ cursor: "pointer", padding: "0 0.8px", borderRadius: 0.4, background: c === k ? "#1f4fd8" : "transparent" }}>{k === 0 ? "◀ DECK 1" : "DECK 2 ▶"}</span>)}
         </div>
         <div role="application" aria-label={`Touch FX pad, deck ${c + 1}`} style={{ flex: 1, position: "relative", border: "0.3px solid #2a3136", borderRadius: 0.8, touchAction: "none", cursor: "crosshair",
@@ -834,8 +934,10 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
           {touch.on && <div style={{ position: "absolute", width: 4, height: 4, borderRadius: 2, border: "0.4px solid #f1f4f5", left: `calc(${touch.x * 100}% - 2px)`, top: `calc(${touch.y * 100}% - 2px)` }} />}
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 2.4 }}>
-          <span>{ts >= 0 ? FX_NAMES[b.types[ts]] : "FILTER ONLY"}</span>
-          <span>{ts >= 0 ? fxTimeText(b.types[ts], touch.on ? i : b.beats[ts]) : "arm FX 1–3 / FLEX"}</span></div>
+          <span>{b ? FX_NAMES[b.types[ts]] : "FILTER ONLY"}</span>
+          <span role="button" tabIndex={0} aria-label="Touch FX parameter (tap to give the bank's parameter knob focus)" style={{ cursor: b ? "pointer" : "default" }}
+            title={b ? "Tap: give this bank's PARAMETER knob focus on this effect (Beat Breaker: then SHIFT + press edits the pattern)" : undefined}
+            onClick={() => { if (b) bankUpd(bi, (q) => ({ ...q, focus: ts })); }}>{b ? slotCfg(b, ts, touch.on ? i : undefined).text : "arm FX 1–3 / FLEX"}</span></div>
       </>
     );
   };
@@ -890,7 +992,7 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
           <Label x={130.2} y={39.1} size={2.3} fill={INK} weight={700}>VIEW</Label>
           <Label x={154.8} y={26.6} size={2.3} fill={INK} weight={700}>TAP ↑</Label>
           <Key x={148.3} y={28.4} w={13} h={7.1} tint="#e6efff" lit={page === "effects"} aria="Effects / tap"
-            note="EFFECTS: show the Effects view; SHIFT + press repeatedly: tap the FX tempo"
+            note={`EFFECTS: show the Effects view; SHIFT + press repeatedly: tap the FX tempo of the deck in focus (deck ${fxDeck + 1}; Touch FX deck arrows / the tempo fields of the Effects view change the focus)`}
             onClick={() => { if (sh()) tap(); else setPage(page === "effects" ? "deck" : "effects"); }} />
           <Label x={154.8} y={39.1} size={2.3} fill={INK} weight={700}>EFFECTS</Label>
           <SScreen x={114.8} y={46.7} w={55.2} h={96}>
@@ -901,7 +1003,8 @@ export function RaneS72Unit({ n, v, set, t, profile }: MixerProps) {
                   <span>DECK 1</span><span style={{ ...S.lab, fontSize: 2.4, alignSelf: "center" }}>{shift ? "SHIFT" : ""}</span><span>DECK 2</span>
                 </div>)}
               {page === "deck" ? deckPage() : page === "library" ? libPage() : page === "effects" ? fxPage() : page === "touch" ? touchPage() : menuPage()}
-              {ov != null && <div role="status" style={{ position: "absolute", left: 1, right: 1, bottom: 1, background: "#101418", border: `0.3px solid ${MODE_LED[mode[ov]]}`, borderRadius: 0.6, padding: 0.8 }}
+              {editing && bbEditor()}
+              {ov != null && !editing && <div role="status" style={{ position: "absolute", left: 1, right: 1, bottom: 1, background: "#101418", border: `0.3px solid ${MODE_LED[mode[ov]]}`, borderRadius: 0.6, padding: 0.8 }}
                 onClick={() => setOverlay(null)}>
                 <div style={{ fontWeight: 800, color: MODE_LED[mode[ov]], fontSize: 2.4 }}>DECK {ov + 1} · {MODE_NAME[mode[ov]]}
                   {mode[ov] === "pitch" ? ` · ${PITCH_RANGE[pitchRange[ov]]}` : mode[ov] === "slicer" ? ` · ${SLICE_DOMAIN[domain[ov]]} BEATS` : ""}</div>

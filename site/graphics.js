@@ -135,6 +135,7 @@
       scrub.value = String(Math.round(p * 1000));
       scrub.setAttribute("aria-valuetext", text);
       if (!cancel) play.textContent = p >= 1 ? I.replay : I.play;
+      root.dispatchEvent(new CustomEvent("sm:pos", { detail: { slug: radios[i].value, p } }));
     }
     const stop = () => { if (cancel) cancel(); cancel = null; };
     function run(from) {
@@ -343,115 +344,6 @@
     paint();
   }
 
-  // ------------------------------------------------------------------------------------- journeys and locks
-  function journeys() {
-    const root = $(".journey");
-    if (!root) return;
-    const presets = JSON.parse(root.dataset.journeys);
-    const N = 10, SAMPLES = 48;
-    const plot = $(".jr-plot", root), locksEl = $(".jr-locks", root), status = $(".jr-status", root);
-    const regen = $(".jr-regen", root), unlock = $(".jr-unlock", root), picks = $$(".jr-pick button", root);
-    root.hidden = false;
-    const X = (i) => ((i + 0.5) / N) * 1000, Y = (e) => 272 - e * 244;
-    // Same interpolation as host/src/planner.rs `corridor_at`.
-    const corridorAt = (c, x) => {
-      if (x <= c[0][0]) return [c[0][1], c[0][2]];
-      for (let i = 1; i < c.length; i++) {
-        if (x <= c[i][0]) {
-          const t = (x - c[i - 1][0]) / Math.max(c[i][0] - c[i - 1][0], 1e-9);
-          return [c[i - 1][1] + t * (c[i][1] - c[i - 1][1]), c[i - 1][2] + t * (c[i][2] - c[i - 1][2])];
-        }
-      }
-      const l = c[c.length - 1];
-      return [l[1], l[2]];
-    };
-    const xs = Array.from({ length: SAMPLES + 1 }, (_, i) => i / SAMPLES);
-    const corridorOf = (key) => xs.map((x) => corridorAt(presets[key], x));
-    const rng = (seed) => () => {
-      seed = (seed + 0x6d2b79f5) | 0;
-      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-    let key = "warm_up", seed = 1, cancel = null;
-    const pick = (rand, i) => { const [lo, hi] = corridorAt(presets[key], (i + 0.5) / N); return lo + (hi - lo) * (0.12 + 0.76 * rand()); };
-    let energy = (() => { const r = rng(seed); return Array.from({ length: N }, (_, i) => pick(r, i)); })();
-    let shown = energy.slice(), corr = corridorOf(key);
-    const locked = new Set([0, 1]);
-
-    const corrPath = s("path", { class: "corr" });
-    const links = Array.from({ length: N - 1 }, () => s("line", { class: "link" }));
-    const tracks = Array.from({ length: N }, (_, i) => s("rect", { class: `tr ${i % 2 ? "b" : "a"}`, x: X(i) - 38, width: 76, height: 16, rx: 5 }));
-    plot.append(corrPath, ...links, ...tracks);
-    const lockBtns = Array.from({ length: N }, (_, i) => {
-      const b = h("button", { type: "button", "aria-pressed": "false" }, h("span", { class: "pad", "aria-hidden": "true" }), h("span", { class: "num" }, String(i + 1)));
-      b.addEventListener("click", () => { locked.has(i) ? locked.delete(i) : locked.add(i); refresh("lock"); });
-      return b;
-    });
-    locksEl.append(...lockBtns);
-
-    function paint() {
-      const up = corr.map(([, hi], i) => `${(xs[i] * 1000).toFixed(1)} ${Y(hi).toFixed(1)}`);
-      const dn = corr.map(([lo], i) => `${(xs[i] * 1000).toFixed(1)} ${Y(lo).toFixed(1)}`).reverse();
-      corrPath.setAttribute("d", `M${up.join("L")}L${dn.join("L")}Z`);
-      tracks.forEach((r, i) => r.setAttribute("y", (Y(shown[i]) - 8).toFixed(1)));
-      links.forEach((l, i) => {
-        l.setAttribute("x1", (X(i) + 38).toFixed(1)); l.setAttribute("y1", Y(shown[i]).toFixed(1));
-        l.setAttribute("x2", (X(i + 1) - 38).toFixed(1)); l.setAttribute("y2", Y(shown[i + 1]).toFixed(1));
-      });
-    }
-    const outside = (i) => { const [lo, hi] = corridorAt(presets[key], (i + 0.5) / N); return energy[i] < lo - 0.04 || energy[i] > hi + 0.04; };
-    function refresh(why) {
-      const n = locked.size;
-      lockBtns.forEach((b, i) => {
-        b.setAttribute("aria-pressed", String(locked.has(i)));
-        b.setAttribute("aria-label", I.trackLock(i + 1, locked.has(i)));
-        tracks[i].classList.toggle("is-locked", locked.has(i));
-        tracks[i].classList.toggle("is-out", outside(i));
-      });
-      regen.disabled = n === 0 || n === N;
-      unlock.disabled = n === 0;
-      const stuck = [...locked].filter(outside).sort((a, b) => a - b).map((i) => i + 1);
-      let msg = n === 0 ? I.none : n === N ? I.all : I.some(n, N - n);
-      if (why === "regen") msg = I.regen(N - n, n);
-      if (stuck.length) msg += I.stuck(stuck);
-      status.textContent = msg;
-    }
-    const stop = () => { if (cancel) cancel(); cancel = null; };
-    regen.addEventListener("click", () => {
-      stop();
-      seed += 1;
-      const r = rng(seed * 7919);
-      const from = shown.slice();
-      energy = energy.map((e, i) => { const v = pick(r, i); return locked.has(i) ? e : v; });
-      const to = energy.slice();
-      cancel = tween(550, (k) => { shown = from.map((v, i) => v + (to[i] - v) * k); paint(); }, () => { cancel = null; });
-      refresh("regen");
-    });
-    unlock.addEventListener("click", () => { locked.clear(); refresh("lock"); });
-    function choose(next, focus) {
-      stop();
-      key = next;
-      picks.forEach((b) => { const on = b.dataset.journey === key; b.setAttribute("aria-checked", String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
-      const from = corr, to = corridorOf(key);
-      cancel = tween(450, (k) => { corr = from.map((c, i) => [c[0] + (to[i][0] - c[0]) * k, c[1] + (to[i][1] - c[1]) * k]); paint(); }, () => { cancel = null; });
-      refresh("journey");
-    }
-    picks.forEach((b, i) => {
-      b.tabIndex = b.getAttribute("aria-checked") === "true" ? 0 : -1;
-      b.addEventListener("click", () => choose(b.dataset.journey, false));
-      b.addEventListener("keydown", (e) => {
-        const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-        if (!d) return;
-        e.preventDefault();
-        choose(picks[(i + d + picks.length) % picks.length].dataset.journey, true);
-      });
-    });
-    paint();
-    refresh("start");
-  }
-
-  // ---------------------------------------------------------------------------- screenshots, navigation
   function lightbox() {
     const links = $$("a.zoom");
     if (!links.length || typeof HTMLDialogElement !== "function") return;
@@ -474,7 +366,7 @@
   function navSpy() {
     if (!("IntersectionObserver" in window)) return;
     const links = new Map($$('.nav a[href^="#"]').map((a) => [a.getAttribute("href").slice(1), a]));
-    const group = { explore: "explore", how: "how", checks: "how", control: "how", trust: "how", status: "status", download: null, faq: null };
+    const group = { do: "do", jam: "jam", different: null, explore: "explore", control: "control", flow: null, status: null, download: null, faq: "faq" };
     const io = new IntersectionObserver((entries) => {
       for (const e of entries) {
         if (!e.isIntersecting) continue;
@@ -487,7 +379,7 @@
 
   // Switching language keeps the reader's place: the link carries the id of the section in view.
   function langLinks() {
-    const ids = ["explore", "how", "checks", "control", "trust", "status", "download", "faq"];
+    const ids = ["do", "jam", "different", "explore", "control", "flow", "status", "download", "faq"];
     for (const a of $$(".lang a:not([aria-current])")) {
       a.addEventListener("click", (e) => {
         let id = "";
@@ -499,7 +391,7 @@
     }
   }
 
-  for (const fn of [explorer, keyWheel, timing, spectrum, journeys, lightbox, navSpy, langLinks]) {
+  for (const fn of [explorer, keyWheel, timing, spectrum, lightbox, navSpy, langLinks]) {
     try { fn(); } catch (err) { console.error(`${fn.name} failed`, err); }
   }
 })();

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, Recipe, RepairIntent, RepairSpec } from "../api";
 
-type Opt = { id: string; titles: string[]; mean_estimate: number; duration_delta_s: number; intent_fit: number | null };
+type Opt = { id: string; titles: string[]; detail: string; mean_estimate: number; duration_delta_s: number; intent_fit: number | null };
 const INTENTS: [RepairIntent, string][] = [["build", "builds"], ["space", "makes space"], ["hold", "holds steady"]];
 
 /** Replace up to 3 middle tracks. Everything before stays identical; everything after only moves in time. Nothing changes until you apply. */
@@ -56,7 +56,7 @@ export function RepairPanel({ projectId, titles, tracks, usedIds, locked, onAppl
     {lockedInRange && <div className="muted">A locked track is in or right after this range; unlock it first.</div>}
     <button className="btn small" disabled={busy || lockedInRange} onClick={() => find()}>{busy ? "Working…" : "Find alternatives"}</button>
     {state && state.opts.map((o) => <div key={o.id} className="row" style={{ justifyContent: "space-between", gap: 6, marginTop: 6 }}>
-      <span>{o.titles.join(" → ")} <span className="muted num">({o.duration_delta_s >= 0 ? "+" : ""}{o.duration_delta_s.toFixed(0)} s)</span>
+      <span>{o.detail} <span className="muted num">({o.duration_delta_s >= 0 ? "+" : ""}{o.duration_delta_s.toFixed(0)} s)</span>
         {state.spec.intent && <span className="muted"> · {o.intent_fit == null ? "fit not measured (too little analysis)" : `fit ${Math.round(o.intent_fit * 100)}%`}</span>}</span>
       <button className="btn small" disabled={busy} onClick={() => apply(o)}>Apply</button>
     </div>)}

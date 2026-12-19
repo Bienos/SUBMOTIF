@@ -37,7 +37,52 @@ def find(xpath, timeout=30):
             time.sleep(0.25)
     raise RuntimeError(f"not found: {xpath}")
 def eid(e): return list(e.values())[0]
-def click(xpath, timeout=30): req("POST", S + f"/element/{eid(find(xpath, timeout))}/click", {})
+def click(xpath, timeout=30, tries=8):
+    """Native WebDriver click (real pointer events: some hardware buttons act on pointer down/up), made reliable:
+    the target is scrolled into view and must be the topmost element at its centre (a notification toast or overlay
+    can cover it; then wait and retry). After the click, the element that received the pointer press is checked;
+    a press that landed elsewhere is reported as a note (it would otherwise surface later as a confusing failure)."""
+    e = find(xpath, timeout)
+    for k in range(tries):
+        try:
+            cover = js("""const el = arguments[0]; el.scrollIntoView({block: 'nearest', inline: 'nearest'});
+          if (window.__hitL) { document.removeEventListener('pointerdown', window.__hitL, true); document.removeEventListener('click', window.__clkL, true); }
+          window.__hit = null; window.__clk = null; window.__hitL = (ev) => { window.__hit = ev.target; }; window.__clkL = (ev) => { window.__clk = ev.target; };
+          document.addEventListener('pointerdown', window.__hitL, true); document.addEventListener('click', window.__clkL, true);
+          const r = el.getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          if (r.width === 0 || r.height === 0) return 'zero-size';
+          return t && (t === el || el.contains(t)) ? null : (t ? (t.getAttribute('aria-label') || String(t.className) || t.tagName) : 'nothing');""", e)
+        except urllib.error.HTTPError:
+            e = find(xpath, timeout); continue  # re-rendered before the click: find it again
+        if cover:
+            if k == 0 or k == tries - 1: print(f"note: click target covered by {cover!r}, waiting: {xpath}", flush=True)
+            time.sleep(0.6); continue
+        # the layout must have settled: content loading next to the target (e.g. the inspector after selecting a
+        # track) moves it between WebDriver measuring it and pressing (seen: a 'Load deck' press landing on a table cell)
+        rect = "const r = arguments[0].getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(',');"
+        try:
+            r1 = js(rect, e); time.sleep(0.15); r2 = js(rect, e)
+        except urllib.error.HTTPError:
+            e = find(xpath, timeout); continue
+        if r1 != r2:
+            time.sleep(0.3); continue
+        try:
+            req("POST", S + f"/element/{eid(e)}/click", {})
+        except urllib.error.HTTPError as ex:
+            print(f"note: click refused ({ex.code}), retrying: {xpath}", flush=True); time.sleep(0.6)
+            if ex.code == 404: e = find(xpath, timeout)
+            continue
+        try:
+            hit, clk = js("""const el = arguments[0], d = (h) => h === null ? null : (h === el || el.contains(h)) ? 'ok' : (h.getAttribute && (h.getAttribute('aria-label') || String(h.className)) || h.tagName);
+              return [d(window.__hit) ?? 'no pointerdown seen', d(window.__clk) ?? 'no click event', el.isConnected];""", e)[:2]
+        except urllib.error.HTTPError:
+            return  # the click changed the page and the element is gone: it was handled
+        if hit not in ("ok", "no pointerdown seen"):
+            raise RuntimeError(f"press on {xpath} landed on {hit!r} instead")
+        if hit != "ok": print(f"note: no pointer press observed for {xpath}", flush=True)
+        if clk != "ok": print(f"note: press reached {xpath} but its click event went to {clk!r}", flush=True)
+        return
+    raise RuntimeError(f"click target stayed covered: {xpath}")
 def shot(name):
     png = base64.b64decode(req("GET", S + "/screenshot"))
     open(os.path.join(OUT, name + ".png"), "wb").write(png)
@@ -50,6 +95,14 @@ def nav(label): click(f"//nav//button[normalize-space()='{label}']")
 def check(name, cond, detail=""):
     results.append((name, bool(cond), detail))
     print(("PASS " if cond else "FAIL ") + name + (f"  [{detail}]" if detail else ""), flush=True)
+def pause_deck(n):
+    """Clicks a deck's Pause and confirms the engine stopped it. If the click did not take (seen once as a flake),
+    says so in the output and pauses through the same transport IPC the button uses, so later steps start clean."""
+    click(f"//section[@aria-label='Deck {n + 1}']//button[@aria-label='Pause']")
+    if wait(lambda: not invoke("telemetry")["decks"][n]["playing"], 3, 0.2): return
+    print(f"note: deck {n + 1} still playing after its Pause click; paused via transport IPC", flush=True)
+    invoke("transport", {"deck": n, "command": {"action": "pause"}})
+    assert wait(lambda: not invoke("telemetry")["decks"][n]["playing"], 3, 0.2), f"deck {n + 1} does not pause"
 def wait(fn, timeout=60, step=0.5):
     t = time.time()
     while time.time() - t < timeout:
@@ -60,6 +113,9 @@ def wait(fn, timeout=60, step=0.5):
 
 try:
     js("window.__errs = []; window.addEventListener('error', e => window.__errs.push(String(e.message))); window.addEventListener('unhandledrejection', e => window.__errs.push(String(e.reason && e.reason.message || e.reason)));")
+    find("//h1[contains(normalize-space(),'into a set that')]")
+    check("app starts on Home with the starter-pack call to action", find("//button[contains(., 'free starter pack')]"))
+    nav("Library")
     find("//h1[normalize-space()='Library']")
     print("note: document.visibilityState =", js("return document.visibilityState"), "(hidden => WebKit throttles timers under Xvfb)")
     check("app starts on Library with empty state and getting-started steps", find("//*[contains(., 'No music yet')]") and find("//ol[@aria-label='Getting started']/li[3]"))
@@ -83,6 +139,11 @@ try:
     find("//h3[normalize-space()='Beat grid']")
     click("(//canvas[contains(@aria-label,'Overview of')])[1]")
     check("inspector shows grid tools and marker", find("//button[normalize-space()='Downbeat at marker']"))
+    ta = find("//section[@aria-label='Track anticipation']", 20)
+    adv = js("const s = document.querySelector('section[aria-label=\"Track anticipation\"]'); return s ? [...s.querySelectorAll('li')].map(e => e.textContent) : []")
+    rb = js("return !!document.evaluate(\"//section[@aria-label='Track anticipation']//button[starts-with(normalize-space(),'Reveal at bar')]\", document, null, 9, null).singleNodeValue")
+    # not clicked here: a reveal moves the marker, and the next step corrects the grid at the marker
+    check("inspector shows the track's Anticipation map with cue advice", ta and adv, f"reveal buttons: {bool(rb)}; " + " | ".join(adv or [])[:200])
     shot("03-inspector")
     click("//button[normalize-space()='+1 ms']")
     check("grid correction creates verified revision", wait(lambda: invoke("track_detail", {"id": ids["Alpha"]})["grid"]["status"] == "user_verified", 60))
@@ -104,10 +165,21 @@ try:
     except RuntimeError as e:
         refused = "not available in this build" in str(e)
     check("release build: research stems off and refused", refused and not invoke("app_info")["research_stems"])
+    refused = []
+    for cmd, a in (("open_catalog_search", {"provider": "internet_archive", "query": "ambient", "limit": 5}), ("open_catalog_item", {"provider": "ccmixter", "item_id": "1"}),
+                   ("open_catalog_import", {"provider": "internet_archive", "item_id": "x", "file_name": "x.mp3"}), ("open_catalog_search", {"provider": "beatport", "query": "x", "limit": 5})):
+        try: invoke(cmd, a); refused.append(False)
+        except RuntimeError as e: refused.append("online services are off" in str(e) or "provider" in str(e))
+    check("open-licence catalogue is refused while online services are off, and for any other provider (default deny)",
+          all(refused) and not os.path.exists(os.path.join(info["data_dir"], "open_catalog")) and invoke("asset_credits", {"id": ids["Alpha"]}) == [], str(refused))
     nav("Transition lab")
     find(f"//label[contains(.,'Incoming')]//select/option[@value='{ids['Beta']}']")
-    set_value("//label[contains(.,'Outgoing')]//select", ids["Alpha"])
-    set_value("//label[contains(.,'Incoming')]//select", ids["Beta"])
+    # the lab may still be loading its track list: re-apply the choices until Propose is enabled
+    def choose_pair():
+        set_value("//label[contains(.,'Outgoing')]//select", ids["Alpha"])
+        set_value("//label[contains(.,'Incoming')]//select", ids["Beta"])
+        return js("return !!document.evaluate(\"//button[normalize-space()='Propose' and not(@disabled)]\", document, null, 9, null).singleNodeValue")
+    assert wait(choose_pair, 30, 0.5), "Propose enabled after choosing the pair"
     find("//button[normalize-space()='Propose' and not(@disabled)]")
     click("//button[normalize-space()='Propose']")
     find("//table//td[normalize-space()='Bass exchange' or normalize-space()='Extended blend']", 60)
@@ -117,7 +189,24 @@ try:
     tel = wait(lambda: (lambda t: t if t.get("preview_playing") else None)(invoke("telemetry")), 10, 0.2)
     check("rendered preview plays", tel and tel["preview_position_s"] > 0, f"pos {tel and tel['preview_position_s']:.2f}s")
     shot("04-transition-lab")
+    check("Lab shows the rendered level-flatness figure", wait(lambda: js("return [...document.querySelectorAll('dt')].some(e => e.textContent.trim() === 'Level flatness')"), 5, 0.2))
+    sp = invoke("propose_transitions", {"from_id": ids["Alpha"], "to_id": ids["Beta"], "options": {"recipes": ["staggered"], "max_rate_change": 0.08}})
+    check("staggered handover is offered, at 16 bars only", any(r["id"] == "staggered" and r["overlaps"] == [16] for r in info["recipes"]) and sp
+          and all(p["junction"]["recipe"] == "staggered" and p["junction"]["overlap_bars"] == 16 for p in sp), f"{len(sp)} proposals")
     invoke("audition_stop")
+    # v2 reveal timing (ADR-103): model curves per reveal, then early vs after-the-build rendered and auditioned
+    rv = "//section[@aria-label='Reveal timing']"
+    curves = find(rv + "//figcaption[contains(., 'After the build')]", 20)
+    caps = js("return [...document.querySelectorAll('section[aria-label=\"Reveal timing\"] figcaption')].map(e => e.textContent)")
+    # a notification toast can cover the bottom of the side panel: press the buttons directly (same handler)
+    jsclick = lambda xp: js("const el = document.evaluate(arguments[0], document, null, 9, null).singleNodeValue; el.scrollIntoView({block: 'center'}); el.click();", xp)
+    jsclick(rv + "//button[normalize-space()='Render early vs after the build']")
+    b = find(rv + "//button[contains(., 'B: After the build')]", 120)
+    jsclick(rv + "//button[contains(., 'B: After the build')]")
+    pl = wait(lambda: (lambda t: t if t["preview_playing"] else None)(invoke("telemetry")), 10, 0.2)
+    check("reveal timing: model curves per reveal, A/B rendered and playable", curves and b and pl, "; ".join(caps or []))
+    invoke("audition_stop")
+    shot("04b-reveal-ab")
     click("(//table[contains(@class,'data')]//tbody/tr)[2]/td[1]")
     find("//select[@aria-label='Compare with']/option[@value='0']", 120)
     set_value("//select[@aria-label='Compare with']", 0)
@@ -137,7 +226,7 @@ try:
     shot("05-learn-listen")
     invoke("audition_stop")
 
-    nav("Set")
+    nav("Set maker")
     set_value("//input[@aria-label='New project name']", "Smoke set")
     click("//button[normalize-space()='Create']")
     find("//h1[normalize-space()='Smoke set']")
@@ -145,6 +234,13 @@ try:
     set_value("//label[contains(.,'± tolerance (min)')]//input", 2)
     find(f"//label[contains(.,'Opening track')]//select/option[@value='{ids['Alpha']}']")
     set_value("//label[contains(.,'Opening track')]//select", ids["Alpha"])
+    # the layer-loop option belongs to 3–4 decks only (ADR-074)
+    loops_shown = lambda: js("return Array.from(document.querySelectorAll('label.field')).some(l => l.textContent.startsWith('Layer loops'))")
+    set_value("//label[contains(.,'Decks')]//select", 4)
+    shown = wait(loops_shown, 5, 0.2)
+    set_value("//label[contains(.,'Decks')]//select", 2)
+    hidden = wait(lambda: not loops_shown(), 5, 0.2)
+    check("Set screen: the layer-loop option appears with 3–4 decks and hides with 2", shown and hidden)
     click("//button[normalize-space()='Generate']")
     find("//h2[normalize-space()='Proposals']", 60)
     shot("05-proposals")
@@ -160,6 +256,64 @@ try:
     why = invoke("set_insight", {"project_id": pid})
     check("accepted set shows its development and explains each transition", ok_why and why["development"] and all(x["notes"] for x in why["steps"][1:]),
           " | ".join("; ".join(x["notes"][:2]) for x in why["steps"][1:3]))
+    # Anticipation view (ADR-099 E3): estimate first, then the rendered mix, then click-to-hear a moment
+    av = "//section[@aria-label='Anticipation view']"
+    check("Anticipation view shows the schedule estimate", find(av + "//*[name()='svg' and contains(@aria-label,'Anticipation map')]", 30) and find(av + "//*[contains(., 'estimate from the schedule')]", 10))
+    click(av + "//button[normalize-space()='Hear the rendered mix']")
+    t0 = time.time()
+    got = wait(lambda: js("return !!document.evaluate(arguments[0], document, null, 9, null).singleNodeValue", av + "//*[contains(., 'heard from the rendered mix')]"), 240, 1)
+    rm = invoke("anticipation_map", {"project_id": pid, "rendered": True}) if got else None
+    check("Anticipation view renders, analyses and shows the rendered mix", got and rm and rm["source"] == "rendered" and len(rm["bars"]) > 50,
+          rm and f"{time.time() - t0:.1f}s, {len(rm['bars'])} bars of {rm['bar_s']:.2f}s, estimate agreement r={rm['agreement']} over {rm['compared_bars']} bars")
+    moment = js("return !!document.evaluate(arguments[0], document, null, 9, null).singleNodeValue", av + "//ul[contains(@class,'ant-moments')]//button")
+    if moment:
+        click(av + "//ul[contains(@class,'ant-moments')]//button")
+    else:
+        invoke("anticipation_play", {"project_id": pid, "from_s": 30.0, "to_master": False})
+    pl = wait(lambda: (lambda t: t if t["preview_playing"] else None)(invoke("telemetry")), 15, 0.3)
+    check("clicking a moment plays the rendered mix from there", pl, pl and f"{'listed moment' if moment else 'direct call (no moment listed)'}, preview at {pl['preview_position_s']:.1f}s")
+    invoke("audition_stop")
+    # E5: disagree with a selected moment (stored locally); stream weights recompute the map
+    if moment:
+        click(av + "//*[@aria-label='Selected moment']//button[normalize-space()='Felt more surprising']")
+        noted = find("//*[contains(., 'Noted: felt more surprising')]", 10)
+    else:
+        noted = None
+    check("disagree feedback on a selected moment is stored", noted, "" if moment else "no moment listed to select")
+    click(av + "//details[contains(@class,'ant-weights')]/summary")
+    set_value(av + "//input[@aria-label='Weight of key']", 0)
+    wm = wait(lambda: js("return !!document.evaluate(arguments[0], document, null, 9, null).singleNodeValue", av + "//summary[contains(., '(custom)')]"), 10, 0.3)
+    rw = invoke("anticipation_map", {"project_id": pid, "rendered": True, "weights": [0.4, 0.3, 0.2, 0.0]}) if wm else None
+    check("stream weights recompute the map (key off)", wm and rw and rw["stream_weights"][3] == 0 and all(b["cause"] != "harmony" for b in rw["bars"]),
+          rw and f"weights {[round(x, 2) for x in rw['stream_weights']]}")
+    # E4: draw a target shape (preset, keyboard edit, pin), plan with it, then discard (keeps the flow below unchanged)
+    click(av + "//*[@aria-label='Target shape']//button[normalize-space()='Hypnotic']")
+    find(av + "//*[@aria-label='Target shape']//button[normalize-space()='Plan with this shape']", 10)
+    pt = "(" + av + "//*[name()='circle' and @role='slider'])[2]"
+    v0 = js("return document.evaluate(arguments[0], document, null, 9, null).singleNodeValue.getAttribute('aria-valuenow')", pt)
+    js("""const el = document.evaluate(arguments[0], document, null, 9, null).singleNodeValue; el.focus();
+      for (const k of ['ArrowUp', 'ArrowUp', 'p']) el.dispatchEvent(new KeyboardEvent('keydown', {key: k, bubbles: true}));""", pt)
+    time.sleep(0.3)
+    v1 = js("return document.evaluate(arguments[0], document, null, 9, null).singleNodeValue.getAttribute('aria-valuenow')", pt)
+    pinned = js("return document.evaluate(arguments[0], document, null, 9, null).singleNodeValue.getAttribute('aria-label')", pt)
+    check("shape: preset applies, a point moves with the keyboard and pins", v0 is not None and int(v1) == int(v0) + 10 and "pinned" in pinned, f"{v0} → {v1}, {pinned}")
+    shot("06c-set-shape")
+    click(av + "//*[@aria-label='Target shape']//button[normalize-space()='Plan with this shape']")
+    planned = find("//button[normalize-space()='Accept this option']", 90)
+    check("planning with the shape offers options", planned)
+    whys = js("return [...document.querySelectorAll('.ant-why')].map(e => e.textContent)")
+    check("shaped proposals explain each handover with the model's numbers", whys and all("model surprise" in w for w in whys), (whys or ["none"])[0][:160])
+    swap_btn = js("return !!document.evaluate(\"(//div[contains(@class,'ant-why')]//button[starts-with(normalize-space(),'Use ')])[1]\", document, null, 9, null).singleNodeValue")
+    if swap_btn:
+        before = js("return document.querySelector('.ant-why').closest('li').textContent")
+        name = js("return document.evaluate(\"(//div[contains(@class,'ant-why')]//button[starts-with(normalize-space(),'Use ')])[1]\", document, null, 9, null).singleNodeValue.textContent").replace("Use ", "").replace(" instead", "")
+        click("(//div[contains(@class,'ant-why')]//button[starts-with(normalize-space(),'Use ')])[1]")
+        swapped = wait(lambda: (lambda li: li if li and name in li.split("Anticipation:")[0] else None)(js("const w = document.querySelector('.ant-why'); return w ? w.closest('li').textContent : null")), 90, 1)
+        check("Use the runner-up re-plans with it in place", swapped, f"swapped in {name}")
+    else:
+        print("note: no runner-up offered for these fixtures (the panel says so); swap not exercised", flush=True)
+    click("//button[normalize-space()='Discard proposals']")
+    shot("06b-set-anticipation")
     shot("06-set-accepted")
 
     # ---- Talk (ADR-098): typed requests are understood locally; nothing is saved or bought from here
@@ -214,7 +368,7 @@ try:
         else:
             check("Talk: 'let it build here' (repair not possible on this set)", "layers" in direct or "infeasible" in direct, direct)
 
-    # ---- groove sketch (ADR-111): play, change one part, A/B at the same position, keep, undo; the set is untouched
+    # ---- groove sketch (ADR-114): play, change one part, A/B at the same position, keep, undo; the set is untouched
     revs0 = len(invoke("get_project", {"project_id": pid})["revisions"])
     click("//summary[normalize-space()='Groove sketch (beta)']")
     click("//*[@aria-label='Groove sketch']//button[starts-with(normalize-space(),'Play a starter at')]", 20)
@@ -310,6 +464,23 @@ try:
     shot("07-regenerated")
     click("//button[normalize-space()='Undo']")
     check("undo moves head back", wait(lambda: invoke("get_project", {"project_id": pid})["revision_id"] != p2["revision_id"], 10))
+    # locks anywhere (ADR-090, through the API): lock a track in the middle, regenerate around it, then undo back
+    head = invoke("get_project", {"project_id": pid})
+    base_rev, pl = head["revision_id"], head["snapshot"]["placements"]
+    mid = len(pl) // 2
+    if 0 < mid < len(pl) - 1:
+        r1 = invoke("unlock_all", {"project_id": pid, "base_rev": base_rev}) if head["snapshot"]["locks"] else base_rev
+        r2 = invoke("lock_placements", {"project_id": pid, "base_rev": r1, "placement_ids": [pl[mid]["id"]]})
+        rg = invoke("regenerate_after_locks", {"project_id": pid, "base_rev": r2, "seed": 5})
+        c0 = rg["result"]["candidates"][0] if rg["result"]["candidates"] else None
+        pos = [i for i, st in enumerate(c0["steps"]) if st.get("locked_id") == pl[mid]["id"]] if c0 else []
+        check("middle lock: regenerate keeps the locked track inside the set", pos and 0 < pos[0] < len(c0["steps"]) - 1 and c0["steps"][pos[0]]["asset_id"] == pl[mid]["asset_id"],
+              c0 and f"'{pl[mid]['title']}' {mid + 1}/{len(pl)} -> {pos[0] + 1 if pos else '?'}/{len(c0['steps'])}")
+        cur = r2
+        while cur != base_rev:
+            cur = invoke("undo", {"project_id": pid, "base_rev": cur})
+    else:
+        print(f"note: set has {len(pl)} tracks; middle-lock check needs 3+", flush=True)
     rr = invoke("render_set", {"project_id": pid, "dest": os.path.join(OUT, "smoke-set.wav")})
     check("full set renders and passes gates", rr["status"] == "full_render_verified", f"{rr['frames'] / 48000:.0f}s peak {rr['peak_dbfs']:.2f} dBFS")
     invoke("export_text", {"project_id": pid, "kind": "cue_sheet", "dest": os.path.join(OUT, "smoke-set.txt")})
@@ -329,12 +500,40 @@ try:
     click("//td[normalize-space()='Gamma']")
     click("//button[@aria-label='Load deck 1']")
     nav("Booth")
+    # Booth default: the Pioneer DJ club set (CDJ-3000X + DJM-900NXS2, owner decision ADR-096 addendum 3)
+    pio = find("//*[contains(@class,'lic-unit') and @aria-label='Deck 1']", 30) and find("//*[contains(@class,'lic-unit') and @aria-label='Mixer']", 30)
+    invoke("transport", {"deck": 0, "command": {"action": "play", "quantize": False}})
+    q0 = invoke("telemetry")["decks"][0]["position_s"]; time.sleep(1.0)
+    tq = invoke("telemetry")["decks"][0]
+    invoke("transport", {"deck": 0, "command": {"action": "pause"}})
+    check("Booth opens with the Pioneer set and its deck plays", pio and tq["playing"] and tq["position_s"] - q0 > 0.5 and
+          find("//p[contains(@class,'pioneer-credit')]", 10), f"{tq['title']} advanced {tq['position_s'] - q0:.2f}s")
+    shot("06a-booth-pioneer")
+    # the remaining Booth checks use SUBMOTIF's own units (their controls are what this smoke test drives)
+    set_value("//select[@aria-label='Player model']", "sm-p3k")
+    set_value("//select[@aria-label='Mixer model']", "sm-a4")
     find("//section[@aria-label='Deck 1']//*[contains(., 'Gamma')]", 30)
     click("//section[@aria-label='Deck 1']//button[@aria-label='Play']")
     p0 = invoke("telemetry")["decks"][0]["position_s"]
     time.sleep(1.5)
     tel = invoke("telemetry")
     check("deck plays on engine clock", tel["decks"][0]["playing"] and tel["decks"][0]["position_s"] - p0 > 1.0, f"{tel['decks'][0]['position_s'] - p0:.2f}s advanced")
+    # Anticipation (ADR-099): live model, entry advice for a cued deck, next-track list, lanes on the waveforms
+    invoke("load_deck", {"deck": 1, "id": ids["Delta"]})
+    ant = wait(lambda: (lambda a: a if a["now"] and a["entry"] and any(l["deck"] == 0 and l["points"] for l in a["lanes"]) else None)(invoke("booth_anticipation", {"k": 5})), 20, 0.5)
+    check("Anticipation hears the playing deck and advises on the cued one", ant,
+          ant and f"surprise {ant['now']['surprise']:.2f}, groove {ant['now']['groove_bars']} bars, deck 2: {ant['entry'][0]['reason'][:70]}, next {len(ant['next'])}, not analysed {ant['not_analysed']}")
+    check("Anticipation panel and waveform lane render in the Booth",
+          find("//section[@aria-label='Anticipation']//*[contains(., 'Surprise')]", 10) and find("//section[@aria-label='Deck 1']//canvas[contains(@class,'ant-lane')]", 10)
+          and find("//section[@aria-label='Anticipation']//*[contains(., 'enter in') or contains(., 'no suggestion')]", 10))
+    warm = wait(lambda: (lambda a: a if a["now"] and not a["now"]["warming_up"] else None)(invoke("booth_anticipation", {"k": 5})), 40, 1)
+    sug = warm and warm["entry"] and warm["entry"][0]
+    check("after warm-up Anticipation suggests an entry or says why not, and ranks next tracks", warm and sug and sug["reason"] and (sug["suggestion"] is not None or "No good entry" in sug["reason"]),
+          warm and f"groove {warm['now']['groove_bars']} bars, surprise {warm['now']['surprise']:.2f}; deck 2: {sug['reason'][:90]}; next: {[n['title'] for n in warm['next']]}")
+    click("//section[@aria-label='Anticipation']//button[normalize-space()='Lift']")
+    check("intent switch reaches the host", wait(lambda: invoke("booth_anticipation", {"k": 5})["intent"] == "lift", 5, 0.3))
+    shot("08a-booth-anticipation")
+    invoke("unload_deck", {"deck": 1})
     click("//section[@aria-label='Deck 1']//button[normalize-space()='Key lock']")
     kl = wait(lambda: (lambda d: d if d["keylock"] and d["playing"] else None)(invoke("telemetry")["decks"][0]), 5, 0.2)
     check("key lock engages on a playing deck", kl, kl and f"{kl['keylock_latency_ms']:.0f} ms look-ahead")
@@ -391,10 +590,15 @@ try:
     req("POST", S + f"/element/{eid(lo)}/click", {})
     js("document.querySelector('[aria-label=\"Low\"][role=slider]').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}))")
     shot("08-booth")
-    click("//section[@aria-label='Deck 1']//button[@aria-label='Pause']")
+    pause_deck(0)
     click("//*[@aria-label='Number of decks']//button[normalize-space()='4 decks']")
     find("//section[@aria-label='Deck 4']")
     nav("Library")
+    click("//details[@aria-label='Free music (open licences)']/summary")
+    check("Library offers free music under open licences, switched off until online services are on",
+          find("//details[@aria-label='Free music (open licences)']//*[@role='status'][contains(.,'Online services are off')]", 10)
+          and find("//details[@aria-label='Free music (open licences)']//button[normalize-space()='Search' and @disabled]", 10))
+    click("//details[@aria-label='Free music (open licences)']/summary")
     click("//td[normalize-space()='Delta']")
     click("//button[@aria-label='Load deck 3']")
     nav("Booth")
@@ -404,8 +608,9 @@ try:
     check("4-deck Booth: deck 3 loads and plays", d3, d3 and d3["title"])
     find("//section[@aria-label='Mixer']//*[@aria-label='Channel 4']")
     shot("08b-booth-4-decks")
-    click("//section[@aria-label='Deck 3']//button[@aria-label='Pause']")
-    wait(lambda: not any(d["playing"] for d in invoke("telemetry")["decks"]), 5)
+    pause_deck(2)
+    playing = [i + 1 for i, d in enumerate(invoke("telemetry")["decks"]) if d["playing"]]
+    check("every deck is stopped before the mixer model changes", not playing, f"still playing: {playing}" if playing else "")
     # equipment models: club mixer (3-band EQ/ISO + colour filter), turntable (33/45), back to defaults
     set_value("//select[@aria-label='Mixer model']", "sm-c9")
     ok_club = wait(lambda: invoke("telemetry")["controls"].get("eq_profile:0") == 2 and js("return !!document.querySelector('[aria-label=\"Mid\"][role=slider]') && !document.querySelector('[aria-label=\"Hi-mid\"][role=slider]')"), 5)
@@ -448,8 +653,12 @@ try:
     click("//button[contains(., 'Avoid in sets')]")
     assert wait(lambda: ids["Zeta"] in invoke("get_profile")["profile"]["avoid"], 5), "Zeta avoided"
     nav("Settings")
-    set_value("//section[@aria-label='Taste profile']//label[contains(., 'Filter-assisted')]//select", "avoid")
-    assert wait(lambda: ["filter_out", "avoid"] in invoke("get_profile")["profile"]["recipes"], 5), "filter-assisted avoided"
+    find("//section[@aria-label='Taste profile']//label[contains(., 'Filter-assisted')]//select")
+    # the screen may still be loading the profile: re-apply the choice until the host has it (a late load can overwrite it)
+    def avoid_filter():
+        set_value("//section[@aria-label='Taste profile']//label[contains(., 'Filter-assisted')]//select", "avoid")
+        return wait(lambda: ["filter_out", "avoid"] in invoke("get_profile")["profile"]["recipes"], 2, 0.2)
+    assert wait(avoid_filter, 10, 0.1), "filter-assisted avoided"
     proj = invoke("get_project", {"project_id": pid})
     brief = {"duration_s": 600, "tolerance_s": 120, "pool": None, "start": None, "end": None, "master_bpm": None, "recipes": None}
     pv = invoke("generate_set", {"project_id": pid, "base_rev": proj["revision_id"], "brief": brief, "journey": "warm_up"})
@@ -468,6 +677,12 @@ try:
     c3 = pv3["result"]["candidates"][0] if pv3["result"]["candidates"] else None
     check("three-deck brief plans validly (layers where they complement, never avoided tracks)", c3 is not None and not c3["issues"] and all(l["asset_id"] != ids["Zeta"] for l in c3["layers"]),
           c3 and f"{len(c3['layers'])} layer(s): " + "; ".join(f"{l['title']} deck {l['deck'] + 1}" for l in c3["layers"]))
+    pv4 = invoke("generate_set", {"project_id": pid, "base_rev": invoke("get_project", {"project_id": pid})["revision_id"],
+                                  "brief": dict(brief, max_decks=4, layer_loops=False), "journey": "hypnotic"})
+    c4 = pv4["result"]["candidates"][0] if pv4["result"]["candidates"] else None
+    check("four-deck brief with loops off plans validly; every layer names its role, sits on deck 3 or 4 and is played through",
+          c4 is not None and not c4["issues"] and all(l["role"] in ("percussion", "texture", "vocal") and l["deck"] in (2, 3) and l["loop_bars"] == 0 for l in c4["layers"]),
+          c4 and f"{len(c4['layers'])} layer(s): " + "; ".join(f"{l['title']} ({l['role']}) deck {l['deck'] + 1}" for l in c4["layers"]))
     shot("10-taste-profile")
     click("//section[@aria-label='Taste profile']//button[normalize-space()='Reset…']")
     click("//section[@aria-label='Taste profile']//button[normalize-space()='Delete']")

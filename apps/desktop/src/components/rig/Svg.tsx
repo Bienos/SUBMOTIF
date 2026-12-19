@@ -1,7 +1,8 @@
 // True-scale SVG hardware primitives (millimetre user units). A unit is one <svg viewBox="0 0 W H"> drawn like the
 // physical panel; every primitive is a real, accessible control (role/aria/keyboard) bound by its parent unit.
 // Shading follows the SUBMOTIF/Studio01 reference rig (brushed panel, knurled knobs, capped faders, LED meters).
-import { ReactNode, useEffect, useRef, useState } from "react";
+import { createContext, ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { DeckView, fmtTime, TransportCmd } from "../../api";
 
 export const UNIT_DEFS = `<defs>
@@ -20,13 +21,22 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const rad = (a: number) => ((a - 90) * Math.PI) / 180;
 
 /** A physical unit: panel artwork (static SVG, mm) plus live children. Width follows its container. */
+/** Overlay layer of a Unit: HTML screens laid out at their own pixel size are placed over the drawing here instead of
+ *  inside an SVG foreignObject — WebKit positions transformed / positioned content inside foreignObject wrongly. */
+const UnitLayer = createContext<{ el: HTMLDivElement | null; k: number; ox: number; oy: number } | null>(null);
+
 export function Unit({ w, h, bg, children, label, className }: { w: number; h: number; bg?: string; children?: ReactNode; label: string; className?: string }) {
+  const [layer, setLayer] = useState<HTMLDivElement | null>(null);
+  const k = (w * 1.6) / (w + 2);   // CSS px per drawing unit (viewBox has 1 unit of margin each side)
   return (
-    <section className={`svg-unit ${className ?? ""}`} aria-label={label} style={{ aspectRatio: `${w} / ${h}`, width: `${w * 1.6}px` }}>
-      <svg viewBox={`-1 -1 ${w + 2} ${h + 2}`} width="100%" height="100%" style={{ display: "block", fontFamily: "Inter, 'Helvetica Neue', Arial, sans-serif" }}>
-        <g dangerouslySetInnerHTML={{ __html: UNIT_DEFS + (bg ?? "") }} />
-        {children}
-      </svg>
+    <section className={`svg-unit ${className ?? ""}`} aria-label={label} style={{ aspectRatio: `${w} / ${h}`, width: `${w * 1.6}px`, position: "relative" }}>
+      <UnitLayer.Provider value={{ el: layer, k, ox: 1, oy: 1 }}>
+        <svg viewBox={`-1 -1 ${w + 2} ${h + 2}`} width="100%" height="100%" style={{ display: "block", fontFamily: "Inter, 'Helvetica Neue', Arial, sans-serif" }}>
+          <g dangerouslySetInnerHTML={{ __html: UNIT_DEFS + (bg ?? "") }} />
+          {children}
+        </svg>
+        <div ref={setLayer} className="unit-layer" style={{ position: "absolute", inset: 0, pointerEvents: "none" }} />
+      </UnitLayer.Provider>
     </section>
   );
 }
@@ -201,7 +211,10 @@ export function SMeter({ x, y, w, h, n = 12, peak, label, dots, off, colors }: {
 
 /** HTML content inside a panel screen. Inside the SVG 1 CSS px = 1 mm, so content uses mm-sized fonts; canvases
  *  pass a `resolution` to stay sharp. */
-export function SScreen({ x, y, w, h, children }: { x: number; y: number; w: number; h: number; children: ReactNode }) {
+export function SScreen({ x, y, w, h, native, children }: { x: number; y: number; w: number; h: number; native?: [number, number]; children: ReactNode }) {
+  // A screen laid out at its own pixel size (`native`) is drawn in the Unit's HTML overlay layer, scaled with a CSS
+  // transform there (see UnitLayer): WebKit misplaces positioned / transformed content inside a foreignObject.
+  if (native) return <NativeScreen x={x} y={y} w={w} h={h} native={native}>{children}</NativeScreen>;
   return (
     <foreignObject x={x} y={y} width={w} height={h}>
       <div {...({ xmlns: "http://www.w3.org/1999/xhtml" } as any)} className="s-screen" style={{ width: w, height: h, overflow: "hidden" }}>
@@ -209,6 +222,17 @@ export function SScreen({ x, y, w, h, children }: { x: number; y: number; w: num
       </div>
     </foreignObject>
   );
+}
+
+function NativeScreen({ x, y, w, h, native, children }: { x: number; y: number; w: number; h: number; native: [number, number]; children: ReactNode }) {
+  const L = useContext(UnitLayer);
+  const [nw, nh] = native;
+  return <>
+    <rect x={x} y={y} width={w} height={h} fill="#000" />
+    {L?.el && createPortal(
+      <div className="s-screen native" style={{ position: "absolute", left: (x + L.ox) * L.k, top: (y + L.oy) * L.k, width: nw, height: nh, overflow: "hidden",
+        transform: `scale(${(w * L.k) / nw}, ${(h * L.k) / nh})`, transformOrigin: "0 0", pointerEvents: "auto" }}>{children}</div>, L.el)}
+  </>;
 }
 
 const RPM = 200; // 33⅓ rpm in degrees per second

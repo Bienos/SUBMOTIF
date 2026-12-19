@@ -7,8 +7,13 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-/// `FxUnit`: one of the two beat FX units (target 0 = FX 1, 1 = FX 2).
+/// `FxUnit`: one of the eight beat FX units (target 0 = FX 1, 1 = FX 2, 2..7 = extra modules for multi-effect chains, ADR-092).
 pub enum Scope { Channel, Filter, Global, FxUnit }
+
+/// Number of targets a control scope accepts (channels 4, filters 2, beat FX units 8, global 1).
+pub fn scope_limit(scope: Scope) -> u16 {
+    match scope { Scope::Channel => 4, Scope::Filter => 2, Scope::FxUnit => 8, Scope::Global => 1 }
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ControlDef {
@@ -50,7 +55,7 @@ pub fn registry() -> Vec<ControlDef> {
         c("eq_profile", "Channel EQ profile", Global, 0.0, 5.0, 0.0, "4-band iso / 3-band iso / classic 3-band / 4-band variants / sculpt", param::EQ_PROFILE),
         c("color", "Colour filter", Channel, -1.0, 1.0, 0.0, "LPF ← off → HPF", param::CH_COLOR),
         c("color_res", "Colour parameter", Global, 0.0, 1.0, 0.3, "FILTER res / CRUSH amount / NOISE level / SWEEP centre", param::COLOR_RES),
-        c("color_fx", "Sound colour type", Global, 0.0, 8.0, 0.0, "filter/crush/noise/sweep/space/dub echo/wash out/pitch/wide filter", param::COLOR_FX),
+        c("color_fx", "Sound colour type", Global, 0.0, 9.0, 0.0, "filter/crush/noise/sweep/space/dub echo/wash out/pitch/wide filter/time gater", param::COLOR_FX),
         c("fader_curve", "Channel fader curve", Global, 0.0, 2.0, 0.0, "linear/slow start/fast cut", param::CH_FADER_CURVE),
         c("filter_crunch", "Filter crunch", Filter, 0.0, 1.0, 0.0, "", param::FILTER_CRUNCH),
         c("contour_hp", "Contour high-pass", Channel, 20.0, 8000.0, 20.0, "Hz", param::CH_CONTOUR_HP_HZ),
@@ -63,9 +68,11 @@ pub fn registry() -> Vec<ControlDef> {
         c("filter_lfo_hz", "Filter LFO rate", Filter, 0.02, 20.0, 1.0, "Hz", param::FILTER_LFO_HZ),
         // beat FX (one unit; tempo from the master deck)
         c("beat_fx_on", "Beat FX on", FxUnit, 0.0, 1.0, 0.0, "on/off", param::BEAT_FX_ON),
-        c("beat_fx_type", "Beat FX type", FxUnit, 0.0, 31.0, 1.0,
-          "delay/echo/ping pong/spiral/reverb/shimmer/flanger/phaser/filter/triplet filter/trans/roll/triplet roll/pitch/vinyl brake/helix/mobius", param::BEAT_FX_TYPE),
-        c("beat_fx_time", "Beat FX time", FxUnit, -1.0, 64.0, 0.5, "beats (reverb: size 0..1, pitch: -1..1)", param::BEAT_FX_TIME),
+        c("beat_fx_type", "Beat FX type", FxUnit, 0.0, 42.0, 1.0,
+          "delay/echo/ping pong/spiral/reverb/shimmer/flanger/phaser/filter/triplet filter/trans/roll/triplet roll/pitch/vinyl brake/helix/mobius/\
+           time sweep echo/ducking echo/echo out/fill out/helix out/hp filter/lp filter/fader synth/back spin/time warp/enigma jet/stretch/\
+           bit crush/rev roll/beat break/scratch/pumper/one-shot spin/one-shot brake/kill/fader pitch/reso gate/pitch verb/distortion/duck down/back spin (fade)", param::BEAT_FX_TYPE),
+        c("beat_fx_time", "Beat FX time", FxUnit, -64.0, 64.0, 0.5, "beats (reverb: size 0..1, pitch: -1..1; MOBIUS < 0: falling; PUMPER < 0: offset; FADER SYNTH: base level -3..3)", param::BEAT_FX_TIME),
         c("beat_fx_depth", "Beat FX level/depth", FxUnit, 0.0, 1.0, 0.5, "", param::BEAT_FX_DEPTH),
         c("beat_fx_target", "Beat FX channel select", FxUnit, 0.0, 127.0, 64.0, "bits: ch1-4, CF.A, CF.B, master", param::BEAT_FX_TARGET),
         c("beat_fx_bands", "Beat FX frequency", FxUnit, 1.0, 7.0, 7.0, "bits: low/mid/high", param::BEAT_FX_BANDS),
@@ -116,7 +123,7 @@ pub fn registry() -> Vec<ControlDef> {
         c("beat_fx_shape", "Beat FX waveform", FxUnit, -1.0, 1.0, -1.0, "saw up / triangle / saw down (-1 = default)", param::BEAT_FX_SHAPE),
         c("beat_fx_freeze", "Beat FX reverb freeze", FxUnit, 0.0, 1.0, 0.0, "on/off", param::BEAT_FX_FREEZE),
         c("beat_fx_polarity", "Beat FX flanger polarity", FxUnit, 0.0, 1.0, 0.0, "0 + / 1 -", param::BEAT_FX_POLARITY),
-        c("color_fx_ch", "Channel sound colour type", Channel, -1.0, 8.0, -1.0, "-1 = global type", param::CH_COLOR_FX),
+        c("color_fx_ch", "Channel sound colour type", Channel, -1.0, 9.0, -1.0, "-1 = global type", param::CH_COLOR_FX),
         c("booth_eq_mid", "Booth EQ mid", Global, -12.0, 10.0, 0.0, "dB", param::BOOTH_EQ_MID_DB),
         c("master_limiter", "Master peak limiter", Global, 0.0, 1.0, 0.0, "on/off", param::MASTER_LIMITER),
         c("master_att", "Master output attenuator", Global, -24.0, 0.0, 0.0, "dB", param::MASTER_ATT_DB),
@@ -125,6 +132,12 @@ pub fn registry() -> Vec<ControlDef> {
         c("send_cue", "Send FX cue", Global, 0.0, 1.0, 0.0, "on/off", param::SEND_CUE),
         c("beat_fx_pitch", "Beat FX pitch (TIMEWARP)", FxUnit, -12.0, 12.0, 0.0, "semitones", param::BEAT_FX_PITCH),
         c("beat_fx_pattern", "Beat FX BEAT BREAK pattern", FxUnit, 0.0, 65535.0, 4369.0, "16-step mask", param::BEAT_FX_PATTERN),
+        c("beat_fx_lpf", "Beat FX wet low-pass", FxUnit, 0.0, 1.0, 0.0, "0 off .. 1 (200 Hz); DISTORTION: its LPF", param::BEAT_FX_LPF),
+        c("beat_fx_fine", "Beat FX fine fluctuation", FxUnit, -1.0, 1.0, -1.0, "HP/LP FILTER fine-fluctuation cycle 0..1 (-1 = none)", param::BEAT_FX_FINE),
+        c("beat_fx_scale", "Beat FX scale", FxUnit, 0.0, 11.0, 0.0, "continuous/chromatic/major/minor/minor harmonic/major pent./minor pent./japanese/chinese/hawaiian/ryukyu/4-step", param::BEAT_FX_SCALE),
+        c("beat_fx_unit_bpm", "Beat FX own tempo", FxUnit, 0.0, 300.0, 0.0, "BPM of this unit (0 = shared tempo)", param::BEAT_FX_UNIT_BPM),
+        c("beat_fx_tempo_deck", "Beat FX follows deck tempo", FxUnit, -1.0, 3.0, -1.0, "deck 0..3 whose tempo and phase this unit follows (-1 = shared)", param::BEAT_FX_TEMPO_DECK),
+        c("beat_fx_focus", "Beat FX focus", FxUnit, 0.0, 1.0, 0.5, "RESO GATE resonator frequency 0..1 (80 Hz..5 kHz)", param::BEAT_FX_FOCUS),
         // deck features (target = deck)
         c("key_shift", "Key shift", Channel, -12.0, 12.0, 0.0, "semitones", param::DECK_KEY_SHIFT),
         c("vinyl_start", "Vinyl start time", Channel, 0.0, 6.0, 0.0, "s", param::DECK_START_S),
@@ -230,6 +243,9 @@ pub struct TelemetryView {
     pub master_peak: [f32; 2],
     pub cue_peak: [f32; 2],
     pub submix_peak: [f32; 2],
+    /// ABI 4: pre-master mix-bus peak (before master level/attenuator/balance/limiter/mono) and cue-bus peak (before CUE/MIX and phones level).
+    pub mix_peak: [f32; 2],
+    pub cue_bus_peak: [f32; 2],
     pub preview_playing: bool,
     /// an A/B swap is waiting for its boundary or fading
     pub preview_swap_pending: bool,
@@ -282,7 +298,7 @@ impl Live {
         let reg = registry();
         let def = reg.iter().find(|c| c.id == id).ok_or_else(|| HostError::invalid(format!("unknown control '{id}'")))?;
         if !value.is_finite() { return Err(HostError::invalid("non-finite control value")); }
-        let lim = match def.scope { Scope::Channel => 4, Scope::Filter => 2, Scope::FxUnit => 2, Scope::Global => 1 };
+        let lim = scope_limit(def.scope);
         if target >= lim { return Err(HostError::invalid("control target out of range")); }
         if id == "eq_profile" && self.engine.telemetry().is_some_and(|t| t.decks.iter().any(|d| d.state == 2)) {
             return Err(HostError::conflict("pause all decks before changing the EQ profile"));
@@ -432,6 +448,7 @@ impl Live {
         Some(TelemetryView {
             frame: t.engine_frame, sample_rate: t.sample_rate, output_channels: t.output_channels, output_mode: t.output_mode,
             master_peak: [t.master_peak_l, t.master_peak_r], cue_peak: [t.cue_peak_l, t.cue_peak_r], submix_peak: [t.submix_peak_l, t.submix_peak_r],
+            mix_peak: [t.mix_peak_l, t.mix_peak_r], cue_bus_peak: [t.cue_bus_peak_l, t.cue_bus_peak_r],
             preview_playing: t.preview_playing != 0, preview_swap_pending: t.preview_swap_pending != 0, preview_position_s: t.preview_position / pr, preview_duration_s: t.preview_frames / pr,
             command_overflows: t.command_overflows, late_commands: t.late_commands, nonfinite_samples: t.nonfinite_samples,
             decks, device: self.device.as_ref().map(|d| d.info.clone()), device_is_null: self.null_device,

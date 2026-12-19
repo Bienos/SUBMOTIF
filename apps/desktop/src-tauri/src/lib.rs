@@ -16,6 +16,8 @@ use submotif_host::profile::{self, Profile};
 use submotif_host::learning;
 use submotif_host::project::{self, Snapshot};
 use submotif_host::transitions::{self, Proposal, ProposeOptions};
+use submotif_host::anticipation::{self, DeckInput, Intent, LiveAnticipation};
+use submotif_host::setmap;
 use submotif_host::{library, retrieval, HostError, Result};
 use tauri::{Emitter, Manager, State};
 
@@ -35,6 +37,10 @@ pub struct App {
     previews: Mutex<HashMap<String, String>>,
     render_cancel: Arc<AtomicBool>,
     rendering: Arc<std::sync::atomic::AtomicUsize>,
+    anticipation: Arc<Mutex<AnticipationState>>,
+    /// Spotify access token (memory only, never persisted) and an authorisation in progress.
+    spotify: Mutex<Option<String>>,
+    spotify_pending: Mutex<Option<submotif_host::spotify::Pending>>,
     /// Talk turn counter: only the latest turn may produce a command (ADR-098).
     talk_turn: std::sync::atomic::AtomicU64,
     /// Open microphone while the Talk button is held (closed on release, cancel or error).
@@ -42,7 +48,13 @@ pub struct App {
     secrets: Arc<dyn submotif_host::secrets::SecretStore>,
     quotes: Mutex<HashMap<String, submotif_host::music::Quote>>,
     session_start: String,
+    /// short-lived Openverse bearer token (memory only)
+    openverse_token: Arc<Mutex<Option<(String, std::time::Instant)>>>,
 }
+
+/// Live Anticipation model plus a short-lived library cache (analysis data changes rarely while playing).
+#[derive(Default)]
+struct AnticipationState { live: LiveAnticipation, library: Option<(std::time::Instant, Arc<Vec<TrackModel>>)> }
 
 type R<T> = std::result::Result<T, HostError>;
 
@@ -90,6 +102,13 @@ fn list_tracks(app: State<'_, App>, search: String) -> R<Vec<library::TrackSumma
 async fn track_detail(app: State<'_, App>, id: String) -> R<analysis::TrackDetail> {
     let db = app.db.clone();
     blocking(move || analysis::track_detail(&db.lock().unwrap(), &id)).await
+}
+
+/// Anticipation map of one track on its own (ADR-106): how it builds and where it pays off, with cue advice.
+#[tauri::command(rename_all = "snake_case")]
+async fn track_anticipation(app: State<'_, App>, id: String) -> R<Option<setmap::TrackMap>> {
+    let db = app.db.clone();
+    blocking(move || Ok(setmap::track_map(&TrackModel::load(&db.lock().unwrap(), &id)?, None))).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -150,7 +169,7 @@ async fn propose_transitions(app: State<'_, App>, from_id: String, to_id: String
         let mut v = transitions::propose(&a, &b, &opt);
         if v.is_empty() {
             // explain instead of inventing compatibility
-            let j = transitions::Junction { recipe: transitions::Recipe::Blend, exit_bar: 16, entry_bar: 0, overlap_bars: 16 };
+            let j = transitions::Junction { recipe: transitions::Recipe::Blend, exit_bar: 16, entry_bar: 0, overlap_bars: 16 , reveal: transitions::Reveal::Phrase };
             let rate = match (a.bpm, b.bpm) { (Some(x), Some(y)) => opt.master_bpm.unwrap_or(x) / y, _ => 1.0 };
             let issues = transitions::feasibility(&a, &b, &j, rate, opt.max_rate_change);
             if !issues.is_empty() { return Err(HostError::new("infeasible", issues.iter().map(|i| i.message.clone()).collect::<Vec<_>>().join("; "))); }
@@ -433,6 +452,8 @@ async fn generate_set(app: State<'_, App>, project_id: String, base_rev: String,
         brief.energy_corridor = planner::journey_preset(&j);
         if brief.novelty_target.is_none() { brief.novelty_target = planner::journey_novelty(&j); }
     }
+    brief.expectation_target = brief.expectation_target.take().map(|t| t.sanitised()).filter(|t| !t.points.is_empty());
+    brief.stream_weights = brief.stream_weights.map(submotif_host::expectation::normalise_weights);
     brief.beam_width = brief.beam_width.clamp(1, 128);
     brief.alternatives = brief.alternatives.clamp(1, 5);
     brief.time_budget_ms = brief.time_budget_ms.min(30000);
@@ -450,12 +471,9 @@ async fn regenerate_after_locks(app: State<'_, App>, project_id: String, base_re
     let db = app.db.clone();
     let (rev, snap) = project::head(&db.lock().unwrap(), &project_id)?;
     if rev != base_rev { return Err(HostError::conflict("project changed; reload")); }
-    let mut brief = snap.brief.clone().ok_or_else(|| HostError::invalid("generate a set first"))?;
-    brief.seed = seed;
-    let prefix = project::locked_prefix(&snap);
-    if prefix.is_empty() { return Err(HostError::invalid("lock the opening tracks to keep, then regenerate the rest")); }
+    let project::Regeneration { brief, islands } = project::regeneration_inputs(&snap, seed)?;
     let b2 = brief.clone();
-    let result = blocking(move || planner::plan_with_prefix(&models(&db)?, &b2, &prefix)).await?;
+    let result = blocking(move || planner::plan_with_locks(&models(&db)?, &b2, &islands)).await?;
     Ok(store_plan(&app, project_id, base_rev, brief, result, None))
 }
 
@@ -475,6 +493,24 @@ fn accept_candidate(app: State<'_, App>, token: String, candidate_id: String) ->
     learning::shadow_set_accept(&d, &token, &candidate_id);
     let _ = learning::retrain(&d, learning::Kind::Set);
     Ok(rev)
+}
+
+/// Crate gaps for a shown option (R44 §5): pool shortfall and the missing piece at each weak transition.
+#[tauri::command(rename_all = "snake_case")]
+async fn plan_gaps(app: State<'_, App>, token: String, candidate_id: String) -> R<Vec<submotif_host::gaps::Gap>> {
+    let (brief, result) = {
+        let plans = app.plans.lock().unwrap();
+        let p = plans.get(&token).ok_or_else(|| HostError::not_found("plan (regenerate)"))?;
+        (p.brief.clone(), p.result.clone())
+    };
+    let c = result.candidates.iter().find(|c| c.id == candidate_id).cloned().ok_or_else(|| HostError::not_found("candidate"))?;
+    let db = app.db.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        let mut g = submotif_host::gaps::pool_gaps(&ms, &brief, &result);
+        g.extend(submotif_host::gaps::bridge_gaps(&ms, &c));
+        Ok(g)
+    }).await
 }
 
 // ------------------------------------------------------------------ talk (ADR-098)
@@ -560,7 +596,7 @@ fn keep_tone(app: State<'_, App>, project_id: String, base_rev: String, placemen
     submotif_host::tone::keep(&app.db.lock().unwrap(), &project_id, &base_rev, &placement_id, delta_db)
 }
 
-// ------------------------------------------------------------------ groove sketch (ADR-111)
+// ------------------------------------------------------------------ groove sketch (ADR-114)
 
 use submotif_host::groove::{self, Groove, Lane};
 
@@ -722,7 +758,7 @@ fn music_set_budget(app: State<'_, App>, usd: f64) -> R<GoogleStatus> {
     google_status_of(&app)
 }
 
-/// Per-day limit (UTC day) on committed music spending, on top of the per-session budget (ADR-111).
+/// Per-day limit (UTC day) on committed music spending, on top of the per-session budget (ADR-114).
 #[tauri::command(rename_all = "snake_case")]
 fn music_set_daily_cap(app: State<'_, App>, usd: f64) -> R<GoogleStatus> {
     if !(usd.is_finite() && (0.0..=50.0).contains(&usd)) { return Err(HostError::invalid("daily limit must be between $0 and $50")); }
@@ -947,6 +983,47 @@ fn set_online(app: State<'_, App>, enabled: bool) -> R<ProvidersView> {
     Ok(ProvidersView { online: enabled, providers: submotif_host::providers::registry() })
 }
 
+// ------------------------------------------------------------------ open-licence catalogue import (ADR-076)
+
+/// Free music under open licences (Internet Archive netlabels, ccMixter; CC0, public domain, CC BY, CC BY-SA only). Every
+/// command is refused unless the user has switched online services on; the shared database lock is never held while the
+/// network is in use.
+fn open_catalog_gate(app: &App, provider: &str) -> R<()> {
+    if !matches!(provider, submotif_host::opencatalog::INTERNET_ARCHIVE | submotif_host::opencatalog::CCMIXTER) { return Err(HostError::invalid("provider")); }
+    let on = online(&app.db.lock().unwrap());
+    if !submotif_host::providers::allowed(provider, submotif_host::opencatalog::CAPABILITY, on) { return Err(HostError::invalid("online services are off (Settings → Online services)")); }
+    Ok(())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn open_catalog_search(app: State<'_, App>, provider: String, query: String, limit: usize) -> R<submotif_host::opencatalog::SearchResult> {
+    open_catalog_gate(&app, &provider)?;
+    if query.trim().is_empty() || query.len() > 200 { return Err(HostError::invalid("search text")); }
+    blocking(move || submotif_host::opencatalog::Client::default().search(&provider, &query, limit.clamp(1, submotif_host::opencatalog::MAX_RESULTS))).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn open_catalog_item(app: State<'_, App>, provider: String, item_id: String) -> R<submotif_host::opencatalog::Item> {
+    open_catalog_gate(&app, &provider)?;
+    blocking(move || submotif_host::opencatalog::Client::default().item(&provider, &item_id)).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn open_catalog_import(app: State<'_, App>, provider: String, item_id: String, file_name: String) -> R<submotif_host::opencatalog::Imported> {
+    open_catalog_gate(&app, &provider)?;
+    let (db, root) = (app.db.clone(), app.data_dir.clone());
+    let imp = blocking(move || {
+        let fetched = submotif_host::opencatalog::fetch(&submotif_host::opencatalog::Client::default(), &root, true, &provider, &item_id, &file_name)?;
+        submotif_host::opencatalog::store(&db.lock().unwrap(), fetched)
+    }).await?;
+    if !imp.duplicate { app.queue.enqueue(&imp.asset_id); }
+    Ok(imp)
+}
+
+/// Licence lineage of one track (empty for the user's own files).
+#[tauri::command(rename_all = "snake_case")]
+fn asset_credits(app: State<'_, App>, id: String) -> R<Vec<submotif_host::opencatalog::Credit>> { submotif_host::opencatalog::credits_for(&app.db.lock().unwrap(), &[id.as_str()]) }
+
 #[tauri::command(rename_all = "snake_case")]
 async fn identify_track(app: State<'_, App>, id: String) -> R<Vec<submotif_host::musicbrainz::Stored>> {
     let db = app.db.clone();
@@ -978,11 +1055,448 @@ fn store_links(app: State<'_, App>, id: String) -> R<Vec<(String, String)>> {
     Ok(submotif_host::providers::store_links(t.artist.as_deref(), &t.title).into_iter().map(|(n, u)| (n.to_string(), u)).collect())
 }
 
+/// "Surprise it well" (ADR-105): mixable tracks ranked by how close the model's surprise at the handover comes to `target`.
+// ------------------------------------------------------------------ free music libraries (ADR-108)
+
+use submotif_host::freemusic::{self, FreeTrack};
+const FREE_KEY: &str = "online_free_music";
+const JAMENDO_KEY: &str = "jamendo_client_id";
+const FUNKWHALE_KEY: &str = "funkwhale_pod";
+
+#[derive(Serialize)]
+struct FreeLibrary { id: &'static str, name: &'static str, ready: bool, needs: Option<&'static str>, downloads: bool }
+#[derive(Serialize)]
+struct FreeMusicView { enabled: bool, jamendo_client_id_set: bool, funkwhale_pod: Option<String>, libraries: Vec<FreeLibrary> }
+
+/// The provider credential a search/download needs, resolved without network access.
+enum Cred { None, Value(String), Openverse(freemusic::OpenverseClient) }
+
+/// The allow-listed music-library secrets, in the same OS store Talk uses for the Google key (ADR-113).
+fn keychain(app: &App) -> Result<Arc<submotif_host::secrets::Keychain>> {
+    Ok(Arc::new(submotif_host::secrets::Keychain::with_store(app.secrets.clone())))
+}
+
+/// Whether the user has supplied what `provider` needs (Jamendo ID in settings; secrets in the keychain).
+fn credential(app: &App, d: &Db, provider: &str) -> Result<Cred> {
+    Ok(match provider {
+        "jamendo" => d.setting(JAMENDO_KEY).and_then(|v| v.as_str().map(String::from)).filter(|c| freemusic::valid_client_id(c)).map(Cred::Value).unwrap_or(Cred::None),
+        "freesound" => keychain(app)?.get("freesound_api_key")?.map(Cred::Value).unwrap_or(Cred::None),
+        "europeana" => keychain(app)?.get("europeana_api_key")?.map(Cred::Value).unwrap_or(Cred::None),
+        "funkwhale" => d.setting(FUNKWHALE_KEY).and_then(|v| v.as_str().map(String::from)).filter(|p| freemusic::valid_pod(p)).map(Cred::Value).unwrap_or(Cred::None),
+        "openverse" => {
+            let k = keychain(app)?;
+            match (k.get("openverse_client_id")?, k.get("openverse_client_secret")?) {
+                (Some(client_id), Some(client_secret)) => Cred::Openverse(freemusic::OpenverseClient { client_id, client_secret }),
+                _ => Cred::None,
+            }
+        }
+        _ => Cred::None,
+    })
+}
+
+fn free_grant(app: &App, d: &Db, provider: &str, capability: &str) -> Result<Cred> {
+    let enabled = d.setting(FREE_KEY).and_then(|v| v.as_bool()).unwrap_or(false);
+    if !freemusic::PROVIDERS.contains(&provider) { return Err(HostError::invalid("unknown music library")); }
+    if !enabled { return Err(HostError::invalid("free music libraries are off (turn them on in Discover or Settings → Online services)")); }
+    let needs_credential = submotif_host::providers::registry().iter().find(|p| p.id == provider)
+        .and_then(|p| p.capabilities.iter().find(|c| c.id == capability)).is_some_and(|c| c.status == submotif_host::providers::Status::NeedsUserCredential);
+    let cred = if needs_credential { credential(app, d, provider)? } else { Cred::None };
+    if !submotif_host::providers::allowed_with_credential(provider, capability, enabled, !matches!(cred, Cred::None)) {
+        return Err(HostError::invalid(if needs_credential { format!("{} needs your {} (Settings → Online services)", freemusic::provider_name(provider), needs_what(provider)) }
+            else { format!("{} does not allow the app to {}; open the track page instead", freemusic::provider_name(provider), capability.replace('_', " ")) }));
+    }
+    Ok(cred)
+}
+
+fn needs_what(p: &str) -> &'static str { match p { "jamendo" => "Jamendo client ID", "freesound" => "Freesound API key", "europeana" => "Europeana API key", "funkwhale" => "Funkwhale pod", "openverse" => "Openverse client", _ => "key" } }
+
+/// The value to send: Jamendo ID / Freesound key as is; Openverse exchanges its client for a cached token.
+fn resolve(cred: Cred, cache: &Mutex<Option<(String, std::time::Instant)>>) -> Result<Option<String>> {
+    Ok(match cred {
+        Cred::None => None,
+        Cred::Value(v) => Some(v),
+        Cred::Openverse(c) => {
+            if let Some((t, until)) = cache.lock().unwrap().clone() { if std::time::Instant::now() < until { return Ok(Some(t)); } }
+            let (t, secs) = freemusic::openverse_token(&c)?;
+            *cache.lock().unwrap() = Some((t.clone(), std::time::Instant::now() + std::time::Duration::from_secs(secs.saturating_sub(60))));
+            Some(t)
+        }
+    })
+}
+
+fn free_view(app: &App, d: &Db) -> FreeMusicView {
+    let enabled = d.setting(FREE_KEY).and_then(|v| v.as_bool()).unwrap_or(false);
+    let jamendo = d.setting(JAMENDO_KEY).and_then(|v| v.as_str().map(String::from)).is_some_and(|c| freemusic::valid_client_id(&c));
+    let funkwhale_pod = d.setting(FUNKWHALE_KEY).and_then(|v| v.as_str().map(String::from)).filter(|p| freemusic::valid_pod(p));
+    FreeMusicView { enabled, jamendo_client_id_set: jamendo, funkwhale_pod, libraries: freemusic::PROVIDERS.iter().map(|p| {
+        let needs_cred = submotif_host::providers::allowed_with_credential(p, "catalogue_search", true, true) && !submotif_host::providers::allowed(p, "catalogue_search", true);
+        let has = !needs_cred || matches!(credential(app, d, p), Ok(Cred::Value(_)) | Ok(Cred::Openverse(_)));
+        FreeLibrary { id: p, name: freemusic::provider_name(p), ready: enabled && has,
+            needs: if !enabled { Some("turn on free music libraries") } else if !has { Some(match *p { "jamendo" => "your Jamendo client ID", "freesound" => "your Freesound API key", "europeana" => "your Europeana API key", "funkwhale" => "a Funkwhale pod", _ => "your Openverse client" }) } else { None },
+            downloads: submotif_host::providers::allowed_with_credential(p, "download", true, true) }
+    }).collect() }
+}
+
+#[tauri::command]
+fn free_music_status(app: State<'_, App>) -> FreeMusicView { let d = app.db.lock().unwrap(); free_view(&app, &d) }
+
+/// `jamendo_client_id`: None keeps the stored ID, "" removes it. The client ID is a public application
+/// identifier (no client secret is requested or stored).
 #[tauri::command(rename_all = "snake_case")]
-async fn discover_mode(app: State<'_, App>, seed_id: String, mode: retrieval::Mode, max_rate_change: f64) -> R<Vec<retrieval::Discovery>> {
+fn set_free_music(app: State<'_, App>, enabled: bool, jamendo_client_id: Option<String>) -> R<FreeMusicView> {
+    let d = app.db.lock().unwrap();
+    if let Some(c) = jamendo_client_id.map(|c| c.trim().to_string()) {
+        if c.is_empty() { d.set_setting(JAMENDO_KEY, &serde_json::Value::Null)?; }
+        else if freemusic::valid_client_id(&c) { d.set_setting(JAMENDO_KEY, &serde_json::json!(c))?; }
+        else { return Err(HostError::invalid("a Jamendo client ID is letters and digits only")); }
+    }
+    d.set_setting(FREE_KEY, &serde_json::json!(enabled))?;
+    Ok(free_view(&app, &d))
+}
+
+/// The Funkwhale pod to use (a public host name such as open.audio); "" removes it.
+#[tauri::command(rename_all = "snake_case")]
+fn set_funkwhale_pod(app: State<'_, App>, pod: String) -> R<FreeMusicView> {
+    let p = pod.trim().trim_start_matches("https://").trim_end_matches('/').to_ascii_lowercase();
+    let d = app.db.lock().unwrap();
+    if p.is_empty() { d.set_setting(FUNKWHALE_KEY, &serde_json::Value::Null)?; }
+    else if freemusic::valid_pod(&p) { d.set_setting(FUNKWHALE_KEY, &serde_json::json!(p))?; }
+    else { return Err(HostError::invalid("enter the pod's address, e.g. open.audio")); }
+    Ok(free_view(&app, &d))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn free_search(app: State<'_, App>, provider: String, query: String) -> R<freemusic::SearchResults> {
+    let cred = { let d = app.db.lock().unwrap(); free_grant(&app, &d, &provider, "catalogue_search")? };
+    let cache = app.openverse_token.clone();
+    blocking(move || { let c = resolve(cred, &cache)?; freemusic::search(&provider, &query, c.as_deref()) }).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn free_release_tracks(app: State<'_, App>, provider: String, id: String) -> R<Vec<FreeTrack>> {
+    { let d = app.db.lock().unwrap(); free_grant(&app, &d, &provider, "catalogue_search")?; }
+    blocking(move || freemusic::release_tracks(&provider, &id)).await
+}
+
+/// Downloads one openly licensed track into the app's data folder, imports it and queues its analysis.
+#[tauri::command(rename_all = "snake_case")]
+async fn free_add(app: State<'_, App>, track: FreeTrack) -> R<freemusic::Added> {
+    let t = freemusic::validate(&track)?;
+    {
+        let d = app.db.lock().unwrap();
+        if let Cred::Value(pod) = free_grant(&app, &d, &t.provider, "download")? {
+            // Funkwhale: only from the pod the user chose
+            if t.provider == "funkwhale" && t.external_id.split('/').next() != Some(pod.as_str()) { return Err(HostError::invalid("this track is from a different Funkwhale pod than the one in Settings")); }
+        }
+    }
+    let dir = app.data_dir.join("free_music").join(&t.provider);
+    let db = app.db.clone();
+    let added = blocking(move || {
+        let file = freemusic::download(&t, &dir)?;
+        let d = db.lock().unwrap();
+        freemusic::import_downloaded(&d, &t, &file)
+    }).await?;
+    app.queue.enqueue(&added.asset_id);
+    Ok(added)
+}
+
+// ------------------------------------------------------------------ secrets in the system keychain (ADR-113)
+
+#[derive(Serialize)]
+struct SecretItem { name: &'static str, label: &'static str, set: bool }
+#[derive(Serialize)]
+struct SecretsView { available: bool, error: Option<String>, items: Vec<SecretItem> }
+
+fn secrets_view(app: &App) -> SecretsView {
+    match keychain(app) {
+        Ok(k) => {
+            let mut error = None;
+            let items = submotif_host::secrets::NAMES.iter().map(|(n, l)| SecretItem { name: n, label: l,
+                set: k.is_set(n).unwrap_or_else(|e| { error = Some(e.message); false }) }).collect();
+            SecretsView { available: true, error, items }
+        }
+        Err(e) => SecretsView { available: false, error: Some(e.message), items: submotif_host::secrets::NAMES.iter().map(|(n, l)| SecretItem { name: n, label: l, set: false }).collect() },
+    }
+}
+
+/// Which secrets are stored — never their values.
+#[tauri::command]
+async fn secrets_status(app: State<'_, App>) -> R<SecretsView> { Ok(secrets_view(&app)) }
+
+/// Stores or replaces a secret in the system keychain. The value is not returned, logged or kept elsewhere.
+#[tauri::command(rename_all = "snake_case")]
+async fn set_secret(app: State<'_, App>, name: String, value: String) -> R<SecretsView> {
+    keychain(&app)?.set(&name, &value)?;
+    if name.starts_with("openverse_") { *app.openverse_token.lock().unwrap() = None; }
+    Ok(secrets_view(&app))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn delete_secret(app: State<'_, App>, name: String) -> R<SecretsView> {
+    keychain(&app)?.delete(&name)?;
+    if name.starts_with("openverse_") { *app.openverse_token.lock().unwrap() = None; }
+    Ok(secrets_view(&app))
+}
+
+/// Registers an Openverse client and stores its ID and secret in the keychain. The e-mail goes to Openverse
+/// only (it sends a verification link); SUBMOTIF does not keep it.
+#[tauri::command(rename_all = "snake_case")]
+async fn openverse_register(app: State<'_, App>, name: String, description: String, email: String) -> R<SecretsView> {
+    let k = keychain(&app)?; // fail before registering if the secret could not be kept
+    let c = blocking(move || freemusic::openverse_register(&name, &description, &email)).await?;
+    k.set("openverse_client_id", &c.client_id)?;
+    k.set("openverse_client_secret", &c.client_secret)?;
+    *app.openverse_token.lock().unwrap() = None;
+    Ok(secrets_view(&app))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn free_source(app: State<'_, App>, id: String) -> R<Option<FreeTrack>> { freemusic::source(&app.db.lock().unwrap(), &id) }
+
+#[tauri::command(rename_all = "snake_case")]
+async fn discover_surprise(app: State<'_, App>, seed_id: String, target: f64, exit_bar: Option<i64>, max_rate_change: f64, exclude: Vec<String>) -> R<Vec<retrieval::Discovery>> {
+    if !(0.0..=0.16).contains(&max_rate_change) { return Err(HostError::invalid("tempo range")); }
+    if !(0.0..=1.0).contains(&target) { return Err(HostError::invalid("target surprise must be 0..1")); }
+    if exclude.len() > 2000 || exit_bar.is_some_and(|b| !(0..=100_000).contains(&b)) { return Err(HostError::invalid("request too large")); }
+    let db = app.db.clone();
+    blocking(move || Ok(retrieval::discover_surprise(&models(&db)?, &seed_id, target, exit_bar, max_rate_change, &exclude, 12))).await
+}
+
+// ------------------------------------------------------------------ list matching (pasted text / SoundCloud → your own files)
+// Lists only (artist, title, length). No provider audio is fetched. Spotify playlists: see the shopping list below.
+
+fn match_rows(db: &Mutex<Db>, wanted: Vec<submotif_host::playlists::Wanted>) -> Result<Vec<submotif_host::playlists::Row>> {
+    let tracks: Vec<_> = library::list_tracks(&db.lock().unwrap(), "")?.into_iter().filter(|t| t.status == "ready" && t.stem_of.is_none()).collect();
+    Ok(submotif_host::playlists::match_library(&tracks, &wanted))
+}
+
+/// Pasted text or a CSV export (any service) → matched against the library. No network.
+#[tauri::command(rename_all = "snake_case")]
+fn playlist_match_text(app: State<'_, App>, text: String) -> R<Vec<submotif_host::playlists::Row>> {
+    if text.len() > 4_000_000 { return Err(HostError::invalid("list too large")); }
+    let w = submotif_host::playlists::parse_list(&text, "list");
+    if w.is_empty() { return Err(HostError::invalid("no tracks found: paste a CSV export or lines like \"Artist - Title\"")); }
+    match_rows(&app.db, w)
+}
+
+/// Credentials are used for this call only and are not stored.
+#[tauri::command(rename_all = "snake_case")]
+async fn soundcloud_import(app: State<'_, App>, client_id: String, client_secret: String, url: String) -> R<Vec<submotif_host::playlists::Row>> {
+    if !submotif_host::providers::allowed_with_credential("soundcloud", "library_import", online(&app.db.lock().unwrap()), !client_id.trim().is_empty() && !client_secret.trim().is_empty()) {
+        return Err(HostError::invalid("enter the Client ID and Client Secret of your SoundCloud app"));
+    }
+    let db = app.db.clone();
+    blocking(move || { let w = submotif_host::playlists::soundcloud_playlist(client_id.trim(), client_secret.trim(), url.trim())?; match_rows(&db, w) }).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn discover_mode(app: State<'_, App>, seed_id: String, mode: retrieval::Mode, max_rate_change: f64, limit: Option<usize>) -> R<Vec<retrieval::Discovery>> {
     if !(0.0..=0.16).contains(&max_rate_change) { return Err(HostError::invalid("tempo range")); }
     let db = app.db.clone();
-    blocking(move || Ok(retrieval::discover_mode(&models(&db)?, &seed_id, mode, max_rate_change, 12))).await
+    blocking(move || Ok(retrieval::discover_mode(&models(&db)?, &seed_id, mode, max_rate_change, limit.unwrap_or(12).clamp(1, 200)))).await
+}
+
+// ------------------------------------------------------------------ getting music (ADR-095)
+
+/// Adds assets to the crate with this name (created on first use); keeps existing members and order.
+fn add_to_crate(d: &Db, name: &str, ids: &[String]) -> Result<String> {
+    let crates = library::list_crates(d)?;
+    let (id, mut members) = match crates.into_iter().find(|c| c.name == name) {
+        Some(c) => (c.id, c.members),
+        None => (library::create_crate(d, name)?, vec![]),
+    };
+    for a in ids { if !members.contains(a) { members.push(a.clone()); } }
+    library::set_crate_members(d, &id, &members)?;
+    Ok(id)
+}
+
+#[derive(Serialize)]
+struct StarterReport { tracks: usize, added: usize, crate_id: String, folder: String }
+
+/// Generates the starter pack on this computer (no download), imports it and queues analysis.
+#[tauri::command]
+async fn install_starter_pack(window: tauri::Window, app: State<'_, App>) -> R<StarterReport> {
+    let dir = app.data_dir.join("starter-pack");
+    let db = app.db.clone();
+    let d2 = dir.clone();
+    let (rep, crate_id) = blocking(move || {
+        submotif_host::starter::install(&d2, |i, n| { let _ = window.emit("starter-progress", (i, n)); })?;
+        let d = db.lock().unwrap();
+        let rep = library::import_path(&d, &d2)?;
+        let ids: Vec<String> = rep.added.iter().chain(rep.duplicates.iter()).cloned().collect();
+        let c = add_to_crate(&d, "Starter pack", &ids)?;
+        Ok((rep, c))
+    }).await?;
+    for id in &rep.added { app.queue.enqueue(id); }
+    Ok(StarterReport { tracks: rep.added.len() + rep.duplicates.len(), added: rep.added.len(), crate_id, folder: dir.to_string_lossy().into() })
+}
+
+// ------------------------------------------------------------------ more free sources, track designer, playlists (ADR-096)
+
+const SPOTIFY_KEY: &str = "spotify_client_id";
+
+fn provider_ok(app: &App, provider: &str, cap: &str) -> R<()> {
+    let on = online(&app.db.lock().unwrap());
+    if submotif_host::providers::allowed(provider, cap, on) { Ok(()) }
+    else if !on && submotif_host::providers::allowed(provider, cap, true) { Err(HostError::invalid("online services are off — switch them on first")) }
+    else if provider == "ccmixter" && cap == "download" { Err(HostError::invalid("ccMixter only allows downloads from its website — use “Download on ccMixter”, then import the file")) }
+    else { Err(HostError::invalid("not available from this source")) }
+}
+#[derive(Serialize)]
+struct SourcesView { online: bool, jamendo_client_id: Option<String>, spotify_client_id: Option<String>, spotify_connected: bool, spotify_redirect: String }
+
+#[tauri::command]
+fn sources_config(app: State<'_, App>) -> SourcesView {
+    let d = app.db.lock().unwrap();
+    let s = |k| d.setting(k).and_then(|v| v.as_str().map(String::from));
+    SourcesView { online: online(&d), jamendo_client_id: s(JAMENDO_KEY), spotify_client_id: s(SPOTIFY_KEY), spotify_connected: app.spotify.lock().unwrap().is_some(),
+                  spotify_redirect: submotif_host::spotify::registered_redirect() }
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn set_client_id(app: State<'_, App>, service: String, client_id: String) -> R<()> {
+    let id = client_id.trim().to_string();
+    let (key, ok) = match service.as_str() {
+        "jamendo" => (JAMENDO_KEY, freemusic::valid_client_id(&id)),
+        "spotify" => (SPOTIFY_KEY, submotif_host::spotify::valid_client_id(&id)),
+        _ => return Err(HostError::invalid("service")),
+    };
+    if !id.is_empty() && !ok { return Err(HostError::invalid("that does not look like a client id")); }
+    if service == "spotify" { *app.spotify.lock().unwrap() = None; }
+    app.db.lock().unwrap().set_setting(key, &if id.is_empty() { serde_json::Value::Null } else { serde_json::json!(id) })
+}
+
+#[derive(Serialize)]
+struct DesignPreview { cache_key: String, drop_s: f64, duration_s: f64, sections: Vec<(&'static str, u32)> }
+
+fn design_key(d: &submotif_host::starter::Design) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();   // fixed keys: stable cache name within a build
+    serde_json::to_string(d).unwrap_or_default().hash(&mut h);
+    format!("design-{:016x}", h.finish())
+}
+
+/// Renders a designed track to the preview cache (not the library) so it can be auditioned.
+#[tauri::command(rename_all = "snake_case")]
+async fn design_preview(app: State<'_, App>, design: submotif_host::starter::Design) -> R<DesignPreview> {
+    design.validate()?;
+    let key = design_key(&design);
+    let path = app.data_dir.join("renders").join(format!("{key}.wav"));
+    let d2 = design.clone();
+    let p2 = path.clone();
+    let dur = blocking(move || {
+        std::fs::create_dir_all(p2.parent().unwrap())?;
+        let v = d2.render();
+        if !p2.exists() { submotif_host::starter::write_wav(&p2, &v)?; }
+        Ok(v.len() as f64 / submotif_host::starter::RATE as f64)
+    }).await?;
+    app.previews.lock().unwrap().insert(key.clone(), path.to_string_lossy().into());
+    Ok(DesignPreview { cache_key: key, drop_s: design.drop_start_s(), duration_s: dur, sections: design.sections() })
+}
+
+#[derive(Serialize)]
+struct Kept { asset_id: String, title: String }
+
+/// Writes the designed track into "My tracks", imports it and queues analysis.
+#[tauri::command(rename_all = "snake_case")]
+async fn design_keep(app: State<'_, App>, design: submotif_host::starter::Design) -> R<Kept> {
+    design.validate()?;
+    let dir = app.data_dir.join("my-tracks");
+    let cached = app.data_dir.join("renders").join(format!("{}.wav", design_key(&design)));
+    let db = app.db.clone();
+    let (rep, title) = blocking(move || {
+        std::fs::create_dir_all(&dir)?;
+        let base = design.safe_title();
+        let mut title = base.clone();
+        let mut n = 2;
+        while dir.join(format!("{} - {title}.wav", submotif_host::starter::DESIGN_ARTIST)).exists() { title = format!("{base} {n}"); n += 1; }
+        let dest = dir.join(format!("{} - {title}.wav", submotif_host::starter::DESIGN_ARTIST));
+        if cached.exists() { std::fs::copy(&cached, &dest)?; } else { submotif_host::starter::write_wav(&dest, &design.render())?; }
+        let d = db.lock().unwrap();
+        let rep = library::import_path(&d, &dest)?;
+        let ids: Vec<String> = rep.added.iter().chain(rep.duplicates.iter()).cloned().collect();
+        add_to_crate(&d, "My tracks", &ids)?;
+        Ok((rep, title))
+    }).await?;
+    for id in &rep.added { app.queue.enqueue(id); }
+    let asset_id = rep.added.first().or(rep.duplicates.first()).cloned().ok_or_else(|| HostError::unavailable("could not import the track"))?;
+    Ok(Kept { asset_id, title })
+}
+
+use submotif_host::wishlist;
+
+#[tauri::command(rename_all = "snake_case")]
+fn playlist_import_text(app: State<'_, App>, name: String, text: String) -> R<wishlist::Report> {
+    if text.len() > 4 * 1024 * 1024 { return Err(HostError::invalid("list too large")); }
+    let d = app.db.lock().unwrap();
+    let pl = wishlist::save(&d, wishlist::Playlist { id: submotif_host::util::new_id(), name, source: "list".into(), link: None,
+                                                     imported_at: submotif_host::util::now_utc(), entries: wishlist::parse_text(&text) })?;
+    wishlist::report(&d, &pl.id)
+}
+
+#[tauri::command]
+fn playlists(app: State<'_, App>) -> Vec<wishlist::Summary> { wishlist::summaries(&app.db.lock().unwrap()) }
+
+#[tauri::command(rename_all = "snake_case")]
+async fn playlist_report(app: State<'_, App>, id: String) -> R<wishlist::Report> {
+    let db = app.db.clone();
+    blocking(move || wishlist::report(&db.lock().unwrap(), &id)).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn playlist_delete(app: State<'_, App>, id: String) -> R<()> { wishlist::delete(&app.db.lock().unwrap(), &id) }
+
+/// Crate "Playlist: <name>" with the tracks you have (exact matches only), in playlist order.
+#[tauri::command(rename_all = "snake_case")]
+fn playlist_crate(app: State<'_, App>, id: String) -> R<String> {
+    let d = app.db.lock().unwrap();
+    let r = wishlist::report(&d, &id)?;
+    let ids: Vec<String> = r.lines.iter().filter(|l| l.status == wishlist::Status::Have).filter_map(|l| l.asset_id.clone()).collect();
+    if ids.is_empty() { return Err(HostError::invalid("none of these tracks is in your library yet")); }
+    add_to_crate(&d, &format!("Playlist: {}", r.name.chars().take(80).collect::<String>()), &ids)
+}
+
+/// Starts Spotify sign-in: returns the URL to open in the browser; the loopback listener waits for the answer.
+#[tauri::command]
+fn spotify_begin(app: State<'_, App>) -> R<String> {
+    provider_ok(&app, "spotify", "playlist_metadata")?;
+    let cid = app.db.lock().unwrap().setting(SPOTIFY_KEY).and_then(|v| v.as_str().map(String::from)).ok_or_else(|| HostError::invalid("add your Spotify client id first"))?;
+    *app.spotify_pending.lock().unwrap() = None;   // frees the port of an abandoned attempt
+    let (p, url) = submotif_host::spotify::begin(&cid)?;
+    *app.spotify_pending.lock().unwrap() = Some(p);
+    Ok(url)
+}
+
+#[tauri::command]
+async fn spotify_finish(app: State<'_, App>) -> R<()> {
+    let p = app.spotify_pending.lock().unwrap().take().ok_or_else(|| HostError::invalid("press Connect first"))?;
+    let token = blocking(move || submotif_host::spotify::finish(p, std::time::Duration::from_secs(180))).await?;
+    *app.spotify.lock().unwrap() = Some(token);
+    Ok(())
+}
+
+fn spotify_token(app: &App) -> R<String> { app.spotify.lock().unwrap().clone().ok_or_else(|| HostError::invalid("connect Spotify first")) }
+
+#[tauri::command]
+async fn spotify_playlists(app: State<'_, App>) -> R<Vec<submotif_host::spotify::PlaylistInfo>> {
+    provider_ok(&app, "spotify", "playlist_metadata")?;
+    let t = spotify_token(&app)?;
+    blocking(move || submotif_host::spotify::playlists(&t)).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn spotify_import(app: State<'_, App>, playlist: String) -> R<wishlist::Report> {
+    provider_ok(&app, "spotify", "playlist_metadata")?;
+    let t = spotify_token(&app)?;
+    let id = submotif_host::spotify::playlist_id_from(&playlist).ok_or_else(|| HostError::invalid("paste a Spotify playlist link or id"))?;
+    let db = app.db.clone();
+    blocking(move || {
+        let (name, link, entries) = submotif_host::spotify::playlist(&t, &id)?;
+        let d = db.lock().unwrap();
+        // re-importing the same Spotify playlist replaces the earlier copy
+        let pl = wishlist::save(&d, wishlist::Playlist { id: format!("spotify-{id}"), name, source: "spotify".into(), link, imported_at: submotif_host::util::now_utc(), entries })?;
+        wishlist::report(&d, &pl.id)
+    }).await
 }
 
 /// Research build only: import stems written by the separation tool for a track (validated by the host).
@@ -1089,7 +1603,7 @@ fn record_skip(app: State<'_, App>, token: String) -> R<()> { learning::record_e
 async fn render_set(window: tauri::Window, app: State<'_, App>, project_id: String, dest: String) -> R<project::RenderReport> {
     let dest = export_path(&app, &dest, &["wav"])?;
     let db = app.db.clone();
-    let (_, snap) = project::head(&db.lock().unwrap(), &project_id)?;
+    let (rev, snap) = project::head(&db.lock().unwrap(), &project_id)?;
     if snap.placements.is_empty() { return Err(HostError::invalid("project has no set yet")); }
     app.render_cancel.store(false, Ordering::SeqCst);
     let cancel = app.render_cancel.clone();
@@ -1101,6 +1615,8 @@ async fn render_set(window: tauri::Window, app: State<'_, App>, project_id: Stri
         project::render_wav(&db, &snap, &ms, &dest, &|p| { let _ = win.emit("render-progress", p); }, &|| cancel.load(Ordering::Relaxed))
     }).await;
     app.rendering.fetch_sub(1, Ordering::SeqCst);
+    // the rendered revision remembers its result (Estimated / Verified in the Set Maker)
+    if let Ok(rep) = &r { let _ = project::mark_rendered(&app.db.lock().unwrap(), &project_id, &rev, &rep.status); }
     r
 }
 
@@ -1112,7 +1628,10 @@ fn export_text(app: State<'_, App>, project_id: String, kind: String, dest: Stri
     let d = app.db.lock().unwrap();
     let (_, snap) = project::head(&d, &project_id)?;
     let (text, exts): (String, &[&str]) = match kind.as_str() {
-        "cue_sheet" => (project::cue_sheet(&snap), &["txt"]),
+        "cue_sheet" => {
+            let ids: Vec<&str> = snap.placements.iter().map(|p| p.asset_id.as_str()).chain(snap.layers.iter().map(|l| l.asset_id.as_str())).collect();
+            (project::cue_sheet_with_credits(&d, &snap)? + &freemusic::credits(&d, &ids)?, &["txt"])
+        }
         "m3u" => (project::m3u(&d, &snap)?, &["m3u", "m3u8"]),
         "project" => (project::export_portable(&d, &project_id)?, &["submotif"]),
         _ => return Err(HostError::invalid("export kind")),
@@ -1195,6 +1714,133 @@ async fn load_deck(app: State<'_, App>, deck: u16, id: String) -> R<()> {
         Ok((pcm, grid, (m.id.clone(), m.title.clone()), if cue.is_finite() { cue } else { m.beats.first().copied().unwrap_or(0.0) }))
     }).await?;
     app.live.lock().unwrap().load(deck, pcm, grid, &title.0, &title.1, cue)
+}
+
+// ------------------------------------------------------------------ Anticipation (ADR-099): advisory, never moves a control
+
+/// Feeds the live expectation model with any bars started since the last call and returns the lanes,
+/// entry suggestions and next-track ranking. The UI polls it while the Booth shows Anticipation.
+#[tauri::command(rename_all = "snake_case")]
+async fn booth_anticipation(app: State<'_, App>, k: Option<usize>) -> R<anticipation::BoothAnticipation> {
+    let Some(view) = app.live.lock().unwrap().telemetry() else { return Err(HostError::unavailable("audio engine not running")) };
+    let (db, st) = (app.db.clone(), app.anticipation.clone());
+    let k = k.unwrap_or(5).clamp(1, 20);
+    blocking(move || {
+        let cached = st.lock().unwrap().library.clone().filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(20));
+        let lib = match cached { Some((_, l)) => l, None => {
+            let l = Arc::new(models(&db)?);
+            st.lock().unwrap().library = Some((std::time::Instant::now(), l.clone()));
+            l
+        } };
+        let c = |id: &str, ch: usize, def: f64| view.controls.get(&format!("{id}:{ch}")).copied().unwrap_or(def);
+        let lin = |db: f64| if db <= -79.0 { 0.0 } else { 10f64.powf(db / 20.0) };
+        let xf = c("xf_pos", 0, 0.0);
+        let decks: Vec<DeckInput> = view.decks.iter().enumerate().map(|(i, d)| {
+            let model = d.asset_id.as_deref().and_then(|id| lib.iter().find(|t| t.id == id));
+            let side = match c("xf_assign", i, 0.0).round() as i32 { 1 => (1.0 - xf).clamp(0.0, 1.0), 2 => (1.0 + xf).clamp(0.0, 1.0), _ => 1.0 };
+            DeckInput {
+                deck: i as u16, model, playing: d.playing && d.has_track, position_frames: d.position_frames,
+                cue_frames: d.cue_s * model.map(|m| m.sample_rate).unwrap_or(44100.0),
+                gain: (c("fader", i, 1.0) * side * lin(c("trim", i, 0.0))).clamp(0.0, 1.5),
+                eq_db: [c("eq_lo", i, 0.0), c("eq_lomid", i, 0.0), c("eq_himid", i, 0.0), c("eq_hi", i, 0.0)],
+                rate: if d.rate > 0.0 { d.rate } else { 1.0 },
+            }
+        }).collect();
+        let mut s = st.lock().unwrap();
+        s.live.update(&decks);
+        Ok(s.live.snapshot(&decks, &lib, k))
+    }).await
+}
+
+#[tauri::command]
+fn set_booth_intent(app: State<'_, App>, intent: Intent) { app.anticipation.lock().unwrap().live.intent = intent; }
+
+/// Forget what the live model has heard (e.g. a new set).
+#[tauri::command]
+fn reset_anticipation(app: State<'_, App>) { app.anticipation.lock().unwrap().live.reset(); }
+
+/// Anticipation view of the project's head revision: estimated from the schedule (fast), or heard from the
+/// rendered mix (renders and analyses once per revision; cached).
+#[tauri::command(rename_all = "snake_case")]
+async fn anticipation_map(app: State<'_, App>, project_id: String, rendered: bool, weights: Option<[f64; 4]>) -> R<setmap::ExpectationMap> {
+    let db = app.db.clone();
+    let (_, snap) = project::head(&db.lock().unwrap(), &project_id)?;
+    if snap.placements.is_empty() { return Err(HostError::invalid("project has no set yet")); }
+    if !rendered {
+        return blocking(move || setmap::estimated(&snap, &models(&db)?, weights).ok_or_else(|| HostError::invalid("the set has no analysed bars to map"))).await;
+    }
+    let dir = app.data_dir.join("anticipation");
+    app.render_cancel.store(false, Ordering::SeqCst);
+    let cancel = app.render_cancel.clone();
+    app.rendering.fetch_add(1, Ordering::SeqCst);
+    let r = blocking(move || { let ms = models(&db)?; setmap::render_and_hear(&db, &snap, &ms, &dir, weights, &|| cancel.load(Ordering::Relaxed)) }).await;
+    app.rendering.fetch_sub(1, Ordering::SeqCst);
+    r
+}
+
+/// Plays the head revision's rendered mix from `from_s` through the preview player (click-to-hear).
+#[tauri::command(rename_all = "snake_case")]
+async fn anticipation_play(app: State<'_, App>, project_id: String, from_s: f64, to_master: bool) -> R<()> {
+    let (_, snap) = project::head(&app.db.lock().unwrap(), &project_id)?;
+    let (wav, _) = setmap::cache_paths(&app.data_dir.join("anticipation"), &project::snapshot_hash(&snap));
+    if !wav.exists() { return Err(HostError::not_found("rendered mix for this revision (hear the rendered map first)")); }
+    let pcm = blocking(move || Pcm::decode(&wav.to_string_lossy(), 0.0).map_err(|e| HostError::new("decode", e))).await?;
+    let mut l = app.live.lock().unwrap();
+    l.preview_load(pcm, to_master)?;
+    l.preview_play(from_s.max(0.0))
+}
+
+/// "Felt more / less surprising than shown" for one bar of the head revision's map (stored locally, E5).
+#[tauri::command(rename_all = "snake_case")]
+async fn anticipation_feedback(app: State<'_, App>, project_id: String, rendered: bool, weights: Option<[f64; 4]>, bar: i64, felt: String) -> R<i64> {
+    let db = app.db.clone();
+    let dir = app.data_dir.join("anticipation");
+    blocking(move || {
+        let (_, snap) = project::head(&db.lock().unwrap(), &project_id)?;
+        let ms = models(&db)?;
+        let map = if rendered {
+            let (wav, json) = setmap::cache_paths_w(&dir, &project::snapshot_hash(&snap), weights);
+            if !wav.exists() || !json.exists() { return Err(HostError::not_found("rendered map for this revision")); }
+            setmap::render_and_hear(&db, &snap, &ms, &dir, weights, &|| false)?
+        } else {
+            setmap::estimated(&snap, &ms, weights).ok_or_else(|| HostError::invalid("the set has no analysed bars to map"))?
+        };
+        setmap::record_disagreement(&db.lock().unwrap(), &project_id, &map, bar, &felt)
+    }).await
+}
+
+/// "Use the other one" (E5): keeps the steps before `step`, puts the runner-up there and re-plans the rest.
+/// The result is a new set of proposals, shown for audition and acceptance like any other.
+#[tauri::command(rename_all = "snake_case")]
+async fn swap_step(app: State<'_, App>, token: String, candidate_id: String, step: usize) -> R<PlanView> {
+    let (project_id, base_rev, brief, cand) = {
+        let plans = app.plans.lock().unwrap();
+        let p = plans.get(&token).ok_or_else(|| HostError::not_found("plan (regenerate)"))?;
+        let c = p.result.candidates.iter().find(|c| c.id == candidate_id).ok_or_else(|| HostError::not_found("candidate"))?.clone();
+        (p.project_id.clone(), p.base_rev.clone(), p.brief.clone(), c)
+    };
+    if step == 0 || step >= cand.steps.len() { return Err(HostError::invalid("step")); }
+    let db = app.db.clone();
+    let b2 = brief.clone();
+    let result = blocking(move || planner::swap_step(&models(&db)?, &b2, &cand, step)).await?;
+    Ok(store_plan(&app, project_id, base_rev, brief, result, None))
+}
+
+/// Model surprise across a transition's overlap for each reveal timing (Transition lab A/B, ADR-103).
+#[tauri::command(rename_all = "snake_case")]
+async fn reveal_curves(app: State<'_, App>, from_id: String, to_id: String, junction: transitions::Junction) -> R<Vec<setmap::RevealCurve>> {
+    let db = app.db.clone();
+    blocking(move || {
+        let (a, b) = { let d = db.lock().unwrap(); (TrackModel::load(&d, &from_id)?, TrackModel::load(&d, &to_id)?) };
+        setmap::reveal_curves(&a, &b, &junction).ok_or_else(|| HostError::invalid("not enough analysed bars before this exit (analysis v2 needed)"))
+    }).await
+}
+
+/// Applies a preset to the drawn Anticipation shape, keeping its pinned ranges (none = a fresh preset).
+#[tauri::command]
+fn shape_preset(name: String, current: Option<submotif_host::shape::ExpectationTarget>) -> R<submotif_host::shape::ExpectationTarget> {
+    let cur = current.map(|c| c.sanitised()).unwrap_or(submotif_host::shape::ExpectationTarget { points: vec![], pinned: vec![], influence: 0.5 });
+    cur.apply_preset(&name).ok_or_else(|| HostError::invalid("unknown shape preset"))
 }
 
 #[tauri::command]
@@ -1337,8 +1983,12 @@ pub fn run() {
             tapp.manage(App {
                 db, data_dir, queue, live, midi: mapper, midi_inputs: Mutex::new(None), midi_error: Mutex::new(None), midi_tx: Mutex::new(tx),
                 live_warning: Mutex::new(warn), plans: Mutex::new(HashMap::new()),
-                previews: Mutex::new(HashMap::new()), render_cancel: Arc::new(AtomicBool::new(false)), rendering: Arc::new(std::sync::atomic::AtomicUsize::new(0)), talk_turn: std::sync::atomic::AtomicU64::new(0),
+                previews: Mutex::new(HashMap::new()), render_cancel: Arc::new(AtomicBool::new(false)), rendering: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                anticipation: Arc::new(Mutex::new(AnticipationState::default())),
+                spotify: Mutex::new(None), spotify_pending: Mutex::new(None),
+                talk_turn: std::sync::atomic::AtomicU64::new(0),
                 capture: Mutex::new(None), secrets: Arc::new(submotif_host::secrets::OsKeychain), quotes: Mutex::new(HashMap::new()), session_start: submotif_host::util::now_utc(),
+                openverse_token: Arc::new(Mutex::new(None)),
             });
             rescan_midi(&tapp.state::<App>());
             Ok(())
@@ -1346,13 +1996,23 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_info, import_folder, list_tracks, track_detail, reanalyze, correct_grid, set_hotcue, delete_cue, add_memory_cue, unload_deck, set_cue_active, list_crates, create_crate,
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
-            get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
+            get_project, generate_set, regenerate_after_locks, accept_candidate, plan_gaps, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, record_skip, repair_options, apply_repair, evaluate_chapters, why_this_moment, add_drum_mark, add_drum_mark_bars, list_drum_marks, delete_drum_mark, transfer_candidates, record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, controlled_lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding,
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode,
+            lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan,
+            midi_learn, midi_cancel_learn, midi_delete_binding, booth_anticipation, set_booth_intent, reset_anticipation, anticipation_map,
+            anticipation_play, shape_preset, anticipation_feedback, swap_step, reveal_curves, discover_surprise, track_anticipation,
+            playlist_match_text, spotify_begin, spotify_playlists, spotify_import, soundcloud_import, free_music_status, set_free_music, free_search,
+            free_release_tracks, free_add, free_source, install_starter_pack, sources_config, set_client_id, design_preview, design_keep,
+            playlist_import_text, playlists, playlist_report, playlist_delete, playlist_crate, spotify_finish, open_catalog_search, open_catalog_item,
+            open_catalog_import, asset_credits, compare_landing, compare_landing_in_set, keep_landing, record_skip, repair_options, apply_repair,
+            evaluate_chapters, why_this_moment, add_drum_mark, add_drum_mark_bars, list_drum_marks, delete_drum_mark, transfer_candidates,
+            record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, controlled_lessons, talk_begin, talk_cancel, talk_text,
+            talk_choose, compare_tone, keep_tone, talk_listen_start, talk_listen_stop, talk_set_input, google_status, google_set_key,
+            google_forget_key, google_set_capability, music_set_budget, music_set_daily_cap, music_quote, music_quote_edit, music_similar,
+            music_generate, music_jobs, music_discard, music_audition, music_import, music_span, music_mark_span, compare_take_layer, keep_take_layer,
             groove_takes, groove_start, groove_try, groove_toggle, groove_taps, groove_tempo, groove_render, groove_keep, groove_export,
-            audition_swap, talk_begin, talk_cancel, talk_text, talk_choose, compare_tone, keep_tone, talk_listen_start, talk_listen_stop, talk_set_input,
-            google_status, google_set_key, google_forget_key, google_set_capability, music_set_budget, music_set_daily_cap,
-            music_quote, music_quote_edit, music_similar, music_generate, music_jobs, music_discard, music_audition, music_import, music_span, music_mark_span, compare_take_layer, keep_take_layer
+            audition_swap, set_funkwhale_pod, secrets_status, set_secret, delete_secret, openverse_register
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

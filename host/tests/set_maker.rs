@@ -61,7 +61,7 @@ fn set_maker_end_to_end() {
     // analysis v2 models are present for every proposal
     assert!(props.iter().all(|p| p.estimate.masking.is_some() && p.estimate.groove.is_some() && p.estimate.anticipation.is_some()));
     // full-groove-on-full-groove overlap: keeping both low ends (blend) must read as more masking than a bass swap
-    let core = |r| transitions::Junction { recipe: r, exit_bar: 24, entry_bar: 16, overlap_bars: 16 };
+    let core = |r| transitions::Junction { recipe: r, exit_bar: 24, entry_bar: 16, overlap_bars: 16, reveal: transitions::Reveal::Phrase };
     let m = |r| submotif_host::models::overlap_masking(&a, &b, &core(r)).unwrap();
     for r in [transitions::Recipe::Blend, transitions::Recipe::BassSwap, transitions::Recipe::PercussionFirst, transitions::Recipe::FilterOut, transitions::Recipe::Breakdown] {
         let x = m(r); eprintln!("  core/core {:?}: masking {:.3} collision {:.3} risk {:.3}", r, x.mutual_masking, x.collision, x.risk);
@@ -121,10 +121,10 @@ fn set_maker_end_to_end() {
         // Keep path on a saved two-track set built from this exact bass exchange
         let j = bs.junction;
         let steps = vec![
-            planner::Step { asset_id: a.id.clone(), title: a.title.clone(), entry_bar: 0, junction: None, estimate: None, rate: bs.rate_out, start_s: 0.0 },
-            planner::Step { asset_id: b.id.clone(), title: b.title.clone(), entry_bar: j.entry_bar, junction: Some(j), estimate: Some(bs.estimate.clone()), rate: bs.rate_in, start_s: 0.0 },
+            planner::Step { asset_id: a.id.clone(), title: a.title.clone(), entry_bar: 0, junction: None, estimate: None, rate: bs.rate_out, start_s: 0.0, locked_id: None },
+            planner::Step { asset_id: b.id.clone(), title: b.title.clone(), entry_bar: j.entry_bar, junction: Some(j), estimate: Some(bs.estimate.clone()), rate: bs.rate_in, start_s: 0.0, locked_id: None },
         ];
-        let sched = planner::build_schedule(&models, &steps, 48000).unwrap();
+        let sched = planner::build_schedule(&models, &steps, 48000, planner::Ending::PlayOut).unwrap();
         let d = db.lock().unwrap();
         let (kpid, krev0) = project::create(&d, "Keep set", 48000).unwrap();
         let (_, kbase) = project::head(&d, &kpid).unwrap();
@@ -174,7 +174,7 @@ fn set_maker_end_to_end() {
     let brief = planner::Brief {
         duration_s: 540.0, tolerance_s: 45.0, pool: None, start: Some(a.id.clone()), end: Some(by("Epsilon").id.clone()), exclude: vec![],
         master_bpm: None, max_rate_change: 0.06, recipes: None, energy_corridor: planner::journey_preset("warm_up"), seed: 42,
-        beam_width: 24, alternatives: 3, min_play_bars: 32, time_budget_ms: 8000, project_rate: 48000, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8, chapters: vec![],
+        beam_width: 24, alternatives: 3, min_play_bars: 32, time_budget_ms: 8000, project_rate: 48000, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8, target_play_bars: None, fade_end: true, tools_in_main: false, tempo_ride: 0.0, lead_overlap_max_s: Some(submotif_host::models::LEAD_OVERLAP_MAX_S), layer_loops: true, expectation_target: None, stream_weights: None, chapters: vec![],
     };
     let t = std::time::Instant::now();
     let r = planner::plan(&models, &brief).unwrap();
@@ -200,16 +200,14 @@ fn set_maker_end_to_end() {
     let (_, mut s1) = project::head(&d, &pid).unwrap();
     project::add_lock(&mut s1, vec!["p0".into(), "p1".into()]).unwrap();
     let rev2 = project::commit(&d, &pid, Some(&rev1), &s1, "user", "lock opening").unwrap();
-    let prefix = project::locked_prefix(&s1);
-    assert_eq!(prefix.len(), 2);
-    let mut b2 = brief.clone();
-    b2.seed = 7;
-    let r2 = planner::plan_with_prefix(&models, &b2, &prefix).unwrap();
+    let mut g = project::regeneration_inputs(&s1, 7).unwrap();
+    assert_eq!(g.islands.len(), 1);
+    assert!(g.islands[0].at_start && g.islands[0].steps.len() == 2);
+    let r2 = planner::plan_with_locks(&models, &g.brief, &g.islands).unwrap();
     assert_eq!(r2.status, "estimated");
     let mut regen = None;
     for cand in &r2.candidates {
-        let mut s2 = project::snapshot_from_candidate(&s1, cand, &models, &b2);
-        s2.locks = s1.locks.clone();
+        let s2 = project::snapshot_from_candidate(&s1, cand, &models, &g.brief);
         match project::commit(&d, &pid, Some(&rev2), &s2, "planner", "regenerate after lock") { Ok(r) => { regen = Some(r); break; } Err(e) => eprintln!("regen rejected: {} {:?}", e.message, cand.steps.iter().map(|s| (s.title.as_str(), s.entry_bar, s.junction)).collect::<Vec<_>>()) }
     }
     let rev3 = regen.expect("a regenerated tail preserving locked hashes");
@@ -220,6 +218,27 @@ fn set_maker_end_to_end() {
     // undo moves the head back (history retained)
     assert_eq!(project::undo(&d, &pid, &rev3).unwrap(), rev2);
     assert_eq!(project::revisions(&d, &pid).unwrap().len(), 4);
+    // a lock in the middle (not the opening): regenerate around it and commit through the lock check
+    let (rev_m, mut sm) = project::head(&d, &pid).unwrap();
+    assert!(sm.placements.len() >= 3);
+    let mid = sm.placements.len() / 2;
+    let mid_id = sm.placements[mid].id.clone();
+    let (mid_asset, mid_entry) = (sm.placements[mid].asset_id.clone(), sm.placements[mid].entry_bar);
+    sm.locks.clear();
+    project::add_lock(&mut sm, vec![mid_id]).unwrap();
+    let rev_m2 = project::commit(&d, &pid, Some(&rev_m), &sm, "user", "unlock").unwrap();
+    g = project::regeneration_inputs(&sm, 5).unwrap();
+    assert!(!g.islands[0].at_start, "middle lock is not an opening run");
+    let rm = planner::plan_with_locks(&models, &g.brief, &g.islands).unwrap();
+    eprintln!("middle-lock regenerate: {} candidates {:?}", rm.candidates.len(), rm.diagnostics);
+    let c = rm.candidates.first().expect("a set around the middle lock");
+    let sm2 = project::snapshot_from_candidate(&sm, c, &models, &g.brief);
+    let kept = sm2.placements.iter().find(|p| p.id == sm2.locks[0].placement_ids[0]).unwrap();
+    assert_eq!((&kept.asset_id, kept.entry_bar), (&mid_asset, mid_entry));
+    assert!(c.issues.is_empty(), "{:?}", c.issues);
+    project::commit(&d, &pid, Some(&rev_m2), &sm2, "planner", "regenerate around middle lock").unwrap();
+    project::undo(&d, &pid, &project::head(&d, &pid).unwrap().0).unwrap();
+    project::undo(&d, &pid, &rev_m2).unwrap();
     let sheet = project::cue_sheet(&s1);
     assert!(sheet.contains("Alpha"));
     let m3u = project::m3u(&d, &s1).unwrap();
@@ -234,6 +253,15 @@ fn set_maker_end_to_end() {
     // Gain staging (ADR-045 §8): every segment gets a trim, and the summed set keeps >= 1 dB headroom on these fixtures.
     assert!(rr.peak_dbfs < -1.0, "set peak {:.2} dBFS", rr.peak_dbfs);
     assert_eq!(rr.frames as i64, s1.duration_frames);
+    {
+        // the rendered revision records its result without changing its hash
+        let d = db.lock().unwrap();
+        let (rev_r, before) = project::head(&d, &pid).unwrap();
+        project::mark_rendered(&d, &pid, &rev_r, &rr.status).unwrap();
+        let (_, after) = project::head(&d, &pid).unwrap();
+        assert_eq!(after.render_status, rr.status);
+        assert_eq!(project::snapshot_hash(&after), project::snapshot_hash(&before));
+    }
     assert_eq!(rr.nonfinite_samples, 0);
     let pcm = submotif_host::engine::Pcm::decode(wav.to_str().unwrap(), 0.0).unwrap();
     assert_eq!(pcm.frames() as i64, s1.duration_frames);
@@ -245,6 +273,33 @@ fn set_maker_end_to_end() {
     for (k, w) in data.chunks(win * 2).enumerate() { let e = w.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / w.len() as f64; let db = 10.0 * (e + 1e-20).log10(); if db < -45.0 { eprintln!("quiet window at {:.1}s: {db:.1} dB (len {})", k as f64 * 0.5, w.len() / 2); } worst = worst.min(db); }
     eprintln!("quietest 0.5 s window {worst:.1} dB");
     assert!(worst > -45.0, "unexpected gap in rendered set");
+
+    // short quick mix (2.5 min, ~40 bars per track): fixture tracks play ~3 min each, so the set can only
+    // fit by closing with a fade on a phrase boundary of the last track; it must render cleanly and end silent
+    let mut qb = brief.clone();
+    qb.start = None; qb.end = None; qb.energy_corridor = vec![]; qb.duration_s = 150.0; qb.tolerance_s = 15.0;
+    qb.target_play_bars = Some(40); qb.alternatives = 2;
+    let rq = planner::plan(&models, &qb).unwrap();
+    assert_eq!(rq.status, "estimated", "{:?}", rq.diagnostics);
+    let cq = &rq.candidates[0];
+    eprintln!("quick mix: {} tracks {:.1}s ending {:?} mean play {:.1} bars", cq.steps.len(), cq.duration_s, cq.ending, cq.mean_play_bars);
+    assert!(cq.issues.is_empty(), "{:?}", cq.issues);
+    assert!((cq.duration_s - 150.0).abs() <= 15.0);
+    let planner::Ending::FadeOut { bars, .. } = cq.ending else { panic!("expected a fade ending: {:?}", cq.ending) };
+    let qsnap = { let d = db.lock().unwrap(); let (qp, _) = project::create(&d, "Quick", 48000).unwrap(); let (_, base) = project::head(&d, &qp).unwrap();
+                  project::snapshot_from_candidate(&base, cq, &models, &qb) };
+    let qwav = dir.join("quick.wav");
+    let rq = project::render_wav(&db, &qsnap, &models, &qwav, &|_| {}, &|| false).unwrap();
+    assert_eq!(rq.status, "full_render_verified", "{:?}", rq.issues);
+    assert_eq!(rq.frames as i64, qsnap.duration_frames);
+    let qpcm = submotif_host::engine::Pcm::decode(qwav.to_str().unwrap(), 0.0).unwrap();
+    let rms_db = |a: usize, b: usize| { let w = &qpcm.data()[a * 2..b * 2]; 10.0 * (w.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / w.len() as f64 + 1e-20).log10() };
+    let n = qpcm.frames() as usize;
+    let fade_len = (bars as f64 * 4.0 * 60.0 / cq.master_bpm * 48000.0) as usize;
+    let before = rms_db(n - fade_len - 48000, n - fade_len);
+    let tail = rms_db(n - 2400, n);
+    eprintln!("quick mix fade: {before:.1} dB before the fade, {tail:.1} dB in the last 50 ms");
+    assert!(before > -30.0 && tail < before - 30.0, "the set ends with an audible fade to silence");
 
     // portable project: lock the opening, export, import into another library, render identically
     let (pid_rev, mut locked) = { let d = db.lock().unwrap(); project::head(&d, &pid).unwrap() };
@@ -278,5 +333,84 @@ fn set_maker_end_to_end() {
     let h1 = submotif_host::util::sha256_bytes(&std::fs::read(&wav).unwrap());
     let h2 = submotif_host::util::sha256_bytes(&std::fs::read(&wav2).unwrap());
     assert_eq!(h1, h2, "imported project renders bit-identical audio");
+
+    // ---- tempo ride (ADR-071): the master moves +1 BPM per transition, inside each overlap, both decks locked ----
+    let mut rb = brief.clone();
+    rb.tempo_ride = 1.0; rb.alternatives = 1; rb.seed = 42;
+    let rr_plan = planner::plan(&models, &rb).unwrap();
+    assert_eq!(rr_plan.status, "estimated", "{:?}", rr_plan.diagnostics);
+    let rc = &rr_plan.candidates[0];
+    assert!(rc.issues.is_empty(), "{:?}", rc.issues);
+    let n = rc.steps.len();
+    eprintln!("ride plan: {n} tracks, {:.1}s, master {:.1} -> {:.1} BPM, tracks {:?}", rc.duration_s, rc.master_bpm, rc.end_master_bpm, rc.steps.iter().map(|s| s.title.as_str()).collect::<Vec<_>>());
+    assert!((rc.end_master_bpm - rc.master_bpm - (n - 1) as f64).abs() < 1e-9);
+    assert!(rc.schedule.segments.iter().filter(|g| g.deck < 2).all(|g| !g.rate_steps.is_empty()), "every main segment rides");
+    assert!((rc.duration_s - 540.0).abs() <= 45.0);
+    let rsnap = { let d = db.lock().unwrap(); let (rp, _) = project::create(&d, "Ride", 48000).unwrap(); let (_, base) = project::head(&d, &rp).unwrap();
+                  project::snapshot_from_candidate(&base, rc, &models, &rb) };
+    let sheet = project::cue_sheet(&rsnap);
+    assert!(sheet.contains("tempo ride") && sheet.contains(&format!("{:.2}", rc.end_master_bpm)), "{sheet}");
+    let rwav = dir.join("ride.wav");
+    let rrr = project::render_wav(&db, &rsnap, &models, &rwav, &|_| {}, &|| false).unwrap();
+    eprintln!("ride render {} frames: peak {:.2} dBFS clipped {} status {}", rrr.frames, rrr.peak_dbfs, rrr.clipped_samples, rrr.status);
+    assert_eq!(rrr.status, "full_render_verified", "{:?}", rrr.issues);
+    assert_eq!(rrr.frames as i64, rsnap.duration_frames, "exact length");
+    assert_eq!(rrr.nonfinite_samples, 0);
+    // rendered beat alignment: render each deck of an overlap on its own (through the same engine and the same
+    // rate commands) and compare where their kicks fall — the lag of the kick-band envelopes' cross-correlation
+    let mut measured = 0;
+    for i in 1..n {
+        let j = rc.steps[i].junction.unwrap();
+        let (ga, gb) = (&rc.schedule.segments[i - 1], &rc.schedule.segments[i]);
+        // the overlap: from the incoming deck's start to where the outgoing segment ends
+        let (t0, t1) = (gb.out_start, ga.out_end);
+        let lag = solo_kick_lag(&db, &models, &rc.schedule, ga, gb, t0, t1);
+        eprintln!("  transition {i} ({:?}, {} bars, {} frames): rendered kick lag {:?}", j.recipe, j.overlap_bars, t1 - t0, lag);
+        if let Some((ms, corr)) = lag { assert!(ms.abs() < 1.0, "decks' kicks {ms:.3} ms apart (correlation {corr:.2}) in transition {i}"); measured += 1; }
+    }
+    assert!(measured >= 1, "no overlap had kick content to measure");
+    // the same measurement on the constant-tempo plan, as a control for what the method reads on aligned decks
+    for i in 1..c.steps.len() {
+        let (ga, gb) = (&c.schedule.segments[i - 1], &c.schedule.segments[i]);
+        eprintln!("  control (constant tempo) transition {i}: rendered kick lag {:?}", solo_kick_lag(&db, &models, &c.schedule, ga, gb, gb.out_start, ga.out_end));
+    }
     std::fs::remove_dir_all(&dir).ok();
+}
+
+
+/// Renders deck `ga` and deck `gb` of `sched` each on its own over [t0, t1) and returns the lag (ms) and the
+/// normalised correlation of their kick-band envelopes (None when either has no kick energy to follow).
+fn solo_kick_lag(db: &Mutex<Db>, models: &[TrackModel], sched: &submotif_host::schedule::Schedule, ga: &submotif_host::schedule::DeckSegment, gb: &submotif_host::schedule::DeckSegment, t0: i64, t1: i64) -> Option<(f64, f64)> {
+    use submotif_host::schedule::{self, Control, Schedule};
+    let solo = |g: &schedule::DeckSegment| -> Vec<f32> {
+        let mut auto = Vec::new();
+        schedule::set(&mut auto, "init", g.deck, Control::Fader, 0, 1.0);
+        let s = Schedule { rate_hz: sched.rate_hz, total_frames: sched.total_frames, segments: vec![g.clone()], automation: auto };
+        let mut loader = transitions::DbLoader { db, models: models.iter().map(|t| (t.id.clone(), t.clone())).collect() };
+        let mut mono = Vec::new();
+        schedule::render_stream(&s, &mut loader, t0, t1, 0, &mut |b: &[f32]| { for f in b.chunks(2) { mono.push(0.5 * (f[0] + f[1])); } Ok(()) }, &|| false).unwrap();
+        mono
+    };
+    // kick band: two one-pole low-passes at ~120 Hz, rectified, decimated to 2 kHz (0.5 ms per point)
+    let env = |x: &[f32]| -> Vec<f64> {
+        let a = 1.0 - (-2.0 * std::f64::consts::PI * 120.0 / sched.rate_hz as f64).exp();
+        let (mut l1, mut l2) = (0.0, 0.0);
+        let d = (sched.rate_hz / 2000) as usize;
+        let mut out = Vec::new();
+        for (k, &v) in x.iter().enumerate() { l1 += a * (v as f64 - l1); l2 += a * (l1 - l2); if k % d == 0 { out.push(l2.abs()); } }
+        let m = out.iter().sum::<f64>() / out.len().max(1) as f64;
+        out.iter().map(|v| v - m).collect()
+    };
+    let (ea, eb) = (env(&solo(ga)), env(&solo(gb)));
+    let n = ea.len().min(eb.len());
+    let (na, nb) = (ea[..n].iter().map(|v| v * v).sum::<f64>().sqrt(), eb[..n].iter().map(|v| v * v).sum::<f64>().sqrt());
+    if na < 1e-6 || nb < 1e-6 { return None; }
+    let corr = |lag: i64| -> f64 { (0..n as i64).filter(|&k| k + lag >= 0 && k + lag < n as i64).map(|k| ea[k as usize] * eb[(k + lag) as usize]).sum::<f64>() / (na * nb) };
+    let best = (-40..=40).max_by(|&p, &q| corr(p).partial_cmp(&corr(q)).unwrap()).unwrap();
+    // parabolic refinement around the peak
+    let (y0, y1, y2) = (corr(best - 1), corr(best), corr(best + 1));
+    let off = if (y0 - 2.0 * y1 + y2).abs() > 1e-12 { 0.5 * (y0 - y2) / (y0 - 2.0 * y1 + y2) } else { 0.0 };
+    let c = y1;
+    if c < 0.3 { return None; }
+    Some(((best as f64 + off) * 0.5, c))
 }

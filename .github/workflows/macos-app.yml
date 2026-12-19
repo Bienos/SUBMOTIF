@@ -1,0 +1,50 @@
+# Builds SUBMOTIF.app for Apple silicon and packs it into a .dmg you can download from the run page.
+# Manual dispatch only (macOS minutes are expensive). The app is ad-hoc signed, NOT Developer ID signed
+# and NOT notarised, so macOS quarantines the downloaded copy: after dragging it to /Applications run
+#   xattr -cr /Applications/SUBMOTIF.app
+# Developer ID signing and notarisation are release requirements and are not done here.
+name: macos-app
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: macos-latest   # Apple silicon (arm64)
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Rust toolchain
+        run: rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
+      - name: Build SUBMOTIF.app (engine, analyser sidecar, frontend, release bundle)
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npx tauri build --bundles app
+      - name: Ad-hoc sign, check and pack the .dmg
+        run: |
+          set -euo pipefail
+          APP=apps/desktop/src-tauri/target/release/bundle/macos/SUBMOTIF.app
+          test -d "$APP"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          echo "--- bundle contents"; ls -l "$APP/Contents/MacOS"
+          for f in "$APP"/Contents/MacOS/*; do echo "$f: $(lipo -archs "$f")"; done
+          mkdir -p out/stage
+          ditto "$APP" out/stage/SUBMOTIF.app
+          ln -s /Applications out/stage/Applications
+          DMG=out/SUBMOTIF-0.1.0-macos-arm64.dmg
+          hdiutil create -volname SUBMOTIF -srcfolder out/stage -ov -format UDZO "$DMG"
+          (cd out && shasum -a 256 "$(basename "$DMG")" > "$(basename "$DMG").sha256" && cat "$(basename "$DMG").sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SUBMOTIF-macos-arm64
+          path: |
+            out/*.dmg
+            out/*.sha256
+          retention-days: 14
+          if-no-files-found: error

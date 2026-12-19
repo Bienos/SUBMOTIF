@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { api, errText, Preview, Proposal, Recipe, RECIPE_NAMES, FAMILY_NAMES, TrackSummary } from "../api";
+import { api, errText, Preview, Proposal, Recipe, RECIPE_NAMES, FAMILY_NAMES, Reveal, REVEAL_NAMES, RevealCurve, TrackSummary } from "../api";
 import { useApp, useTelemetry } from "../ctx";
 import { KeepLanding } from "../components/KeepLanding";
 
@@ -9,7 +9,7 @@ export default function Lab() {
   const [from, setFrom] = useState<string>(navArg?.from ?? "");
   const [to, setTo] = useState<string>(navArg?.to ?? "");
   const [rate, setRate] = useState(0.06);
-  const [recipes, setRecipes] = useState<Set<Recipe>>(new Set(["bass_swap", "blend", "percussion_first", "filter_out", "breakdown"]));
+  const [recipes, setRecipes] = useState<Set<Recipe>>(new Set(["bass_swap", "blend", "percussion_first", "filter_out", "breakdown", "staggered"]));
   const [props, setProps] = useState<Proposal[] | null>(null);
   const [selected, setSelected] = useState<number>(-1);
   const [previews, setPreviews] = useState<Record<number, Preview>>({});
@@ -57,14 +57,18 @@ export default function Lab() {
         {busy && <div className="notice" role="status">{busy}</div>}
         {props && props.length === 0 && <div className="empty">No feasible transition with these techniques. Try more techniques or a wider tempo range.</div>}
         {props && props.length > 0 && <table className="data">
-          <thead><tr><th>Technique</th><th>Out at bar</th><th>In at bar</th><th>Overlap</th><th>Tempo</th><th>Key</th><th>Est. score</th><th>Weakest</th><th>Render</th></tr></thead>
+          <thead><tr><th>Technique</th><th>Out at bar</th><th>In at bar</th><th>Overlap</th><th>Tempo</th><th>Key</th><th>Leads</th><th>Est. score</th><th>Weakest</th><th>Render</th></tr></thead>
           <tbody>{props.map((p, i) => {
             const worst = [...p.estimate.families].sort((a, b) => b[1] - a[1])[0];
             const r = previews[i];
             return <tr key={i} className={i === selected ? "sel" : ""} onClick={() => (previews[i] ? setSelected(i) : render(i))}>
               <td>{RECIPE_NAMES[p.junction.recipe]}</td><td className="num">{p.junction.exit_bar + 1}</td><td className="num">{p.junction.entry_bar + 1}</td>
               <td className="num">{p.junction.overlap_bars} bars</td><td className="num">{((p.rate_in - 1) * 100).toFixed(1)}%</td>
-              <td>{p.estimate.key_relation}</td><td className="num">{p.estimate.score.toFixed(2)}</td>
+              <td title={p.estimate.tonal_basis === "overlap" ? "Judged on the overlapping bars: 0 = the most consonant alignment of these two tracks, 1 = the least" : p.estimate.tonal_basis === "abstained" ? "The overlap is too weakly tonal to judge key" : "Whole-track key label (re-analyse the library for an overlap-based reading)"}>
+                {p.estimate.tonal ? `${p.estimate.tonal.position.toFixed(2)} (overlap)` : p.estimate.tonal_basis === "abstained" ? <span className="muted">not judged</span> : p.estimate.key_relation}</td>
+              <td className="num" title="Seconds in which a lead or vocal-like line sounds on both tracks over the overlap (heuristic; the Set Maker drops transitions above 2 s)">
+                {p.estimate.lead ? (p.estimate.lead.seconds_both > 2 ? <span style={{ color: "var(--warn)" }}>{p.estimate.lead.seconds_both.toFixed(1)} s</span> : `${p.estimate.lead.seconds_both.toFixed(1)} s`) : <span className="muted">–</span>}</td>
+              <td className="num">{p.estimate.score.toFixed(2)}</td>
               <td className="text2">{worst ? `${FAMILY_NAMES[worst[0]] ?? worst[0]} ${worst[1].toFixed(2)}` : "–"}</td>
               <td>{r ? <StatusBadge s={r.metrics.status} /> : <span className="muted">click to render</span>}</td>
             </tr>;
@@ -84,7 +88,7 @@ export default function Lab() {
           <p className="muted" style={{ margin: "6px 0 0" }}>Your comparisons train a small preference model; it only re-ranks suggestions once it beats the built-in ranking on your recent choices.</p>
         </div>}
         {pv && props && props[selected].junction.recipe !== "filter_out" && <KeepLanding master={master} resetKey={`${from}|${to}|${selected}`} run={(beats, mode) => api.compareLanding(from, to, props[selected], beats, mode).then((comparison) => ({ base_rev: null, comparison }))} />}
-        {pv && props ? <PreviewPanel p={props[selected]} pv={pv} from={name(from)} to={name(to)} master={master} setMaster={setMaster} /> :
+        {pv && props ? <PreviewPanel p={props[selected]} pv={pv} from={name(from)} to={name(to)} master={master} setMaster={setMaster} fromId={from} toId={to} /> :
           <div className="empty">Propose transitions, then click one to render it.</div>}
       </aside>
     </div>
@@ -97,7 +101,51 @@ export function StatusBadge({ s }: { s: string }) {
   return <span className="badge err">✕ failed gate</span>;
 }
 
-export function PreviewPanel({ p, pv, from, to, master, setMaster }: { p: Proposal; pv: Preview; from: string; to: string; master: boolean; setMaster: (b: boolean) => void }) {
+/** Reveal timing A/B (ADR-103): the model's surprise across the overlap per reveal, and the two most different
+ *  variants (early vs after the build) rendered with the mixer engine to hear side by side. */
+function RevealCompare({ p, fromId, toId, master }: { p: Proposal; fromId: string; toId: string; master: boolean }) {
+  const { notify } = useApp();
+  const [curves, setCurves] = useState<RevealCurve[] | null>(null);
+  const [ab, setAb] = useState<Partial<Record<Reveal, Preview>>>({});
+  const [busy, setBusy] = useState(false);
+  const jkey = JSON.stringify(p.junction);
+  useEffect(() => { setCurves(null); setAb({}); api.revealCurves(fromId, toId, p.junction).then(setCurves).catch(() => setCurves([])); }, [jkey, fromId, toId]);
+  const renderAB = async () => {
+    setBusy(true);
+    try {
+      const out: Partial<Record<Reveal, Preview>> = {};
+      for (const r of ["early", "after_build"] as Reveal[]) out[r] = await api.renderTransition(fromId, toId, { ...p, junction: { ...p.junction, reveal: r } });
+      setAb(out);
+    } catch (e) { notify(errText(e), "err"); } finally { setBusy(false); }
+  };
+  const playV = (r: Reveal) => { const v = ab[r]; if (v) api.audition(v.cache_key, master, Math.max(0, v.overlap[0] / v.schedule.rate_hz - 8)).catch((e) => notify(errText(e), "err")); };
+  const W = 220, H = 40;
+  return (
+    <section aria-label="Reveal timing">
+      <h3>Reveal timing</h3>
+      <p className="muted" style={{ margin: "0 0 4px" }}>When the incoming track's low end takes over (after the build, its highs wait too). The model's surprise across the overlap, bar by bar:</p>
+      {curves == null ? <p className="muted">Estimating…</p> : curves.length === 0 ? <p className="muted">Not enough analysed bars before this exit to estimate.</p> :
+        <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>{curves.map((c) => {
+          const n = Math.max(2, c.surprise.length), x = (i: number) => 2 + (i / (n - 1)) * (W - 4), y = (v: number) => H - 2 - v * (H - 4);
+          return <figure key={c.reveal} style={{ margin: 0 }}>
+            <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={`${REVEAL_NAMES[c.reveal]}: model surprise peaks at overlap bar ${c.peak_bar + 1}`}>
+              <rect x={0} y={0} width={W} height={H} fill="none" stroke="var(--line)" />
+              <line x1={x(c.reveal_bar)} x2={x(c.reveal_bar)} y1={0} y2={H} stroke="var(--accent)" strokeDasharray="2 2" />
+              <polyline points={c.surprise.map((v, i) => `${x(i)},${y(v)}`).join(" ")} fill="none" stroke="var(--deck-a)" strokeWidth={1.5} />
+            </svg>
+            <figcaption className="text2" style={{ fontSize: 12 }}>{REVEAL_NAMES[c.reveal]}{c.reveal === (p.junction.reveal ?? "phrase") ? " (this one)" : ""} · peak at bar {c.peak_bar + 1}</figcaption>
+          </figure>; })}</div>}
+      <div className="row" style={{ marginTop: 6 }}>
+        <button className="btn small" disabled={busy} onClick={renderAB}>{busy ? "Rendering both…" : "Render early vs after the build"}</button>
+        {(["early", "after_build"] as Reveal[]).map((r, k) => ab[r] && <span key={r} className="row" style={{ gap: 4 }}>
+          <button className="btn small" onClick={() => playV(r)}>▶ {k === 0 ? "A" : "B"}: {REVEAL_NAMES[r]}</button><StatusBadge s={ab[r]!.metrics.status} /></span>)}
+      </div>
+      <p className="muted" style={{ fontSize: 12 }}>Model estimates of musical expectation, not listener measurements: listen to A and B and trust your ears.</p>
+    </section>
+  );
+}
+
+export function PreviewPanel({ p, pv, from, to, master, setMaster, fromId, toId }: { p: Proposal; pv: Preview; from: string; to: string; master: boolean; setMaster: (b: boolean) => void; fromId?: string; toId?: string }) {
   const { notify } = useApp();
   const t = useTelemetry(15);
   const fs = pv.schedule.rate_hz;
@@ -128,6 +176,7 @@ export function PreviewPanel({ p, pv, from, to, master, setMaster }: { p: Propos
         <dt>Largest bar step</dt><dd className="num">{m.max_bar_step_db.toFixed(1)} dB</dd>
         <dt>Low-band excess</dt><dd className="num">{m.low_excess_db.toFixed(1)} dB during overlap</dd>
         <dt>Deepest dip</dt><dd className="num">{m.dip_db.toFixed(1)} dB</dd>
+        <dt>Level flatness</dt><dd className="num" title="Largest deviation of the overlap's bar level from a constant-power crossfade between the level before and after it; per band: below 220 Hz, 220–1760 Hz, above 1760 Hz">{m.flatness_db == null ? "–" : `${m.flatness_db.toFixed(1)} dB`}{m.flatness_db != null && ` (low / mid / high ${m.band_flatness_db.map((b) => (b == null ? "–" : b.toFixed(1))).join(" / ")})`}</dd>
         <dt>Beat alignment</dt><dd className="num">{m.alignment_p95_ms != null ? `${m.alignment_p95_ms.toFixed(2)} ms p95 (from grids)` : "unknown"}</dd>
         <dt>Stereo corr.</dt><dd className="num">{m.stereo_correlation.toFixed(2)}</dd>
         <dt>Overlap</dt><dd className="num">{ov0.toFixed(1)}–{ov1.toFixed(1)} s</dd>
@@ -140,6 +189,7 @@ export function PreviewPanel({ p, pv, from, to, master, setMaster }: { p: Propos
         <dt>Expectation</dt><dd className="num">{p.estimate.anticipation ? `phrase fit ${p.estimate.anticipation.phrase_fit.toFixed(2)}${p.estimate.anticipation.build_release ? " · build resolves into the incoming pulse" : ""}` : "unknown"}</dd>
       </dl>
       <p className="muted">Computational models from the analysed spectra and onset patterns (critical-band masking, groove, phrase expectation) — guides for listening, not perceptual measurements.</p>
+      {fromId && toId && <RevealCompare p={p} fromId={fromId} toId={toId} master={master} />}
       <h3>Estimated risk families</h3>
       <dl className="kv">{p.estimate.families.map(([k, v]) => <Fragment key={k}><dt>{FAMILY_NAMES[k] ?? k}</dt><dd className="num">{v.toFixed(2)}</dd></Fragment>)}
         {p.estimate.missing.length > 0 && <><dt>unknown</dt><dd>{p.estimate.missing.join(", ")}</dd></>}</dl>

@@ -1,0 +1,236 @@
+# A6b free music libraries (ADR-108) — 19 Dec 2026, Linux x86_64 container, null audio device
+Jamendo runs used the owner's client ID from the environment (JAMENDO_CLIENT_ID); it is not recorded here.
+
+## Live host tests: JAMENDO_CLIENT_ID=<id> cargo test --release --test freemusic_live -- --ignored --nocapture
+running 2 tests
+Jamendo: 29 tracks, 0 skipped (unrecognised licence)
+downloading Techno background by Heavenless (Some(76.0) s, CC BY-NC-ND 3.0) from https://prod-1.storage.jamendo.com/download/track/2329760/mp32/
+downloaded 1847269 bytes
+analysed: status ready · Some(127.0) BPM · Some(76.76757369614512) s
+.ccMixter: 16 tracks, 0 skipped (unrecognised licence)
+Internet Archive: 30 releases, 0 skipped
+Torley Wong - The Final Selection ::: 230 diverse MP3s — 228 tracks, licence CC BY-SA 3.0
+downloading Monster Cymbals by Torley Wong (Some(825344) bytes, CC BY-SA 3.0) from https://archive.org/download/Torley_Wong_-_The_Final_Selection/Torley_Wong-Monster_Cymbals.mp3
+Credits and licences (openly licensed tracks):
+  "Monster Cymbals" by Torley Wong — CC BY-SA 3.0 via Internet Archive (https://archive.org/details/Torley_Wong_-_The_Final_Selection)
+    http://creativecommons.org/licenses/by-sa/3.0/us/: credit the artist when you share or perform it; share mixes containing it under the same licence
+analysed: status ready · Some(133.1964) BPM · Some(34.295374149659864) s
+.
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 59.55s
+
+## Real app: JAMENDO_CLIENT_ID=<id> XDG_DATA_HOME=<empty> xvfb-run ... tauri-driver + python3 -I apps/desktop/e2e/free_music.py <release binary> <out>
+PASS free libraries are off by default and searches are refused (default deny)
+PASS Jamendo without a client ID is marked and not searchable
+PASS ccMixter search lists licensed tracks with a link to the track page (no app download)  [CC BY 4.0]
+PASS ccMixter download is refused by the host as well
+PASS Internet Archive releases expand into playable tracks
+PASS Play on deck 1 downloads, imports, analyses and plays the track  [0.8 MB, 5.2s, deck 1: Monster Cymbals]
+PASS track is in the library, analysed, with the provider's title  [Monster Cymbals · 133.1964 BPM]
+PASS source and licence recorded as provenance  [CC BY-SA 3.0 · https://archive.org/details/Torley_Wong_-_The_Final_Selection]
+PASS Library inspector shows source and licence
+PASS Jamendo client ID saved in Settings
+PASS Jamendo: Play on deck 1 downloads, imports, analyses and plays the track  [76 s track, 4.1s, deck 1: Techno background]
+PASS Jamendo provenance and licence recorded  [CC BY-NC-ND 3.0 · https://www.jamendo.com/track/2329760]
+PASS no uncaught UI errors
+
+13 passed, 0 failed
+
+## Regression
+cargo test -q --lib: 29 passed (incl. 5 freemusic unit tests)
+cargo test -q --test multideck --test set_maker --test security --test live --test library_analysis: 1+1+2+4+1 passed (before the Jamendo fix; the fix only touches freemusic::download)
+tools/sbom.py: components 357: allow 352 review 5 block 0; research-only guard PASS (no dependency change)
+
+## ADR-110 — live Audius (cargo test --release --test freemusic_live -- --ignored --nocapture live_audius)
+running 2 tests
+audius 'cc by': 16 tracks (2 playable, 14 link only), 17 skipped (unrecognised licence)
+downloading Extinction - Last Time (dramatische & epische Musik | CC BY-SA) by Trackistador (Some(225.0) s, CC BY-SA) from https://api.audius.co/v1/tracks/7Movr/download?app_name=SUBMOTIF
+downloaded 8997560 bytes as mp3
+analysed: status ready · Some(137.0839) BPM · Some(224.79697916666666) s
+.
+
+## ADR-110 — Wikimedia Commons download (live_wikimedia_commons_download): NOT VERIFIED
+thread 'live_wikimedia_commons_download' (3581) panicked at tests/freemusic_live.rs:119:65:
+download from upload.wikimedia.org: HostError { code: "unavailable", message: "download failed: http status: 429", retryable: false }
+
+## ADR-110 — real app (JAMENDO_CLIENT_ID=<id> ... e2e/free_music.py)
+PASS free libraries are off by default and searches are refused (default deny)
+PASS Jamendo without a client ID is marked and not searchable
+PASS ccMixter search lists licensed tracks with a link to the track page (no app download)  [CC BY 4.0]
+PASS ccMixter download is refused by the host as well
+PASS Internet Archive releases expand into playable tracks
+PASS Play on deck 1 downloads, imports, analyses and plays the track  [0.8 MB, 2.1s, deck 1: Monster Cymbals]
+PASS track is in the library, analysed, with the provider's title  [Monster Cymbals · 133.1964 BPM]
+PASS source and licence recorded as provenance  [CC BY-SA 3.0 · https://archive.org/details/Torley_Wong_-_The_Final_Selection]
+PASS Library inspector shows source and licence
+PASS Audius lists gated Creative Commons tracks with a link only
+PASS Audius: Play on deck 1 downloads, imports, analyses and plays the track  [7.1s, deck 1: Extinction - Frost (epische orchestrale Musik | CC BY-SA 3.0)]
+PASS Wikimedia Commons search lists licensed MP3s  [15 tracks]
+PASS Jamendo client ID saved in Settings
+PASS Jamendo: Play on deck 1 downloads, imports, analyses and plays the track  [14 s track, 2.1s, deck 1: Dark Techno (15s)]
+PASS Jamendo provenance and licence recorded  [CC BY-NC-ND 3.0 · https://www.jamendo.com/track/2243146]
+PASS no uncaught UI errors
+
+16 passed, 0 failed
+
+## ADR-113 — real keychain: dbus-run-session + gnome-keyring-daemon; cargo test --test secrets_live -- --ignored
+running 1 test
+system keychain: set, read, re-open, delete OK
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.11s
+without a session bus: reported: no system keychain is running (on Linux: GNOME Keyring, KWallet or another Secret Service)
+
+## ADR-113 — real app under GNOME Keyring (e2e/free_music.py)
+PASS free libraries are off by default and searches are refused (default deny)
+PASS Jamendo without a client ID is marked and not searchable
+PASS ccMixter search lists licensed tracks with a link to the track page (no app download)  [CC BY 4.0]
+PASS ccMixter download is refused by the host as well
+PASS Internet Archive releases expand into playable tracks
+PASS Play on deck 1 downloads, imports, analyses and plays the track  [0.8 MB, 2.1s, deck 1: Monster Cymbals]
+PASS track is in the library, analysed, with the provider's title  [Monster Cymbals · 133.1964 BPM]
+PASS source and licence recorded as provenance  [CC BY-SA 3.0 · https://archive.org/details/Torley_Wong_-_The_Final_Selection]
+PASS Library inspector shows source and licence
+PASS Audius lists gated Creative Commons tracks with a link only
+PASS Audius: Play on deck 1 downloads, imports, analyses and plays the track  [6.2s, deck 1: Extinction - Frost (epische orchestrale Musik | CC BY-SA 3.0)]
+PASS Wikimedia Commons search lists licensed MP3s  [15 tracks]
+PASS Jamendo client ID saved in Settings
+PASS Jamendo: Play on deck 1 downloads, imports, analyses and plays the track  [14 s track, 2.1s, deck 1: Dark Techno (15s)]
+PASS Jamendo provenance and licence recorded  [CC BY-NC-ND 3.0 · https://www.jamendo.com/track/2243146]
+PASS system keychain available to the app
+PASS Freesound key saved from Settings and shown only as saved
+PASS key is not written to the app's data folder (database, settings)  [16 files checked; leaked in: []]
+PASS Freesound becomes searchable once a key is saved
+PASS a wrong Freesound key gets a clear message  [free_search: {'retryable': False, 'code': 'invalid_input', 'message': 'the library refused your key or token; check it in Settings → Online services'}]
+PASS a wrong Openverse client gets a clear message  [free_search: {'retryable': False, 'code': 'unavailable', 'message': 'Openverse is limiting requests from your connection; try again later'}]
+PASS keys removed from the keychain
+PASS no uncaught UI errors
+
+23 passed, 0 failed
+
+tools/sbom.py: components 378: allow 373 review 5 block 0; research-only guard PASS (21 added, all MIT OR Apache-2.0)
+
+## ADR-113 — Freesound with the owner's key (network secret; FREESOUND_API_KEY=proxy-injected cargo test --release --test freemusic_live -- --ignored --nocapture freesound)
+running 1 test
+Freesound 'drum loop': 30 sounds, 0 skipped (unrecognised licence)
+licences: {"CC0"}
+downloading 160 BPM Industrial Drum Loop #15732 (WAV) by looplicator (Some(12.0) s, CC0) from https://cdn.freesound.org/previews/836/836845_12880153-hq.mp3
+downloaded 276878 bytes as mp3
+analysed: status ready · Some(159.8769) BPM · Some(12.0) s
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 4.55s
+
+## After the TLS fix (OS trust store) — live tests re-run
+thread 'live_wikimedia_commons' (14815) panicked at tests/freemusic_live.rs:78:73:
+wikimedia_commons search: the library is limiting requests from your connection; try again in a minute (unavailable)
+thread 'live_wikimedia_commons_download' (14818) panicked at tests/freemusic_live.rs:119:65:
+audius 'cc by': 16 tracks (2 playable, 14 link only), 17 skipped (unrecognised licence)
+downloaded 8997560 bytes as mp3
+ccMixter: 16 tracks, 0 skipped (unrecognised licence)
+Internet Archive: 30 releases, 0 skipped
+analysed: status ready · Some(137.0839) BPM · Some(224.79697916666666) s
+analysed: status ready · Some(133.1964) BPM · Some(34.295374149659864) s
+test result: FAILED. 4 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.24s
+musicbrainz_live: first run failed (MusicBrainz busy), re-run: test result: ok. 1 passed
+jamendo: Jamendo: 28 tracks · downloaded 356179 bytes · analysed 133.5 BPM · ok
+
+## Real app after the TLS fix, GNOME Keyring, FREESOUND_VIA_PROXY=1, JAMENDO_CLIENT_ID=<id>
+PASS free libraries are off by default and searches are refused (default deny)
+PASS Jamendo without a client ID is marked and not searchable
+PASS ccMixter search lists licensed tracks with a link to the track page (no app download)  [CC BY 4.0]
+PASS ccMixter download is refused by the host as well
+PASS Internet Archive releases expand into playable tracks
+PASS Play on deck 1 downloads, imports, analyses and plays the track  [0.8 MB, 3.1s, deck 1: Monster Cymbals]
+PASS track is in the library, analysed, with the provider's title  [Monster Cymbals · 133.1964 BPM]
+PASS source and licence recorded as provenance  [CC BY-SA 3.0 · https://archive.org/details/Torley_Wong_-_The_Final_Selection]
+PASS Library inspector shows source and licence
+PASS Audius lists gated Creative Commons tracks with a link only
+PASS Audius: Play on deck 1 downloads, imports, analyses and plays the track  [5.1s, deck 1: Extinction - Frost (epische orchestrale Musik | CC BY-SA 3.0)]
+PASS Wikimedia Commons search lists licensed MP3s  [15 tracks]
+PASS Jamendo client ID saved in Settings
+PASS Jamendo: Play on deck 1 downloads, imports, analyses and plays the track  [76 s track, 4.1s, deck 1: Techno background]
+PASS Jamendo provenance and licence recorded  [CC BY-NC-ND 3.0 · https://www.jamendo.com/track/2329760]
+PASS system keychain available to the app
+PASS Freesound key saved from Settings and shown only as saved
+PASS key is not written to the app's data folder (database, settings)  [16 files checked; leaked in: []]
+PASS Freesound becomes searchable once a key is saved
+PASS Freesound (key from the keychain path): Play on deck 1 plays the sound  [8 s, 3.1s, deck 1: 221 BPM Industrial Drum Loop #15619 (WAV)]
+PASS a wrong Openverse client gets a clear message  [free_search: {'retryable': False, 'code': 'unavailable', 'message': 'Openverse is limiting requests from your connection; try again later'}]
+PASS keys removed from the keychain
+PASS no uncaught UI errors
+
+23 passed, 0 failed
+
+## ADR-111 — Europeana live (EUROPEANA_API_KEY=api2demo cargo test --release --test freemusic_live -- --ignored --nocapture europeana)
+running 1 test
+Europeana 'jazz': 30 items (24 direct files, 6 page only), 0 skipped (not openly licensed)
+downloaded Temă de jazz (Romanian Radio Broadcasting Company, CC BY-SA 4.0) 1930203 bytes from https://resource.culturalia.ro/public/2000/01/01/_Z:/B-SRR/2020/Decembrie/Marta/DVD_FM-243_1001.mp3
+analysed: status ready · Some(123.4333) BPM · Some(60.312) s
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 5.02s
+
+## ADR-111 — real app, GNOME Keyring, FREESOUND_VIA_PROXY=1, JAMENDO_CLIENT_ID=<id>
+PASS free libraries are off by default and searches are refused (default deny)
+PASS Jamendo without a client ID is marked and not searchable
+PASS ccMixter search lists licensed tracks with a link to the track page (no app download)  [CC BY 4.0]
+PASS ccMixter download is refused by the host as well
+PASS Internet Archive releases expand into playable tracks
+PASS Play on deck 1 downloads, imports, analyses and plays the track  [0.8 MB, 3.1s, deck 1: Monster Cymbals]
+PASS track is in the library, analysed, with the provider's title  [Monster Cymbals · 133.1964 BPM]
+PASS source and licence recorded as provenance  [CC BY-SA 3.0 · https://archive.org/details/Torley_Wong_-_The_Final_Selection]
+PASS Library inspector shows source and licence
+PASS Audius lists gated Creative Commons tracks with a link only
+PASS Audius: Play on deck 1 downloads, imports, analyses and plays the track  [6.2s, deck 1: Extinction - Frost (epische orchestrale Musik | CC BY-SA 3.0)]
+SKIP Wikimedia Commons search: rate-limited on this connection
+PASS Jamendo client ID saved in Settings
+PASS Jamendo: Play on deck 1 downloads, imports, analyses and plays the track  [32 s track, 2.0s, deck 1: Dark Techno (30s)]
+PASS Jamendo provenance and licence recorded  [CC BY-NC-ND 3.0 · https://www.jamendo.com/track/2243147]
+PASS system keychain available to the app
+PASS Freesound key saved from Settings and shown only as saved
+PASS key is not written to the app's data folder (database, settings)  [16 files checked; leaked in: []]
+PASS Freesound becomes searchable once a key is saved
+PASS Freesound (key from the keychain path): Play on deck 1 plays the sound  [8 s, 3.1s, deck 1: 221 BPM Industrial Drum Loop #15619 (WAV)]
+PASS a wrong Openverse client gets a clear message  [free_search: {'retryable': False, 'code': 'unavailable', 'message': 'Openverse is limiting requests from your connection; try again later'}]
+PASS Europeana: Play on deck 1 downloads from the archive, analyses and plays  [5.1s, deck 1: Temă de jazz]
+PASS keys removed from the keychain
+PASS no uncaught UI errors
+
+23 passed, 0 failed
+
+## ADR-112 — Funkwhale live (cargo test --release --test freemusic_live -- --ignored --nocapture funkwhale; pod open.audio)
+running 1 test
+Funkwhale open.audio 'ambient': 14 tracks (11 playable ≥ 20 s), 16 skipped (no recognised licence)
+licences: {"CC BY 3.0", "CC BY 4.0", "CC BY-NC 3.0", "CC BY-NC-SA 3.0"}
+downloaded Trillium (Podington Bear, CC BY-NC 3.0) 4474798 bytes as mp3 from https://open.audio/api/v2/listen/4e019206-e607-4fa2-a1bd-bd176368aa6a/?upload=f985e346-6c94-48cd-802f-28d7f3d0d57f
+analysed: status ready · Some(150.334) BPM · Some(109.09092970521542) s
+transcoded: Holy sword, chill jungle ambient , the eternal sands & Caryil the Desert of Dreams (Tausdei vs Hitctrl vs Insydnis) → 2565357 bytes as mp3
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 10.92s
+
+## ADR-112 — real app, GNOME Keyring, FREESOUND_VIA_PROXY=1, JAMENDO_CLIENT_ID=<id>
+PASS free libraries are off by default and searches are refused (default deny)
+PASS Jamendo without a client ID is marked and not searchable
+PASS ccMixter search lists licensed tracks with a link to the track page (no app download)  [CC BY 4.0]
+PASS ccMixter download is refused by the host as well
+PASS Internet Archive releases expand into playable tracks
+PASS Play on deck 1 downloads, imports, analyses and plays the track  [0.8 MB, 3.1s, deck 1: Monster Cymbals]
+PASS track is in the library, analysed, with the provider's title  [Monster Cymbals · 133.1964 BPM]
+PASS source and licence recorded as provenance  [CC BY-SA 3.0 · https://archive.org/details/Torley_Wong_-_The_Final_Selection]
+PASS Library inspector shows source and licence
+PASS Audius lists gated Creative Commons tracks with a link only
+PASS Audius: Play on deck 1 downloads, imports, analyses and plays the track  [16.2s, deck 1: Extinction - Frost (epische orchestrale Musik | CC BY-SA 3.0)]
+SKIP Wikimedia Commons search: rate-limited on this connection
+PASS Jamendo client ID saved in Settings
+PASS Jamendo: Play on deck 1 downloads, imports, analyses and plays the track  [14 s track, 2.1s, deck 1: Dark Techno (15s)]
+PASS Jamendo provenance and licence recorded  [CC BY-NC-ND 3.0 · https://www.jamendo.com/track/2243146]
+PASS system keychain available to the app
+PASS Freesound key saved from Settings and shown only as saved
+PASS key is not written to the app's data folder (database, settings)  [16 files checked; leaked in: []]
+PASS Freesound becomes searchable once a key is saved
+PASS Freesound (key from the keychain path): Play on deck 1 plays the sound  [8 s, 3.1s, deck 1: 221 BPM Industrial Drum Loop #15619 (WAV)]
+PASS a wrong Openverse client gets a clear message  [free_search: {'retryable': False, 'code': 'invalid_input', 'message': 'Openverse refused the client ID/secret; check them in Settings → Online services'}]
+PASS Europeana: Play on deck 1 downloads from the archive, analyses and plays  [5.1s, deck 1: Temă de jazz]
+PASS Funkwhale (open.audio, no account): Play on deck 1 plays the track  [5.1s, deck 1: Holy sword, chill jungle ambient , the eternal sands & Caryil the Desert of Dreams (Tausdei vs Hitctrl vs Insydnis)]
+PASS a local or IP pod address is refused
+PASS keys removed from the keychain
+PASS no uncaught UI errors
+
+25 passed, 0 failed

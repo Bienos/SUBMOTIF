@@ -442,7 +442,29 @@ function useDetail(id: string | null | undefined): [TrackDetail | null, () => vo
 // Older builds kept the flags in localStorage (`activeloops.<asset>`): migrated once when the track detail loads (ids that
 // are still saved loops get the library flag, then the key is removed). A change is announced with the window event
 // ACTIVE_EVT (detail = asset id) so every unit showing that track reloads its detail.
+// DISPLAY (XDJ-XZ Operating Instructions p.50, "Using an active loop"): "The set active loop point is displayed in the waveform, as
+// indicated by [1] shown below." The figure's callout [1] points at a thin red vertical line (#ee2a26 in the figure) with a small red
+// ▼ above it, in the deck display's waveform (item 19, the overall waveform), ahead of the white playing-address line. The text gives
+// no further description; <ActiveLoopMarks> draws exactly that (at the loop-in point of every active loop) on the overall waveform.
 const ACTIVE_EVT = "submotif:active-loops";
+const ACTIVE_RED = "#ee2a26";
+/** Active-loop point markers over an overall <Waveform> (position = frame / track length). */
+function ActiveLoopMarks({ det }: { det: TrackDetail | null | undefined }) {
+  const total = det?.frames ?? (det?.waveform ? det.waveform.bins * det.waveform.frames_per_bin : 0);
+  if (!det || !(total > 0)) return null;
+  const marks = det.cues.filter((c) => c.active && c.loop_end_frame != null && c.loop_end_frame > c.frame);
+  if (!marks.length) return null;
+  return (
+    <div aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+      {marks.map((c) => (
+        <div key={c.id} data-active-loop-mark={c.id} style={{ position: "absolute", left: `${Math.min(100, Math.max(0, (c.frame / total) * 100))}%`, top: 0, bottom: 0, width: 0 }}>
+          <i style={{ position: "absolute", left: -5, top: 0, width: 0, height: 0, borderLeft: "5px solid transparent", borderRight: "5px solid transparent", borderTop: `8px solid ${ACTIVE_RED}` }} />
+          <i style={{ position: "absolute", left: -1, top: 12, bottom: 0, width: 2, background: ACTIVE_RED }} />
+        </div>
+      ))}
+    </div>
+  );
+}
 const legacyActiveKey = (asset: string) => `activeloops.${asset}`;
 async function migrateActiveLoops(det: TrackDetail): Promise<boolean> {
   const asset = det.summary?.id;
@@ -649,6 +671,8 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
     tr(k, { action: "seek", frame: Math.max(0, pos + dir * HALF) });
     scanT.current = window.setTimeout(scan, 450);
   };
+  // Super Fast Search (manual p.41): turning the jog while a SEARCH button is held scans faster, following the jog's speed and direction.
+  const jogTr: Tr = (deck, c) => { if (c.action === "scratch" && c.touch && scanning.current) tr(deck, { ...c, speed: Math.max(-8, Math.min(8, c.speed * 3)) }); else tr(deck, c); };
   const searchUp = () => {
     if (scanT.current) { window.clearTimeout(scanT.current); scanT.current = null; }
     if (scanning.current) { scanning.current = false; tr(k, { action: "scratch", touch: false, speed: 0 }); }
@@ -674,7 +698,9 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
   const slider = ui.reset ? ui.sl : engine;
   const setPitch = (x: number) => {
     if (ui.reset) { upd({ sl: x }); return; }   // TEMPO RESET on: the slider position is kept, the track plays at its original speed
-    setLocal({ v: x, at: Date.now() }); tr(k, { action: "rate", rate: Math.max(0.25, 1 + x / 100) });
+    setLocal({ v: x, at: Date.now() });
+    if (ui.range === 100 && x <= -99.5) { tr(k, { action: "pause" }); return; }   // WIDE −100 %: "playback stops" (manual p.42)
+    tr(k, { action: "rate", rate: Math.max(0.25, 1 + x / 100) });                 // engine minimum 0.25× for −75 … −99.5 %
   };
   const tempoReset = () => {
     if (!ui.reset) { upd({ reset: true, sl: engine }); tr(k, { action: "rate", rate: 1 }); return; }
@@ -800,14 +826,14 @@ function DeckSection({ k, d, tr, color, detail, reload, ui, upd, cfg, set, flash
         aria={d?.playing ? `Deck ${k + 1} pause` : `Deck ${k + 1} play`} disabled={!has} lit={d?.playing} blink={has && !d?.playing}
         onClick={() => tr(k, d?.playing ? { action: "pause" } : { action: "play", quantize: ui.quant })} />
       {/* jog */}
-      <SJog cx={P(JX)} cy={Y(JY)} r={L(JR)} innerR={L(257)} n={k} d={d} tr={tr} vinyl={ui.vinyl} sensitivity={1.5 - ui.jogW} color={color} />
+      <SJog cx={P(JX)} cy={Y(JY)} r={L(JR)} innerR={L(257)} n={k} d={d} tr={jogTr} vinyl={ui.vinyl} sensitivity={1.5 - ui.jogW} color={color} />
       <JogFace k={k} d={d} vinyl={ui.vinyl} cfg={cfg} detail={detail} range={ui.range} browsing={browsing} />
       {/* sync / tempo */}
       {rnd(1617, 1775, 17, "SYNC", { aria: `Deck ${k + 1} beat sync / instant doubles`, size: 1.8, fill: "#202326", color: "#ffffff", litText: "#111", lit: d?.sync, disabled: !has && !shift, ...syncBtn,
         title: "BEAT SYNC: press = sync on/off; press 1 s or more = INSTANT DOUBLES (the other deck's track at the same position)" })}
       {rnd(1669, 1775, 17, "MASTER", { aria: `Deck ${k + 1} master`, size: 1.4, fill: "#202326", color: ORANGE, litText: "#2a1400", lit: d?.is_master, disabled: !has, onClick: () => tr(k, { action: "master" }) })}
       {rnd(1631, 1959, 15, "", { aria: `Tempo range ±${ui.range === 100 ? "WIDE" : ui.range}`, onClick: () => upd({ range: RANGES[(RANGES.indexOf(ui.range) + 1) % RANGES.length] }),
-        title: "TEMPO ±6/±10/±16/WIDE: tempo slider range (WIDE = ±100 %; the engine's slowest rate is 25 %)" })}
+        title: "TEMPO ±6/±10/±16/WIDE: tempo slider range (WIDE = ±100 %: −100 % stops the deck (pause); −75…−99.5 % plays at the engine's slowest rate, 25 %)" })}
       {rnd(1629, 2028, 15, "●", { aria: `Deck ${k + 1} master tempo`, size: 2.2, textColor: "#5a1a1a", litText: "#fff", color: RED, lit: d?.keylock, disabled: !has, onClick: () => tr(k, { action: "keylock", on: !d?.keylock }) })}
       <SFader x={P(1628)} y={Y(2112)} w={L(8)} h={L(320)} aria={`Deck ${k + 1} tempo`} value={pitch} min={-ui.range} max={ui.range} def={0} invert centerDetent
         onChange={has && !d?.sync ? setPitch : undefined} format={(x) => `${x >= 0 ? "+" : ""}${x.toFixed(2)} %${ui.reset ? " (TEMPO RESET: original speed)" : ""}`} capw={L(58)} caph={L(58)} tickSide="none"
@@ -1161,10 +1187,31 @@ export function XdjXzUnit({ n, v, set, t, profile, decks, tr, colors }: Controll
   const settings = page === "utility" ? utilSet : page === "filter" ? filterSet : shortcutSet;
 
   // ---- GRID ADJUST mode on the normal playback screen: shifts the active deck's beatgrid as a new grid revision
-  const gridOp = async (op: { op: "shift"; frames: number } | { op: "set_downbeat"; frame: number }) => {
+  type GOp = { op: "shift"; frames: number } | { op: "set_downbeat"; frame: number };
+  const gridLog = useRef<GOp[][]>([[], []]);        // inverse operations of this Grid Adjust session, per deck (for RESET)
+  useEffect(() => { gridLog.current[0] = []; }, [d0?.asset_id]);
+  useEffect(() => { gridLog.current[1] = []; }, [d1?.asset_id]);
+  useEffect(() => { if (!grid) gridLog.current = [[], []]; }, [grid]);
+  const gridOp = async (op: GOp) => {
     const det = dets[active], id = decks[active]?.asset_id;
     if (!det?.grid || !id) { flash(active, "NO BEATGRID"); return; }
-    try { await api.correctGrid(id, det.grid.id, op); rels[active](); } catch (e) { fail(e); }
+    const bib = det.grid.beat_in_bar, bi = bib.findIndex((x) => x === 0);
+    const inverse: GOp = op.op === "shift" ? { op: "shift", frames: -op.frames } : { op: "set_downbeat", frame: det.grid.beats[bi >= 0 ? bi : 0] ?? 0 };
+    try { await api.correctGrid(id, det.grid.id, op); gridLog.current[active].push(inverse); rels[active](); } catch (e) { fail(e); }
+  };
+  // RESET (manual p.72: "Resets the adjusted beatgrid"): the inverse operations of this session are applied as new grid revisions.
+  const gridReset = async () => {
+    const det = dets[active], id = decks[active]?.asset_id, ops = gridLog.current[active].splice(0).reverse();
+    if (!det?.grid || !id || !ops.length) { flash(active, "NOTHING TO RESET"); return; }
+    let base = det.grid.id;
+    try { for (const op of ops) base = (await api.correctGrid(id, base, op)).id; rels[active](); } catch (e) { fail(e); }
+  };
+  // SHIFT GRID (manual p.72: "Reflects the results adjusted by using pitch bend during SYNC on the beatgrid"): the beat offset to the sync master.
+  const gridShiftToMaster = () => {
+    const dk = decks[active], m = decks.slice(0, 2).find((x, i) => i !== active && x?.is_master && x.has_track), fpbG = dets[active]?.grid?.frames_per_beat;
+    if (!dk || !m || !fpbG) { flash(active, "SHIFT GRID: NO SYNC MASTER"); return; }
+    let dl = (((dk.beat - m.beat) % 1) + 1) % 1; if (dl >= 0.5) dl -= 1;
+    if (Math.abs(dl) > 0.001) gridOp({ op: "shift", frames: dl * fpbG });
   };
   const gridTurn = (dd: number) => {
     const sr = dets[active]?.sample_rate ?? 44100, p = gridPend.current;
@@ -1223,8 +1270,10 @@ export function XdjXzUnit({ n, v, set, t, profile, decks, tr, colors }: Controll
       return;
     }
     if (page === "wave" && grid) {
-      setMenu({ title: `GRID ADJUST — DECK${active + 1}`, cursor: 1, items: [["CANCEL", () => setMenu(null)],
-        ["SNAP GRID (CUE)", () => { setMenu(null); const dk = decks[active]; if (dk) gridOp({ op: "set_downbeat", frame: dk.cue_s * (dets[active]?.sample_rate ?? 44100) }); }]] });
+      setMenu({ title: `GRID ADJUST — DECK${active + 1}`, cursor: 2, items: [["CANCEL", () => setMenu(null)],
+        ["RESET", () => { setMenu(null); gridReset(); }],
+        ["SNAP GRID (CUE)", () => { setMenu(null); const dk = decks[active]; if (dk) gridOp({ op: "set_downbeat", frame: dk.cue_s * (dets[active]?.sample_rate ?? 44100) }); }],
+        ["SHIFT GRID", () => { setMenu(null); gridShiftToMaster(); }]] });
     }
   };
   const pressT = useRef<Record<string, number>>({});
@@ -1435,9 +1484,12 @@ export function XdjXzUnit({ n, v, set, t, profile, decks, tr, colors }: Controll
           </div>
         </div>
         <div style={{ padding: "0 8px" }} onClick={(e) => e.stopPropagation()}>
-          <Waveform label={`Deck ${k + 1} overall waveform`} placeholder={has ? undefined : " "} wf={det?.waveform ?? null} height={76} resolution={0.6} cues={det?.cues}
-            frames={det?.frames ?? undefined} position={dk?.position_frames ?? 0}
-            onSeek={(f2) => { if (cfg.needleLock && dk?.playing) { flash(k, "NEEDLE LOCK"); return; } tr(k, { action: "seek", frame: f2 }); }} />
+          <div style={{ position: "relative" }}>
+            <Waveform label={`Deck ${k + 1} overall waveform`} placeholder={has ? undefined : " "} wf={det?.waveform ?? null} height={76} resolution={0.6} cues={det?.cues}
+              frames={det?.frames ?? undefined} position={dk?.position_frames ?? 0}
+              onSeek={(f2) => { if (cfg.needleLock && dk?.playing) { flash(k, "NEEDLE LOCK"); return; } tr(k, { action: "seek", frame: f2 }); }} />
+            {det?.waveform && <ActiveLoopMarks det={det} />}
+          </div>
           <div style={{ height: 10, background: "#222", position: "relative", marginTop: 4 }}>
             <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${fr}%`, background: rem ? "#222" : "#d8d8d8" }} />
             <div style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: `${100 - fr}%`, background: rem ? "#d8d8d8" : "#222" }}>
@@ -1540,7 +1592,7 @@ export function XdjXzUnit({ n, v, set, t, profile, decks, tr, colors }: Controll
 
   // ---- the screen (normal playback screen: deck info, enlarged waveforms, Beat FX information, DECK1 / DECK2 information)
   const screen = (
-    <div style={{ width: SW, height: SH, transform: `scale(${L(480) / SW})`, transformOrigin: "0 0", position: "relative", background: "#000", color: "#eee", fontFamily: "Inter, 'Helvetica Neue', Arial, sans-serif", ...lcdF }}>
+    <div style={{ width: SW, height: SH, position: "relative", background: "#000", color: "#eee", fontFamily: "Inter, 'Helvetica Neue', Arial, sans-serif", ...lcdF }}>
       {page === "wave" && <>
         {[0, 1].map((k) => (
           <div key={k} role="button" aria-label={`Deck ${k + 1} information (select active deck)`} onClick={() => setActive(k)}
@@ -1617,7 +1669,7 @@ export function XdjXzUnit({ n, v, set, t, profile, decks, tr, colors }: Controll
           title: "TIME MODE: remaining / elapsed time (SHIFT + press: only that deck); press 1 s or more = AUTO CUE on/off (SHIFT: only that deck)" })}
         <SPush cx={X(1795)} cy={Y(1453)} r={L(11)} label="" fill="url(#xz-key)" ring="#060606" ringWidth={0.5} color={RED} aria="Deck quantize" lit={ui[0].quant || ui[1].quant} onClick={deckQuant}
           title={`DECK QUANTIZE: quantize on/off for both decks (SHIFT + press: only that deck) — deck 1 ${ui[0].quant ? "on" : "off"}, deck 2 ${ui[1].quant ? "on" : "off"}`} />
-        <SScreen x={X(1902)} y={Y(1195)} w={L(480)} h={L(265)}>{screen}</SScreen>
+        <SScreen x={X(1902)} y={Y(1195)} w={L(480)} h={L(265)} native={[SW, SH]}>{screen}</SScreen>
         {/* encoder pod */}
         {sqm(2446, 1184, 2490, 1226, "", { aria: "Back", ...hold("back", back, backHold), title: "BACK: layer above; press 1 s or more = top layer" })}
         {sqm(2498, 1184, 2542, 1226, "", { aria: "Tag track / remove", ...hold("tag",

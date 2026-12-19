@@ -7,10 +7,9 @@ const host = process.env.TAURI_DEV_HOST;
 // https://vite.dev/config/
 export default defineConfig(() => ({
   plugins: [react()],
-  // Replica equipment skins of third-party products are compiled in ONLY with SUBMOTIF_LICENSED_SKINS=1
-  // (requires written licences, see COMMERCIAL/LICENSED_SKINS.md). Otherwise the constant is `false` and
-  // the bundler removes the skins and their dynamic import entirely (checked by tools/sbom.py).
-  define: { __LICENSED_SKINS__: JSON.stringify(process.env.SUBMOTIF_LICENSED_SKINS === "1") },
+  // Replica equipment skins are ON by default (owner's personal build). Set SUBMOTIF_LICENSED_SKINS=0 to strip
+  // them (required for any distributed/commercial build, see COMMERCIAL/LICENSED_SKINS.md; tools/sbom.py checks).
+  define: { __LICENSED_SKINS__: JSON.stringify(process.env.SUBMOTIF_LICENSED_SKINS !== "0") },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
