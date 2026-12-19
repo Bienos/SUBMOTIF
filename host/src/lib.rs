@@ -7,6 +7,7 @@ pub mod engine;
 pub mod error;
 pub mod features;
 pub mod jamendo;
+pub mod freemusic;
 mod ffi;
 pub mod layering;
 pub mod learning;

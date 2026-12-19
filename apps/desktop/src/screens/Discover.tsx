@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import { api, Discovery, errText, Filter, Match, TrackSummary } from "../api";
 import { useApp } from "../ctx";
 import PlaylistImport from "../components/PlaylistImport";
+import FreeMusicPanel from "../components/FreeMusicPanel";
 
 const LABELS = ["", "intro", "stable_groove", "core", "breakdown", "build", "outro", "texture"];
 
-/** Exact filtered retrieval over the local library. No external catalogue, no invented matches. */
+/** Exact filtered retrieval over the local library (no invented matches), plus openly licensed free music libraries (opt-in). */
 export default function Discover() {
   const { notify, go } = useApp();
   const [f, setF] = useState<Filter & { _key?: string }>({ max_rate_change: 0.06, grid_qualified_only: true });
@@ -32,6 +33,7 @@ export default function Discover() {
     <div>
       <h1>Discover in your library</h1>
       <PlaylistImport />
+      <FreeMusicPanel />
       <section className="panel" aria-label="Ideas for a track" style={{ marginBottom: 12 }}>
         <div className="row end">
           <label className="field">Ideas for<select value={seed} onChange={(e) => { setSeed(e.target.value); setIdeas(null); }}><option value="">Choose a track…</option>

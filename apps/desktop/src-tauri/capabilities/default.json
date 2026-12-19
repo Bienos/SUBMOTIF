@@ -35,6 +35,18 @@
         },
         {
           "url": "https://developer.jamendo.com/*"
+        },
+        {
+          "url": "https://archive.org/details/*"
+        },
+        {
+          "url": "https://ccmixter.org/*"
+        },
+        {
+          "url": "https://www.jamendo.com/*"
+        },
+        {
+          "url": "http://creativecommons.org/*"
         }
       ]
     }

@@ -1,0 +1,41 @@
+# A6b free music libraries (ADR-108) — 19 Dec 2026, Linux x86_64 container, null audio device
+Jamendo runs used the owner's client ID from the environment (JAMENDO_CLIENT_ID); it is not recorded here.
+
+## Live host tests: JAMENDO_CLIENT_ID=<id> cargo test --release --test freemusic_live -- --ignored --nocapture
+running 2 tests
+Jamendo: 29 tracks, 0 skipped (unrecognised licence)
+downloading Techno background by Heavenless (Some(76.0) s, CC BY-NC-ND 3.0) from https://prod-1.storage.jamendo.com/download/track/2329760/mp32/
+downloaded 1847269 bytes
+analysed: status ready · Some(127.0) BPM · Some(76.76757369614512) s
+.ccMixter: 16 tracks, 0 skipped (unrecognised licence)
+Internet Archive: 30 releases, 0 skipped
+Torley Wong - The Final Selection ::: 230 diverse MP3s — 228 tracks, licence CC BY-SA 3.0
+downloading Monster Cymbals by Torley Wong (Some(825344) bytes, CC BY-SA 3.0) from https://archive.org/download/Torley_Wong_-_The_Final_Selection/Torley_Wong-Monster_Cymbals.mp3
+Credits and licences (openly licensed tracks):
+  "Monster Cymbals" by Torley Wong — CC BY-SA 3.0 via Internet Archive (https://archive.org/details/Torley_Wong_-_The_Final_Selection)
+    http://creativecommons.org/licenses/by-sa/3.0/us/: credit the artist when you share or perform it; share mixes containing it under the same licence
+analysed: status ready · Some(133.1964) BPM · Some(34.295374149659864) s
+.
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 59.55s
+
+## Real app: JAMENDO_CLIENT_ID=<id> XDG_DATA_HOME=<empty> xvfb-run ... tauri-driver + python3 -I apps/desktop/e2e/free_music.py <release binary> <out>
+PASS free libraries are off by default and searches are refused (default deny)
+PASS Jamendo without a client ID is marked and not searchable
+PASS ccMixter search lists licensed tracks with a link to the track page (no app download)  [CC BY 4.0]
+PASS ccMixter download is refused by the host as well
+PASS Internet Archive releases expand into playable tracks
+PASS Play on deck 1 downloads, imports, analyses and plays the track  [0.8 MB, 5.2s, deck 1: Monster Cymbals]
+PASS track is in the library, analysed, with the provider's title  [Monster Cymbals · 133.1964 BPM]
+PASS source and licence recorded as provenance  [CC BY-SA 3.0 · https://archive.org/details/Torley_Wong_-_The_Final_Selection]
+PASS Library inspector shows source and licence
+PASS Jamendo client ID saved in Settings
+PASS Jamendo: Play on deck 1 downloads, imports, analyses and plays the track  [76 s track, 4.1s, deck 1: Techno background]
+PASS Jamendo provenance and licence recorded  [CC BY-NC-ND 3.0 · https://www.jamendo.com/track/2329760]
+PASS no uncaught UI errors
+
+13 passed, 0 failed
+
+## Regression
+cargo test -q --lib: 29 passed (incl. 5 freemusic unit tests)
+cargo test -q --test multideck --test set_maker --test security --test live --test library_analysis: 1+1+2+4+1 passed (before the Jamendo fix; the fix only touches freemusic::download)
+tools/sbom.py: components 357: allow 352 review 5 block 0; research-only guard PASS (no dependency change)

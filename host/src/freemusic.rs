@@ -1,0 +1,539 @@
+//! Free, openly licensed music libraries (ADR-108): Internet Archive (audio items with a Creative Commons
+//! or public-domain licence), ccMixter and Jamendo (with the user's own client ID). Search, then download
+//! one permitted file into the app's data folder and import it as an ordinary local asset, so it plays,
+//! analyses and mixes through the same engine as every other track. The source, licence and attribution
+//! are recorded as confirmed provenance in `external_metadata`.
+//!
+//! Policy: a result whose licence cannot be recognised is dropped (abstain rather than guess). Licence
+//! flags are always re-derived here from the licence URL, never taken from the UI. Downloads go only to
+//! the provider's own hosts over HTTPS, with a size cap. Notes describe licence conditions; they are
+//! engineering summaries, not legal advice.
+use crate::db::Db;
+use crate::error::{HostError, Result};
+use crate::util::now_utc;
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// Client identity: generic, no personal data (a contact is configured before release; see providers.rs).
+pub const USER_AGENT: &str = "SUBMOTIF/0.1.0 ( development build; contact not configured )";
+pub const PROVIDERS: &[&str] = &["internet_archive", "ccmixter", "jamendo"];
+/// Upper bound for one downloaded file (a long lossless track is well below this).
+pub const MAX_DOWNLOAD_BYTES: u64 = 400 * 1024 * 1024;
+const MAX_RESULTS: usize = 30;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Licence {
+    pub url: String,
+    /// short name, e.g. "CC BY-NC 3.0", "CC0", "Public Domain Mark"
+    pub name: String,
+    /// the credit must be given when the music (or a mix containing it) is shared
+    pub attribution: bool,
+    /// commercial use is allowed (false for NC)
+    pub commercial: bool,
+    /// adaptations (a mix, an edit) may be shared (false for ND)
+    pub adaptations: bool,
+    /// adaptations must be shared under the same licence (SA)
+    pub share_alike: bool,
+}
+
+impl Licence {
+    /// What the licence asks of the user, in plain words.
+    pub fn conditions(&self) -> Vec<&'static str> {
+        let mut v = Vec::new();
+        if self.attribution { v.push("credit the artist when you share or perform it"); }
+        if !self.commercial { v.push("non-commercial use only"); }
+        if !self.adaptations { v.push("no derivatives: keep mixes or edits containing it private"); }
+        if self.share_alike { v.push("share mixes containing it under the same licence"); }
+        if v.is_empty() { v.push("no conditions (public domain dedication)"); }
+        v
+    }
+}
+
+/// Recognises Creative Commons licence and public-domain URLs. Anything else (all-rights-reserved,
+/// retired licences such as Sampling+, unknown text) → None, and the result is not offered.
+pub fn classify_licence(url: &str) -> Option<Licence> {
+    let u = url.trim().to_ascii_lowercase();
+    let rest = u.strip_prefix("https://").or_else(|| u.strip_prefix("http://"))?;
+    let rest = rest.strip_prefix("www.").unwrap_or(rest);
+    let path = rest.strip_prefix("creativecommons.org/")?;
+    let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    let lic = |name: String, attribution, commercial, adaptations, share_alike| Some(Licence { url: url.trim().to_string(), name, attribution, commercial, adaptations, share_alike });
+    match parts.as_slice() {
+        ["publicdomain", "zero", ..] => lic("CC0".into(), false, true, true, false),
+        ["publicdomain", "mark", ..] | ["licenses", "publicdomain", ..] => lic("Public Domain Mark".into(), false, true, true, false),
+        ["licenses", kind, rest @ ..] => {
+            let (nc, nd, sa) = match *kind {
+                "by" => (false, false, false), "by-sa" => (false, false, true), "by-nd" => (false, true, false),
+                "by-nc" => (true, false, false), "by-nc-sa" => (true, false, true), "by-nc-nd" | "by-nd-nc" => (true, true, false),
+                _ => return None,
+            };
+            let ver = rest.first().filter(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.')).map(|v| format!(" {v}")).unwrap_or_default();
+            lic(format!("CC {}{ver}", kind.to_ascii_uppercase()), true, !nc, !nd, sa)
+        }
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FreeTrack {
+    pub provider: String,
+    /// provider-scoped id (Internet Archive: "identifier/file name")
+    pub external_id: String,
+    pub title: String,
+    pub artist: String,
+    pub duration_s: Option<f64>,
+    pub licence: Licence,
+    /// public page for the track or release (attribution link)
+    pub page_url: String,
+    pub download_url: String,
+    /// file extension of the download (one the library decodes)
+    pub format: String,
+    pub bytes: Option<u64>,
+}
+
+/// An Internet Archive item (album, EP, single); its tracks are listed with `release_tracks`.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct FreeRelease { pub provider: String, pub id: String, pub title: String, pub artist: String, pub year: Option<String>, pub licence: Licence, pub page_url: String }
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct SearchResults { pub releases: Vec<FreeRelease>, pub tracks: Vec<FreeTrack>, pub skipped_unlicensed: usize }
+
+// ---------------------------------------------------------------- parsing (pure, unit-tested)
+
+fn s(v: &Value) -> Option<String> {
+    match v {
+        Value::String(x) => Some(x.trim().to_string()).filter(|x| !x.is_empty()),
+        Value::Array(a) => a.first().and_then(s),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+/// "274.35", "04:34" or "1:02:03" → seconds.
+pub fn parse_duration(t: &str) -> Option<f64> {
+    let t = t.trim();
+    if t.contains(':') {
+        t.split(':').try_fold(0.0, |acc, p| p.trim().parse::<f64>().ok().map(|x| acc * 60.0 + x)).filter(|x| *x > 0.0)
+    } else { t.parse::<f64>().ok().filter(|x| x.is_finite() && *x > 0.0) }
+}
+
+fn valid_ia_identifier(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 100 && id.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) && !id.starts_with('.')
+}
+
+pub fn parse_ia_search(v: &Value) -> SearchResults {
+    let mut out = SearchResults::default();
+    for d in v["response"]["docs"].as_array().into_iter().flatten() {
+        let Some(id) = s(&d["identifier"]).filter(|i| valid_ia_identifier(i)) else { continue };
+        let Some(licence) = s(&d["licenseurl"]).and_then(|u| classify_licence(&u)) else { out.skipped_unlicensed += 1; continue };
+        out.releases.push(FreeRelease {
+            provider: "internet_archive".into(), title: s(&d["title"]).unwrap_or_else(|| id.clone()), artist: s(&d["creator"]).unwrap_or_default(),
+            year: s(&d["year"]).or_else(|| s(&d["date"]).map(|x| x.chars().take(4).collect())), licence, page_url: format!("https://archive.org/details/{id}"), id,
+        });
+    }
+    out
+}
+
+/// Formats the library can decode, best first (lossless when available, then the better MP3 derivatives).
+const IA_FORMATS: &[(&str, &str)] = &[("Flac", "flac"), ("24bit Flac", "flac"), ("VBR MP3", "mp3"), ("320Kbps MP3", "mp3"), ("256Kbps MP3", "mp3"),
+                                      ("MP3", "mp3"), ("192Kbps MP3", "mp3"), ("160Kbps MP3", "mp3"), ("128Kbps MP3", "mp3"), ("WAVE", "wav"), ("AIFF", "aiff")];
+
+fn enc_path(p: &str) -> String {
+    p.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// Tracks of one Internet Archive item: derivatives are grouped with their original and the best
+/// decodable format is chosen per track. The item licence applies to every file.
+pub fn parse_ia_metadata(identifier: &str, v: &Value) -> Result<Vec<FreeTrack>> {
+    let md = &v["metadata"];
+    if md.is_null() { return Err(HostError::not_found("Internet Archive item")); }
+    let licence = s(&md["licenseurl"]).and_then(|u| classify_licence(&u))
+        .ok_or_else(|| HostError::invalid("this item has no Creative Commons or public-domain licence; it is not offered"))?;
+    let item_artist = s(&md["creator"]).unwrap_or_default();
+    let mut groups: Vec<(String, Vec<&Value>)> = Vec::new();
+    for f in v["files"].as_array().into_iter().flatten() {
+        let Some(name) = s(&f["name"]) else { continue };
+        let key = if f["source"].as_str() == Some("derivative") { s(&f["original"]).unwrap_or(name) } else { name };
+        match groups.iter_mut().find(|(k, _)| *k == key) { Some((_, g)) => g.push(f), None => groups.push((key, vec![f])) }
+    }
+    let mut out = Vec::new();
+    for (_, files) in groups {
+        let best = IA_FORMATS.iter().find_map(|(fmt, ext)| files.iter().find(|f| f["format"].as_str() == Some(*fmt)).map(|f| (*f, *ext)));
+        let Some((f, ext)) = best else { continue };
+        let name = s(&f["name"]).unwrap_or_default();
+        if name.contains("..") || name.contains('\\') || name.starts_with('/') { continue; }
+        let bytes = s(&f["size"]).and_then(|x| x.parse::<u64>().ok());
+        if bytes.is_some_and(|b| b > MAX_DOWNLOAD_BYTES) { continue; }
+        // titles/lengths are often only on the original file
+        let any = |k: &str| files.iter().find_map(|g| s(&g[k]));
+        let stem = Path::new(&name).file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| name.clone());
+        out.push(FreeTrack {
+            provider: "internet_archive".into(), external_id: format!("{identifier}/{name}"),
+            title: any("title").unwrap_or(stem), artist: any("artist").or_else(|| any("creator")).unwrap_or_else(|| item_artist.clone()),
+            duration_s: files.iter().find_map(|g| s(&g["length"]).and_then(|x| parse_duration(&x))), licence: licence.clone(),
+            page_url: format!("https://archive.org/details/{identifier}"), download_url: format!("https://archive.org/download/{identifier}/{}", enc_path(&name)),
+            format: ext.to_string(), bytes,
+        });
+    }
+    // album order when track numbers exist, otherwise file order
+    out.sort_by_key(|t| v["files"].as_array().and_then(|fs| fs.iter().find(|f| t.external_id.ends_with(&format!("/{}", f["name"].as_str().unwrap_or("\u{0}"))))
+        .and_then(|f| s(&f["track"])).and_then(|n| n.split('/').next().and_then(|x| x.trim().parse::<u32>().ok()))).unwrap_or(u32::MAX));
+    out.truncate(300);
+    Ok(out)
+}
+
+pub fn parse_ccmixter(v: &Value) -> SearchResults {
+    let mut out = SearchResults::default();
+    for u in v.as_array().into_iter().flatten() {
+        let Some(id) = u["upload_id"].as_u64() else { continue };
+        let Some(licence) = s(&u["license_url"]).and_then(|x| classify_licence(&x)) else { out.skipped_unlicensed += 1; continue };
+        let file = u["files"].as_array().into_iter().flatten().filter(|f| f["file_format_info"]["media-type"].as_str() == Some("audio"))
+            .filter_map(|f| { let ext = s(&f["file_format_info"]["default-ext"])?.to_ascii_lowercase(); crate::library::SUPPORTED.contains(&ext.as_str()).then_some((f, ext)) })
+            .max_by_key(|(_, ext)| if ext == "flac" || ext == "wav" { 1 } else { 0 });
+        let Some((f, ext)) = file else { continue };
+        let Some(url) = s(&f["download_url"]) else { continue };
+        out.tracks.push(FreeTrack {
+            provider: "ccmixter".into(), external_id: id.to_string(), title: s(&u["upload_name"]).unwrap_or_else(|| format!("ccMixter {id}")),
+            artist: s(&u["user_real_name"]).or_else(|| s(&u["user_name"])).unwrap_or_default(), duration_s: s(&f["file_format_info"]["ps"]).and_then(|x| parse_duration(&x)),
+            licence, page_url: s(&u["file_page_url"]).unwrap_or_else(|| "https://ccmixter.org".into()), download_url: url, format: ext,
+            bytes: f["file_rawsize"].as_u64(),
+        });
+    }
+    out
+}
+
+pub fn parse_jamendo(v: &Value) -> Result<SearchResults> {
+    if v["headers"]["status"].as_str() == Some("failed") {
+        return Err(HostError::unavailable(format!("Jamendo: {}", s(&v["headers"]["error_message"]).unwrap_or_else(|| "request failed".into()))));
+    }
+    let mut out = SearchResults::default();
+    for t in v["results"].as_array().into_iter().flatten() {
+        let Some(id) = s(&t["id"]) else { continue };
+        if t["audiodownload_allowed"].as_bool() != Some(true) { continue; } // the artist did not allow downloads
+        let Some(licence) = s(&t["license_ccurl"]).and_then(|x| classify_licence(&x)) else { out.skipped_unlicensed += 1; continue };
+        let Some(url) = s(&t["audiodownload"]) else { continue };
+        out.tracks.push(FreeTrack {
+            provider: "jamendo".into(), external_id: id.clone(), title: s(&t["name"]).unwrap_or_else(|| format!("Jamendo {id}")), artist: s(&t["artist_name"]).unwrap_or_default(),
+            duration_s: t["duration"].as_f64().filter(|d| *d > 0.0), licence, page_url: s(&t["shareurl"]).unwrap_or_else(|| format!("https://www.jamendo.com/track/{id}")),
+            download_url: url, format: "mp3".into(), bytes: None,
+        });
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------- network
+
+fn host_allowed(provider: &str, host: &str) -> bool {
+    let h = host.to_ascii_lowercase();
+    let under = |d: &str| h == d || h.ends_with(&format!(".{d}"));
+    match provider { "internet_archive" => under("archive.org"), "ccmixter" => under("ccmixter.org"), "jamendo" => under("jamendo.com"), _ => false }
+}
+
+/// The URL must be HTTPS (plain HTTP to a provider host is upgraded) and on the provider's own domain.
+pub fn checked_url(provider: &str, url: &str) -> Result<String> {
+    let url = url.trim();
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")).ok_or_else(|| HostError::invalid("download URL must be HTTPS"))?;
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if host.contains('@') || host.contains(':') || !host_allowed(provider, host) || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(HostError::invalid(format!("URL is not on {provider}'s own servers")));
+    }
+    Ok(format!("https://{rest}"))
+}
+
+fn agent(timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder().timeout_global(Some(timeout)).user_agent(USER_AGENT).https_only(true).max_redirects(5)
+        .proxy(ureq::Proxy::try_from_env()).build().into()
+}
+
+fn get_json(url: &str) -> Result<Value> {
+    agent(Duration::from_secs(25)).get(url).call()
+        .map_err(|e| HostError::unavailable(format!("request failed: {e}")))?
+        .body_mut().with_config().limit(8 * 1024 * 1024).read_json::<Value>()
+        .map_err(|e| HostError::unavailable(format!("unreadable response: {e}")))
+}
+
+fn enc_q(q: &str) -> String {
+    q.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+fn check_query(q: &str) -> Result<String> {
+    let q: String = q.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_string();
+    if q.is_empty() || q.chars().count() > 120 { return Err(HostError::invalid("search for 1–120 characters")); }
+    Ok(q)
+}
+
+/// Searches one provider (network). `client_id` is needed for Jamendo only.
+pub fn search(provider: &str, query: &str, client_id: Option<&str>) -> Result<SearchResults> {
+    let q = check_query(query)?;
+    match provider {
+        "internet_archive" => {
+            // free text, restricted to audio items that declare a Creative Commons / public-domain licence
+            let words: String = q.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '\'' { c } else { ' ' }).collect();
+            let lucene = format!("({}) AND mediatype:audio AND licenseurl:*creativecommons.org*", words.split_whitespace().collect::<Vec<_>>().join(" AND "));
+            let url = format!("https://archive.org/advancedsearch.php?q={}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=licenseurl&fl[]=year&sort[]=downloads+desc&rows={MAX_RESULTS}&output=json", enc_q(&lucene));
+            Ok(parse_ia_search(&get_json(&url)?))
+        }
+        "ccmixter" => {
+            // ccMixter's server answers 502 for sort=rank, for pages above 8 results, and for any page that
+            // contains certain uploads (observed 19 Dec 2026). Small pages; a failing page is split in half
+            // until the record the server cannot render is isolated and skipped. Bounded request count.
+            let mut out = SearchResults::default();
+            let mut queue: std::collections::VecDeque<(usize, usize)> = [(0, 8), (8, 8)].into();
+            let (mut requests, mut answered, mut last_err) = (0, false, None);
+            while let Some((off, n)) = queue.pop_front() {
+                if requests >= 14 { break; }
+                requests += 1;
+                match get_json(&format!("https://ccmixter.org/api/query?f=json&search={}&search_type=all&limit={n}&offset={off}", enc_q(&q))) {
+                    Ok(v) => {
+                        answered = true;
+                        let got = v.as_array().map(|a| a.len()).unwrap_or(0);
+                        if got < n { queue.retain(|(o, _)| *o < off + got); } // end of the results
+                        let r = parse_ccmixter(&v);
+                        out.skipped_unlicensed += r.skipped_unlicensed;
+                        for t in r.tracks { if !out.tracks.iter().any(|x| x.external_id == t.external_id) { out.tracks.push(t); } }
+                    }
+                    Err(e) => {
+                        if n > 1 { queue.push_front((off + n / 2, n - n / 2)); queue.push_front((off, n / 2)); } // else: one unrenderable record, skipped
+                        last_err = Some(e.message);
+                    }
+                }
+            }
+            if !answered { return Err(HostError::unavailable(format!("ccMixter is not answering ({}); try again later", last_err.unwrap_or_default()))); }
+            Ok(out)
+        }
+        "jamendo" => {
+            let id = client_id.filter(|c| valid_client_id(c)).ok_or_else(|| HostError::invalid("Jamendo needs your client ID (Settings → Online services)"))?;
+            parse_jamendo(&get_json(&format!("https://api.jamendo.com/v3.0/tracks/?client_id={id}&format=json&limit={MAX_RESULTS}&search={}&audiodlformat=mp32&include=licenses", enc_q(&q)))?)
+        }
+        _ => Err(HostError::invalid("unknown music library")),
+    }
+}
+
+pub fn valid_client_id(c: &str) -> bool { !c.is_empty() && c.len() <= 64 && c.chars().all(|x| x.is_ascii_alphanumeric()) }
+
+/// Lists the tracks of an Internet Archive item (network).
+pub fn release_tracks(provider: &str, id: &str) -> Result<Vec<FreeTrack>> {
+    if provider != "internet_archive" { return Err(HostError::invalid("only Internet Archive results are releases")); }
+    if !valid_ia_identifier(id) { return Err(HostError::invalid("item identifier")); }
+    parse_ia_metadata(id, &get_json(&format!("https://archive.org/metadata/{id}"))?)
+}
+
+fn safe_name(t: &FreeTrack) -> String {
+    let base: String = format!("{} - {}", t.artist, t.title).chars().map(|c| if c.is_alphanumeric() || " -_.()".contains(c) { c } else { '_' }).collect();
+    let base = base.trim().trim_matches('.').chars().take(90).collect::<String>();
+    let tag: String = crate::util::new_id().chars().filter(|c| c.is_ascii_alphanumeric()).take(8).collect();
+    format!("{} [{tag}].{}", if base.is_empty() { "track" } else { &base }, t.format)
+}
+
+/// Validates a track sent back from the UI: known provider, own host over HTTPS, decodable format, and a
+/// licence re-derived from its URL (the UI's flags are ignored).
+pub fn validate(t: &FreeTrack) -> Result<FreeTrack> {
+    if !PROVIDERS.contains(&t.provider.as_str()) { return Err(HostError::invalid("unknown music library")); }
+    if !crate::library::SUPPORTED.contains(&t.format.as_str()) { return Err(HostError::invalid("format not supported")); }
+    if t.external_id.is_empty() || t.external_id.len() > 400 || t.title.len() > 400 || t.artist.len() > 400 || t.page_url.len() > 1000 { return Err(HostError::invalid("track fields")); }
+    let licence = classify_licence(&t.licence.url).ok_or_else(|| HostError::invalid("no recognised open licence; not downloaded"))?;
+    let mut v = t.clone();
+    v.download_url = checked_url(&t.provider, &t.download_url)?;
+    v.page_url = checked_url(&t.provider, &t.page_url)?;
+    v.licence = licence;
+    Ok(v)
+}
+
+/// Downloads a validated track into `dir` (temp file, then rename). Network; no database access.
+pub fn download(t: &FreeTrack, dir: &Path) -> Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let mut resp = agent(Duration::from_secs(900)).get(&t.download_url).call().map_err(|e| HostError::unavailable(format!("download failed: {e}")))?;
+    {
+        use ureq::ResponseExt;
+        let final_host = resp.get_uri().host().unwrap_or("").to_string();
+        if !host_allowed(&t.provider, &final_host) { return Err(HostError::invalid(format!("download redirected off {}'s servers ({final_host})", t.provider))); }
+    }
+    // Content-Type is not trusted (Jamendo labels its MP3s text/html): the file's own signature decides.
+    let dest = dir.join(safe_name(t));
+    let tmp = dest.with_extension("part");
+    let r = (|| -> Result<u64> {
+        use std::io::Read;
+        let mut reader = resp.body_mut().with_config().limit(MAX_DOWNLOAD_BYTES).reader();
+        let mut head = Vec::with_capacity(16);
+        (&mut reader).take(16).read_to_end(&mut head).map_err(|e| HostError::unavailable(format!("download interrupted: {e}")))?;
+        if !looks_like_audio(&head) { return Err(HostError::unavailable("the library returned something other than audio (a web page or an error)")); }
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(&head)?;
+        let n = std::io::copy(&mut reader, &mut f).map_err(|e| HostError::unavailable(format!("download interrupted: {e}")))?;
+        f.flush()?;
+        Ok(n + head.len() as u64)
+    })();
+    match r {
+        Ok(0) => { let _ = std::fs::remove_file(&tmp); Err(HostError::unavailable("empty download")) }
+        Ok(_) => { std::fs::rename(&tmp, &dest)?; Ok(dest) }
+        Err(e) => { let _ = std::fs::remove_file(&tmp); Err(e) }
+    }
+}
+
+/// Magic bytes of the formats the library decodes: ID3-tagged or bare MPEG audio, FLAC, WAV, AIFF.
+pub fn looks_like_audio(h: &[u8]) -> bool {
+    h.starts_with(b"ID3") || h.starts_with(b"fLaC") || (h.len() >= 12 && ((&h[..4] == b"RIFF" && &h[8..12] == b"WAVE") || (&h[..4] == b"FORM" && (&h[8..12] == b"AIFF" || &h[8..12] == b"AIFC"))))
+        || (h.len() >= 2 && h[0] == 0xFF && h[1] & 0xE0 == 0xE0)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Added { pub asset_id: String, pub title: String, pub already_in_library: bool }
+
+/// Imports a downloaded file as a local asset, sets title/artist from the provider and records the
+/// source and licence as confirmed provenance.
+pub fn import_downloaded(db: &Db, t: &FreeTrack, file: &Path) -> Result<Added> {
+    let rep = crate::library::import_path(db, file)?;
+    let (asset_id, already) = match (rep.added.first(), rep.duplicates.first()) {
+        (Some(id), _) => (id.clone(), false),
+        (None, Some(id)) => { // same bytes already in the library: keep the existing file, drop this copy
+            db.conn.execute("DELETE FROM asset_locations WHERE path=?1", [file.to_string_lossy().to_string()])?;
+            let _ = std::fs::remove_file(file);
+            (id.clone(), true)
+        }
+        _ => return Err(HostError::unavailable(rep.errors.first().cloned().unwrap_or_else(|| "the downloaded file could not be imported".into()))),
+    };
+    let tx = db.conn.unchecked_transaction()?;
+    if !already { tx.execute("UPDATE assets SET title=?1, artist=?2 WHERE id=?3", params![t.title, Some(&t.artist).filter(|a| !a.is_empty()), asset_id])?; }
+    tx.execute("INSERT OR REPLACE INTO external_metadata(id, asset_id, provider, external_id, status, confidence, data_json, licence, fetched_at) VALUES (?1,?2,?3,?4,'confirmed',1.0,?5,?6,?7)",
+               params![crate::util::new_id(), asset_id, t.provider, t.external_id, serde_json::to_string(t).unwrap(), format!("{} ({})", t.licence.name, t.licence.url), now_utc()])?;
+    tx.commit()?;
+    Ok(Added { asset_id, title: t.title.clone(), already_in_library: already })
+}
+
+/// Where a library track came from, if it was added from a free music library.
+pub fn source(db: &Db, asset_id: &str) -> Result<Option<FreeTrack>> {
+    let q = format!("SELECT data_json FROM external_metadata WHERE asset_id=?1 AND status='confirmed' AND provider IN ({}) ORDER BY fetched_at DESC LIMIT 1",
+                    PROVIDERS.iter().map(|p| format!("'{p}'")).collect::<Vec<_>>().join(","));
+    let j: Option<String> = db.conn.query_row(&q, [asset_id], |r| r.get(0)).optional()?;
+    Ok(j.and_then(|j| serde_json::from_str(&j).ok()))
+}
+
+pub fn provider_name(p: &str) -> &'static str {
+    match p { "internet_archive" => "Internet Archive", "ccmixter" => "ccMixter", "jamendo" => "Jamendo", _ => "?" }
+}
+
+/// Credits and licence conditions for the given assets (cue sheets, set exports). Empty if none came
+/// from a free library.
+pub fn credits(db: &Db, asset_ids: &[&str]) -> Result<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut o = String::new();
+    for id in asset_ids {
+        if !seen.insert(*id) { continue; }
+        if let Some(t) = source(db, id)? {
+            o.push_str(&format!("  \"{}\" by {} — {} via {} ({})\n    {}: {}\n", t.title, if t.artist.is_empty() { "unknown artist" } else { &t.artist },
+                t.licence.name, provider_name(&t.provider), t.page_url, t.licence.url, t.licence.conditions().join("; ")));
+        }
+    }
+    Ok(if o.is_empty() { o } else { format!("\nCredits and licences (openly licensed tracks):\n{o}") })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn licences_are_classified_or_refused() {
+        let l = classify_licence("http://creativecommons.org/licenses/by-nc-nd/2.5/hu/").unwrap();
+        assert_eq!(l.name, "CC BY-NC-ND 2.5");
+        assert!(l.attribution && !l.commercial && !l.adaptations && !l.share_alike);
+        let l = classify_licence("https://creativecommons.org/licenses/by-sa/4.0/").unwrap();
+        assert!(l.commercial && l.adaptations && l.share_alike);
+        assert_eq!(classify_licence("http://creativecommons.org/publicdomain/zero/1.0/").unwrap().name, "CC0");
+        assert!(classify_licence("http://creativecommons.org/licenses/sampling+/1.0/").is_none(), "retired licence: abstain");
+        assert!(classify_licence("https://example.com/licenses/by/4.0/").is_none());
+        assert!(classify_licence("All rights reserved").is_none());
+        assert_eq!(parse_duration("04:34"), Some(274.0));
+        assert_eq!(parse_duration("274.35"), Some(274.35));
+    }
+
+    #[test]
+    fn internet_archive_search_and_item_tracks() {
+        let v: Value = serde_json::from_str(r#"{"response":{"docs":[
+          {"identifier":"MD_Gloss","licenseurl":"http://creativecommons.org/licenses/by-nc-nd/2.5/","title":"Gloss","creator":"M.D.","year":2007},
+          {"identifier":"no_licence","title":"Unlicensed"},
+          {"identifier":"../evil","licenseurl":"http://creativecommons.org/licenses/by/3.0/"}]}}"#).unwrap();
+        let r = parse_ia_search(&v);
+        assert_eq!(r.releases.len(), 1);
+        assert_eq!(r.skipped_unlicensed, 1);
+        assert_eq!(r.releases[0].year.as_deref(), Some("2007"));
+        // real file list shape: Ogg original (not decodable) with MP3 derivatives; FLAC preferred when present
+        let m: Value = serde_json::from_str(r#"{"metadata":{"identifier":"MD_Gloss","creator":"M.D.","licenseurl":"http://creativecommons.org/licenses/by-nc-nd/2.5/"},"files":[
+          {"name":"MD_Gloss_64kb_mp3.zip","format":"64Kbps MP3 ZIP","source":"derivative"},
+          {"name":"gloss.mp3","format":"VBR MP3","source":"derivative","original":"gloss.ogg","length":"04:34","title":"Gloss","size":"6778880"},
+          {"name":"gloss.ogg","format":"Ogg Vorbis","source":"original","length":"274.26","title":"Gloss","creator":"M.D.","track":"2"},
+          {"name":"gloss_64kb.mp3","format":"64Kbps MP3","source":"derivative","original":"gloss.ogg"},
+          {"name":"intro track.flac","format":"Flac","source":"original","title":"Intro","track":"1","size":"30000000"},
+          {"name":"intro track.mp3","format":"VBR MP3","source":"derivative","original":"intro track.flac"}]}"#).unwrap();
+        let t = parse_ia_metadata("MD_Gloss", &m).unwrap();
+        assert_eq!(t.len(), 2);
+        assert_eq!((t[0].title.as_str(), t[0].format.as_str()), ("Intro", "flac"), "track order and lossless first");
+        assert_eq!(t[0].download_url, "https://archive.org/download/MD_Gloss/intro%20track.flac");
+        assert_eq!((t[1].format.as_str(), t[1].duration_s, t[1].artist.as_str()), ("mp3", Some(274.0), "M.D."));
+        let no_lic: Value = serde_json::from_str(r#"{"metadata":{"identifier":"x"},"files":[]}"#).unwrap();
+        assert!(parse_ia_metadata("x", &no_lic).is_err());
+    }
+
+    #[test]
+    fn ccmixter_and_jamendo_results() {
+        let v: Value = serde_json::from_str(r#"[{"upload_id":16474,"upload_name":"CCmixter.org","user_name":"Mixro","user_real_name":"Nitropox","license_url":"http://creativecommons.org/licenses/by-nc/3.0/",
+          "file_page_url":"https://ccmixter.org/files/Mixro/16474","files":[{"download_url":"https://ccmixter.org/content/Mixro/Mixro_-_CCmixter.org.mp3","file_rawsize":7923550,
+          "file_format_info":{"media-type":"audio","default-ext":"mp3","ps":"4:31"}},{"download_url":"https://ccmixter.org/content/Mixro/stems.zip","file_format_info":{"media-type":"archive","default-ext":"zip"}}]},
+          {"upload_id":2,"license_url":"http://creativecommons.org/licenses/sampling+/1.0/","files":[]}]"#).unwrap();
+        let r = parse_ccmixter(&v);
+        assert_eq!((r.tracks.len(), r.skipped_unlicensed), (1, 1));
+        assert_eq!((r.tracks[0].duration_s, r.tracks[0].format.as_str()), (Some(271.0), "mp3"));
+        let j: Value = serde_json::from_str(r#"{"headers":{"status":"success"},"results":[
+          {"id":"123","name":"Night Drive","artist_name":"A","duration":301,"audiodownload":"https://prod-1.storage.jamendo.com/download/track/123/mp32/","audiodownload_allowed":true,"license_ccurl":"http://creativecommons.org/licenses/by-sa/3.0/","shareurl":"https://www.jamendo.com/track/123"},
+          {"id":"124","audiodownload_allowed":false,"license_ccurl":"http://creativecommons.org/licenses/by/3.0/","audiodownload":"https://x.jamendo.com/a"}]}"#).unwrap();
+        let r = parse_jamendo(&j).unwrap();
+        assert_eq!(r.tracks.len(), 1, "downloads not allowed by the artist are not offered");
+        let e: Value = serde_json::from_str(r#"{"headers":{"status":"failed","error_message":"Invalid Client Id"},"results":[]}"#).unwrap();
+        assert!(looks_like_audio(b"ID3\x04\x00") && looks_like_audio(&[0xFF, 0xFB, 0x90]) && looks_like_audio(b"fLaC\0\0\0\x22") && looks_like_audio(b"RIFF\0\0\0\0WAVEfmt "));
+        assert!(!looks_like_audio(b"<!DOCTYPE html>") && !looks_like_audio(b"{\"error\":1}") && !looks_like_audio(b""), "pages and errors refused whatever the content-type");
+        assert!(parse_jamendo(&e).unwrap_err().message.contains("Invalid Client Id"));
+    }
+
+    #[test]
+    fn duplicate_download_reuses_the_asset_and_records_provenance() {
+        let dir = std::env::temp_dir().join(format!("submotif-free-unit-{}", crate::util::new_id()));
+        let db = Db::open(&dir.join("data")).unwrap();
+        let t = FreeTrack { provider: "internet_archive".into(), external_id: "item/a.mp3".into(), title: "Real Title".into(), artist: "Artist".into(), duration_s: None,
+            licence: classify_licence("https://creativecommons.org/licenses/by/4.0/").unwrap(), page_url: "https://archive.org/details/item".into(),
+            download_url: "https://archive.org/download/item/a.mp3".into(), format: "mp3".into(), bytes: None };
+        let (a, b) = (dir.join("a [x].mp3"), dir.join("b [y].mp3"));
+        std::fs::write(&a, b"same bytes").unwrap();
+        std::fs::write(&b, b"same bytes").unwrap();
+        let first = import_downloaded(&db, &t, &a).unwrap();
+        let second = import_downloaded(&db, &t, &b).unwrap();
+        assert!(!first.already_in_library && second.already_in_library && first.asset_id == second.asset_id);
+        assert!(a.exists() && !b.exists(), "the duplicate copy is removed, the original kept");
+        let locs: i64 = db.conn.query_row("SELECT COUNT(*) FROM asset_locations WHERE asset_id=?1", [&first.asset_id], |r| r.get(0)).unwrap();
+        assert_eq!(locs, 1, "no dangling location for the removed copy");
+        let title: String = db.conn.query_row("SELECT title FROM assets WHERE id=?1", [&first.asset_id], |r| r.get(0)).unwrap();
+        assert_eq!(title, "Real Title");
+        assert_eq!(source(&db, &first.asset_id).unwrap().unwrap().licence.name, "CC BY 4.0");
+        assert!(credits(&db, &[first.asset_id.as_str(), first.asset_id.as_str()]).unwrap().matches("Real Title").count() == 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ui_supplied_tracks_are_revalidated() {
+        let mut t = FreeTrack { provider: "ccmixter".into(), external_id: "1".into(), title: "T".into(), artist: "A".into(), duration_s: None,
+            licence: Licence { url: "http://creativecommons.org/licenses/by-nd/4.0/".into(), name: "CC BY".into(), attribution: false, commercial: true, adaptations: true, share_alike: false },
+            page_url: "https://ccmixter.org/files/a/1".into(), download_url: "http://ccmixter.org/content/a/x.mp3".into(), format: "mp3".into(), bytes: None };
+        let v = validate(&t).unwrap();
+        assert!(v.download_url.starts_with("https://"), "upgraded to HTTPS");
+        assert!(!v.licence.adaptations && v.licence.name == "CC BY-ND 4.0", "licence flags re-derived, UI flags ignored");
+        for bad in ["https://evil.example/x.mp3", "https://ccmixter.org.evil.example/x.mp3", "https://user@ccmixter.org/x.mp3", "file:///etc/passwd", "https://ccmixter.org:8443/x.mp3"] {
+            t.download_url = bad.into();
+            assert!(validate(&t).is_err(), "{bad}");
+        }
+        t.download_url = "https://ccmixter.org/content/a/x.mp3".into();
+        t.licence.url = "All rights reserved".into();
+        assert!(validate(&t).is_err());
+    }
+}

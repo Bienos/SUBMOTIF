@@ -355,6 +355,88 @@ fn store_links(app: State<'_, App>, id: String) -> R<Vec<(String, String)>> {
 }
 
 /// "Surprise it well" (ADR-105): mixable tracks ranked by how close the model's surprise at the handover comes to `target`.
+// ------------------------------------------------------------------ free music libraries (ADR-108)
+
+use submotif_host::freemusic::{self, FreeTrack};
+const FREE_KEY: &str = "online_free_music";
+const JAMENDO_KEY: &str = "jamendo_client_id";
+
+#[derive(Serialize)]
+struct FreeLibrary { id: &'static str, name: &'static str, ready: bool, needs: Option<&'static str>, downloads: bool }
+#[derive(Serialize)]
+struct FreeMusicView { enabled: bool, jamendo_client_id_set: bool, libraries: Vec<FreeLibrary> }
+
+fn free_grant(d: &Db, provider: &str, capability: &str) -> Result<Option<String>> {
+    let enabled = d.setting(FREE_KEY).and_then(|v| v.as_bool()).unwrap_or(false);
+    let client_id = d.setting(JAMENDO_KEY).and_then(|v| v.as_str().map(String::from)).filter(|c| freemusic::valid_client_id(c));
+    if !freemusic::PROVIDERS.contains(&provider) { return Err(HostError::invalid("unknown music library")); }
+    if !enabled { return Err(HostError::invalid("free music libraries are off (turn them on in Discover or Settings → Online services)")); }
+    if !submotif_host::providers::allowed_with_credential(provider, capability, enabled, client_id.is_some()) {
+        let needs_credential = submotif_host::providers::registry().iter().find(|p| p.id == provider)
+            .and_then(|p| p.capabilities.iter().find(|c| c.id == capability)).is_some_and(|c| c.status == submotif_host::providers::Status::NeedsUserCredential);
+        return Err(HostError::invalid(if needs_credential { format!("{} needs your client ID (Settings → Online services)", freemusic::provider_name(provider)) }
+            else { format!("{} does not allow the app to {}; open the track page instead", freemusic::provider_name(provider), capability.replace('_', " ")) }));
+    }
+    Ok(client_id)
+}
+
+fn free_view(d: &Db) -> FreeMusicView {
+    let enabled = d.setting(FREE_KEY).and_then(|v| v.as_bool()).unwrap_or(false);
+    let jamendo = d.setting(JAMENDO_KEY).and_then(|v| v.as_str().map(String::from)).is_some_and(|c| freemusic::valid_client_id(&c));
+    FreeMusicView { enabled, jamendo_client_id_set: jamendo, libraries: freemusic::PROVIDERS.iter().map(|p| FreeLibrary {
+        id: p, name: freemusic::provider_name(p), ready: enabled && (*p != "jamendo" || jamendo),
+        needs: if !enabled { Some("turn on free music libraries") } else if *p == "jamendo" && !jamendo { Some("your Jamendo client ID") } else { None },
+        downloads: submotif_host::providers::allowed_with_credential(p, "download", true, true) }).collect() }
+}
+
+#[tauri::command]
+fn free_music_status(app: State<'_, App>) -> FreeMusicView { free_view(&app.db.lock().unwrap()) }
+
+/// `jamendo_client_id`: None keeps the stored ID, "" removes it. The client ID is a public application
+/// identifier (no client secret is requested or stored).
+#[tauri::command(rename_all = "snake_case")]
+fn set_free_music(app: State<'_, App>, enabled: bool, jamendo_client_id: Option<String>) -> R<FreeMusicView> {
+    let d = app.db.lock().unwrap();
+    if let Some(c) = jamendo_client_id.map(|c| c.trim().to_string()) {
+        if c.is_empty() { d.set_setting(JAMENDO_KEY, &serde_json::Value::Null)?; }
+        else if freemusic::valid_client_id(&c) { d.set_setting(JAMENDO_KEY, &serde_json::json!(c))?; }
+        else { return Err(HostError::invalid("a Jamendo client ID is letters and digits only")); }
+    }
+    d.set_setting(FREE_KEY, &serde_json::json!(enabled))?;
+    Ok(free_view(&d))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn free_search(app: State<'_, App>, provider: String, query: String) -> R<freemusic::SearchResults> {
+    let client_id = free_grant(&app.db.lock().unwrap(), &provider, "catalogue_search")?;
+    blocking(move || freemusic::search(&provider, &query, client_id.as_deref())).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn free_release_tracks(app: State<'_, App>, provider: String, id: String) -> R<Vec<FreeTrack>> {
+    free_grant(&app.db.lock().unwrap(), &provider, "catalogue_search")?;
+    blocking(move || freemusic::release_tracks(&provider, &id)).await
+}
+
+/// Downloads one openly licensed track into the app's data folder, imports it and queues its analysis.
+#[tauri::command(rename_all = "snake_case")]
+async fn free_add(app: State<'_, App>, track: FreeTrack) -> R<freemusic::Added> {
+    let t = freemusic::validate(&track)?;
+    free_grant(&app.db.lock().unwrap(), &t.provider, "download")?;
+    let dir = app.data_dir.join("free_music").join(&t.provider);
+    let db = app.db.clone();
+    let added = blocking(move || {
+        let file = freemusic::download(&t, &dir)?;
+        let d = db.lock().unwrap();
+        freemusic::import_downloaded(&d, &t, &file)
+    }).await?;
+    app.queue.enqueue(&added.asset_id);
+    Ok(added)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn free_source(app: State<'_, App>, id: String) -> R<Option<FreeTrack>> { freemusic::source(&app.db.lock().unwrap(), &id) }
+
 #[tauri::command(rename_all = "snake_case")]
 async fn discover_surprise(app: State<'_, App>, seed_id: String, target: f64, exit_bar: Option<i64>, max_rate_change: f64, exclude: Vec<String>) -> R<Vec<retrieval::Discovery>> {
     if !(0.0..=0.16).contains(&max_rate_change) { return Err(HostError::invalid("tempo range")); }
@@ -401,7 +483,7 @@ fn spotify_status(app: State<'_, App>) -> SpotifyStatus { spotify_status_of(&app
 fn spotify_begin(app: State<'_, App>, client_id: String) -> R<String> {
     let client_id = client_id.trim().to_string();
     if client_id.len() < 8 || !client_id.chars().all(|c| c.is_ascii_alphanumeric()) { return Err(HostError::invalid("enter the Client ID of your Spotify app (letters and digits)")); }
-    if !submotif_host::providers::allowed_with_credential("spotify", "library_import", true) { return Err(HostError::invalid("not permitted")); }
+    if !submotif_host::providers::allowed_with_credential("spotify", "library_import", online(&app.db.lock().unwrap()), true) { return Err(HostError::invalid("not permitted")); }
     if app.spotify.lock().unwrap().pending { return Err(HostError::invalid("a Spotify sign-in is already waiting; finish it in the browser")); }
     let listener = std::net::TcpListener::bind(submotif_host::playlists::SPOTIFY_LISTEN)
         .map_err(|e| HostError::unavailable(format!("cannot listen on {} for the Spotify sign-in: {e}", submotif_host::playlists::SPOTIFY_LISTEN)))?;
@@ -443,7 +525,7 @@ async fn spotify_import(app: State<'_, App>, id: String) -> R<Vec<submotif_host:
 /// Credentials are used for this call only and are not stored.
 #[tauri::command(rename_all = "snake_case")]
 async fn soundcloud_import(app: State<'_, App>, client_id: String, client_secret: String, url: String) -> R<Vec<submotif_host::playlists::Row>> {
-    if !submotif_host::providers::allowed_with_credential("soundcloud", "library_import", !client_id.trim().is_empty() && !client_secret.trim().is_empty()) {
+    if !submotif_host::providers::allowed_with_credential("soundcloud", "library_import", online(&app.db.lock().unwrap()), !client_id.trim().is_empty() && !client_secret.trim().is_empty()) {
         return Err(HostError::invalid("enter the Client ID and Client Secret of your SoundCloud app"));
     }
     let db = app.db.clone();
@@ -470,7 +552,7 @@ fn jamendo_set_client(app: State<'_, App>, client_id: String) -> R<()> {
 #[tauri::command(rename_all = "snake_case")]
 async fn jamendo_search(app: State<'_, App>, query: String, limit: Option<usize>) -> R<Vec<submotif_host::jamendo::Track>> {
     let c = jamendo_client(&app.db.lock().unwrap())?;
-    if !submotif_host::providers::allowed_with_credential("jamendo", "search", true) { return Err(HostError::invalid("not permitted")); }
+    if !submotif_host::providers::allowed_with_credential("jamendo", "search", online(&app.db.lock().unwrap()), true) { return Err(HostError::invalid("not permitted")); }
     blocking(move || submotif_host::jamendo::search(&c, &query, limit.unwrap_or(24))).await
 }
 
@@ -481,7 +563,7 @@ struct JamendoAdded { title: String, artist: String, added: usize, already_had: 
 #[tauri::command(rename_all = "snake_case")]
 async fn jamendo_add(app: State<'_, App>, id: String) -> R<JamendoAdded> {
     let c = jamendo_client(&app.db.lock().unwrap())?;
-    if !submotif_host::providers::allowed_with_credential("jamendo", "download", true) { return Err(HostError::invalid("not permitted")); }
+    if !submotif_host::providers::allowed_with_credential("jamendo", "download", online(&app.db.lock().unwrap()), true) { return Err(HostError::invalid("not permitted")); }
     let (db, dir) = (app.db.clone(), app.data_dir.join("jamendo"));
     let (t, rep) = blocking(move || {
         let t = submotif_host::jamendo::by_id(&c, &id)?;
@@ -616,7 +698,10 @@ fn export_text(app: State<'_, App>, project_id: String, kind: String, dest: Stri
     let d = app.db.lock().unwrap();
     let (_, snap) = project::head(&d, &project_id)?;
     let (text, exts): (String, &[&str]) = match kind.as_str() {
-        "cue_sheet" => (project::cue_sheet(&snap), &["txt"]),
+        "cue_sheet" => {
+            let ids: Vec<&str> = snap.placements.iter().map(|p| p.asset_id.as_str()).chain(snap.layers.iter().map(|l| l.asset_id.as_str())).collect();
+            (project::cue_sheet(&snap) + &freemusic::credits(&d, &ids)?, &["txt"])
+        }
         "m3u" => (project::m3u(&d, &snap)?, &["m3u", "m3u8"]),
         "project" => (project::export_portable(&d, &project_id)?, &["submotif"]),
         _ => return Err(HostError::invalid("export kind")),
@@ -979,7 +1064,8 @@ pub fn run() {
             midi_learn, midi_cancel_learn, midi_delete_binding, booth_anticipation, set_booth_intent, reset_anticipation, anticipation_map,
             anticipation_play, shape_preset, anticipation_feedback, swap_step, reveal_curves, discover_surprise, track_anticipation,
             playlist_match_text, spotify_status, spotify_begin, spotify_disconnect, spotify_playlists, spotify_import, soundcloud_import,
-            jamendo_status, jamendo_set_client, jamendo_search, jamendo_add,
+            jamendo_status, jamendo_set_client, jamendo_search, jamendo_add, free_music_status, set_free_music, free_search, free_release_tracks,
+            free_add, free_source,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

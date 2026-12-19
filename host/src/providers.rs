@@ -38,14 +38,23 @@ pub fn registry() -> Vec<Provider> {
             capabilities: vec![c("metadata_lookup", OptIn, "recording/artist/release/ISRC identity (core data CC0), stored as a match hypothesis you confirm"),
                                c("cache", Available, "core data is CC0; supplementary data is not used"),
                                c("cover_art", NotBuilt, "Cover Art Archive images carry their own licences")] },
-        Provider { id: "jamendo", name: "Jamendo", outstanding: "your own free Client ID (developer portal); licence terms of each track (mostly Creative Commons, often non-commercial) stay with the file in LICENSES.txt",
-            capabilities: vec![c("search", NeedsUserCredential, "search artist-released, download-enabled tracks"),
-                               c("download", NeedsUserCredential, "fetch only tracks whose artist allows downloads; imported like local files")] },
         Provider { id: "acoustid", name: "AcoustID", outstanding: "application API key; fingerprinting needs Chromaprint (LGPL) or a reviewed reimplementation",
             capabilities: vec![c("fingerprint_lookup", NeedsUserCredential, "audio fingerprint → MusicBrainz recording id")] },
         Provider { id: "discogs", name: "Discogs", outstanding: "user personal access token; attribution; cache/use restrictions in the API terms",
             capabilities: vec![c("metadata_display", NeedsUserCredential, "release/label data with attribution"),
                                c("ai_processing", NotPermitted, "restricted data must not feed models")] },
+        Provider { id: "internet_archive", name: "Internet Archive (openly licensed audio)", outstanding: "none for Creative Commons / public-domain items; each item's licence is declared by its uploader and shown with the track",
+            capabilities: vec![c("catalogue_search", OptIn, "audio items that declare a Creative Commons or public-domain licence; sends only your search words"),
+                               c("download", OptIn, "one file into your library with its licence and credit recorded; items without a recognised licence are not offered")] },
+        Provider { id: "ccmixter", name: "ccMixter", outstanding: "direct download by the app: ccMixter's file server refuses requests that do not come from its own pages (hotlink protection) — needs ccMixter's agreement; until then you download from the track page and import the file",
+            capabilities: vec![c("catalogue_search", OptIn, "remixes and originals under Creative Commons; sends only your search words (retired Sampling+ uploads are not offered)"),
+                               c("download", NeedsAgreement, "not done by the app: the file server blocks downloads from outside ccMixter's pages; the track page opens in your browser")] },
+        Provider { id: "jamendo", name: "Jamendo", outstanding: "your own client ID (free at devportal.jamendo.com); the API terms are non-commercial — commercial distribution of SUBMOTIF with Jamendo needs a Jamendo agreement; each track's licence stays with the file in LICENSES.txt",
+            capabilities: vec![c("catalogue_search", NeedsUserCredential, "Creative Commons catalogue with your client ID"),
+                               c("search", NeedsUserCredential, "search artist-released, download-enabled tracks (playlist matching)"),
+                               c("download", NeedsUserCredential, "only tracks whose artist allows downloads; licence and credit recorded")] },
+        Provider { id: "free_music_archive", name: "Free Music Archive", outstanding: "no public API since 2019; nothing can be built without one",
+            capabilities: vec![c("catalogue_search", NotBuilt, "no API available")] },
         Provider { id: "subsonic", name: "Your own Subsonic-compatible server", outstanding: "none for servers you own; third-party hosted services per their terms",
             capabilities: vec![c("library_browse", NotBuilt, "browse/search your own server"), c("stream_download", NotBuilt, "fetch your own files for local analysis")] },
         Provider { id: "bandcamp", name: "Bandcamp", outstanding: "confirm whether automated analysis/processing of purchased-collection audio is permitted (written confirmation)",
@@ -77,9 +86,12 @@ pub fn allowed(provider: &str, capability: &str, online_enabled: bool) -> bool {
     })
 }
 
-/// Capabilities that need the user's own credential: allowed only once one is present (never for audio processing).
-pub fn allowed_with_credential(provider: &str, capability: &str, has_credential: bool) -> bool {
-    has_credential && registry().iter().find(|p| p.id == provider).and_then(|p| p.capabilities.iter().find(|c| c.id == capability)).is_some_and(|c| c.status == Status::NeedsUserCredential)
+/// Like `allowed`, for capabilities that use the user's own key/token: permitted once online use is on
+/// and the user has supplied the credential.
+pub fn allowed_with_credential(provider: &str, capability: &str, online_enabled: bool, has_credential: bool) -> bool {
+    allowed(provider, capability, online_enabled) || registry().iter().find(|p| p.id == provider)
+        .and_then(|p| p.capabilities.iter().find(|c| c.id == capability))
+        .is_some_and(|c| c.status == Status::NeedsUserCredential && online_enabled && has_credential)
 }
 
 /// Store search links (opened by the user; no request is made by the app).
@@ -101,9 +113,15 @@ mod tests {
         assert!(!allowed("spotify", "audio_processing", true));
         assert!(!allowed("beatport", "metadata", true), "needs agreement");
         assert!(!allowed("unknown", "anything", true));
-        assert!(allowed_with_credential("spotify", "library_import", true) && !allowed_with_credential("spotify", "library_import", false));
-        assert!(!allowed_with_credential("spotify", "audio_processing", true), "streamed audio is never processed");
-        assert!(allowed_with_credential("jamendo", "download", true) && !allowed_with_credential("jamendo", "download", false));
+        assert!(allowed_with_credential("spotify", "library_import", true, true) && !allowed_with_credential("spotify", "library_import", true, false));
+        assert!(!allowed_with_credential("spotify", "audio_processing", true, true), "streamed audio is never processed");
+        assert!(allowed_with_credential("jamendo", "download", true, true) && !allowed_with_credential("jamendo", "download", true, false));
+        assert!(!allowed("internet_archive", "download", false) && allowed("internet_archive", "download", true));
+        assert!(allowed("ccmixter", "catalogue_search", true) && !allowed_with_credential("ccmixter", "download", true, true), "hotlink-protected: no app downloads");
+        assert!(!allowed_with_credential("jamendo", "download", true, false), "needs the user's client ID");
+        assert!(!allowed_with_credential("jamendo", "download", false, true), "and online use");
+        assert!(allowed_with_credential("jamendo", "download", true, true));
+        assert!(!allowed_with_credential("spotify", "audio_processing", true, true), "a credential never unlocks a not-permitted use");
         assert!(!allowed("musicbrainz", "unknown_capability", true));
         assert!(store_links(Some("A & B"), "Track 1")[0].1.contains("A+%26+B+Track+1"));
     }

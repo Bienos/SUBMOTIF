@@ -47,6 +47,26 @@ Branch `claude/dreamy-tesla-ukxwq2`.
   Dispatch via API returned 404 because the workflow file is not on the default branch (`claude/serene-wright-27agbu`);
   it can be run after that file is merged/cherry-picked there. Local alternative on the Mac: `cd apps/desktop && npm ci &&
   npx tauri build --bundles app` (Xcode CLT, cmake, Node 22, Rust 1.97.0). Developer ID signing/notarisation still not done.
+Branch `claude/lucid-wright-pldyhj`. Environment: fresh Linux x86_64 container (installed here: libasound2-dev,
+WebKitGTK/GTK dev packages, webkit2gtk-driver, tauri-driver), null audio device, network to the music libraries.
+
+## 19 Dec 2026 — free music libraries (ADR-108)
+- New `host/src/freemusic.rs`: Internet Archive (CC/public-domain audio items), ccMixter, Jamendo (user's client ID);
+  licence recognised from the URL or the result is dropped; download → normal library import → analysis → deck.
+  Provenance + licence in `external_metadata` (confirmed); cue sheets append credits. Registry entries in
+  `providers.rs` (+ `allowed_with_credential`). Desktop: Discover → "Free music libraries" panel (search, filters
+  no-ND/no-NC, Play on deck 1, Add to library, Source); Settings → Online services toggle + Jamendo client ID;
+  Library inspector shows source and licence.
+- ccMixter: server 403s downloads without a Referer from its own pages → not circumvented; rows open the track page.
+  Its API 502s on `sort=rank`, pages > 8, and pages containing certain uploads → pages of 8 with bisection.
+- Verified: unit (freemusic 5 incl. duplicate download + registry), live opt-in test (search both, IA download/import/analyse/decode),
+  real app `e2e/free_music.py` 10/10, host lib 29 + 5 integration suites, frontend tsc + build, SBOM unchanged.
+- Jamendo verified with the owner's client ID (env `JAMENDO_CLIENT_ID`, not stored): live test + real app 13/13.
+  Fix: Jamendo serves MP3s as `text/html`, so downloads are now checked by audio signature, not Content-Type.
+- Not verified: big FLAC downloads; audible output; cue-sheet credits through the
+  export dialog; full 46-step smoke not re-run (fixture set not recorded; changed screens' selectors unaffected).
+- Next: owner — Jamendo agreement before commercial release; decide whether to ask
+  ccMixter for app downloads; contact string in the client identity before release.
 
 # Session handover — 14 Dec 2026
 Branch `claude/beat-fx-types-32-plus-0pbw02` (the session is configured to push only there). The branch named in the task, `claude/serene-wright-27agbu`, exists on the remote at `6a980de` ("Results and handover after ADR-067"); this branch contains that commit and is 16 commits ahead of it (no divergence), so `serene-wright` can be fast-forwarded to this branch's head whenever the owner wants — it was not pushed to without permission. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,

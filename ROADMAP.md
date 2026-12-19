@@ -26,7 +26,9 @@ all feasible advanced functionality sequentially; external verification gaps are
 4. **A4 Mixer profiles** — generic profiles in the engine (per project / Booth).
 5. **A5 Learned preferences** — pairwise comparisons, Bradley–Terry with hold-out evaluation, bounded influence.
 6. **A6 Discovery & catalogue** — capability registry, MusicBrainz enrichment, discovery modes, provider adapters
-   prepared with outstanding permissions listed.
+   prepared with outstanding permissions listed. A6b (ADR-108): free, openly licensed libraries — Internet Archive
+   search → add → play on a deck, ccMixter search (downloads need its agreement), Jamendo with the user's client ID (verified);
+   licence + credit kept per track and added to cue sheets.
 7. **A7 Source separation (research build)** — DONE: `experimental/separation` (Spleeter 4-stem MIT weights, ONNX
    Runtime), excluded from release builds by the SBOM guard; commercial assessment in ADR-056.
 8. **A8 Education** — DONE: Learn → Listen and compare (A/B lessons from the user's library, ADR-057).

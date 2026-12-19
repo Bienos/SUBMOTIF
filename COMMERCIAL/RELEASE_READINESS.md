@@ -24,7 +24,7 @@ Evidence: `VALIDATION/RESULTS/PHASE09.md`, `SBOM/`, ADR-050.
 |---|---|---|
 | SEC01 malformed audio/archives/oversized payloads | PASS | `host/tests/security.rs`: noise/empty/truncated/lying-header/zero-frame audio, symlinks out of the folder, symlink loops, hidden folders, 2 GiB/50 000-file caps, decode length cap, 3 000 mutated project files (all rejected, none panicked), 17 MiB project refused |
 | SEC02 UI command / FFI invalid values | PASS | non-finite/out-of-range/unknown controls and transport values refused; 20 000 random MIDI messages; output paths: relative, wrong extension, missing folder, symlink, traversal into and writes inside the app data folder refused (unit + E2E) |
-| SEC03 provider default deny | N/A | no provider integration exists; nothing can be enabled |
+| SEC03 provider default deny | PASS (unit + E2E) | per-provider, per-capability registry (ADR-055/068); online lookups and free music libraries off by default and refused in E2E; credential-gated capabilities need the user's key; UI-supplied download URLs re-validated (HTTPS, provider's own hosts, also after redirects) |
 | SEC04 credentials, logs, telemetry | PASS (by construction, reviewed) | no accounts, tokens, network calls, telemetry or log files; host prints nothing outside tests; taste data export/reset tested |
 | SEC05 dependency and installer/update | PARTIAL | SBOM + audits; .deb build, install, run, uninstall on Linux; newer-library downgrade refused, pre-migration copy on upgrade; signature verification and clean-machine install BLOCKED (no signing identity, no clean VM) |
 
@@ -61,3 +61,6 @@ approximation. App icons are still the framework placeholders and must be replac
 4. Accessibility audit (WCAG 2.2 AA) and a small user pilot.
 5. Reconcile vendored Signalsmith Stretch version (recorded 1.4.0 vs header 1.3.2) against upstream.
 6. Real icons and final name; signed update channel if auto-update is ever added (none exists today).
+7. Online services (ADR-055/068): set a contact in the client identity (MusicBrainz, Internet Archive); Jamendo
+   agreement for commercial distribution; ccMixter agreement if app downloads are wanted; counsel review of the
+   licence-condition wording shown to users.
