@@ -58,6 +58,11 @@ Polish text of the generated regions. The words inside the hero picture come fro
 (`landing_transition_svg.py site/assets/transition.pl.svg pl`). The app is English only, so the Polish page keeps the app's own screen and button names in English. The Polish was written by Claude
 and has not been read by a native speaker.
 
+## Animated layer and page story (ADR-083)
+`motion.css` and `motion.js` load after the other files and only add to them: hero canvas, marquee, reveals, scroll progress, glow and tilt, OS-aware
+download cards. The page leads with scenarios (`#do`), `#different` and `#flow`; their copy is plain HTML in both pages (edit both). Everything works
+without JavaScript and under `prefers-reduced-motion`.
+
 ## Other generated parts
 - `assets/screens/*.webp`: window screenshots of the installed package from `apps/desktop/e2e/landing_shots.py`
   (generated test tracks, not music). Convert the PNGs it writes with Pillow (`quality=86, method=6`).

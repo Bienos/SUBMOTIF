@@ -13,6 +13,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="graphics.css">
+<link rel="stylesheet" href="motion.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -21,8 +22,8 @@
   <div class="wrap bar">
     <a class="brand" href="#top" aria-label="SUBMOTIF, back to top">SUBMOTIF</a>
     <nav class="nav" aria-label="Page">
+      <a class="hide-sm" href="#do">What you can do</a>
       <a class="hide-sm" href="#explore">Handovers</a>
-      <a class="hide-sm" href="#how">How it works</a>
       <a class="hide-sm" href="#status">Where it stands</a>
       <a class="nav-dl" href="#download">Download</a>
     </nav>
@@ -31,13 +32,20 @@
       <a href="pl/index.html" lang="pl" hreflang="pl" aria-label="Polski">PL</a>
     </nav>
   </div>
+  <div class="progress" aria-hidden="true"><span></span></div>
 </header>
 
 <main id="main">
 <div id="top"></div>
 <section class="hero">
-  <div class="wrap hero-grid">
-    <h1>Beyond the next track.</h1>
+  <div class="hero-stage">
+    <canvas class="field" aria-hidden="true"></canvas>
+    <div class="veil" aria-hidden="true"></div>
+    <div class="wrap hero-grid">
+      <div class="hero-main">
+        <p class="eyebrow"><span class="beat" aria-hidden="true"></span>Beta &middot; local-first DJ software</p>
+        <h1><span class="w">Beyond</span> <span class="w">the</span> <span class="w hl">next track.</span></h1>
+      </div>
     <div class="hero-side">
       <p class="lede">SUBMOTIF builds a set from your own music, lets you hear each transition before you accept it, and rehearses the result on a two- or four-deck booth. It runs on your computer, with your files.</p>
       <div class="cta">
@@ -47,17 +55,83 @@
 <!-- /gen:hero-cta -->
       </div>
     </div>
+    </div>
+    <a class="cue" href="#do" aria-label="Scroll to what you can do"><span></span></a>
   </div>
   <div class="schematic">
     <img src="assets/transition.svg" width="1600" height="380" alt="Schematic of a bass exchange: track A in blue gives way to track B in amber on a shared beat grid while a playhead moves across.">
   </div>
   <div class="wrap">
-    <p class="caption">A bass exchange, drawn as a schematic. <a href="#explore">Compare it with four other recipes.</a> The screenshots further down are the real app.</p>
+    <p class="caption">A bass exchange, drawn as a schematic. <a href="#explore">Compare it with four other recipes.</a></p>
+  </div>
+</section>
+
+<div class="marquee" aria-hidden="true"><div class="belt"><span>Bass exchange</span><span>Key-aware handovers</span><span>Beat-grid checks</span><span>Low-end clash model</span><span>Lock &amp; regenerate</span><span>Two or four decks</span><span>Hear it before you accept it</span><span>Render to WAV</span><span>No account</span><span>Your files stay put</span><span>Bass exchange</span><span>Key-aware handovers</span><span>Beat-grid checks</span><span>Low-end clash model</span><span>Lock &amp; regenerate</span><span>Two or four decks</span><span>Hear it before you accept it</span><span>Render to WAV</span><span>No account</span><span>Your files stay put</span></div></div>
+
+<section class="section" id="do" aria-labelledby="do-h">
+  <div class="wrap">
+    <p class="kicker">What you can do</p>
+    <h2 id="do-h">Bring a folder of tracks. Leave with a set.</h2>
+    <p class="intro">SUBMOTIF does the slow part of preparing a set with you: listening for what fits, trying the handovers, shaping the night. You keep the taste and the final say.</p>
+    <div class="scenes">
+      <article class="scene" data-v="fold">
+        <div class="viz viz-fold" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <h3>Turn a folder into a set</h3>
+        <p>Point it at your music. It works out tempo, key, beat grid and energy for every track, then proposes an order that actually flows.</p>
+        <p class="tag">WAV · AIFF · FLAC · MP3</p>
+      </article>
+      <article class="scene" data-v="hear">
+        <div class="viz viz-hear" aria-hidden="true"><i class="a"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></i><i class="b"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></i></div>
+        <h3>Hear every handover first</h3>
+        <p>Pick a transition and it renders the real audio for that blend from your own two tracks. Like it? Accept it. Don&rsquo;t? Try another recipe.</p>
+        <p class="tag">Bass exchange · blend · filter · breakdown</p>
+      </article>
+      <article class="scene" data-v="arc">
+        <div class="viz viz-arc" aria-hidden="true"><svg viewBox="0 0 200 100" preserveAspectRatio="none"><path class="band" d="M0 78 L200 30 L200 6 L0 54 Z"/><path class="line" d="M4 70 C30 60 40 74 62 58 S100 40 118 46 S160 24 196 16"/></svg></div>
+        <h3>Shape the energy of the night</h3>
+        <p>Tell it how the set should move: a slow warm-up, a peak-time plateau, waves, or something hypnotic. It steers every track toward that shape.</p>
+        <p class="tag">Warm-up · peak · waves · hypnotic</p>
+      </article>
+      <article class="scene" data-v="lock">
+        <div class="viz viz-lock" aria-hidden="true"><span class="k"></span><span></span><span class="k"></span><span></span><span></span><span class="k"></span></div>
+        <h3>Lock what you love, reshuffle the rest</h3>
+        <p>Pin the tracks and moments you&rsquo;re sure about and regenerate. Only what you left open changes, and every accepted version is kept.</p>
+        <p class="tag">Nothing locked changes silently</p>
+      </article>
+      <article class="scene" data-v="layer">
+        <div class="viz viz-layer" aria-hidden="true"><i><span></span></i><i><span></span></i><i><span></span></i><i><span></span></i></div>
+        <h3>Stack up to four decks</h3>
+        <p>Go beyond two tracks: it can lay percussion and texture loops from unused tracks on decks three and four, low end removed so they never fight the bass.</p>
+        <p class="tag">2 or 4 decks</p>
+      </article>
+      <article class="scene" data-v="take">
+        <div class="viz viz-take" aria-hidden="true"><span></span><span></span><span></span><b></b></div>
+        <h3>Rehearse it, then take it with you</h3>
+        <p>Play the set on a booth with key lock, hot cues and loops, or render the whole thing to a WAV mix with a cue sheet and playlist.</p>
+        <p class="tag">WAV · cue sheet · M3U</p>
+      </article>
+    </div>
+    <div class="for"><h3>Use it for</h3><ul><li>Your first proper gig</li><li>A three-hour techno journey</li><li>Testing how your own productions mix</li><li>A mix for radio or a podcast</li><li>Finding the order in a messy folder</li></ul></div>
+  </div>
+</section>
+
+<section class="section" id="different" aria-labelledby="diff-h">
+  <div class="wrap">
+    <p class="kicker">What makes it different</p>
+    <h2 id="diff-h">Most DJ software plays the next track. SUBMOTIF thinks about the whole set.</h2>
+    <ol class="diffs">
+      <li><h3>It listens before it suggests.</h3><p>Every handover is scored on what a DJ hears: do the keys agree, do the beats stay locked over a long blend, do the two low ends fight. Computational models, not magic.</p></li>
+      <li><h3>What you preview is what you get.</h3><p>Live decks, transition previews and the final export run through one audio engine. A blend that works in the preview sounds the same in the mix.</p></li>
+      <li><h3>It says when it isn&rsquo;t sure.</h3><p>Tempo, key and grid come with a confidence. When it can&rsquo;t tell, it says so and lets you fix it, instead of guessing.</p></li>
+      <li><h3>You make the call.</h3><p>The planner proposes, a separate check validates, and nothing is applied until you accept it.</p></li>
+      <li><h3>Your music stays yours.</h3><p>No account, no cloud, no telemetry. Your files stay where they are; the one optional online lookup is off until you switch it on.</p></li>
+    </ol>
   </div>
 </section>
 
 <section class="section" id="explore" aria-labelledby="explore-h">
   <div class="wrap">
+    <p class="kicker">Try it here</p>
     <h2 id="explore-h">Five ways to hand over a track</h2>
     <p class="intro">A handover is the stretch where two tracks play together. The hard part is the low end: two basslines at once turn to mud. Pick a recipe and watch what happens to the lows, mids and highs while one track leaves and the other arrives.</p>
     <div class="explorer" id="explorer" role="radiogroup" aria-label="Transition recipe">
@@ -69,112 +143,9 @@
   </div>
 </section>
 
-<section class="section" id="how" aria-labelledby="how-h">
-  <div class="wrap">
-    <h2 id="how-h">From a folder of tracks to a rehearsed set</h2>
-    <p class="intro">Made for techno first, where long blends, groove and the handover of the bass decide whether a set holds together.</p>
-    <ol class="steps">
-      <li class="step">
-        <div>
-          <h3><span class="n">1</span>Import a folder and check the grid</h3>
-          <p>Point SUBMOTIF at a folder of WAV, AIFF, FLAC or MP3 files. It analyses each track in the background for tempo, key, beat grid and structure, shows how sure it is, and lets you correct a grid by hand. Your files stay where they are.</p>
-        </div>
-        <figure class="shot">
-          <a class="zoom" href="assets/screens/library.webp" aria-label="Open the Library screenshot full size"><div class="frame"><img src="assets/screens/library.webp" width="1440" height="900" loading="lazy" alt="The Library screen: a table of tracks with tempo, key and analysis status, and an inspector with the waveform and beat grid of the selected track."></div></a>
-          <figcaption>Library, with generated test tracks. Select the image to enlarge it.</figcaption>
-        </figure>
-      </li>
-      <li class="step">
-        <div>
-          <h3><span class="n">2</span>Ask for a set</h3>
-          <p>Give it a length, pin the tracks you want in, and choose how the set should develop: warm-up, peak time, waves, hypnotic, or no goal. SUBMOTIF proposes arrangements and checks each one with a separate validator before you see it. Accept a proposal and it becomes a revision you can return to. Lock the tracks you like and regenerate, and only the rest changes. <a href="#control">Try the locking</a>.</p>
-          <p>Choose three or four decks and it also adds percussion or texture layers from unused tracks, with their low end removed so they never fight the bass.</p>
-          <figure class="layers">
-            <div class="lane-grid">
-              <div class="labels" aria-hidden="true"><span>Deck 1</span><span>Deck 2</span><span>Deck 3</span><span>Deck 4</span></div>
-              <svg class="lanes" viewBox="0 0 400 132" preserveAspectRatio="none" role="img" aria-label="Four decks over time: tracks on decks 1 and 2 hand over to each other while layers on decks 3 and 4 run over a solo stretch and across the handover.">
-                <rect class="zone" x="160" y="0" width="40" height="132"/>
-                <rect class="blk a" x="0" y="6" width="200" height="24" rx="4"/>
-                <rect class="blk b" x="160" y="38" width="240" height="24" rx="4"/>
-                <rect class="blk c" x="24" y="70" width="112" height="24" rx="4"/>
-                <rect class="blk d" x="120" y="102" width="200" height="24" rx="4"/>
-              </svg>
-            </div>
-            <figcaption>Layers on decks 3 and 4. Built and tested by rendering; nobody has listened to them critically yet.</figcaption>
-          </figure>
-        </div>
-        <figure class="shot">
-          <a class="zoom" href="assets/screens/set.webp" aria-label="Open the Set screenshot full size"><div class="frame"><img src="assets/screens/set.webp" width="1440" height="900" loading="lazy" alt="The Set screen: a timeline of the accepted set with transitions between tracks, lock controls and the set brief."></div></a>
-          <figcaption>An accepted set on the timeline.</figcaption>
-        </figure>
-      </li>
-      <li class="step">
-        <div>
-          <h3><span class="n">3</span>Hear the transition before you accept it</h3>
-          <p>Choose a recipe (bass exchange, blend, percussion first, filter or breakdown) and SUBMOTIF renders the real audio for that handover. The preview runs through the same audio engine as the booth and the export, so what you hear is what you get.</p>
-          <p>Not sure why a transition works? The Learn screen plays short A/B examples built from your own tracks.</p>
-        </div>
-        <figure class="shot">
-          <a class="zoom" href="assets/screens/transition-lab.webp" aria-label="Open the Transition lab screenshot full size"><div class="frame"><img src="assets/screens/transition-lab.webp" width="1440" height="900" loading="lazy" alt="The Transition lab: two tracks, a choice of transition recipes, and a rendered preview that can be played back."></div></a>
-          <figcaption>Transition lab, rendering a preview.</figcaption>
-        </figure>
-      </li>
-      <li class="step">
-        <div>
-          <h3><span class="n">4</span>Rehearse in the booth</h3>
-          <ul>
-            <li>Two or four decks and a mixer, with a separate master and headphone cue.</li>
-            <li>Key lock, hot cues, loops, slip and reverse, plus jog scratch and bend on screen.</li>
-            <li>Keyboard control, and MIDI input with learn. MIDI is built but has not been tried with a real controller yet.</li>
-          </ul>
-        </div>
-        <figure class="shot">
-          <a class="zoom" href="assets/screens/booth.webp" aria-label="Open the Booth screenshot full size"><div class="frame"><img src="assets/screens/booth.webp" width="1440" height="900" loading="lazy" alt="The Booth: two media players with waveforms and jog wheels either side of a two-channel mixer with filters, EQ and meters."></div></a>
-          <figcaption>The booth with two decks. The test machine has no sound card, so output here is silent.</figcaption>
-        </figure>
-      </li>
-      <li class="step">
-        <div>
-          <h3><span class="n">5</span>Export what you made</h3>
-          <p>Render the whole set to a WAV file, write a cue sheet and an M3U playlist, or save a portable project that re-renders to an identical file. Back up your library and restore it with an integrity check.</p>
-          <p>On the test machine, a 116-minute set of 62 generated tracks was planned in 15 seconds and rendered in 69.</p>
-        </div>
-      </li>
-    </ol>
-    <p class="fine">Screen and button names on this page (Library, Set, Transition lab, Booth, Learn) are the app's own.</p>
-  </div>
-</section>
-
-<section class="section" id="checks" aria-labelledby="checks-h">
-  <div class="wrap">
-    <h2 id="checks-h">What it listens for before it proposes a handover</h2>
-    <p class="intro">Every proposal is scored on things a DJ hears: whether the keys agree, whether the beats line up, and whether the low ends fight. Try each check.</p>
-    <div class="checks">
-      <article class="check">
-        <h3>Do the keys agree?</h3>
-        <p>Tracks in neighbouring keys share nearly all their notes, and so do a major key and its relative minor. SUBMOTIF places each track on the key wheel and turns the distance into a tonal risk. Pick a key for track B.</p>
-        <div class="fig" id="fig-key"><noscript><p class="nojs">This demonstration needs JavaScript. The rule: the same key carries no tonal risk, neighbouring numbers or a major/minor pair carry a low one, and the further apart, the higher.</p></noscript></div>
-        <p class="small">If a key estimate is weak, the app records it as unknown instead of guessing.</p>
-      </article>
-      <article class="check">
-        <h3>Do the beats line up?</h3>
-        <p>Two grids that disagree by a hair slide apart over a long overlap. SUBMOTIF predicts how far from both beat grids, and counts 10 ms or more as the worst case. Try a tiny tempo mismatch.</p>
-        <div class="fig" id="fig-timing"><noscript><p class="nojs">This demonstration needs JavaScript. The rule: it predicts how far the two tracks' beats drift apart across the overlap, and treats 10 ms or more as the worst case.</p></noscript></div>
-        <p class="small">Drawn for 16 bars at 128 BPM.</p>
-      </article>
-      <article class="check">
-        <h3>Do the low ends fight?</h3>
-        <p>The sound is split into 24 bands that follow how the ear groups pitch. A band clashes when both tracks are strong there and within 6 dB of each other. Bands under 200 Hz count double. Cut B's bass and watch the score fall.</p>
-        <div class="fig" id="fig-spectrum"><noscript><p class="nojs">This demonstration needs JavaScript. The rule: a band clashes when both tracks are strong in it and within 6 dB of each other; the bands under 200 Hz count double.</p></noscript></div>
-        <p class="small">The spectra are invented. The scoring rule is the app's.</p>
-      </article>
-    </div>
-    <p class="fine">These are computational models of the audio, built from textbook psychoacoustics and music theory. They do not predict how a listener will feel, and their weights have not been tuned against real music yet. The set-level models, for groove, anticipation, tension and novelty, work in the same way.</p>
-  </div>
-</section>
-
 <section class="section" id="control" aria-labelledby="control-h">
   <div class="wrap">
+    <p class="kicker">Try it here</p>
     <h2 id="control-h">The planner proposes. You decide.</h2>
     <p class="intro">Choose how the set should develop. The planner steers each track toward that energy corridor, the shaded band below. Lock the tracks you like, then regenerate. Only the ones you left unlocked change.</p>
 <!-- gen:journey -->
@@ -185,54 +156,16 @@
   </div>
 </section>
 
-<section class="section" id="trust" aria-labelledby="trust-h">
+<section class="section" id="flow" aria-labelledby="flow-h">
   <div class="wrap">
-    <h2 id="trust-h">Built to stay out of your way</h2>
-    <div class="trust">
-      <div>
-        <div class="tx">
-          <h3>Your files stay where they are.</h3>
-          <p>SUBMOTIF reads the folders you point it at. There is no account and no telemetry. Online lookups are off until you switch them on.</p>
-        </div>
-        <figure class="boundary">
-          <div class="inside">
-            <span class="tag">Your computer</span>
-            <ol class="flow"><li>Your music folders</li><li>Analysis</li><li>Sets and booth</li><li>Exports</li></ol>
-          </div>
-          <div class="outside">
-            <span class="wire">Optional metadata lookup, off until you switch it on</span>
-            <span class="ext">MusicBrainz</span>
-          </div>
-          <figcaption>The only network code is that one lookup. Checked by reading the source, not with a network trace.</figcaption>
-        </figure>
-      </div>
-      <div>
-        <div class="tx">
-          <h3>What you hear is what gets rendered.</h3>
-          <p>Live decks, previews and exports all run through one audio engine. A transition that works in the lab sounds the same in the exported mix.</p>
-        </div>
-        <figure class="engine">
-          <ul class="ins"><li>Live decks</li><li>Transition previews</li><li>Set export</li></ul>
-          <div class="core">One audio engine</div>
-          <div class="out">The same sound</div>
-          <figcaption>One engine for all three, so a preview can't drift from the export.</figcaption>
-        </figure>
-      </div>
-      <div>
-        <div class="tx">
-          <h3>It says when it isn't sure.</h3>
-          <p>Tempo, key and beat-grid proposals come with a confidence value. When the analysis can't tell, you see that and fix the grid yourself instead of getting a guess.</p>
-        </div>
-        <figure class="sure">
-          <ul>
-            <li><span class="k">Tempo</span><span class="meter"><i class="w90"></i></span><span class="v">Confident</span></li>
-            <li><span class="k">Key</span><span class="meter"><i class="w20 low"></i></span><span class="v">Unsure, marked with a ?</span></li>
-            <li><span class="k">Beat grid</span><span class="meter"><i class="w60"></i></span><span class="v">Proposed. Correct it by hand.</span></li>
-          </ul>
-          <figcaption>An illustration. The real confidence values appear in the Library.</figcaption>
-        </figure>
-      </div>
-    </div>
+    <p class="kicker">Three moves</p>
+    <h2 id="flow-h">From a messy folder to a set you&rsquo;ve already heard.</h2>
+    <ol class="moves">
+      <li><span class="orb" aria-hidden="true"></span><h3>Drop in</h3><p>Point SUBMOTIF at a folder. Analysis runs in the background and shows how sure it is about every track.</p></li>
+      <li><span class="orb" aria-hidden="true"></span><h3>Shape &amp; audition</h3><p>Ask for a set of any length, pick its energy shape, listen to each handover, lock your favourites.</p></li>
+      <li><span class="orb" aria-hidden="true"></span><h3>Play or export</h3><p>Rehearse on two or four decks, or render the finished set to a WAV mix you can take anywhere.</p></li>
+    </ol>
+    <p class="flow-cta"><a class="btn" href="#download">Get the beta</a></p>
   </div>
 </section>
 
@@ -290,7 +223,7 @@
     <!-- gen:downloads -->
 <div class="dl">
         <div class="cards">
-        <div class="card">
+        <div class="card" data-os="mac">
           <h3>SUBMOTIF 0.1.0 beta for macOS</h3>
           <p class="sub">For Macs with Apple silicon (M1 or newer). Not signed or notarised.</p>
           <a class="btn" href="downloads/SUBMOTIF_0.1.0_aarch64.dmg" download>Download the .dmg (5.6 MB)</a>
@@ -300,6 +233,8 @@
             <div><dt>SHA-256</dt><dd class="hash"><code id="sha-dmg"><span>b97e2ca876c8b20dfc85c8815509b65b</span><span>969b20a6fd9f71edbebe404b8d6e7ffc</span></code><button class="copy" type="button" data-copy="sha-dmg" hidden>Copy</button></dd></div>
             <div><dt>Needs</dt><dd>A Mac with Apple silicon. Intel Macs are not supported by this build.</dd></div>
           </dl>
+          <details class="more">
+          <summary>Install steps, checksum and removal</summary>
           <div class="cmds">
             <h4>Check the download</h4>
             <div class="cmd"><code id="c-sum-dmg">shasum -a 256 SUBMOTIF_0.1.0_aarch64.dmg</code><button class="copy" type="button" data-copy="c-sum-dmg" hidden>Copy</button></div>
@@ -315,8 +250,9 @@
             <h4>Remove</h4>
             <p class="step-note">Drag SUBMOTIF to the Bin. Your library stays in <code>~/Library/Application Support/app.submotif.desktop</code> until you delete that folder.</p>
           </div>
+          </details>
         </div>
-        <div class="card">
+        <div class="card" data-os="win">
           <h3>SUBMOTIF 0.1.0 beta for Windows</h3>
           <p class="sub">For 64-bit Windows 10 and 11. Not signed.</p>
           <a class="btn" href="downloads/SUBMOTIF_0.1.0_x64-setup.exe" download>Download the .exe (4.2 MB)</a>
@@ -326,6 +262,8 @@
             <div><dt>SHA-256</dt><dd class="hash"><code id="sha-exe"><span>f8185545941c9e843159ac2ea01761fa</span><span>1a87898cb554e93b248bbded2cb52db1</span></code><button class="copy" type="button" data-copy="sha-exe" hidden>Copy</button></dd></div>
             <div><dt>Needs</dt><dd>Windows 10 or 11, 64-bit. Two Microsoft runtimes: WebView2, which the installer downloads if it is missing (so it needs an internet connection once), and the Visual C++ Redistributable 2015&ndash;2022 (x64), which the installer does <em>not</em> include. If SUBMOTIF will not start and Windows names <code>MSVCP140.dll</code> or <code>VCRUNTIME140.dll</code>, install it from <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">Microsoft</a>.</dd></div>
           </dl>
+          <details class="more">
+          <summary>Install steps, checksum and removal</summary>
           <div class="cmds">
             <h4>Check the download</h4>
             <div class="cmd"><code id="c-sum-exe">Get-FileHash .\SUBMOTIF_0.1.0_x64-setup.exe</code><button class="copy" type="button" data-copy="c-sum-exe" hidden>Copy</button></div>
@@ -334,6 +272,7 @@
             <h4>Remove</h4>
             <p class="step-note">Open Settings, Apps, Installed apps, find SUBMOTIF and choose Uninstall. Your library is in <code>%APPDATA%\app.submotif.desktop</code>; the uninstaller may offer to delete it. We have not checked this on Windows.</p>
           </div>
+          </details>
         </div>
         </div>
         <aside class="others" aria-labelledby="oth-h">
@@ -374,5 +313,6 @@
 
 <script src="page.js"></script>
 <script src="graphics.js"></script>
+<script src="motion.js"></script>
 </body>
 </html>

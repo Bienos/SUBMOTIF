@@ -108,6 +108,7 @@ T = {
   "win_needs": "Windows 10 or 11, 64-bit. Two Microsoft runtimes: WebView2, which the installer downloads if it is missing (so it needs an internet connection once), and the Visual C++ Redistributable 2015&ndash;2022 (x64), which the installer does <em>not</em> include. If SUBMOTIF will not start and Windows names <code>MSVCP140.dll</code> or <code>VCRUNTIME140.dll</code>, install it from <a href=\"https://aka.ms/vs/17/release/vc_redist.x64.exe\">Microsoft</a>.",
   "win_install": "Run the installer. Because it is not signed, Windows SmartScreen may show &ldquo;Windows protected your PC&rdquo;. Choose More info, then Run anyway. Do this only for software you trust. We have not run this build on Windows, so tell us if these steps differ on your version.",
   "win_remove": "Open Settings, Apps, Installed apps, find SUBMOTIF and choose Uninstall. Your library is in <code>%APPDATA%\\app.submotif.desktop</code>; the uninstaller may offer to delete it. We have not checked this on Windows.",
+  "more": "Install steps, checksum and removal",
   "others": "Other systems", "src_k": "From source",
   "src_v": 'The code is on <a href="https://github.com/Bienos/SUBMOTIF">GitHub</a>. Build steps for the desktop app are in <code>apps/desktop/README.md</code>.',
   "no_mac_k": "macOS", "no_mac_v": "No build yet. It needs a Mac to build, sign and notarise.",
@@ -130,6 +131,7 @@ T = {
   "win_needs": "Windows 10 lub 11, 64-bitowy. Dwa środowiska Microsoftu: WebView2, które instalator pobierze, jeśli go brakuje (więc raz potrzebne jest połączenie z internetem), oraz Visual C++ Redistributable 2015&ndash;2022 (x64), którego instalator <em>nie</em> zawiera. Jeśli SUBMOTIF się nie uruchamia, a Windows wymienia <code>MSVCP140.dll</code> lub <code>VCRUNTIME140.dll</code>, zainstaluj je ze <a href=\"https://aka.ms/vs/17/release/vc_redist.x64.exe\">strony Microsoftu</a>.",
   "win_install": "Uruchom instalator. Ponieważ nie jest podpisany, Windows SmartScreen może pokazać &bdquo;System Windows ochronił ten komputer&rdquo;. Wybierz Więcej informacji, a potem Uruchom mimo to. Rób to tylko z oprogramowaniem, któremu ufasz. Nie uruchamialiśmy tej wersji na Windowsie, więc daj znać, jeśli te kroki różnią się w Twojej wersji.",
   "win_remove": "Otwórz Ustawienia, Aplikacje, Zainstalowane aplikacje, znajdź SUBMOTIF i wybierz Odinstaluj. Twoja biblioteka jest w <code>%APPDATA%\\app.submotif.desktop</code>; deinstalator może zaproponować jej usunięcie. Nie sprawdzaliśmy tego na Windowsie.",
+  "more": "Instalacja, suma kontrolna i usuwanie",
   "others": "Inne systemy", "src_k": "Ze źródeł",
   "src_v": 'Kod jest na <a href="https://github.com/Bienos/SUBMOTIF">GitHubie</a>. Instrukcja budowania aplikacji jest w <code>apps/desktop/README.md</code>.',
   "no_mac_k": "macOS", "no_mac_v": "Jeszcze nie ma wersji. Do zbudowania, podpisania i notaryzacji potrzebny jest Mac.",
@@ -156,14 +158,17 @@ def facts(loc, f, needs_html):
 
 def card(loc, pre, f, key, needs, cmds):
     mb = L(loc, "mb")(f["bytes"] / 1_000_000)
-    return f"""<div class="card">
+    return f"""<div class="card" data-os="{key}">
           <h3>{L(loc, key + "_h").format(v=e(f["version"]))}</h3>
           <p class="sub">{L(loc, key + "_sub")}</p>
           <a class="btn" href="{pre}{e(f["path"])}" download>{L(loc, key + "_btn").format(mb=mb)}</a>
           {facts(loc, f, needs)}
+          <details class="more">
+          <summary>{L(loc, "more")}</summary>
           <div class="cmds">
             {cmds}
           </div>
+          </details>
         </div>"""
 
 def mac_terminal(f):

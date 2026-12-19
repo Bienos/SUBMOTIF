@@ -13,6 +13,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="../style.css">
 <link rel="stylesheet" href="../graphics.css">
+<link rel="stylesheet" href="../motion.css">
 </head>
 <body>
 <a class="skip" href="#main">Przejdź do treści</a>
@@ -21,8 +22,8 @@
   <div class="wrap bar">
     <a class="brand" href="#top" aria-label="SUBMOTIF, wróć na górę">SUBMOTIF</a>
     <nav class="nav" aria-label="Strona">
+      <a class="hide-sm" href="#do">Co możesz zrobić</a>
       <a class="hide-sm" href="#explore">Przejścia</a>
-      <a class="hide-sm" href="#how">Jak to działa</a>
       <a class="hide-sm" href="#status">Stan prac</a>
       <a class="nav-dl" href="#download">Pobierz</a>
     </nav>
@@ -31,13 +32,20 @@
       <a href="index.html" lang="pl" hreflang="pl" aria-label="Polski" aria-current="true">PL</a>
     </nav>
   </div>
+  <div class="progress" aria-hidden="true"><span></span></div>
 </header>
 
 <main id="main">
 <div id="top"></div>
 <section class="hero">
-  <div class="wrap hero-grid">
-    <h1>Dalej niż następny utwór.</h1>
+  <div class="hero-stage">
+    <canvas class="field" aria-hidden="true"></canvas>
+    <div class="veil" aria-hidden="true"></div>
+    <div class="wrap hero-grid">
+      <div class="hero-main">
+        <p class="eyebrow"><span class="beat" aria-hidden="true"></span>Beta &middot; oprogramowanie dla DJ-a, lokalnie</p>
+        <h1><span class="w">Dalej</span> <span class="w">niż</span> <span class="w hl">następny utwór.</span></h1>
+      </div>
     <div class="hero-side">
       <p class="lede">SUBMOTIF układa set z Twojej własnej muzyki, pozwala usłyszeć każde przejście, zanim je zaakceptujesz, i ćwiczy gotowy set w kabinie z dwoma lub czterema deckami. Działa na Twoim komputerze, na Twoich plikach.</p>
       <div class="cta">
@@ -47,17 +55,83 @@
 <!-- /gen:hero-cta -->
       </div>
     </div>
+    </div>
+    <a class="cue" href="#do" aria-label="Przewiń do możliwości"><span></span></a>
   </div>
   <div class="schematic">
     <img src="../assets/transition.pl.svg" width="1600" height="380" alt="Schemat wymiany basu: niebieski utwór A ustępuje bursztynowemu utworowi B na wspólnej siatce beatów, a znacznik odtwarzania przesuwa się w prawo.">
   </div>
   <div class="wrap">
-    <p class="caption">Wymiana basu, narysowana jako schemat. <a href="#explore">Porównaj ją z czterema innymi przepisami.</a> Zrzuty ekranu niżej pokazują prawdziwą aplikację.</p>
+    <p class="caption">Wymiana basu, narysowana jako schemat. <a href="#explore">Porównaj ją z czterema innymi przepisami.</a></p>
+  </div>
+</section>
+
+<div class="marquee" aria-hidden="true"><div class="belt"><span>Wymiana basu</span><span>Przejścia zgodne z tonacją</span><span>Kontrola siatki beatów</span><span>Model zderzeń basu</span><span>Zablokuj i wygeneruj ponownie</span><span>Dwa lub cztery decki</span><span>Usłysz, zanim zaakceptujesz</span><span>Render do WAV</span><span>Bez konta</span><span>Pliki zostają u Ciebie</span><span>Wymiana basu</span><span>Przejścia zgodne z tonacją</span><span>Kontrola siatki beatów</span><span>Model zderzeń basu</span><span>Zablokuj i wygeneruj ponownie</span><span>Dwa lub cztery decki</span><span>Usłysz, zanim zaakceptujesz</span><span>Render do WAV</span><span>Bez konta</span><span>Pliki zostają u Ciebie</span></div></div>
+
+<section class="section" id="do" aria-labelledby="do-h">
+  <div class="wrap">
+    <p class="kicker">Co możesz zrobić</p>
+    <h2 id="do-h">Przynieś folder utworów. Wyjdź z setem.</h2>
+    <p class="intro">SUBMOTIF robi z Tobą najżmudniejszą część przygotowania seta: słucha, co do siebie pasuje, próbuje przejść, nadaje kształt całej nocy. Gust i ostatnie słowo zostają przy Tobie.</p>
+    <div class="scenes">
+      <article class="scene" data-v="fold">
+        <div class="viz viz-fold" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <h3>Zamień folder w set</h3>
+        <p>Wskaż swoją muzykę. Dla każdego utworu ustali tempo, tonację, siatkę beatów i energię, a potem zaproponuje kolejność, która naprawdę płynie.</p>
+        <p class="tag">WAV · AIFF · FLAC · MP3</p>
+      </article>
+      <article class="scene" data-v="hear">
+        <div class="viz viz-hear" aria-hidden="true"><i class="a"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></i><i class="b"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></i></div>
+        <h3>Usłysz każde przejście wcześniej</h3>
+        <p>Wybierz przejście, a SUBMOTIF wyrenderuje prawdziwy dźwięk tego miksu z Twoich dwóch utworów. Pasuje? Zaakceptuj. Nie? Spróbuj innego przepisu.</p>
+        <p class="tag">Wymiana basu · blend · filtr · breakdown</p>
+      </article>
+      <article class="scene" data-v="arc">
+        <div class="viz viz-arc" aria-hidden="true"><svg viewBox="0 0 200 100" preserveAspectRatio="none"><path class="band" d="M0 78 L200 30 L200 6 L0 54 Z"/><path class="line" d="M4 70 C30 60 40 74 62 58 S100 40 118 46 S160 24 196 16"/></svg></div>
+        <h3>Nadaj kształt energii nocy</h3>
+        <p>Powiedz, jak set ma się rozwijać: powolna rozgrzewka, plateau w szczycie, fale albo coś hipnotycznego. Każdy utwór zostanie pokierowany ku temu kształtowi.</p>
+        <p class="tag">Rozgrzewka · szczyt · fale · hipnoza</p>
+      </article>
+      <article class="scene" data-v="lock">
+        <div class="viz viz-lock" aria-hidden="true"><span class="k"></span><span></span><span class="k"></span><span></span><span></span><span class="k"></span></div>
+        <h3>Zablokuj to, co kochasz, przetasuj resztę</h3>
+        <p>Przypnij utwory i momenty, których jesteś pewien, i wygeneruj ponownie. Zmienia się tylko to, co zostało otwarte, a każda zaakceptowana wersja zostaje zapisana.</p>
+        <p class="tag">Nic zablokowanego nie zmienia się po cichu</p>
+      </article>
+      <article class="scene" data-v="layer">
+        <div class="viz viz-layer" aria-hidden="true"><i><span></span></i><i><span></span></i><i><span></span></i><i><span></span></i></div>
+        <h3>Graj na czterech deckach</h3>
+        <p>Wyjdź poza dwa utwory: na decki trzy i cztery może dołożyć pętle perkusji i tekstur z niewykorzystanych utworów, z wyciętym dołem, żeby nie walczyły z basem.</p>
+        <p class="tag">2 lub 4 decki</p>
+      </article>
+      <article class="scene" data-v="take">
+        <div class="viz viz-take" aria-hidden="true"><span></span><span></span><span></span><b></b></div>
+        <h3>Przećwicz, a potem zabierz ze sobą</h3>
+        <p>Zagraj set w kabinie z key lockiem, hot cue i pętlami albo wyrenderuj całość do miksu WAV z cue sheetem i playlistą.</p>
+        <p class="tag">WAV · cue sheet · M3U</p>
+      </article>
+    </div>
+    <div class="for"><h3>Przyda się do</h3><ul><li>Twojego pierwszego prawdziwego występu</li><li>Trzygodzinnej podróży przez techno</li><li>Sprawdzenia, jak miksują się Twoje produkcje</li><li>Miksu do radia albo podcastu</li><li>Znalezienia porządku w chaotycznym folderze</li></ul></div>
+  </div>
+</section>
+
+<section class="section" id="different" aria-labelledby="diff-h">
+  <div class="wrap">
+    <p class="kicker">Co go wyróżnia</p>
+    <h2 id="diff-h">Większość programów dla DJ-ów gra następny utwór. SUBMOTIF myśli o całym secie.</h2>
+    <ol class="diffs">
+      <li><h3>Najpierw słucha, potem proponuje.</h3><p>Każde przejście jest oceniane według tego, co słyszy DJ: czy tonacje się zgadzają, czy beaty trzymają się razem w długim miksie, czy dwa basy ze sobą walczą. To modele obliczeniowe, nie magia.</p></li>
+      <li><h3>Słyszysz to, co dostaniesz.</h3><p>Decki na żywo, podglądy przejść i końcowy eksport przechodzą przez jeden silnik audio. Miks, który działa w podglądzie, brzmi tak samo w gotowym secie.</p></li>
+      <li><h3>Mówi, kiedy nie jest pewien.</h3><p>Tempo, tonacja i siatka mają podaną pewność. Gdy nie da się tego ustalić, mówi o tym i pozwala Ci poprawić, zamiast zgadywać.</p></li>
+      <li><h3>Decyzja należy do Ciebie.</h3><p>Planer proponuje, osobna kontrola sprawdza, a nic nie zostaje zastosowane, dopóki tego nie zaakceptujesz.</p></li>
+      <li><h3>Twoja muzyka zostaje Twoja.</h3><p>Bez konta, bez chmury, bez telemetrii. Pliki zostają tam, gdzie są; jedyne opcjonalne wyszukiwanie online jest wyłączone, dopóki go nie włączysz.</p></li>
+    </ol>
   </div>
 </section>
 
 <section class="section" id="explore" aria-labelledby="explore-h">
   <div class="wrap">
+    <p class="kicker">Wypróbuj tutaj</p>
     <h2 id="explore-h">Pięć sposobów na przejście między utworami</h2>
     <p class="intro">Przejście to odcinek, na którym grają razem dwa utwory. Najtrudniejszy jest dół: dwie linie basu naraz zamieniają się w błoto. Wybierz przepis i zobacz, co dzieje się z niskimi, średnimi i wysokimi pasmami, gdy jeden utwór odchodzi, a drugi wchodzi.</p>
     <div class="explorer" id="explorer" role="radiogroup" aria-label="Przepis na przejście">
@@ -69,112 +143,9 @@
   </div>
 </section>
 
-<section class="section" id="how" aria-labelledby="how-h">
-  <div class="wrap">
-    <h2 id="how-h">Od folderu z utworami do przećwiczonego setu</h2>
-    <p class="intro">Zrobiony najpierw z myślą o techno, gdzie długie blendy, groove i przekazanie basu decydują, czy set się trzyma.</p>
-    <ol class="steps">
-      <li class="step">
-        <div>
-          <h3><span class="n">1</span>Zaimportuj folder i sprawdź siatkę beatów</h3>
-          <p>Wskaż SUBMOTIF folder z plikami WAV, AIFF, FLAC lub MP3. W tle analizuje każdy utwór pod kątem tempa, tonacji, siatki beatów i budowy, pokazuje, na ile jest pewny wyniku, i pozwala poprawić siatkę ręcznie. Twoje pliki zostają tam, gdzie są.</p>
-        </div>
-        <figure class="shot">
-          <a class="zoom" href="../assets/screens/library.webp" aria-label="Otwórz zrzut ekranu Library w pełnym rozmiarze"><div class="frame"><img src="../assets/screens/library.webp" width="1440" height="900" loading="lazy" alt="Ekran Library: tabela utworów z tempem, tonacją i stanem analizy oraz inspektor z przebiegiem fali i siatką beatów wybranego utworu."></div></a>
-          <figcaption>Library, z wygenerowanymi utworami testowymi. Kliknij obraz, żeby go powiększyć.</figcaption>
-        </figure>
-      </li>
-      <li class="step">
-        <div>
-          <h3><span class="n">2</span>Poproś o set</h3>
-          <p>Podaj długość, przypnij utwory, które mają się znaleźć w secie, i wybierz, jak set ma się rozwijać: rozgrzewka, szczyt, fale, hipnotycznie albo bez celu. SUBMOTIF proponuje układy i sprawdza każdy osobnym walidatorem, zanim go zobaczysz. Zaakceptowana propozycja staje się wersją, do której możesz wrócić. Zablokuj utwory, które Ci się podobają, i wygeneruj ponownie: zmienia się tylko reszta. <a href="#control">Wypróbuj blokowanie</a>.</p>
-          <p>Wybierz trzy lub cztery decki, a SUBMOTIF doda też warstwy perkusyjne lub teksturowe z nieużytych utworów, z usuniętym dołem, żeby nigdy nie walczyły z basem.</p>
-          <figure class="layers">
-            <div class="lane-grid">
-              <div class="labels" aria-hidden="true"><span>Deck 1</span><span>Deck 2</span><span>Deck 3</span><span>Deck 4</span></div>
-              <svg class="lanes" viewBox="0 0 400 132" preserveAspectRatio="none" role="img" aria-label="Cztery decki w czasie: utwory na deckach 1 i 2 przechodzą jeden w drugi, a warstwy na deckach 3 i 4 grają podczas solowego odcinka i przez całe przejście.">
-                <rect class="zone" x="160" y="0" width="40" height="132"/>
-                <rect class="blk a" x="0" y="6" width="200" height="24" rx="4"/>
-                <rect class="blk b" x="160" y="38" width="240" height="24" rx="4"/>
-                <rect class="blk c" x="24" y="70" width="112" height="24" rx="4"/>
-                <rect class="blk d" x="120" y="102" width="200" height="24" rx="4"/>
-              </svg>
-            </div>
-            <figcaption>Warstwy na deckach 3 i 4. Zbudowane i sprawdzone przez renderowanie; nikt jeszcze nie odsłuchał ich krytycznym uchem.</figcaption>
-          </figure>
-        </div>
-        <figure class="shot">
-          <a class="zoom" href="../assets/screens/set.webp" aria-label="Otwórz zrzut ekranu Set w pełnym rozmiarze"><div class="frame"><img src="../assets/screens/set.webp" width="1440" height="900" loading="lazy" alt="Ekran Set: oś czasu zaakceptowanego setu z przejściami między utworami, przyciskami blokad i opisem setu."></div></a>
-          <figcaption>Zaakceptowany set na osi czasu.</figcaption>
-        </figure>
-      </li>
-      <li class="step">
-        <div>
-          <h3><span class="n">3</span>Usłysz przejście, zanim je zaakceptujesz</h3>
-          <p>Wybierz przepis (wymiana basu, blend, najpierw perkusja, filtr albo breakdown), a SUBMOTIF wyrenderuje prawdziwe audio tego przejścia. Podgląd przechodzi przez ten sam silnik audio co kabina i eksport, więc słyszysz to, co dostaniesz.</p>
-          <p>Nie wiesz, dlaczego dane przejście działa? Ekran Learn odtwarza krótkie przykłady A/B zbudowane z Twoich własnych utworów.</p>
-        </div>
-        <figure class="shot">
-          <a class="zoom" href="../assets/screens/transition-lab.webp" aria-label="Otwórz zrzut ekranu Transition lab w pełnym rozmiarze"><div class="frame"><img src="../assets/screens/transition-lab.webp" width="1440" height="900" loading="lazy" alt="Ekran Transition lab: dwa utwory, wybór przepisów na przejście i wyrenderowany podgląd, który można odtworzyć."></div></a>
-          <figcaption>Transition lab, renderujący podgląd.</figcaption>
-        </figure>
-      </li>
-      <li class="step">
-        <div>
-          <h3><span class="n">4</span>Ćwicz w kabinie</h3>
-          <ul>
-            <li>Dwa lub cztery decki i mikser, z osobnym wyjściem głównym i odsłuchem na słuchawkach.</li>
-            <li>Key lock, hot cue, pętle, slip i reverse, a do tego scratch i bend jogiem na ekranie.</li>
-            <li>Sterowanie z klawiatury i wejście MIDI z funkcją learn. MIDI jest zbudowane, ale nie próbowano go jeszcze z prawdziwym kontrolerem.</li>
-          </ul>
-        </div>
-        <figure class="shot">
-          <a class="zoom" href="../assets/screens/booth.webp" aria-label="Otwórz zrzut ekranu Booth w pełnym rozmiarze"><div class="frame"><img src="../assets/screens/booth.webp" width="1440" height="900" loading="lazy" alt="Ekran Booth: dwa odtwarzacze z przebiegami fali i kołami jog po obu stronach dwukanałowego miksera z filtrami, korektorem i wskaźnikami."></div></a>
-          <figcaption>Kabina z dwoma deckami. Maszyna testowa nie ma karty dźwiękowej, więc dźwięk jest tu niemy.</figcaption>
-        </figure>
-      </li>
-      <li class="step">
-        <div>
-          <h3><span class="n">5</span>Wyeksportuj gotowy set</h3>
-          <p>Wyrenderuj cały set do pliku WAV, zapisz cue sheet i playlistę M3U albo zapisz przenośny projekt, który renderuje się do identycznego pliku. Zrób kopię biblioteki i przywróć ją z kontrolą integralności.</p>
-          <p>Na maszynie testowej 116-minutowy set z 62 wygenerowanych utworów został zaplanowany w 15 sekund i wyrenderowany w 69.</p>
-        </div>
-      </li>
-    </ol>
-    <p class="fine">Interfejs aplikacji jest na razie po angielsku, dlatego nazwy ekranów i przycisków (Library, Set, Transition lab, Booth, Learn) zostały na tej stronie bez tłumaczenia.</p>
-  </div>
-</section>
-
-<section class="section" id="checks" aria-labelledby="checks-h">
-  <div class="wrap">
-    <h2 id="checks-h">Czego słucha, zanim zaproponuje przejście</h2>
-    <p class="intro">Każda propozycja jest oceniana pod kątem tego, co słyszy DJ: czy tonacje do siebie pasują, czy beaty się pokrywają i czy niskie pasma się nie gryzą. Wypróbuj każdy test.</p>
-    <div class="checks">
-      <article class="check">
-        <h3>Czy tonacje pasują?</h3>
-        <p>Utwory w sąsiednich tonacjach mają prawie wszystkie dźwięki wspólne, podobnie jak tonacja durowa i jej względna molowa. SUBMOTIF umieszcza każdy utwór na kole tonacji i zamienia odległość na ryzyko tonalne. Wybierz tonację utworu B.</p>
-        <div class="fig" id="fig-key"><noscript><p class="nojs">Ta demonstracja wymaga JavaScriptu. Zasada: ta sama tonacja nie niesie ryzyka tonalnego, sąsiednie numery albo para dur i moll niosą niskie, a im dalej, tym wyższe.</p></noscript></div>
-        <p class="small">Jeśli odczyt tonacji jest słaby, aplikacja zapisuje ją jako nieznaną zamiast zgadywać.</p>
-      </article>
-      <article class="check">
-        <h3>Czy beaty się pokrywają?</h3>
-        <p>Dwie siatki, które różnią się o włos, rozjeżdżają się podczas długiego nakładania. SUBMOTIF przewiduje, jak daleko beaty uciekają od obu siatek, i za najgorszy przypadek uznaje 10 ms lub więcej. Spróbuj z drobną różnicą tempa.</p>
-        <div class="fig" id="fig-timing"><noscript><p class="nojs">Ta demonstracja wymaga JavaScriptu. Zasada: przewiduje, jak bardzo beaty obu utworów rozjeżdżają się podczas nakładania, i traktuje 10 ms lub więcej jako najgorszy przypadek.</p></noscript></div>
-        <p class="small">Narysowane dla 16 taktów przy 128 BPM.</p>
-      </article>
-      <article class="check">
-        <h3>Czy niskie pasma się gryzą?</h3>
-        <p>Dźwięk jest dzielony na 24 pasma, które odpowiadają temu, jak ucho grupuje wysokości. Pasmo koliduje, gdy oba utwory są w nim mocne i różnią się nie więcej niż o 6 dB. Pasma poniżej 200 Hz liczą się podwójnie. Wytnij bas utworu B i zobacz, jak spada wynik.</p>
-        <div class="fig" id="fig-spectrum"><noscript><p class="nojs">Ta demonstracja wymaga JavaScriptu. Zasada: pasmo koliduje, gdy oba utwory są w nim mocne i różnią się nie więcej niż o 6 dB; pasma poniżej 200 Hz liczą się podwójnie.</p></noscript></div>
-        <p class="small">Widma są zmyślone. Zasada oceny pochodzi z aplikacji.</p>
-      </article>
-    </div>
-    <p class="fine">To są obliczeniowe modele dźwięku, zbudowane na podręcznikowej psychoakustyce i teorii muzyki. Nie przewidują, co poczuje słuchacz, a ich wagi nie zostały jeszcze dostrojone na prawdziwej muzyce. Modele na poziomie całego setu, dla groove'u, oczekiwania, napięcia i nowości, działają tak samo.</p>
-  </div>
-</section>
-
 <section class="section" id="control" aria-labelledby="control-h">
   <div class="wrap">
+    <p class="kicker">Wypróbuj tutaj</p>
     <h2 id="control-h">Planer proponuje. Ty decydujesz.</h2>
     <p class="intro">Wybierz, jak set ma się rozwijać. Planer kieruje każdy utwór ku temu korytarzowi energii, czyli zacieniowanemu pasmu poniżej. Zablokuj utwory, które Ci się podobają, i wygeneruj ponownie. Zmieniają się tylko te, które zostały odblokowane.</p>
 <!-- gen:journey -->
@@ -185,54 +156,16 @@
   </div>
 </section>
 
-<section class="section" id="trust" aria-labelledby="trust-h">
+<section class="section" id="flow" aria-labelledby="flow-h">
   <div class="wrap">
-    <h2 id="trust-h">Zbudowany tak, żeby nie wchodzić Ci w drogę</h2>
-    <div class="trust">
-      <div>
-        <div class="tx">
-          <h3>Twoje pliki zostają tam, gdzie są.</h3>
-          <p>SUBMOTIF czyta foldery, które mu wskażesz. Nie ma konta ani telemetrii. Wyszukiwania online są wyłączone, dopóki ich nie włączysz.</p>
-        </div>
-        <figure class="boundary">
-          <div class="inside">
-            <span class="tag">Twój komputer</span>
-            <ol class="flow"><li>Twoje foldery z muzyką</li><li>Analiza</li><li>Sety i kabina</li><li>Eksporty</li></ol>
-          </div>
-          <div class="outside">
-            <span class="wire">Opcjonalne wyszukiwanie metadanych, wyłączone, dopóki go nie włączysz</span>
-            <span class="ext">MusicBrainz</span>
-          </div>
-          <figcaption>To jedyny kod sieciowy. Sprawdzone przez czytanie źródeł, a nie śledzeniem ruchu w sieci.</figcaption>
-        </figure>
-      </div>
-      <div>
-        <div class="tx">
-          <h3>To, co słyszysz, jest tym, co zostaje wyrenderowane.</h3>
-          <p>Decki na żywo, podglądy i eksporty przechodzą przez jeden silnik audio. Przejście, które działa w laboratorium, brzmi tak samo we wyeksportowanym miksie.</p>
-        </div>
-        <figure class="engine">
-          <ul class="ins"><li>Decki na żywo</li><li>Podglądy przejść</li><li>Eksport setu</li></ul>
-          <div class="core">Jeden silnik audio</div>
-          <div class="out">Ten sam dźwięk</div>
-          <figcaption>Jeden silnik dla wszystkich trzech, więc podgląd nie może rozjechać się z eksportem.</figcaption>
-        </figure>
-      </div>
-      <div>
-        <div class="tx">
-          <h3>Mówi, kiedy nie jest pewny.</h3>
-          <p>Propozycje tempa, tonacji i siatki beatów mają wartość pewności. Gdy analiza nie umie rozstrzygnąć, widzisz to i sam poprawiasz siatkę zamiast dostać strzał w ciemno.</p>
-        </div>
-        <figure class="sure">
-          <ul>
-            <li><span class="k">Tempo</span><span class="meter"><i class="w90"></i></span><span class="v">Pewne</span></li>
-            <li><span class="k">Tonacja</span><span class="meter"><i class="w20 low"></i></span><span class="v">Niepewna, oznaczona znakiem ?</span></li>
-            <li><span class="k">Siatka beatów</span><span class="meter"><i class="w60"></i></span><span class="v">Zaproponowana. Popraw ją ręcznie.</span></li>
-          </ul>
-          <figcaption>Ilustracja. Prawdziwe wartości pewności widać w Library.</figcaption>
-        </figure>
-      </div>
-    </div>
+    <p class="kicker">Trzy ruchy</p>
+    <h2 id="flow-h">Od chaotycznego folderu do seta, który już słyszałeś.</h2>
+    <ol class="moves">
+      <li><span class="orb" aria-hidden="true"></span><h3>Wrzuć</h3><p>Wskaż SUBMOTIF folder. Analiza działa w tle i pokazuje, jak pewna jest każdego utworu.</p></li>
+      <li><span class="orb" aria-hidden="true"></span><h3>Kształtuj i odsłuchuj</h3><p>Poproś o set dowolnej długości, wybierz kształt energii, odsłuchaj każde przejście, zablokuj ulubione.</p></li>
+      <li><span class="orb" aria-hidden="true"></span><h3>Graj albo eksportuj</h3><p>Ćwicz na dwóch lub czterech deckach albo wyrenderuj gotowy set do miksu WAV, który zabierzesz wszędzie.</p></li>
+    </ol>
+    <p class="flow-cta"><a class="btn" href="#download">Pobierz betę</a></p>
   </div>
 </section>
 
@@ -290,7 +223,7 @@
     <!-- gen:downloads -->
 <div class="dl">
         <div class="cards">
-        <div class="card">
+        <div class="card" data-os="mac">
           <h3>SUBMOTIF 0.1.0 beta na macOS</h3>
           <p class="sub">Dla Maców z procesorem Apple silicon (M1 i nowszych). Niepodpisana i bez notaryzacji.</p>
           <a class="btn" href="../downloads/SUBMOTIF_0.1.0_aarch64.dmg" download>Pobierz plik .dmg (5,6 MB)</a>
@@ -300,6 +233,8 @@
             <div><dt>SHA-256</dt><dd class="hash"><code id="sha-dmg"><span>b97e2ca876c8b20dfc85c8815509b65b</span><span>969b20a6fd9f71edbebe404b8d6e7ffc</span></code><button class="copy" type="button" data-copy="sha-dmg" hidden>Kopiuj</button></dd></div>
             <div><dt>Wymaga</dt><dd>Mac z procesorem Apple silicon. Maców z procesorem Intel ta wersja nie obsługuje.</dd></div>
           </dl>
+          <details class="more">
+          <summary>Instalacja, suma kontrolna i usuwanie</summary>
           <div class="cmds">
             <h4>Sprawdź pobrany plik</h4>
             <div class="cmd"><code id="c-sum-dmg">shasum -a 256 SUBMOTIF_0.1.0_aarch64.dmg</code><button class="copy" type="button" data-copy="c-sum-dmg" hidden>Kopiuj</button></div>
@@ -315,8 +250,9 @@
             <h4>Usuwanie</h4>
             <p class="step-note">Przeciągnij SUBMOTIF do Kosza. Twoja biblioteka zostaje w <code>~/Library/Application Support/app.submotif.desktop</code>, dopóki nie usuniesz tego folderu.</p>
           </div>
+          </details>
         </div>
-        <div class="card">
+        <div class="card" data-os="win">
           <h3>SUBMOTIF 0.1.0 beta na Windowsa</h3>
           <p class="sub">Dla 64-bitowego Windowsa 10 i 11. Niepodpisana.</p>
           <a class="btn" href="../downloads/SUBMOTIF_0.1.0_x64-setup.exe" download>Pobierz plik .exe (4,2 MB)</a>
@@ -326,6 +262,8 @@
             <div><dt>SHA-256</dt><dd class="hash"><code id="sha-exe"><span>f8185545941c9e843159ac2ea01761fa</span><span>1a87898cb554e93b248bbded2cb52db1</span></code><button class="copy" type="button" data-copy="sha-exe" hidden>Kopiuj</button></dd></div>
             <div><dt>Wymaga</dt><dd>Windows 10 lub 11, 64-bitowy. Dwa środowiska Microsoftu: WebView2, które instalator pobierze, jeśli go brakuje (więc raz potrzebne jest połączenie z internetem), oraz Visual C++ Redistributable 2015&ndash;2022 (x64), którego instalator <em>nie</em> zawiera. Jeśli SUBMOTIF się nie uruchamia, a Windows wymienia <code>MSVCP140.dll</code> lub <code>VCRUNTIME140.dll</code>, zainstaluj je ze <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">strony Microsoftu</a>.</dd></div>
           </dl>
+          <details class="more">
+          <summary>Instalacja, suma kontrolna i usuwanie</summary>
           <div class="cmds">
             <h4>Sprawdź pobrany plik</h4>
             <div class="cmd"><code id="c-sum-exe">Get-FileHash .\SUBMOTIF_0.1.0_x64-setup.exe</code><button class="copy" type="button" data-copy="c-sum-exe" hidden>Kopiuj</button></div>
@@ -334,6 +272,7 @@
             <h4>Usuwanie</h4>
             <p class="step-note">Otwórz Ustawienia, Aplikacje, Zainstalowane aplikacje, znajdź SUBMOTIF i wybierz Odinstaluj. Twoja biblioteka jest w <code>%APPDATA%\app.submotif.desktop</code>; deinstalator może zaproponować jej usunięcie. Nie sprawdzaliśmy tego na Windowsie.</p>
           </div>
+          </details>
         </div>
         </div>
         <aside class="others" aria-labelledby="oth-h">
@@ -374,5 +313,6 @@
 
 <script src="../page.js"></script>
 <script src="../graphics.js"></script>
+<script src="../motion.js"></script>
 </body>
 </html>
