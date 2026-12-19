@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
-import { api, errText, LandingComparison, Preview, Proposal, Recipe, RECIPE_NAMES, FAMILY_NAMES, TrackSummary } from "../api";
+import { api, errText, Preview, Proposal, Recipe, RECIPE_NAMES, FAMILY_NAMES, TrackSummary } from "../api";
 import { useApp, useTelemetry } from "../ctx";
-import { BlindPair } from "../components/BlindPair";
+import { KeepLanding } from "../components/KeepLanding";
 
 export default function Lab() {
   const { notify, navArg, info } = useApp();
@@ -83,7 +83,7 @@ export default function Lab() {
             <button className="btn small" onClick={() => compare("neither")}>Neither works</button></div>}
           <p className="muted" style={{ margin: "6px 0 0" }}>Your comparisons train a small preference model; it only re-ranks suggestions once it beats the built-in ranking on your recent choices.</p>
         </div>}
-        {pv && props && props[selected].junction.recipe === "bass_swap" && <KeepLanding from={from} to={to} p={props[selected]} master={master} />}
+        {pv && props && props[selected].junction.recipe === "bass_swap" && <KeepLanding master={master} resetKey={`${from}|${to}|${selected}`} run={(beats) => api.compareLanding(from, to, props[selected], beats).then((comparison) => ({ base_rev: null, comparison }))} />}
         {pv && props ? <PreviewPanel p={props[selected]} pv={pv} from={name(from)} to={name(to)} master={master} setMaster={setMaster} /> :
           <div className="empty">Propose transitions, then click one to render it.</div>}
       </aside>
@@ -148,33 +148,3 @@ export function PreviewPanel({ p, pv, from, to, master, setMaster }: { p: Propos
   );
 }
 
-/** Two approaches to the same bass-exchange arrival. Previews only: nothing here changes a saved set. */
-function KeepLanding({ from, to, p, master }: { from: string; to: string; p: Proposal; master: boolean }) {
-  const { notify } = useApp();
-  const [beats, setBeats] = useState<4 | 8>(4);
-  const [c, setC] = useState<LandingComparison | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { setC(null); }, [from, to, p, beats]);
-  const run = async () => { setBusy(true); try { setC(await api.compareLanding(from, to, p, beats)); } catch (e) { notify(errText(e), "err"); } setBusy(false); };
-  const names: Record<string, string> = { scheduled: "The scheduled exchange", earlier_low_exit: `Outgoing lows leave ${beats} beats earlier` };
-  return (
-    <div className="panel" role="group" aria-label="Keep the landing" style={{ marginBottom: 8 }}>
-      <b>Keep the landing</b>
-      <p className="muted" style={{ margin: "4px 0" }}>Same incoming cue, two approaches to the bass exchange. Only the outgoing low-EQ move differs.</p>
-      <div className="row">
-        <label className="field">Earlier by<select value={beats} onChange={(e) => setBeats(Number(e.target.value) as 4 | 8)}><option value={4}>4 beats (1 bar)</option><option value={8}>8 beats (2 bars)</option></select></label>
-        <button className="btn primary" disabled={busy} onClick={run}>{busy ? "Rendering both…" : "Render both"}</button>
-      </div>
-      {c && <div style={{ marginTop: 8 }}>
-        {c.warnings.map((w, i) => <div key={i} className="notice warn">{w}</div>)}
-        <BlindPair items={[{ id: c.versions[0].variant_id, cache_key: c.versions[0].cache_key }, { id: c.versions[1].variant_id, cache_key: c.versions[1].cache_key }]}
-          startS={Math.max(0, c.landing_frame / c.rate_hz - 16)} master={master} question="Which approach suits this part of the set?"
-          reveal={(order, chosen) => <div>
-            <p style={{ marginTop: 0 }}>Take 1 was “{names[order[0]]}”, take 2 was “{names[order[1]]}”.{chosen ? ` You preferred: ${names[chosen]}.` : ""}</p>
-            {c.changed_controls.map((k, i) => <p key={i} className="text2">Outgoing low EQ (deck {k.deck + 1}) moves from {(k.baseline_from_frame / c.rate_hz).toFixed(1)}–{(k.baseline_to_frame / c.rate_hz).toFixed(1)} s to {(k.from_frame / c.rate_hz).toFixed(1)}–{(k.to_frame / c.rate_hz).toFixed(1)} s. On a stereo mix this lowers all of the outgoing track's low end, not only its kick.</p>)}
-            <p className="muted">{c.same_suffix ? `The audio is the same from ${((c.same_from_frame ?? 0) / c.rate_hz).toFixed(1)} s, just after the landing.` : "The renders differ after the landing; see the note above."} Taking this edit into the saved set is not built yet.</p>
-          </div>} />
-      </div>}
-    </div>
-  );
-}

@@ -6,6 +6,7 @@ import { useApp } from "../ctx";
 import { Timeline } from "../components/Timeline";
 import { DevelopmentChart } from "../components/DevelopmentChart";
 import { PreviewPanel } from "./Lab";
+import { KeepLanding } from "../components/KeepLanding";
 
 const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["open", "Open (no energy goal)"]];
 
@@ -216,6 +217,9 @@ function Project({ id }: { id: string }) {
           </div>
         </div>
         <aside>
+          {selP?.junction?.recipe === "bass_swap" && selIdx > 0 && !locked.has(selP.id) && !locked.has(snap.placements[selIdx - 1].id) &&
+            <KeepLanding master={master} resetKey={`${pv.revision_id}|${selP.id}`} run={(b) => api.compareLandingInSet(id, selP.id, b)}
+              keep={(b, base) => api.keepLanding(id, base, selP.id, b).then(() => { load(); notify("Kept as a new revision"); })} />}
           {preview ? <PreviewPanel p={preview.p} pv={preview.pv} from={preview.from} to={preview.to} master={master} setMaster={setMaster} /> :
             selP ? <div className="panel"><div style={{ fontWeight: 600 }}>{selP.title}</div><dl className="kv">
               <dt>Starts</dt><dd className="num">{fmtTime(selP.start_s)}</dd><dt>Entry bar</dt><dd className="num">{selP.entry_bar + 1}</dd>

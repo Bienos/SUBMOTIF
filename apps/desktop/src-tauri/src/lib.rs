@@ -211,6 +211,35 @@ async fn compare_landing(app: State<'_, App>, from_id: String, to_id: String, pr
     Ok(c)
 }
 
+#[derive(serde::Serialize)]
+struct SetLanding { base_rev: String, comparison: submotif_host::landing::Comparison }
+
+/// "Keep the landing" against the saved set: renders a window of the head revision and of the edited schedule.
+#[tauri::command(rename_all = "snake_case")]
+async fn compare_landing_in_set(app: State<'_, App>, project_id: String, placement_id: String, advance_beats: u32) -> R<SetLanding> {
+    let db = app.db.clone();
+    let dir = app.data_dir.join("renders");
+    let out = blocking(move || {
+        let (rev, snap) = project::head(&db.lock().unwrap(), &project_id)?;
+        let ms = models(&db)?;
+        let comparison = submotif_host::landing::compare_saved(&db, &dir, &snap, &ms, &placement_id, advance_beats)?;
+        Ok(SetLanding { base_rev: rev, comparison })
+    }).await?;
+    let mut pv = app.previews.lock().unwrap();
+    for v in &out.comparison.versions { pv.insert(v.cache_key.clone(), v.path.clone()); }
+    Ok(out)
+}
+
+/// Commits the edited approach as one new revision (CAS against `base_rev`; undo is the normal project undo).
+#[tauri::command(rename_all = "snake_case")]
+async fn keep_landing(app: State<'_, App>, project_id: String, base_rev: String, placement_id: String, advance_beats: u32) -> R<String> {
+    let db = app.db.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        submotif_host::landing::keep(&db.lock().unwrap(), &ms, &project_id, &base_rev, &placement_id, advance_beats)
+    }).await
+}
+
 /// The controlled Return lesson: original synthetic audio, needs no library.
 #[tauri::command]
 async fn return_lesson(app: State<'_, App>) -> R<submotif_host::return_lesson::Manifest> {
@@ -720,7 +749,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, return_lesson, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, return_lesson, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

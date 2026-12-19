@@ -30,6 +30,8 @@ pub struct Comparison {
     pub landing_frame: i64,
     pub rate_hz: u32,
     pub advance_beats: u32,
+    /// first output frame of the rendered window (the saved-set comparison renders a window, not the whole set)
+    pub window_start_frame: i64,
     pub versions: [Variant; 2],
     pub changed_controls: Vec<ChangedControl>,
     /// first output frame from which the two renders stay identical to the end (within tolerance)
@@ -40,16 +42,16 @@ pub struct Comparison {
 
 /// Moves every outgoing (deck 0) low-EQ event of the exchange `advance` frames earlier. Returns the changed span
 /// (baseline_from, baseline_to, new_from, new_to) or an error when the move would leave the overlap.
-pub fn advance_outgoing_low(s: &mut Schedule, window: (i64, i64), advance: i64) -> Result<(i64, i64, i64, i64)> {
+pub fn advance_outgoing_low(s: &mut Schedule, owner: &str, deck: u16, window: (i64, i64), advance: i64) -> Result<(i64, i64, i64, i64)> {
     if advance <= 0 { return Err(HostError::invalid("advance must be positive")); }
     let idx: Vec<usize> = s.automation.iter().enumerate()
-        .filter(|(_, e)| e.target == 0 && e.control == Control::EqLo && e.owner == "t").map(|(i, _)| i).collect();
+        .filter(|(_, e)| e.target == deck && e.control == Control::EqLo && e.owner == owner).map(|(i, _)| i).collect();
     let (Some(f0), Some(f1)) = (idx.iter().map(|&i| s.automation[i].frame).min(), idx.iter().map(|&i| s.automation[i].frame).max())
         else { return Err(HostError::invalid("no outgoing low-EQ exchange found")) };
     if f0 - advance < window.0 { return Err(HostError::invalid("the earlier low exit would start before the overlap; choose fewer beats")); }
+    // Shifted in place: relative order inside every owner's event list is unchanged, so no other owner's
+    // protected hash can move.
     for i in idx { s.automation[i].frame -= advance; }
-    // deterministic order: stable by frame
-    s.automation.sort_by_key(|e| e.frame);
     Ok((f0, f1, f0 - advance, f1 - advance))
 }
 
@@ -60,7 +62,7 @@ pub fn variants(a: &TrackModel, b: &TrackModel, p: &Proposal, fs: u32, advance_b
     let (base, ov) = transitions::preview_schedule(a, b, p, fs, 8, 8)?;
     let beat = (ov.1 - ov.0) / (4 * p.junction.overlap_bars as i64);
     let mut earlier = base.clone();
-    let (b0, b1, n0, n1) = advance_outgoing_low(&mut earlier, ov, advance_beats as i64 * beat)?;
+    let (b0, b1, n0, n1) = advance_outgoing_low(&mut earlier, "t", 0, ov, advance_beats as i64 * beat)?;
     let changed = vec![ChangedControl { owner: "t".into(), control: "eq_lo", deck: 0, from_frame: n0, to_frame: n1, baseline_from_frame: b0, baseline_to_frame: b1 }];
     Ok((base, earlier, ov, changed, b0, beat))
 }
@@ -112,13 +114,120 @@ pub fn compare(db: &Mutex<Db>, cache_dir: &Path, a: &TrackModel, b: &TrackModel,
         });
     }
     Ok(Comparison {
-        landing_frame: landing, rate_hz: fs, advance_beats,
+        landing_frame: landing, rate_hz: fs, advance_beats, window_start_frame: 0,
         versions: [
             Variant { variant_id: "scheduled", path: pa, cache_key: ka, gain_db: 0.0, metrics: ma },
             Variant { variant_id: "earlier_low_exit", path: pb, cache_key: kb, gain_db: 0.0, metrics: mb },
         ],
         changed_controls: changed, same_from_frame: sf, same_suffix, warnings,
     })
+}
+
+// ------------------------------------------------------------------ saved sets
+
+use crate::project::{self, Snapshot};
+
+/// The edit applied to a saved snapshot, rebuilt on the host from (placement, beats) only.
+#[derive(Debug, Clone)]
+pub struct SavedEdit { pub snapshot: Snapshot, pub changed: Vec<ChangedControl>, pub landing_frame: i64, pub overlap: (i64, i64), pub bars: u32, pub beat: i64 }
+
+/// Applies "outgoing low EQ leaves `advance_beats` earlier" to the bass exchange that brings placement
+/// `placement_id` in. Pure: nothing is stored. Refuses anything it cannot describe exactly.
+pub fn edit_saved(snap: &Snapshot, placement_id: &str, advance_beats: u32) -> Result<SavedEdit> {
+    if !matches!(advance_beats, 4 | 8) { return Err(HostError::invalid("advance must be 4 or 8 beats")); }
+    let k = snap.placements.iter().position(|p| p.id == placement_id).ok_or_else(|| HostError::not_found("placement"))?;
+    if k == 0 { return Err(HostError::invalid("the opening track has no incoming transition")); }
+    let j = snap.placements[k].junction.ok_or_else(|| HostError::invalid("placement has no incoming transition"))?;
+    if j.recipe != Recipe::BassSwap { return Err(HostError::invalid("only a two-deck bass exchange can be edited in this version")); }
+    let prev = &snap.placements[k - 1];
+    for l in &snap.locks {
+        if l.placement_ids.iter().any(|id| id == placement_id || *id == prev.id) {
+            return Err(HostError::conflict("this transition touches a locked track; unlock it explicitly before changing the transition"));
+        }
+    }
+    let seg = |id: &str| snap.schedule.segments.iter().find(|g| g.id == id).ok_or_else(|| HostError::invalid(format!("schedule has no segment {id}")));
+    let (outg, inc) = (seg(&prev.id)?, seg(placement_id)?);
+    if snap.schedule.segments.iter().any(|g| g.id != prev.id && g.id != placement_id && g.deck == outg.deck && g.out_start < inc.out_start && g.out_end > inc.out_start) {
+        return Err(HostError::invalid("another layer shares the outgoing deck during this exchange"));
+    }
+    let ov = (inc.out_start, outg.out_end);
+    let n = j.overlap_bars as i64;
+    if ov.1 <= ov.0 || n == 0 { return Err(HostError::invalid("transition window is empty")); }
+    let beat = (ov.1 - ov.0) / (4 * n);
+    let mut out = snap.clone();
+    let (b0, b1, n0, n1) = advance_outgoing_low(&mut out.schedule, &format!("t{k}"), outg.deck, ov, advance_beats as i64 * beat)?;
+    out.render_status = "estimated".into();
+    let changed = vec![ChangedControl { owner: format!("t{k}"), control: "eq_lo", deck: outg.deck, from_frame: n0, to_frame: n1, baseline_from_frame: b0, baseline_to_frame: b1 }];
+    Ok(SavedEdit { snapshot: out, changed, landing_frame: b0, overlap: ov, bars: j.overlap_bars, beat })
+}
+
+fn validate_snapshot(s: &Snapshot, models: &[TrackModel]) -> Result<()> {
+    let frames: HashMap<String, f64> = models.iter().map(|t| (t.id.clone(), t.frames)).collect();
+    let max_rate = s.brief.as_ref().map(|b| b.max_rate_change).unwrap_or(0.08);
+    let decks = s.schedule.segments.iter().map(|g| g.deck as usize + 1).max().unwrap_or(2).clamp(2, 4);
+    let issues = schedule::validate(&s.schedule, &frames, max_rate, decks);
+    if schedule::has_errors(&issues) { return Err(HostError::invalid(format!("schedule invalid: {}", issues[0].message))); }
+    Ok(())
+}
+
+/// Renders the saved set and the edited set over the same window around the landing (with pre-roll so EQ and
+/// delay history match a full render) and reports what differs. Never stores anything.
+pub fn compare_saved(db: &Mutex<Db>, cache_dir: &Path, snap: &Snapshot, models: &[TrackModel], placement_id: &str, advance_beats: u32) -> Result<Comparison> {
+    let edit = edit_saved(snap, placement_id, advance_beats)?;
+    validate_snapshot(&edit.snapshot, models)?;
+    let fs = snap.schedule.rate_hz;
+    let bar = edit.beat * 4;
+    let w0 = (edit.overlap.0 - 8 * bar).max(0);
+    let w1 = (edit.overlap.1 + 8 * bar).min(snap.schedule.total_frames);
+    let preroll = 8 * bar;
+    let used: Vec<&TrackModel> = models.iter().filter(|m| snap.schedule.segments.iter().any(|g| g.asset_id == m.id)).collect();
+    let one = |sched: &Schedule| -> Result<(String, String, Vec<f32>, Metrics)> {
+        let key_doc = serde_json::json!({ "schedule": serde_json::to_value(sched).unwrap(), "window": [w0, w1], "preroll": preroll,
+            "assets": used.iter().map(|m| &m.sha256).collect::<Vec<_>>(), "engine": crate::engine::engine_version(), "format": "wav24" });
+        let key = crate::util::sha256_bytes(crate::util::canonical_json(&key_doc).as_bytes());
+        std::fs::create_dir_all(cache_dir)?;
+        let path = cache_dir.join(format!("{}.wav", &key[..24]));
+        let mut loader = DbLoader { db, models: used.iter().map(|m| (m.id.clone(), (*m).clone())).collect() };
+        let mut all: Vec<f32> = Vec::new();
+        schedule::render_stream(sched, &mut loader, w0, w1, preroll, &mut |x: &[f32]| { all.extend_from_slice(x); Ok(()) }, &|| false)?;
+        if !path.exists() { let mut w = schedule::WavWriter::create(&path, fs)?; w.write(&all)?; w.finish()?; }
+        let m = transitions::measure(&all, fs as f64, edit.overlap.0 - w0, edit.overlap.1 - w0, bar as f64, None);
+        Ok((path.to_string_lossy().into_owned(), key, all, m))
+    };
+    let (pa, ka, xa, ma) = one(&snap.schedule)?;
+    let (pb, kb, xb, mb) = one(&edit.snapshot.schedule)?;
+    let sf = same_from(&xa, &xb).map(|f| f + w0);
+    let same_suffix = sf.map_or(false, |f| f <= edit.landing_frame + (1 + SETTLE_BEATS) * edit.beat);
+    let mut warnings = Vec::new();
+    if !same_suffix {
+        warnings.push(match sf {
+            Some(f) => format!("Same incoming cue, different approach: the renders keep differing until frame {f} ({:.1} s after the landing).", (f - edit.landing_frame) as f64 / fs as f64),
+            None => "The renders have different lengths; identity of the arrival could not be checked.".into(),
+        });
+    }
+    Ok(Comparison {
+        landing_frame: edit.landing_frame, rate_hz: fs, advance_beats, window_start_frame: w0,
+        versions: [
+            Variant { variant_id: "scheduled", path: pa, cache_key: ka, gain_db: 0.0, metrics: ma },
+            Variant { variant_id: "earlier_low_exit", path: pb, cache_key: kb, gain_db: 0.0, metrics: mb },
+        ],
+        changed_controls: edit.changed, same_from_frame: sf, same_suffix, warnings,
+    })
+}
+
+/// Keep the edited approach: recompute the edit on the host from the *current* head, validate, and commit one
+/// new revision through the normal compare-and-swap (so stale views and lock changes are rejected). Undo is the
+/// ordinary project undo. Returns the new revision id.
+pub fn keep(db: &Db, models: &[TrackModel], project_id: &str, base_rev: &str, placement_id: &str, advance_beats: u32) -> Result<String> {
+    let (head, snap) = project::head(db, project_id)?;
+    if head != base_rev { return Err(HostError::conflict("project changed since this comparison was made; compare again")); }
+    for p in snap.placements.iter() {
+        let m = models.iter().find(|t| t.id == p.asset_id).ok_or_else(|| HostError::unavailable(format!("'{}' is not available", p.title)))?;
+        if !p.sha256.is_empty() && m.sha256 != p.sha256 { return Err(HostError::conflict(format!("'{}' changed since planning", p.title))); }
+    }
+    let edit = edit_saved(&snap, placement_id, advance_beats)?;
+    validate_snapshot(&edit.snapshot, models)?;
+    project::commit(db, project_id, Some(base_rev), &edit.snapshot, "user", &format!("keep_landing {placement_id} low exit {advance_beats} beats earlier"))
 }
 
 #[cfg(test)]
@@ -138,23 +247,22 @@ mod tests {
     fn only_outgoing_low_moves() {
         let mut s = sched();
         let before = s.automation.clone();
-        let r = advance_outgoing_low(&mut s, (0, 3000), 400).unwrap();
+        let r = advance_outgoing_low(&mut s, "t", 0, (0, 3000), 400).unwrap();
         assert_eq!(r, (1000, 1200, 600, 800));
         let moved = |e: &Automation| e.target == 0 && e.control == Control::EqLo;
         assert!(s.automation.iter().filter(|e| moved(e)).all(|e| (600..=800).contains(&e.frame)));
         // incoming ramp and unrelated controls untouched
         for e in before.iter().filter(|e| !moved(e)) { assert!(s.automation.contains(e)); }
         assert_eq!(s.automation.len(), before.len());
-        assert!(s.automation.windows(2).all(|w| w[0].frame <= w[1].frame));
     }
 
     #[test]
     fn rejects_moves_outside_the_overlap() {
-        assert!(advance_outgoing_low(&mut sched(), (900, 3000), 400).is_err());
-        assert!(advance_outgoing_low(&mut sched(), (0, 3000), 0).is_err());
+        assert!(advance_outgoing_low(&mut sched(), "t", 0, (900, 3000), 400).is_err());
+        assert!(advance_outgoing_low(&mut sched(), "t", 0, (0, 3000), 0).is_err());
         let mut none = sched();
         none.automation.retain(|e| e.control != Control::EqLo);
-        assert!(advance_outgoing_low(&mut none, (0, 3000), 10).is_err());
+        assert!(advance_outgoing_low(&mut none, "t", 0, (0, 3000), 10).is_err());
     }
 
     #[test]

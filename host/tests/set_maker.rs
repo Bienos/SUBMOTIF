@@ -95,6 +95,50 @@ fn set_maker_end_to_end() {
         let again = submotif_host::landing::compare(&db, &cache, &a, &b, bs, 48000, 4).unwrap();
         assert_eq!(again.versions[1].cache_key, c.versions[1].cache_key, "repeatable");
         assert!(submotif_host::landing::compare(&db, &cache, &a, &b, bs, 48000, 3).is_err());
+
+        // Keep path on a saved two-track set built from this exact bass exchange
+        let j = bs.junction;
+        let steps = vec![
+            planner::Step { asset_id: a.id.clone(), title: a.title.clone(), entry_bar: 0, junction: None, estimate: None, rate: bs.rate_out, start_s: 0.0 },
+            planner::Step { asset_id: b.id.clone(), title: b.title.clone(), entry_bar: j.entry_bar, junction: Some(j), estimate: Some(bs.estimate.clone()), rate: bs.rate_in, start_s: 0.0 },
+        ];
+        let sched = planner::build_schedule(&models, &steps, 48000).unwrap();
+        let d = db.lock().unwrap();
+        let (kpid, krev0) = project::create(&d, "Keep set", 48000).unwrap();
+        let (_, kbase) = project::head(&d, &kpid).unwrap();
+        let mut ks = kbase.clone();
+        ks.placements = steps.iter().enumerate().map(|(i, st)| project::Placement { id: format!("p{i}"), asset_id: st.asset_id.clone(), sha256: models.iter().find(|m| m.id == st.asset_id).unwrap().sha256.clone(),
+            grid_id: None, analysis_id: None, entry_bar: st.entry_bar, junction: st.junction, rate: st.rate, title: st.title.clone(), start_s: st.start_s }).collect();
+        ks.duration_frames = sched.total_frames; ks.schedule = sched.clone(); ks.master_bpm = a.bpm; ks.render_status = "estimated".into();
+        let krev1 = project::commit(&d, &kpid, Some(&krev0), &ks, "user", "accept").unwrap();
+        drop(d);
+        let cmp = submotif_host::landing::compare_saved(&db, &cache, &ks, &models, "p1", 4).unwrap();
+        eprintln!("saved-set landing {} same_from {:?} same_suffix {} warnings {:?}", cmp.landing_frame, cmp.same_from_frame, cmp.same_suffix, cmp.warnings);
+        assert!(cmp.same_from_frame.unwrap() > cmp.window_start_frame, "the approaches must differ in the window");
+        assert!(cmp.versions.iter().all(|v| v.metrics.nonfinite_samples == 0));
+        assert!(cmp.same_suffix, "{:?}", cmp.warnings);
+        {
+            let d = db.lock().unwrap();
+            // stale base is rejected
+            assert!(submotif_host::landing::keep(&d, &models, &kpid, &krev0, "p1", 4).is_err());
+            assert!(submotif_host::landing::keep(&d, &models, &kpid, &krev1, "p0", 4).is_err(), "the opening has no incoming exchange");
+            assert!(submotif_host::landing::keep(&d, &models, &kpid, &krev1, "p1", 3).is_err());
+            let krev2 = submotif_host::landing::keep(&d, &models, &kpid, &krev1, "p1", 4).unwrap();
+            let (_, after) = project::head(&d, &kpid).unwrap();
+            let moved: Vec<_> = after.schedule.automation.iter().zip(ks.schedule.automation.iter()).filter(|(x, y)| x != y).collect();
+            assert!(!moved.is_empty() && moved.iter().all(|(x, y)| x.owner == "t1" && x.control == y.control && x.frame < y.frame), "only the outgoing low-EQ events of t1 moved, earlier");
+            assert_eq!(after.schedule.segments, ks.schedule.segments);
+            assert_eq!(after.placements.len(), ks.placements.len());
+            // undo restores exactly the previous schedule
+            assert_eq!(project::undo(&d, &kpid, &krev2).unwrap(), krev1);
+            let (_, back) = project::head(&d, &kpid).unwrap();
+            assert_eq!(project::snapshot_hash(&back), project::snapshot_hash(&ks));
+            // a locked neighbour blocks the edit
+            let (rid, mut lk) = project::head(&d, &kpid).unwrap();
+            project::add_lock(&mut lk, vec!["p0".into()]).unwrap();
+            let rid = project::commit(&d, &kpid, Some(&rid), &lk, "user", "lock").unwrap();
+            assert!(submotif_host::landing::keep(&d, &models, &kpid, &rid, "p1", 4).is_err());
+        }
     }
 
     // Set Maker: ~9 minutes, start/end anchors, beam vs greedy
