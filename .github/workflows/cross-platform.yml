@@ -1,7 +1,7 @@
 # Cross-platform build and test (roadmap A10, ADR-059). Manual dispatch only: it does not run on push,
 # so it never consumes CI minutes unasked. Builds the C++ engine + analyser, runs the engine and analyser
 # fixture tests, the host unit and integration tests, and builds the desktop app (no bundle, unsigned).
-# With `bundle` it also builds the beta installer for the landing page (ADR-068, ADR-069): Linux .deb and
+# With `bundle` it also builds the beta installer for the landing page (ADR-077, ADR-078): Linux .deb and
 # macOS (Apple silicon) .dmg and Windows x64 NSIS setup .exe, uploaded as workflow artifacts with their SHA-256. Installers are UNSIGNED
 # unless the repository has the Apple secrets (see the signing step); Windows code signing is not wired (needs a certificate);
 # notarisation and clean-machine tests are not done here.
