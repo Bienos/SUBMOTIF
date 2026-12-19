@@ -18,6 +18,7 @@ fn fixture(out: &Path, args: &[&str]) {
     std::fs::remove_file(format!("{}.truth.json", out.display())).ok();
 }
 
+#[cfg(feature = "research-stems")]
 fn sha(p: &Path) -> String { submotif_host::util::sha256_file(p).unwrap().0 }
 
 #[cfg(feature = "research-stems")]

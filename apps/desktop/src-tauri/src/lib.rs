@@ -969,46 +969,9 @@ fn set_online(app: State<'_, App>, enabled: bool) -> R<ProvidersView> {
     Ok(ProvidersView { online: enabled, providers: submotif_host::providers::registry() })
 }
 
-// ------------------------------------------------------------------ open-licence catalogue import (ADR-076)
-
-/// Free music under open licences (Internet Archive netlabels, ccMixter; CC0, public domain, CC BY, CC BY-SA only). Every
-/// command is refused unless the user has switched online services on; the shared database lock is never held while the
-/// network is in use.
-fn open_catalog_gate(app: &App, provider: &str) -> R<()> {
-    if !matches!(provider, submotif_host::opencatalog::INTERNET_ARCHIVE | submotif_host::opencatalog::CCMIXTER) { return Err(HostError::invalid("provider")); }
-    let on = online(&app.db.lock().unwrap());
-    if !submotif_host::providers::allowed(provider, submotif_host::opencatalog::CAPABILITY, on) { return Err(HostError::invalid("online services are off (Settings → Online services)")); }
-    Ok(())
-}
-
-#[tauri::command(rename_all = "snake_case")]
-async fn open_catalog_search(app: State<'_, App>, provider: String, query: String, limit: usize) -> R<submotif_host::opencatalog::SearchResult> {
-    open_catalog_gate(&app, &provider)?;
-    if query.trim().is_empty() || query.len() > 200 { return Err(HostError::invalid("search text")); }
-    blocking(move || submotif_host::opencatalog::Client::default().search(&provider, &query, limit.clamp(1, submotif_host::opencatalog::MAX_RESULTS))).await
-}
-
-#[tauri::command(rename_all = "snake_case")]
-async fn open_catalog_item(app: State<'_, App>, provider: String, item_id: String) -> R<submotif_host::opencatalog::Item> {
-    open_catalog_gate(&app, &provider)?;
-    blocking(move || submotif_host::opencatalog::Client::default().item(&provider, &item_id)).await
-}
-
-#[tauri::command(rename_all = "snake_case")]
-async fn open_catalog_import(app: State<'_, App>, provider: String, item_id: String, file_name: String) -> R<submotif_host::opencatalog::Imported> {
-    open_catalog_gate(&app, &provider)?;
-    let (db, root) = (app.db.clone(), app.data_dir.clone());
-    let imp = blocking(move || {
-        let fetched = submotif_host::opencatalog::fetch(&submotif_host::opencatalog::Client::default(), &root, true, &provider, &item_id, &file_name)?;
-        submotif_host::opencatalog::store(&db.lock().unwrap(), fetched)
-    }).await?;
-    if !imp.duplicate { app.queue.enqueue(&imp.asset_id); }
-    Ok(imp)
-}
-
-/// Licence lineage of one track (empty for the user's own files).
-#[tauri::command(rename_all = "snake_case")]
-fn asset_credits(app: State<'_, App>, id: String) -> R<Vec<submotif_host::opencatalog::Credit>> { submotif_host::opencatalog::credits_for(&app.db.lock().unwrap(), &[id.as_str()]) }
+/// Credits of an asset (provenance from a free library, or an older open-licence import): what its licence asks for.
+#[tauri::command]
+fn asset_credits(app: State<'_, App>, id: String) -> R<Vec<submotif_host::freemusic::Credit>> { submotif_host::freemusic::credits_for(&app.db.lock().unwrap(), &[id.as_str()]) }
 
 #[tauri::command(rename_all = "snake_case")]
 async fn identify_track(app: State<'_, App>, id: String) -> R<Vec<submotif_host::musicbrainz::Stored>> {
@@ -1083,7 +1046,7 @@ fn credential(app: &App, d: &Db, provider: &str) -> Result<Cred> {
 fn free_grant(app: &App, d: &Db, provider: &str, capability: &str) -> Result<Cred> {
     let enabled = d.setting(FREE_KEY).and_then(|v| v.as_bool()).unwrap_or(false);
     if !freemusic::PROVIDERS.contains(&provider) { return Err(HostError::invalid("unknown music library")); }
-    if !enabled { return Err(HostError::invalid("free music libraries are off (turn them on in Discover or Settings → Online services)")); }
+    if !enabled { return Err(HostError::invalid("free music libraries are off (turn them on in Get music or Settings → Online services)")); }
     let needs_credential = submotif_host::providers::registry().iter().find(|p| p.id == provider)
         .and_then(|p| p.capabilities.iter().find(|c| c.id == capability)).is_some_and(|c| c.status == submotif_host::providers::Status::NeedsUserCredential);
     let cred = if needs_credential { credential(app, d, provider)? } else { Cred::None };
@@ -1248,31 +1211,24 @@ async fn discover_surprise(app: State<'_, App>, seed_id: String, target: f64, ex
     blocking(move || Ok(retrieval::discover_surprise(&models(&db)?, &seed_id, target, exit_bar, max_rate_change, &exclude, 12))).await
 }
 
-// ------------------------------------------------------------------ list matching (pasted text / SoundCloud → your own files)
-// Lists only (artist, title, length). No provider audio is fetched. Spotify playlists: see the shopping list below.
+// ------------------------------------------------------------------ SoundCloud playlist → shopping list
+// Lists only (artist, title, length). No provider audio is fetched.
 
-fn match_rows(db: &Mutex<Db>, wanted: Vec<submotif_host::playlists::Wanted>) -> Result<Vec<submotif_host::playlists::Row>> {
-    let tracks: Vec<_> = library::list_tracks(&db.lock().unwrap(), "")?.into_iter().filter(|t| t.status == "ready" && t.stem_of.is_none()).collect();
-    Ok(submotif_host::playlists::match_library(&tracks, &wanted))
-}
-
-/// Pasted text or a CSV export (any service) → matched against the library. No network.
+/// Imports a public SoundCloud playlist as a saved shopping list (ADR-096). Credentials are used for this call only
+/// and are not stored.
 #[tauri::command(rename_all = "snake_case")]
-fn playlist_match_text(app: State<'_, App>, text: String) -> R<Vec<submotif_host::playlists::Row>> {
-    if text.len() > 4_000_000 { return Err(HostError::invalid("list too large")); }
-    let w = submotif_host::playlists::parse_list(&text, "list");
-    if w.is_empty() { return Err(HostError::invalid("no tracks found: paste a CSV export or lines like \"Artist - Title\"")); }
-    match_rows(&app.db, w)
-}
-
-/// Credentials are used for this call only and are not stored.
-#[tauri::command(rename_all = "snake_case")]
-async fn soundcloud_import(app: State<'_, App>, client_id: String, client_secret: String, url: String) -> R<Vec<submotif_host::playlists::Row>> {
+async fn soundcloud_import(app: State<'_, App>, client_id: String, client_secret: String, url: String) -> R<wishlist::Report> {
     if !submotif_host::providers::allowed_with_credential("soundcloud", "library_import", online(&app.db.lock().unwrap()), !client_id.trim().is_empty() && !client_secret.trim().is_empty()) {
         return Err(HostError::invalid("enter the Client ID and Client Secret of your SoundCloud app"));
     }
     let db = app.db.clone();
-    blocking(move || { let w = submotif_host::playlists::soundcloud_playlist(client_id.trim(), client_secret.trim(), url.trim())?; match_rows(&db, w) }).await
+    blocking(move || {
+        let (name, entries) = submotif_host::playlists::soundcloud_playlist(client_id.trim(), client_secret.trim(), url.trim())?;
+        let d = db.lock().unwrap();
+        let pl = wishlist::save(&d, wishlist::Playlist { id: submotif_host::util::new_id(), name, source: "soundcloud".into(), link: Some(url.trim().to_string()),
+                                                         imported_at: submotif_host::util::now_utc(), entries })?;
+        wishlist::report(&d, &pl.id)
+    }).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1614,10 +1570,7 @@ fn export_text(app: State<'_, App>, project_id: String, kind: String, dest: Stri
     let d = app.db.lock().unwrap();
     let (_, snap) = project::head(&d, &project_id)?;
     let (text, exts): (String, &[&str]) = match kind.as_str() {
-        "cue_sheet" => {
-            let ids: Vec<&str> = snap.placements.iter().map(|p| p.asset_id.as_str()).chain(snap.layers.iter().map(|l| l.asset_id.as_str())).collect();
-            (project::cue_sheet_with_credits(&d, &snap)? + &freemusic::credits(&d, &ids)?, &["txt"])
-        }
+        "cue_sheet" => (project::cue_sheet_with_credits(&d, &snap)?, &["txt"]),
         "m3u" => (project::m3u(&d, &snap)?, &["m3u", "m3u8"]),
         "project" => (project::export_portable(&d, &project_id)?, &["submotif"]),
         _ => return Err(HostError::invalid("export kind")),
@@ -1988,10 +1941,9 @@ pub fn run() {
             lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan,
             midi_learn, midi_cancel_learn, midi_delete_binding, booth_anticipation, set_booth_intent, reset_anticipation, anticipation_map,
             anticipation_play, shape_preset, anticipation_feedback, swap_step, reveal_curves, discover_surprise, track_anticipation,
-            playlist_match_text, spotify_begin, spotify_playlists, spotify_import, soundcloud_import, free_music_status, set_free_music, free_search,
+            spotify_begin, spotify_playlists, spotify_import, soundcloud_import, free_music_status, set_free_music, free_search,
             free_release_tracks, free_add, free_source, install_starter_pack, sources_config, set_client_id, design_preview, design_keep,
-            playlist_import_text, playlists, playlist_report, playlist_delete, playlist_crate, spotify_finish, open_catalog_search, open_catalog_item,
-            open_catalog_import, asset_credits, compare_landing, compare_landing_in_set, keep_landing, record_skip, repair_options, apply_repair,
+            playlist_import_text, playlists, playlist_report, playlist_delete, playlist_crate, spotify_finish, asset_credits, compare_landing, compare_landing_in_set, keep_landing, record_skip, repair_options, apply_repair,
             evaluate_chapters, why_this_moment, add_drum_mark, add_drum_mark_bars, list_drum_marks, delete_drum_mark, transfer_candidates,
             record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, controlled_lessons, talk_begin, talk_cancel, talk_text,
             talk_choose, compare_tone, keep_tone, talk_listen_start, talk_listen_stop, talk_set_input, google_status, google_set_key,

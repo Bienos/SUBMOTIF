@@ -166,12 +166,12 @@ try:
         refused = "not available in this build" in str(e)
     check("release build: research stems off and refused", refused and not invoke("app_info")["research_stems"])
     refused = []
-    for cmd, a in (("open_catalog_search", {"provider": "internet_archive", "query": "ambient", "limit": 5}), ("open_catalog_item", {"provider": "ccmixter", "item_id": "1"}),
-                   ("open_catalog_import", {"provider": "internet_archive", "item_id": "x", "file_name": "x.mp3"}), ("open_catalog_search", {"provider": "beatport", "query": "x", "limit": 5})):
+    for cmd, a in (("free_search", {"provider": "internet_archive", "query": "ambient"}), ("free_release_tracks", {"provider": "internet_archive", "id": "x"}),
+                   ("free_search", {"provider": "beatport", "query": "x"})):
         try: invoke(cmd, a); refused.append(False)
-        except RuntimeError as e: refused.append("online services are off" in str(e) or "provider" in str(e))
-    check("open-licence catalogue is refused while online services are off, and for any other provider (default deny)",
-          all(refused) and not os.path.exists(os.path.join(info["data_dir"], "open_catalog")) and invoke("asset_credits", {"id": ids["Alpha"]}) == [], str(refused))
+        except RuntimeError as e: refused.append("are off" in str(e) or "unknown music library" in str(e))
+    check("free music libraries are refused while switched off, and for any other provider (default deny)",
+          all(refused) and invoke("asset_credits", {"id": ids["Alpha"]}) == [], str(refused))
     nav("Transition lab")
     find(f"//label[contains(.,'Incoming')]//select/option[@value='{ids['Beta']}']")
     # the lab may still be loading its track list: re-apply the choices until Propose is enabled
@@ -563,11 +563,9 @@ try:
     click("//*[@aria-label='Number of decks']//button[normalize-space()='4 decks']")
     find("//section[@aria-label='Deck 4']")
     nav("Get music")   # the open-licence panel lives in Get music since the branch merge
-    click("//details[@aria-label='Free music (open licences)']/summary")
-    check("Get music offers free music under open licences, switched off until online services are on",
-          find("//details[@aria-label='Free music (open licences)']//*[@role='status'][contains(.,'Online services are off')]", 10)
-          and find("//details[@aria-label='Free music (open licences)']//button[normalize-space()='Search' and @disabled]", 10))
-    click("//details[@aria-label='Free music (open licences)']/summary")
+    fm = "//section[@aria-label='Free music libraries']"
+    check("Get music offers the free music libraries, switched off until the user turns them on (nothing is requested before)",
+          find(fm + "//button[normalize-space()='Turn on free music libraries']", 10) and not invoke("free_music_status")["enabled"])
     nav("Library")
     click("//td[normalize-space()='Delta']")
     click("//button[@aria-label='Load deck 3']")

@@ -146,13 +146,7 @@ export interface FreeTrack { provider: string; external_id: string; title: strin
 export interface FreeRelease { provider: string; id: string; title: string; artist: string; year: string | null; licence: Licence; page_url: string }
 export interface FreeLibrary { id: string; name: string; ready: boolean; needs: string | null; downloads: boolean }
 export interface FreeMusicView { enabled: boolean; jamendo_client_id_set: boolean; funkwhale_pod: string | null; libraries: FreeLibrary[] }
-export interface OpenLicence { id: "cc0" | "pd" | "cc-by" | "cc-by-sa"; url: string; label: string }
-export interface OpenHit { provider: string; item_id: string; title: string; creator: string; licence: OpenLicence; page_url: string; size_bytes: number | null }
-export interface OpenFile { name: string; format: string; size_bytes: number | null; title: string | null }
-export interface OpenItem { hit: OpenHit; files: OpenFile[] }
-export interface OpenSearch { hits: OpenHit[]; refused: [string, number][] }
-export interface OpenImported { asset_id: string; path: string; licence: OpenLicence; title: string; creator: string; duplicate: boolean }
-export interface OpenCredit { title: string; creator: string; provider: string; licence_id: string; licence_label: string; licence_url: string; page_url: string }
+export interface Credit { title: string; creator: string; provider: string; licence_id: string; licence_label: string; licence_url: string; page_url: string; conditions?: string[] }
 export interface SecretsView { available: boolean; error: string | null; items: { name: string; label: string; set: boolean }[] }
 export interface Discovery { id: string; title: string; artist: string | null; score: number; similarity: number; rate: number; key_relation: string; reasons: string[] }
 
@@ -183,8 +177,6 @@ export type MapBar = { bar: number; time_s: number; surprise: number; uncertaint
   streams: { surprise: number; uncertainty: number }[]; warming_up: boolean; tension: number | null; release: boolean; tracks: string[] };
 export type ExpectationMap = { source: "estimated" | "rendered"; key: string; model_version: number; bar_s: number; bars: MapBar[]; stream_weights: number[];
   agreement: number | null; compared_bars: number; notes: string[] };
-export interface Wanted { artist: string | null; title: string; duration_s: number | null; source: string; uri: string | null }
-export interface PlaylistRow { wanted: Wanted; track_id: string | null; local_title: string | null; score: number; note: string | null }
 
 export interface Licence { url: string; name: string; commercial_use: boolean; summary: string }
 export interface StarterReport { tracks: number; added: number; crate_id: string; folder: string }
@@ -350,15 +342,11 @@ export const api = {
   getProfile: () => invoke<ProfileView>("get_profile"),
   providers: () => invoke<{ online: boolean; providers: Provider[] }>("providers"),
   setOnline: (enabled: boolean) => invoke<{ online: boolean; providers: Provider[] }>("set_online", { enabled }),
-  openCatalogSearch: (provider: string, query: string, limit: number) => invoke<OpenSearch>("open_catalog_search", { provider, query, limit }),
-  openCatalogItem: (provider: string, item_id: string) => invoke<OpenItem>("open_catalog_item", { provider, item_id }),
-  openCatalogImport: (provider: string, item_id: string, file_name: string) => invoke<OpenImported>("open_catalog_import", { provider, item_id, file_name }),
-  assetCredits: (id: string) => invoke<OpenCredit[]>("asset_credits", { id }),
+  assetCredits: (id: string) => invoke<Credit[]>("asset_credits", { id }),
   identifyTrack: (id: string) => invoke<ExternalMatch[]>("identify_track", { id }),
   externalMetadata: (id: string) => invoke<ExternalMatch[]>("external_metadata", { id }),
   decideMatch: (match_id: string, confirm: boolean) => invoke<void>("decide_match", { match_id, confirm }),
-  playlistMatchText: (text: string) => invoke<PlaylistRow[]>("playlist_match_text", { text }),
-    soundcloudImport: (client_id: string, client_secret: string, url: string) => invoke<PlaylistRow[]>("soundcloud_import", { client_id, client_secret, url }),
+  soundcloudImport: (client_id: string, client_secret: string, url: string) => invoke<PlReport>("soundcloud_import", { client_id, client_secret, url }),
   storeLinks: (id: string) => invoke<[string, string][]>("store_links", { id }),
   discoverSurprise: (seed_id: string, target: number, exit_bar: number | null, max_rate_change: number, exclude: string[]) =>
     invoke<Discovery[]>("discover_surprise", { seed_id, target, exit_bar, max_rate_change, exclude }),

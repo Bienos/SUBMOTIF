@@ -10,6 +10,12 @@ export default defineConfig(() => ({
   // Replica equipment skins are ON by default (owner's personal build). Set SUBMOTIF_LICENSED_SKINS=0 to strip
   // them (required for any distributed/commercial build, see COMMERCIAL/LICENSED_SKINS.md; tools/sbom.py checks).
   define: { __LICENSED_SKINS__: JSON.stringify(process.env.SUBMOTIF_LICENSED_SKINS !== "0") },
+  // Stripped (distributable) build: the only replicas left are Pioneer DJ units (owner decision, ADR-069 addenda 2–4).
+  // Everything under components/licensed/ goes into ONE chunk, "pioneer-*", the only file tools/sbom.py lets carry their names.
+  build: process.env.SUBMOTIF_LICENSED_SKINS !== "0" ? {} : {
+    chunkSizeWarningLimit: 1500,
+    rollupOptions: { output: { manualChunks: (id: string) => (id.includes("/components/licensed/") ? "pioneer" : undefined) } },
+  },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

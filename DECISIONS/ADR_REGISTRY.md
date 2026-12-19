@@ -3,7 +3,7 @@ Reconciled 19 Dec 2026. Branches had reused the same ADR numbers for different d
 number everywhere; renamed files keep their old number in this table ("was").
 
 **Rule:** ADR numbers are global across branches. Before writing an ADR, take the next free number below and add a row
-here in the same commit. Next free number: **ADR-115**.
+here in the same commit. Next free number: **ADR-116**.
 
 ADR-001 … ADR-064: unchanged, common to all branches.
 
@@ -59,3 +59,4 @@ ADR-001 … ADR-064: unchanged, common to all branches.
 | ADR-112 | Funkwhale (a pod the user chooses) | lucid-wright-pldyhj | — |
 | ADR-113 | Secrets in the system keychain; Freesound and Openverse | lucid-wright-pldyhj | ADR-110 on lucid-wright-pldyhj (collided with the renumbered ADR-110 here) |
 | ADR-114 | Groove sketch, listening fixes, billing holds (guide revision of 19 Dec 2026) | laughing-keller-lmwzkm | ADR-109 on laughing-keller-lmwzkm (collided with magical-euler's ADR-109) |
+| ADR-115 | One implementation per feature after merging every branch | dreamy-tesla-ukxwq2 | — |
