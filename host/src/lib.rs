@@ -27,6 +27,7 @@ pub mod schedule;
 pub mod take_layer;
 pub mod secrets;
 pub mod talk;
+pub mod tone;
 pub mod transfer;
 pub mod transitions;
 pub mod util;

@@ -115,7 +115,8 @@ export interface Discovery { id: string; title: string; artist: string | null; s
 
 export type MusicPart = "kick" | "bass" | "vocals" | "snare" | "hats" | "pads" | "melody";
 export interface MusicBrief { kind: "instrumental" | "song"; bpm: number; bars: number; style: string; exclude: MusicPart[] }
-export type TalkCommand = { action: "preview_low_exit"; advance_beats: 4 | 8 } | { action: "draft_music"; brief: MusicBrief } | { action: "clarify"; question: string } | { action: "stop" } | { action: "preview_take_layer"; take_asset_id: string | null } | { action: "edit_take"; instruction: string; take_id: string | null };
+export type TalkCommand = { action: "preview_low_exit"; advance_beats: 4 | 8 } | { action: "draft_music"; brief: MusicBrief } | { action: "clarify"; question: string } | { action: "stop" } | { action: "preview_take_layer"; take_asset_id: string | null; near_end: boolean; placement_id: string | null } | { action: "show_lesson"; lesson: string } | { action: "edit_take"; instruction: string; take_id: string | null }
+  | { action: "preview_tone"; delta_db: number } | { action: "choose"; question: string; options: TalkCommand[] };
 export interface TalkPin { project_id: string; revision_id: string; placement_id: string | null; turn: number }
 export interface Understood { turn: number; pin: TalkPin; command: TalkCommand; summary: string; source: string; heard: string }
 
@@ -139,6 +140,9 @@ export type SpanResult = { result: "found"; span: TakeSpan } | { result: "abstai
 export interface TakeLayerInfo { segment_id: string; deck: number; asset_id: string; title: string; over_asset_id: string; source_bar: number; bars: number; out_start: number; out_end: number; gain_db: number; mid_cut_db: number; complement: number; risk: number; reasons: string[]; kind: string }
 export interface TakeComparison { plan: { layer: TakeLayerInfo; span: TakeSpan; rate: number; warnings: string[] }; window_start_frame: number; rate_hz: number;
   versions: [{ variant_id: "without_take"; path: string; cache_key: string; metrics: Metrics }, { variant_id: "with_take"; path: string; cache_key: string; metrics: Metrics }] }
+
+export interface ToneComparison { plan: { delta_db: number; deck: number; from_frame: number; to_frame: number; replaces_earlier: boolean }; window_start_frame: number; rate_hz: number;
+  versions: [{ variant_id: string; cache_key: string; metrics: Metrics }, { variant_id: string; cache_key: string; metrics: Metrics }]; measured_high_change_db: number }
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
@@ -167,6 +171,9 @@ export const api = {
   talkBegin: () => invoke<number>("talk_begin"),
   talkCancel: () => invoke<void>("talk_cancel"),
   talkText: (pin: TalkPin, text: string) => invoke<Understood>("talk_text", { pin, text }),
+  talkChoose: (pin: TalkPin, command: TalkCommand) => invoke<Understood>("talk_choose", { pin, command }),
+  compareTone: (project_id: string, placement_id: string, delta_db: number) => invoke<{ base_rev: string; comparison: ToneComparison }>("compare_tone", { project_id, placement_id, delta_db }),
+  keepTone: (project_id: string, base_rev: string, placement_id: string, delta_db: number) => invoke<string>("keep_tone", { project_id, base_rev, placement_id, delta_db }),
   talkListenStart: (pin: TalkPin) => invoke<string>("talk_listen_start", { pin }),
   talkListenStop: (turn: number) => invoke<Understood>("talk_listen_stop", { turn }),
   talkSetInput: (index: number) => invoke<GoogleStatus>("talk_set_input", { index }),
@@ -176,6 +183,7 @@ export const api = {
   googleSetCapability: (capability: "voice_command" | "music_generation" | "music_edit_stored", enabled: boolean) => invoke<GoogleStatus>("google_set_capability", { capability, enabled }),
   musicSetBudget: (usd: number) => invoke<GoogleStatus>("music_set_budget", { usd }),
   musicQuote: (brief: MusicBrief, editable: boolean) => invoke<MusicQuote>("music_quote", { brief, editable }),
+  musicSimilar: (brief: MusicBrief) => invoke<{ job: MusicJob; score: number; reasons: string[] }[]>("music_similar", { brief }),
   musicQuoteEdit: (id: string, instruction: string) => invoke<MusicQuote>("music_quote_edit", { id, instruction }),
   musicGenerate: (quote_id: string, request_id: string, project_id: string | null) => invoke<MusicJob>("music_generate", { quote_id, request_id, project_id }),
   musicJobs: () => invoke<MusicJob[]>("music_jobs"),

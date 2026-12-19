@@ -10,6 +10,7 @@ import { KeepLanding } from "../components/KeepLanding";
 import { Talk } from "../components/Talk";
 import { TakeInbox } from "../components/TakeInbox";
 import { TakeLayer } from "../components/TakeLayer";
+import { ToneCompare } from "../components/ToneCompare";
 
 const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["open", "Open (no energy goal)"]];
 
@@ -51,7 +52,7 @@ export default function SetScreen() {
 }
 
 function Project({ id }: { id: string }) {
-  const { notify } = useApp();
+  const { notify, go } = useApp();
   const [pv, setPv] = useState<ProjectView | null>(null);
   const [tracks, setTracks] = useState<TrackSummary[]>([]);
   const [crates, setCrates] = useState<Crate[]>([]);
@@ -69,7 +70,11 @@ function Project({ id }: { id: string }) {
   const [insight, setInsight] = useState<Insight | null>(null);
   const [landReq, setLandReq] = useState<{ beats: 4 | 8; nonce: number } | null>(null);
   const [takes, setTakes] = useState(0);
-  const [takeReq, setTakeReq] = useState<{ asset_id: string; nonce: number } | null>(null);
+  const [takeReq, setTakeReq] = useState<{ asset_id: string; placement_id: string; nonce: number } | null>(null);
+  const [toneReq, setToneReq] = useState<{ delta_db: number; placement_id: string; nonce: number } | null>(null);
+  // a request belongs to the track and revision it was made for: another selection or revision closes it
+  useEffect(() => { setToneReq((r) => r && r.placement_id === sel ? r : null); setTakeReq((r) => r && r.placement_id === sel ? r : null); }, [sel]);
+  useEffect(() => { setToneReq(null); setTakeReq(null); }, [pv?.revision_id]);
 
   const load = () => api.getProject(id).then(setPv).catch((e) => notify(errText(e), "err"));
   useEffect(() => { load(); api.listTracks("").then((t) => setTracks(t.filter((x) => x.status === "ready"))); api.listCrates().then(setCrates); }, [id]);
@@ -224,14 +229,18 @@ function Project({ id }: { id: string }) {
         </div>
         <aside>
           <Talk projectId={id} revisionId={pv.revision_id} placementId={selP?.id ?? null} onPreview={(beats) => setLandReq({ beats, nonce: Date.now() })} onJob={() => setTakes((n) => n + 1)}
-            onTakeLayer={(asset_id) => setTakeReq({ asset_id, nonce: Date.now() })} />
-          {takeReq && selP && <TakeLayer projectId={id} placementId={selP.id} overTitle={selP.title} request={takeReq}
+            onTakeLayer={(asset_id, placement_id) => { setSel(placement_id); setTakeReq({ asset_id, placement_id, nonce: Date.now() }); }}
+            onTone={(delta_db) => selP && setToneReq({ delta_db, placement_id: selP.id, nonce: Date.now() })}
+            onLesson={(lesson) => go("learn", { lesson })} />
+          {toneReq && selP?.id === toneReq.placement_id && <ToneCompare projectId={id} placementId={selP.id} title={selP.title} request={toneReq}
+            onKept={() => { setToneReq(null); load(); }} onClose={() => setToneReq(null)} />}
+          {takeReq && selP?.id === takeReq.placement_id && <TakeLayer projectId={id} placementId={selP.id} overTitle={selP.title} request={takeReq}
             onKept={() => { setTakeReq(null); load(); }} onClose={() => setTakeReq(null)} />}
           <TakeInbox refresh={takes} projectBpm={snap.master_bpm ?? null} maxRateChange={snap.brief?.max_rate_change ?? 0.06}
-            canLayer={!!selP} onTryLayer={(asset_id) => setTakeReq({ asset_id, nonce: Date.now() })} />
+            canLayer={!!selP} onTryLayer={(asset_id) => selP && setTakeReq({ asset_id, placement_id: selP.id, nonce: Date.now() })} />
           {selP?.junction && selP.junction.recipe !== "filter_out" && selIdx > 0 && !locked.has(selP.id) && !locked.has(snap.placements[selIdx - 1].id) &&
             <KeepLanding master={master} resetKey={`${pv.revision_id}|${selP.id}`} run={(b, m) => api.compareLandingInSet(id, selP.id, b, m)}
-              keep={(b, base) => api.keepLanding(id, base, selP.id, b).then(() => { load(); notify("Kept as a new revision"); })} request={landReq} />}
+              keep={(b, base) => api.keepLanding(id, base, selP.id, b).then(() => { load(); notify("Kept as a new revision"); })} request={landReq} onExplain={() => go("learn", { lesson: "return" })} />}
           {preview ? <PreviewPanel p={preview.p} pv={preview.pv} from={preview.from} to={preview.to} master={master} setMaster={setMaster} /> :
             selP ? <div className="panel"><div style={{ fontWeight: 600 }}>{selP.title}</div><dl className="kv">
               <dt>Starts</dt><dd className="num">{fmtTime(selP.start_s)}</dd><dt>Entry bar</dt><dd className="num">{selP.entry_bar + 1}</dd>

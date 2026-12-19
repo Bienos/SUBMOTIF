@@ -423,6 +423,37 @@ async fn talk_text(app: State<'_, App>, pin: submotif_host::talk::Pin, text: Str
     talk::resolve(&app.db.lock().unwrap(), pin, cmd, source, &text)
 }
 
+/// A button on a Choose card: only local, free comparisons are accepted, re-checked against the pinned screen.
+#[tauri::command(rename_all = "snake_case")]
+fn talk_choose(app: State<'_, App>, pin: submotif_host::talk::Pin, command: submotif_host::talk::Command) -> R<submotif_host::talk::Understood> {
+    submotif_host::talk::check_choice(&command)?;
+    current_turn(&app, pin.turn)?;
+    submotif_host::talk::resolve(&app.db.lock().unwrap(), pin, command, "choice", "")
+}
+
+#[derive(Serialize)]
+struct SetTone { base_rev: String, comparison: submotif_host::tone::ToneComparison }
+
+/// Darker/brighter on the selected track's solo part: renders before and after. Never commits.
+#[tauri::command(rename_all = "snake_case")]
+async fn compare_tone(app: State<'_, App>, project_id: String, placement_id: String, delta_db: f64) -> R<SetTone> {
+    let db = app.db.clone();
+    let dir = app.data_dir.join("renders");
+    let out = blocking(move || {
+        let (rev, snap) = project::head(&db.lock().unwrap(), &project_id)?;
+        let ms = models(&db)?;
+        Ok(SetTone { base_rev: rev, comparison: submotif_host::tone::compare(&db, &dir, &snap, &ms, &placement_id, delta_db)? })
+    }).await?;
+    let mut pv = app.previews.lock().unwrap();
+    for v in &out.comparison.versions { pv.insert(v.cache_key.clone(), v.path.clone()); }
+    Ok(out)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn keep_tone(app: State<'_, App>, project_id: String, base_rev: String, placement_id: String, delta_db: f64) -> R<String> {
+    submotif_host::tone::keep(&app.db.lock().unwrap(), &project_id, &base_rev, &placement_id, delta_db)
+}
+
 const GOOGLE_CAPS_KEY: &str = "google_capabilities";
 const TALK_INPUT_KEY: &str = "talk_input_device";
 const MUSIC_BUDGET_KEY: &str = "music_session_budget_usd";
@@ -552,6 +583,12 @@ async fn talk_listen_stop(app: State<'_, App>, turn: u64) -> R<submotif_host::ta
 fn music_quote(app: State<'_, App>, brief: submotif_host::talk::MusicBrief, editable: bool) -> R<submotif_host::music::Quote> {
     let q = submotif_host::music::quote(&brief, editable)?;
     remember_quote(&app, q)
+}
+
+/// Takes you already have that fit this brief (shown before paying for another). Local only.
+#[tauri::command(rename_all = "snake_case")]
+fn music_similar(app: State<'_, App>, brief: submotif_host::talk::MusicBrief) -> R<Vec<submotif_host::music::Similar>> {
+    submotif_host::music::similar_takes(&app.db.lock().unwrap(), &brief, 3)
 }
 
 /// Free quote for an edit of an editable take (new version; the original stays). Nothing is sent.
@@ -1102,9 +1139,9 @@ pub fn run() {
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
             import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, transfer_candidates, record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, controlled_lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding,
-            talk_begin, talk_cancel, talk_text, talk_listen_start, talk_listen_stop, talk_set_input,
+            talk_begin, talk_cancel, talk_text, talk_choose, compare_tone, keep_tone, talk_listen_start, talk_listen_stop, talk_set_input,
             google_status, google_set_key, google_forget_key, google_set_capability, music_set_budget,
-            music_quote, music_quote_edit, music_generate, music_jobs, music_discard, music_audition, music_import, music_span, music_mark_span, compare_take_layer, keep_take_layer
+            music_quote, music_quote_edit, music_similar, music_generate, music_jobs, music_discard, music_audition, music_import, music_span, music_mark_span, compare_take_layer, keep_take_layer
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

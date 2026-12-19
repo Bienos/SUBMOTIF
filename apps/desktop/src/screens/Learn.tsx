@@ -198,6 +198,13 @@ function ControlledLesson({ m, master }: { m: LessonManifest; master: boolean })
 function ControlledLessons() {
   const { notify } = useApp();
   const [ms, setMs] = useState<LessonManifest[] | null>(null);
+  const { navArg } = useApp();
+  // opened from "Show me what that means": bring the named lesson into view once it has loaded
+  useEffect(() => {
+    const id = navArg?.lesson;
+    if (!ms || !id) return;
+    document.querySelector(`[data-lesson="${CSS.escape(String(id))}"]`)?.scrollIntoView({ block: "start" });
+  }, [ms, navArg]);
   const [master, setMaster] = useState(false);
   useEffect(() => { api.controlledLessons().then(setMs).catch((e) => notify(errText(e), "err")); }, []);
   if (!ms) return <p className="muted">Preparing the listening exercises…</p>;

@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
-import { api, errText, GoogleStatus, MusicQuote, TalkPin, Understood } from "../api";
+import { api, errText, GoogleStatus, MusicJob, MusicQuote, TalkCommand, TalkPin, Understood } from "../api";
 import { useApp } from "../ctx";
 import { QuoteCard } from "./QuoteCard";
 
@@ -9,11 +9,13 @@ type Listening = { turn: number; started: boolean; released: boolean; timer?: nu
 
 /** Talk (ADR-068): say or type what the mix should do. The host returns what it understood, bound to the
  *  revision and transition on screen when you started; nothing is saved or bought from here. */
-export function Talk({ projectId, revisionId, placementId, onPreview, onJob, onTakeLayer }: {
+export function Talk({ projectId, revisionId, placementId, onPreview, onJob, onTakeLayer, onTone, onLesson }: {
   projectId: string; revisionId: string; placementId: string | null;
   onPreview: (beats: 4 | 8) => void;
   onJob: () => void;
-  onTakeLayer: (assetId: string) => void;
+  onTakeLayer: (assetId: string, placementId: string) => void;
+  onLesson: (lesson: string) => void;
+  onTone: (deltaDb: number) => void;
 }) {
   const { notify } = useApp();
   const [text, setText] = useState("");
@@ -34,8 +36,14 @@ export function Talk({ projectId, revisionId, placementId, onPreview, onJob, onT
     setU(r);
     if (r.command.action === "preview_low_exit") onPreview(r.command.advance_beats);
     if (r.command.action === "stop") api.talkCancel().catch(() => {});
-    if (r.command.action === "preview_take_layer" && r.command.take_asset_id) onTakeLayer(r.command.take_asset_id);
+    if (r.command.action === "preview_take_layer" && r.command.take_asset_id && r.command.placement_id) onTakeLayer(r.command.take_asset_id, r.command.placement_id);
+    if (r.command.action === "show_lesson") onLesson(r.command.lesson);
+    if (r.command.action === "preview_tone") onTone(r.command.delta_db);
   };
+  const choose = async (c: TalkCommand) => {
+    try { act(await api.talkChoose(await pin(), c)); } catch (e) { notify(errText(e), "warn"); }
+  };
+  const label = (c: TalkCommand) => c.action === "preview_tone" ? (c.delta_db < 0 ? "Darker in this mix (compare)" : "Brighter in this mix (compare)") : c.action;
   const submit = async () => {
     if (!text.trim() || busy) return;
     setBusy("Understanding…");
@@ -107,7 +115,8 @@ export function Talk({ projectId, revisionId, placementId, onPreview, onJob, onT
       {listening && <p className="muted" role="status" style={{ margin: "4px 0 0" }}>Microphone: {listening}. Only this input is recorded, never the decks or the master.</p>}
       {busy && <p className="muted" role="status" style={{ margin: "4px 0 0" }}>{busy}</p>}
       {u && <div role="status" style={{ marginTop: 8 }}>
-        <p className={u.command.action === "clarify" ? "notice warn" : "notice"} style={{ margin: 0 }}>{u.summary}</p>
+        <p className={u.command.action === "clarify" || u.command.action === "choose" ? "notice warn" : "notice"} style={{ margin: 0 }}>{u.summary}</p>
+        {u.command.action === "choose" && <div className="row" style={{ marginTop: 4 }}>{u.command.options.map((o, i) => <button key={i} className="btn" onClick={() => choose(o)}>{label(o)}</button>)}</div>}
         {u.heard && <p className="muted" style={{ margin: "4px 0 0" }}>Heard: “{u.heard}” · {u.source === "typed" ? "understood on this computer" : `understood by ${u.source}`}</p>}
         {u.command.action === "draft_music" && <MusicDraft u={u} g={g} projectId={projectId} onJob={() => { setU(null); api.googleStatus().then(setG).catch(() => {}); onJob(); }} />}
         {u.command.action === "edit_take" && <EditDraft u={u} g={g} projectId={projectId} onJob={() => { setU(null); api.googleStatus().then(setG).catch(() => {}); onJob(); }} />}
@@ -121,16 +130,26 @@ function MusicDraft({ u, g, projectId, onJob }: { u: Understood; g: GoogleStatus
   const { notify } = useApp();
   const [q, setQ] = useState<MusicQuote | null>(null);
   const [editable, setEditable] = useState(false);
+  const [similar, setSimilar] = useState<{ job: MusicJob; reasons: string[] }[]>([]);
   useEffect(() => {
     if (u.command.action !== "draft_music") return;
     api.musicQuote(u.command.brief, editable).then(setQ).catch((e) => notify(errText(e), "err"));
   }, [u.turn, editable]);
+  useEffect(() => { if (u.command.action === "draft_music") api.musicSimilar(u.command.brief).then(setSimilar).catch(() => setSimilar([])); }, [u.turn]);
   if (!q) return null;
-  return <QuoteCard key={q.quote_id} q={q} g={g} projectId={projectId} onJob={onJob}>
+  return <>
+    {similar.length > 0 && <div className="notice" role="region" aria-label="Takes you already have" style={{ marginTop: 8 }}>
+      <b>You may already have this</b> — listen before paying again:
+      {similar.map((x) => <div key={x.job.id} className="row" style={{ marginTop: 4 }}>
+        <span className="text2" style={{ flex: 1 }}>{x.job.brief.bars} bars · {x.job.brief.bpm.toFixed(0)} BPM · “{x.job.brief.style}” <span className="muted">({x.reasons.join("; ")})</span></span>
+        <button className="btn small" onClick={() => api.musicAudition(x.job.id, 0).catch((e) => notify(errText(e), "err"))}>Listen (cue)</button>
+      </div>)}
+    </div>}
+    <QuoteCard key={q.quote_id} q={q} g={g} projectId={projectId} onJob={onJob}>
     {g?.edit_allowed && <label className="text2" style={{ display: "flex", gap: 6, alignItems: "center" }}>
       <input type="checkbox" checked={editable} onChange={(e) => setEditable(e.target.checked)} />
       Keep editable (Google keeps this take for up to 55 days so you can edit parts of it later)</label>}
-  </QuoteCard>;
+  </QuoteCard></>;
 }
 
 /** A priced edit of the latest editable take. */

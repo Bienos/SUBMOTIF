@@ -6,7 +6,7 @@ Requires: tauri-driver on PATH (port 4444), WebKitWebDriver, an X display.
 Native file dialogs cannot be driven; import/render destinations are passed
 through the same IPC commands the dialogs feed.
 """
-import base64, json, os, subprocess, sys, time, urllib.error, urllib.request
+import base64, json, os, re, subprocess, sys, time, urllib.error, urllib.request
 
 APP, FIX, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 BASE = "http://127.0.0.1:4444"
@@ -187,6 +187,16 @@ try:
     check("Talk: a music request becomes a priced draft; nothing is sent while generation is off",
           draft and off and not invoke("music_jobs") and invoke("music_quote", {"brief": {"kind": "instrumental", "bpm": 140, "bars": 32, "style": "x", "exclude": []}, "editable": False})["price_usd"] == 0.1)
     shot("06c-talk-draft")
+    ask("Make it darker.")
+    click("//*[@aria-label='Talk']//button[normalize-space()='Darker in this mix (compare)']", 20)
+    tone_txt = find("//*[@aria-label='Tone comparison']//p[contains(.,'Measured high-frequency level')]", 120) and \
+        js("return document.querySelector('[aria-label=\"Tone comparison\"]').innerText")
+    m = re.search(r"Measured high-frequency level: ([+-]?[0-9.]+) dB", tone_txt or "")
+    revs = len(invoke("get_project", {"project_id": pid})["revisions"])
+    check("Talk: 'make it darker' offers a local change; the comparison measures less high end and commits nothing",
+          m and float(m.group(1)) < -1.0 and revs == 2, m and f"{m.group(1)} dB, {revs} revisions")
+    shot("06d-talk-tone")
+    click("//*[@aria-label='Tone comparison']//button[normalize-space()='Close']")
     turn = invoke("talk_begin")
     try:
         invoke("talk_text", {"pin": {"project_id": pid, "revision_id": "stale", "placement_id": None, "turn": turn}, "text": "stop"})
@@ -435,6 +445,13 @@ try:
         except RuntimeError as e:
             stale = "changed since" in str(e)
         kept = any(l["asset_id"] == take_id and l["kind"] == "take" for l in invoke("get_project", {"project_id": pid})["snapshot"]["layers"])
+        h = invoke("get_project", {"project_id": pid})
+        back = invoke("talk_text", {"pin": {"project_id": pid, "revision_id": h["revision_id"], "placement_id": None, "turn": invoke("talk_begin")},
+                                    "text": "I like that pattern. Bring it back near the end."})
+        c = back["command"]
+        check("Talk: 'bring it back near the end' reuses the take in the set over a later track (or says why not)",
+              (c["action"] == "preview_take_layer" and c["near_end"] and c["take_asset_id"] == take_id and c["placement_id"] not in (None, placement))
+              or (c["action"] == "clarify" and "near the end" in c["question"]), back["summary"])
         invoke("undo", {"project_id": pid, "base_rev": rev})
         gone = all(l["asset_id"] != take_id for l in invoke("get_project", {"project_id": pid})["snapshot"]["layers"])
         invoke("audition_stop")
@@ -446,6 +463,10 @@ try:
     pin["turn"] = invoke("talk_begin")
     ed = invoke("talk_text", {"pin": pin, "text": "At 0:32 replace the ride with a closed hat until 0:48"})
     q = invoke("music_quote", {"brief": {"kind": "instrumental", "bpm": 126, "bars": 16, "style": "dry percussion", "exclude": ["kick"]}, "editable": True})
+    pin["turn"] = invoke("talk_begin")
+    lesson = invoke("talk_text", {"pin": pin, "text": "Show me what that means"})
+    sim = invoke("music_similar", {"brief": {"kind": "instrumental", "bpm": 126, "bars": 16, "style": "dry percussion", "exclude": ["kick"]}})
+    check("Talk: 'show me what that means' opens the Return lesson; no similar takes without generated ones", lesson["command"] == {"action": "show_lesson", "lesson": "return"} and sim == [])
     gs = invoke("google_status")
     check("Talk: layer/edit requests need a saved/editable take; editable quotes say Google keeps them 55 days; edits off by default",
           lay["command"]["action"] == "clarify" and "saved take" in lay["command"]["question"] and ed["command"]["action"] == "clarify" and "editable" in ed["command"]["question"]

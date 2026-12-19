@@ -38,7 +38,10 @@ all feasible advanced functionality sequentially; external verification gaps are
     selected transition, own-key Gemini understanding, Lyria 4 takes with quote/approval/budget, private inbox,
     Save to crate. Live test with the owner's key: `host/tests/google_live.rs`.
 12. **A12 Takes in use** — IMPLEMENTED (ADR-069): usable span, take as a layer (compare/keep/undo), editable takes with
-    versioned edits. Remaining: Gemini Live conversation, MRT3 play-along (Apple Silicon Mac).
+    versioned edits.
+13. **A13 Talk follow-ups** — IMPLEMENTED (ADR-070): reuse before buying, local darker/brighter, bring it back near the
+    end, lesson link, EN/PL evaluation corpus. Remaining: live corpus run with the owner's key, Gemini Live
+    conversation, MRT3 play-along (Apple Silicon Mac), hands-free allowance after a noisy-room evaluation.
 
 Commercial release gates (signing, hardware, legal, WCAG) stay in COMMERCIAL/RELEASE_READINESS.md and do not
 block this work.

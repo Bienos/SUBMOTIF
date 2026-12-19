@@ -322,6 +322,21 @@ pub fn validate_wav(b: &[u8]) -> Result<WavInfo> {
 }
 
 #[cfg(test)]
+pub(crate) mod tests_support {
+    use super::*;
+    use serde_json::json;
+    pub fn stereo_wav(seconds: f64, rate: u32, amp: f64) -> Vec<u8> { super::tests::stereo_wav(seconds, rate, amp) }
+    pub fn answer(wav: &[u8]) -> serde_json::Value {
+        json!({ "id": "int_7", "status": "completed", "steps": [{ "type": "model_output", "content": [{ "type": "audio", "mime_type": "audio/wav", "data": crate::util::b64_encode(wav) }] }] })
+    }
+    pub fn setup() -> (PathBuf, Mutex<Db>) {
+        let dir = std::env::temp_dir().join(format!("sm-music-{}", new_id()));
+        let db = Db::open(&dir).unwrap();
+        (dir, Mutex::new(db))
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::google::tests::Fake;
@@ -595,5 +610,72 @@ mod span_tests {
         let total = starts[8] + 1000.0;
         assert!(matches!(find_span(&starts, &vec![-14.0; 9], total, FS, 0.9, false, &[]), SpanResult::Found { span } if span.bars == 8 && span.start_bar == 0));
         assert!(matches!(find_span(&grid(140.0, 6), &vec![-14.0; 6], 1e7, FS, 0.9, false, &[]), SpanResult::Abstain { .. }));
+    }
+}
+
+// ------------------------------------------------------------------ reuse before buying
+
+/// An existing take that already fits a new brief (shown before paying for another one).
+#[derive(Debug, Clone, Serialize)]
+pub struct Similar { pub job: Job, pub score: f64, pub reasons: Vec<String> }
+
+const STOP_WORDS: &[&str] = &["the", "and", "with", "for", "make", "give", "bars", "bar", "bpm", "takt", "taktów", "taktow", "bez", "and", "no", "kick", "bass",
+    "vocals", "track", "tool", "about", "some", "zrób", "zrob", "daj", "wygeneruj", "stwórz", "stworz", "create", "generate", "please", "proszę", "prosze", "new"];
+
+fn style_words(s: &str) -> std::collections::BTreeSet<String> {
+    s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 3 && !w.chars().all(|c| c.is_ascii_digit()) && !STOP_WORDS.contains(w))
+        .map(str::to_string).collect()
+}
+
+/// Finished takes of the same kind within 3% tempo that leave out at least what the new brief leaves out and share
+/// style words. Best first, at most `limit`.
+pub fn similar_takes(db: &Db, brief: &MusicBrief, limit: usize) -> Result<Vec<Similar>> {
+    let want = style_words(&brief.style);
+    let mut out: Vec<Similar> = list(db, 500)?.into_iter().filter(|j| j.status == "succeeded" && j.brief.kind == brief.kind).filter_map(|j| {
+        let tempo = (j.brief.bpm / brief.bpm - 1.0).abs();
+        if tempo > 0.03 || !brief.exclude.iter().all(|p| j.brief.exclude.contains(p)) { return None; }
+        let have = style_words(&j.brief.style);
+        let shared: Vec<&String> = want.intersection(&have).collect();
+        let jacc = if want.is_empty() && have.is_empty() { 1.0 } else { shared.len() as f64 / want.union(&have).count().max(1) as f64 };
+        if jacc < 0.2 { return None; }
+        let long_enough = j.bars_at_brief_tempo.map_or(false, |b| b >= brief.bars);
+        let mut reasons = vec![format!("{:.0} BPM ({:+.1}%)", j.brief.bpm, (j.brief.bpm / brief.bpm - 1.0) * 100.0)];
+        if !shared.is_empty() { reasons.push(format!("same words: {}", shared.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "))); }
+        if !brief.exclude.is_empty() { reasons.push("leaves out the same parts".into()); }
+        reasons.push(if long_enough { format!("long enough for {} bars", brief.bars) } else { "shorter than asked".into() });
+        if j.asset_id.is_some() { reasons.push("already in your library".into()); }
+        let score = 0.5 * jacc + 0.3 * (1.0 - tempo / 0.03) + if long_enough { 0.2 } else { 0.0 };
+        Some(Similar { job: j, score, reasons })
+    }).collect();
+    out.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
+    out.truncate(limit);
+    Ok(out)
+}
+
+#[cfg(test)]
+mod similar_tests {
+    use super::tests_support::*;
+    use super::*;
+    use crate::talk::{Kind, Part};
+
+    #[test]
+    fn finds_existing_takes_before_buying_again() {
+        let (dir, db) = setup();
+        let start = now_utc();
+        let b = |bpm: f64, style: &str, ex: Vec<Part>| MusicBrief { kind: Kind::Instrumental, bpm, bars: 32, style: style.into(), exclude: ex };
+        for (i, br) in [b(140.0, "hypnotic dry metallic percussion", vec![Part::Kick, Part::Bass]), b(139.0, "metallic percussion rolling", vec![Part::Kick]),
+                        b(124.0, "dry metallic percussion", vec![Part::Kick, Part::Bass]), b(140.0, "warm deep pads", vec![Part::Kick, Part::Bass])].into_iter().enumerate() {
+            let j = authorise(&db.lock().unwrap(), &quote(&br, false).unwrap(), &format!("req-sim-{i:04}"), None, &start, 10.0).unwrap();
+            run(&db, &crate::google::tests::Fake::new(vec![Ok(answer(&stereo_wav(69.0, 48_000, 0.5)))]), "k", &j.id, &dir.join("generated")).unwrap();
+        }
+        let d = db.lock().unwrap();
+        let s = similar_takes(&d, &b(141.0, "Make me dry metallic percussion, no kick, no bass", vec![Part::Kick, Part::Bass]), 3).unwrap();
+        assert_eq!(s.len(), 1, "{:?}", s.iter().map(|x| &x.job.brief.style).collect::<Vec<_>>());
+        assert_eq!(s[0].job.brief.style, "hypnotic dry metallic percussion");
+        assert!(s[0].reasons.iter().any(|r| r.contains("long enough")));
+        // excluding only the kick, the take that still has a bass is fine too
+        assert_eq!(similar_takes(&d, &b(140.0, "metallic percussion", vec![Part::Kick]), 3).unwrap().len(), 2);
+        drop(d);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

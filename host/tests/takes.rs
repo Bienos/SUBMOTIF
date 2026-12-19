@@ -104,10 +104,30 @@ fn take_span_and_layer_keep_undo() {
     assert_eq!(take_layer::keep(&d, &models, &pid, &rev1, &placement, &take.id).unwrap_err().code, "conflict");
     let (_, s2) = project::head(&d, &pid).unwrap();
     assert!(s2.layers.iter().any(|l| l.asset_id == take.id && l.kind == "take"));
-    assert!(take_layer::plan(&s2, &models, &placement, &take.id).is_err(), "already in the set");
+    assert!(take_layer::plan(&s2, &models, &placement, &take.id).is_err(), "not twice over the same track");
+    // "bring it back near the end": the latest other track with room (locked tracks excluded here, so none or a reason)
+    match take_layer::near_end(&s2, &models, &take.id) { Ok(p) => eprintln!("near the end: {p}"), Err(e) => eprintln!("near the end: {}", e.message) }
     let rev3 = project::undo(&d, &pid, &rev2).unwrap();
     let (_, s3) = project::head(&d, &pid).unwrap();
     assert!(s3.layers.iter().all(|l| l.asset_id != take.id), "undo removes the layer ({rev3})");
+    drop(d);
+
+    // local tone: darker on the unlocked track's solo part — compare measures less high end, Keep/replace/Undo
+    let (rev_t, snap_t) = project::head(&db.lock().unwrap(), &pid).unwrap();
+    let tc = submotif_host::tone::compare(&db, &dir.join("renders"), &snap_t, &models, &placement, submotif_host::tone::DARKER_DB).unwrap();
+    eprintln!("tone darker over {placement}: {:.1}-{:.1} s, measured high change {:.2} dB", tc.plan.from_frame as f64 / 48000.0, tc.plan.to_frame as f64 / 48000.0, tc.measured_high_change_db);
+    assert!(tc.measured_high_change_db < -1.5, "darker must measurably reduce the high end");
+    let bright = submotif_host::tone::compare(&db, &dir.join("renders"), &snap_t, &models, &placement, submotif_host::tone::BRIGHTER_DB).unwrap();
+    assert!(bright.measured_high_change_db > 0.5, "{}", bright.measured_high_change_db);
+    let d = db.lock().unwrap();
+    let locked_other = snap_t.locks.iter().flat_map(|l| l.placement_ids.clone()).next().unwrap();
+    assert_eq!(submotif_host::tone::plan(&snap_t, &locked_other, -6.0).unwrap_err().code, "conflict", "locked tracks refused");
+    let r1 = submotif_host::tone::keep(&d, &pid, &rev_t, &placement, -6.0).unwrap();
+    let (_, s1) = project::head(&d, &pid).unwrap();
+    let again = submotif_host::tone::plan(&s1, &placement, 3.0).unwrap();
+    assert!(again.replaces_earlier, "a second tone change replaces the first instead of stacking");
+    let r2 = project::undo(&d, &pid, &r1).unwrap();
+    assert_eq!(r2, rev_t);
     drop(d);
     std::fs::remove_dir_all(&dir).ok();
 }

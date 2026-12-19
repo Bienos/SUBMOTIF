@@ -22,10 +22,16 @@ Environment: Linux x86_64 container, no audio/MIDI hardware, no microphone, no G
   broken by re-sorting automation.
 - Verified: host lib 64, all integration suites incl. new `takes.rs`, E2E smoke 55/55. Not verified: Google edits.
 
+## 19 Dec 2026 (latest) — Talk follow-ups (ADR-070)
+- Reuse before buying (similar takes on the draft), local darker/brighter with measured change and Keep/Undo,
+  "bring it back near the end", "Show me what that means" → Return lesson, EN/PL evaluation corpus + live runner.
+- Verified: host lib 66, talk_eval 33/33 local and 0 unasked paid actions, takes.rs tone −5.7 dB, smoke 58/58.
+
 ## Next exact actions (Talk)
 1. Owner: in Settings → Talk and generated music, paste a paid-tier Gemini key, switch on spoken requests; try
    "bass out one bar earlier" by holding Talk. Or from a terminal:
    `GEMINI_API_KEY=… cargo test --release --test google_live -- --ignored --nocapture understand`
+   and the whole corpus: `GEMINI_API_KEY=… cargo test --release --test talk_eval -- --ignored --nocapture`
 2. Owner, paid (US$0.10): switch on new music and generate one take, or run the `lyria` live test with
    `SUBMOTIF_ALLOW_PAID=1`. Report whether the take parses, its tempo and how many usable bars the grid finds.
 3. Owner, paid: tick "Keep editable" on one take and price an edit from the inbox; report whether the edited version

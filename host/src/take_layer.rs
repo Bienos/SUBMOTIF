@@ -25,8 +25,10 @@ pub fn plan(snap: &Snapshot, models: &[TrackModel], placement_id: &str, take_id:
     let pi = snap.placements.iter().position(|p| p.id == placement_id).ok_or_else(|| HostError::not_found("placement"))?;
     let p = &snap.placements[pi];
     if snap.locks.iter().any(|l| l.placement_ids.contains(&p.id)) { return Err(HostError::conflict(format!("'{}' is locked; unlock it to add a layer over it", p.title))); }
-    if snap.placements.iter().any(|x| x.asset_id == take_id) || snap.layers.iter().any(|l| l.asset_id == take_id) {
-        return Err(HostError::invalid("This track is already in the set."));
+    if snap.placements.iter().any(|x| x.asset_id == take_id) { return Err(HostError::invalid("This track is already in the set as a main track.")); }
+    // a take may come back later in the set ("bring it back near the end"), but not twice over the same track
+    if snap.layers.iter().any(|l| l.asset_id == take_id && l.over_asset_id == p.asset_id) {
+        return Err(HostError::invalid(format!("The take already plays over '{}'.", p.title)));
     }
     let main: Vec<&DeckSegment> = snap.schedule.segments.iter().filter(|s| s.deck < 2).collect();
     let gi = main.iter().position(|s| s.id == placement_id).ok_or_else(|| HostError::not_found("placement segment"))?;
@@ -96,22 +98,38 @@ pub fn compare(db: &Mutex<Db>, cache_dir: &Path, snap: &Snapshot, models: &[Trac
     let bar = ((plan.layer.out_end - plan.layer.out_start) as f64 / plan.layer.bars as f64).round() as i64;
     let w0 = (plan.layer.out_start - 4 * bar).max(0);
     let w1 = (plan.layer.out_end + 4 * bar).min(plan.snapshot.schedule.total_frames);
-    let used: Vec<&TrackModel> = models.iter().filter(|m| plan.snapshot.schedule.segments.iter().any(|g| g.asset_id == m.id)).collect();
-    let one = |id: &'static str, s: &Schedule| -> Result<Variant> {
-        let key_doc = serde_json::json!({ "schedule": serde_json::to_value(s).unwrap(), "window": [w0, w1], "assets": used.iter().map(|m| &m.sha256).collect::<Vec<_>>(),
-                                          "engine": crate::engine::engine_version(), "format": "wav24", "kind": "take_layer" });
-        let key = crate::util::sha256_bytes(crate::util::canonical_json(&key_doc).as_bytes());
-        std::fs::create_dir_all(cache_dir)?;
-        let path = cache_dir.join(format!("{}.wav", &key[..24]));
-        let mut loader = DbLoader { db, models: used.iter().map(|m| (m.id.clone(), (*m).clone())).collect() };
-        let mut all: Vec<f32> = Vec::new();
-        schedule::render_stream(s, &mut loader, w0, w1, 8 * bar, &mut |x: &[f32]| { all.extend_from_slice(x); Ok(()) }, &|| false)?;
-        if !path.exists() { let mut w = schedule::WavWriter::create(&path, fs)?; w.write(&all)?; w.finish()?; }
-        let metrics = transitions::measure(&all, fs as f64, plan.layer.out_start - w0, plan.layer.out_end - w0, bar as f64, None);
-        Ok(Variant { variant_id: id, path: path.to_string_lossy().into_owned(), cache_key: key, gain_db: 0.0, metrics })
-    };
-    let versions = [one("without_take", &snap.schedule)?, one("with_take", &plan.snapshot.schedule)?];
+    let (a, _) = render_window(db, cache_dir, models, "without_take", &snap.schedule, (w0, w1), 8 * bar, (plan.layer.out_start, plan.layer.out_end), bar)?;
+    let (b, _) = render_window(db, cache_dir, models, "with_take", &plan.snapshot.schedule, (w0, w1), 8 * bar, (plan.layer.out_start, plan.layer.out_end), bar)?;
+    let versions = [a, b];
     Ok(TakeComparison { plan, window_start_frame: w0, rate_hz: fs, versions })
+}
+
+/// Renders `window` of a schedule to a cached WAV (cue audition) and measures `measure` (set frames). Returns the
+/// variant and the rendered stereo samples.
+pub(crate) fn render_window(db: &Mutex<Db>, cache_dir: &Path, models: &[TrackModel], id: &'static str, s: &Schedule, window: (i64, i64), preroll: i64,
+                            measure: (i64, i64), bar: i64) -> Result<(Variant, Vec<f32>)> {
+    let fs = s.rate_hz;
+    let used: Vec<&TrackModel> = models.iter().filter(|m| s.segments.iter().any(|g| g.asset_id == m.id)).collect();
+    let key_doc = serde_json::json!({ "schedule": serde_json::to_value(s).unwrap(), "window": [window.0, window.1], "assets": used.iter().map(|m| &m.sha256).collect::<Vec<_>>(),
+                                      "engine": crate::engine::engine_version(), "format": "wav24", "kind": id });
+    let key = crate::util::sha256_bytes(crate::util::canonical_json(&key_doc).as_bytes());
+    std::fs::create_dir_all(cache_dir)?;
+    let path = cache_dir.join(format!("{}.wav", &key[..24]));
+    let mut loader = DbLoader { db, models: used.iter().map(|m| (m.id.clone(), (*m).clone())).collect() };
+    let mut all: Vec<f32> = Vec::new();
+    schedule::render_stream(s, &mut loader, window.0, window.1, preroll, &mut |x: &[f32]| { all.extend_from_slice(x); Ok(()) }, &|| false)?;
+    if !path.exists() { let mut w = schedule::WavWriter::create(&path, fs)?; w.write(&all)?; w.finish()?; }
+    let metrics = transitions::measure(&all, fs as f64, measure.0 - window.0, measure.1 - window.0, bar as f64, None);
+    Ok((Variant { variant_id: id, path: path.to_string_lossy().into_owned(), cache_key: key, gain_db: 0.0, metrics }, all))
+}
+
+/// "Near the end": the latest track (not the opening) that has room for the take, or why none has.
+pub fn near_end(snap: &Snapshot, models: &[TrackModel], take_id: &str) -> Result<String> {
+    let mut last_err = HostError::invalid("The set has no track after the opening.");
+    for p in snap.placements.iter().skip(1).rev() {
+        match plan(snap, models, &p.id, take_id) { Ok(_) => return Ok(p.id.clone()), Err(e) => last_err = e }
+    }
+    Err(last_err)
 }
 
 /// Commits the layer as one revision (CAS against `base_rev`); the normal project Undo removes it.

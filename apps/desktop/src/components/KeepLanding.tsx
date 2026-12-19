@@ -5,11 +5,13 @@ import { BlindPair } from "./BlindPair";
 
 /** Two approaches to the same bass-exchange arrival, compared blind. `keep` is only offered for a saved set:
  *  it sends the choice back to the host, which recomputes the edit itself and commits one revision (undoable). */
-export function KeepLanding({ run, keep, master, resetKey, request }: {
+export function KeepLanding({ run, keep, master, resetKey, request, onExplain }: {
   run: (beats: 4 | 8, mode: LandingMode) => Promise<{ base_rev: string | null; comparison: LandingComparison }>;
   keep?: (beats: 4 | 8, baseRev: string) => Promise<void>; master: boolean; resetKey: string;
   /** A spoken/typed request (Talk) that selects the advance and renders both; Keep stays a separate press. */
   request?: { beats: 4 | 8; nonce: number } | null;
+  /** "Show me what that means": opens the Return lesson (not offered inside Learn itself) */
+  onExplain?: () => void;
 }) {
   const { notify } = useApp();
   const [beats, setBeats] = useState<4 | 8>(4);
@@ -41,6 +43,7 @@ export function KeepLanding({ run, keep, master, resetKey, request }: {
           reveal={(order, chosen) => <div>
             <p style={{ marginTop: 0 }}>Take 1 was “{names[order[0]]}”, take 2 was “{names[order[1]]}”.{chosen ? ` You preferred: ${names[chosen]}.` : ""}</p>
             {c.changed_controls.map((k, i) => <p key={i} className="text2">Outgoing low EQ (deck {k.deck + 1}) moves from {(k.baseline_from_frame / c.rate_hz).toFixed(1)}–{(k.baseline_to_frame / c.rate_hz).toFixed(1)} s to {(k.from_frame / c.rate_hz).toFixed(1)}–{(k.to_frame / c.rate_hz).toFixed(1)} s. On a stereo mix this lowers all of the outgoing track's low end, not only its kick.</p>)}
+            {onExplain && <button className="btn small" onClick={onExplain}>Show me what that means</button>}
             <p className="muted">{c.same_suffix ? `The audio is the same from ${((c.same_from_frame ?? 0) / c.rate_hz).toFixed(1)} s, just after the landing.` : "The renders differ after the landing; see the note above."}</p>
             {keep && r.base_rev && (kept ? <p className="notice ok" role="status">Kept as a new revision. Use Undo to go back.</p> : <div className="row">
               {chosen === "earlier_low_exit" && <button className="btn primary" onClick={() => keep(beats, r.base_rev!).then(() => setKept(true)).catch((e) => notify(errText(e), "err"))}>Keep this approach</button>}
