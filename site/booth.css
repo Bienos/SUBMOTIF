@@ -1,4 +1,4 @@
-/* SUBMOTIF landing page: the DJ booth (ADR-090), a second view of the loop-maker section. Tokens from style.css: carbon, panels,
+/* SUBMOTIF landing page: the DJ booth (ADR-109), a second view of the loop-maker section. Tokens from style.css: carbon, panels,
    deck A blue, deck B amber, lime for "go". */
 .sv { display: inline-flex; padding: 4px; margin-bottom: 1.25rem; border-radius: 999px; background: #0b0c0b; border: 1px solid var(--line); }
 .sv[hidden] { display: none; }

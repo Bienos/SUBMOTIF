@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Writes the DJ booth section (ADR-090) into site/index.html and site/pl/index.html between <!-- gen:booth --> markers.
+# Writes the DJ booth section (ADR-109) into site/index.html and site/pl/index.html between <!-- gen:booth --> markers.
 # Usage: python3 -I tools/landing_booth.py   (run from the repository root)
 import sys
 T = {

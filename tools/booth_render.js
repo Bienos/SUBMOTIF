@@ -1,4 +1,4 @@
-// Renders the landing page's DJ booth tracks (site/booth.js, ADR-090) offline in headless Chromium and measures them.
+// Renders the landing page's DJ booth tracks (site/booth.js, ADR-109) offline in headless Chromium and measures them.
 // Usage: node tools/booth_render.js <out-dir> [--main] [track-id ...]   (--main: only the main-section renders)
 // For each track writes booth-<style>-<id>-main.wav (16 bars of the main section) and booth-<style>-<id>-drop.wav (the last 8 bars of
 // the break into 8 bars of the drop), and prints peak, RMS and clipped samples. Compare the main renders with real tracks using

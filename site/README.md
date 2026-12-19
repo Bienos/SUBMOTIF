@@ -69,7 +69,7 @@ app's engine. Its labels live in both pages and in the `W` table at the top of `
 `node tools/jam_render.js <out-dir>`: it renders every vibe and the Drop offline to WAV through the page's own code and prints peak, RMS, clipping and
 per-band levels (results in `VALIDATION/RESULTS/jam_sound.md`).
 
-## DJ booth (ADR-090)
+## DJ booth (ADR-109)
 `booth.js` / `booth.css`: a two-deck booth with a club-style mixer, shown as a second view of `#jam` behind the "Loop maker | DJ booth" switch
 (the loop maker stays the default). Eight original tracks in four researched styles (`RESEARCH/R45_HARD_TECHNO_REFERENCES.md`), all synthesised in
 Web Audio. The markup of both pages comes from `python3 -I tools/landing_booth.py` (regions `gen:booth-switch` and `gen:booth`; edit the words there,

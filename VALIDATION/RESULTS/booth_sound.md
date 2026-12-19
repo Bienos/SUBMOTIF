@@ -1,4 +1,4 @@
-# DJ booth sound measurements (ADR-090), 19 Dec 2026
+# DJ booth sound measurements (ADR-109), 19 Dec 2026
 
 Commands (repository root; references are the 16 Creative Commons tracks of RESEARCH/R45 section 5, two 20 s excerpts each at 40 % and 65 %,
 cut with `ffmpeg -ss <t> -t 20 -ar 44100 -ac 2`, named `seg-<style>-<name>-<a|b>.wav`; analysis copies only, not in the repository):

@@ -1,4 +1,4 @@
-// SUBMOTIF landing page: the DJ booth (ADR-090). Two decks of synthesised hard techno and a club-style mixer, in Web Audio.
+// SUBMOTIF landing page: the DJ booth (ADR-109). Two decks of synthesised hard techno and a club-style mixer, in Web Audio.
 // Every sound is synthesised live (no samples, no network) and scheduled ahead on the audio clock. A browser demonstration,
 // not SUBMOTIF's audio engine. CSP: no inline styles; positions and knob angles go through CSSOM custom properties.
 //

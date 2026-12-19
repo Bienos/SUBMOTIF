@@ -4,7 +4,7 @@
 Usage:
   python3 -I tools/jam_compare.py <reference-dir> <render-dir> [<render-dir> ...]
 <reference-dir> holds WAV excerpts of real tracks named seg-<style>-<anything>.wav (44.1 kHz stereo); <render-dir> holds the output
-of tools/jam_render.js (jam-<style>.wav) or tools/booth_render.js (booth-<style>-<id>-main.wav, ADR-090). Each render is compared with the references of its own style (and, for styles without
+of tools/jam_render.js (jam-<style>.wav) or tools/booth_render.js (booth-<style>-<id>-main.wav, ADR-109). Each render is compared with the references of its own style (and, for styles without
 references, with all of them). Everything is normalised to -13 dB RMS first.
 
 Measures (all heuristics for comparison, not standards):
