@@ -61,10 +61,10 @@ def click(xpath, timeout=30, tries=8):
         # track) moves it between WebDriver measuring it and pressing (seen: a 'Load deck' press landing on a table cell)
         rect = "const r = arguments[0].getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(',');"
         try:
-            r1 = js(rect, e); time.sleep(0.15); r2 = js(rect, e)
+            r1 = js(rect, e); time.sleep(0.15); r2 = js(rect, e); time.sleep(0.15); r3 = js(rect, e)
         except urllib.error.HTTPError:
             e = find(xpath, timeout); continue
-        if r1 != r2:
+        if not r1 == r2 == r3:   # three samples over 300 ms: under load a relayout can land between two
             time.sleep(0.3); continue
         try:
             req("POST", S + f"/element/{eid(e)}/click", {})
@@ -293,8 +293,9 @@ try:
     v0 = js("return document.evaluate(arguments[0], document, null, 9, null).singleNodeValue.getAttribute('aria-valuenow')", pt)
     js("""const el = document.evaluate(arguments[0], document, null, 9, null).singleNodeValue; el.focus();
       for (const k of ['ArrowUp', 'ArrowUp', 'p']) el.dispatchEvent(new KeyboardEvent('keydown', {key: k, bubbles: true}));""", pt)
-    time.sleep(0.3)
-    v1 = js("return document.evaluate(arguments[0], document, null, 9, null).singleNodeValue.getAttribute('aria-valuenow')", pt)
+    val = lambda: js("return document.evaluate(arguments[0], document, null, 9, null).singleNodeValue.getAttribute('aria-valuenow')", pt)
+    v1 = wait(lambda: (lambda v: v if v is not None and v0 is not None and int(v) == int(v0) + 10 else None)(val()), 5, 0.1) or val()
+    wait(lambda: "pinned" in (js("return document.evaluate(arguments[0], document, null, 9, null).singleNodeValue.getAttribute('aria-label')", pt) or ""), 5, 0.1)
     pinned = js("return document.evaluate(arguments[0], document, null, 9, null).singleNodeValue.getAttribute('aria-label')", pt)
     check("shape: preset applies, a point moves with the keyboard and pins", v0 is not None and int(v1) == int(v0) + 10 and "pinned" in pinned, f"{v0} → {v1}, {pinned}")
     shot("06c-set-shape")
@@ -451,10 +452,12 @@ try:
     # Booth default: the Pioneer DJ club set (CDJ-3000X + DJM-900NXS2, owner decision ADR-096 addendum 3)
     pio = find("//*[contains(@class,'lic-unit') and @aria-label='Deck 1']", 30) and find("//*[contains(@class,'lic-unit') and @aria-label='Mixer']", 30)
     invoke("transport", {"deck": 0, "command": {"action": "play", "quantize": False}})
-    q0 = invoke("telemetry")["decks"][0]["position_s"]; time.sleep(1.0)
-    tq = invoke("telemetry")["decks"][0]
+    wait(lambda: invoke("telemetry")["decks"][0]["playing"], 5, 0.1)
+    q0, qt = invoke("telemetry")["decks"][0]["position_s"], time.time()
+    tq = wait(lambda: (lambda d: d if d["position_s"] - q0 > 0.5 else None)(invoke("telemetry")["decks"][0]), 6, 0.1) or invoke("telemetry")["decks"][0]
     invoke("transport", {"deck": 0, "command": {"action": "pause"}})
-    check("Booth opens with the Pioneer set and its deck plays", pio and tq["playing"] and tq["position_s"] - q0 > 0.5 and
+    q_rate = (tq["position_s"] - q0) / max(time.time() - qt, 1e-3)
+    check("Booth opens with the Pioneer set and its deck plays", pio and tq["playing"] and tq["position_s"] - q0 > 0.5 and q_rate > 0.6 and
           find("//p[contains(@class,'pioneer-credit')]", 10), f"{tq['title']} advanced {tq['position_s'] - q0:.2f}s")
     shot("06a-booth-pioneer")
     # the remaining Booth checks use SUBMOTIF's own units (their controls are what this smoke test drives)
@@ -462,10 +465,13 @@ try:
     set_value("//select[@aria-label='Mixer model']", "sm-a4")
     find("//section[@aria-label='Deck 1']//*[contains(., 'Gamma')]", 30)
     click("//section[@aria-label='Deck 1']//button[@aria-label='Play']")
-    p0 = invoke("telemetry")["decks"][0]["position_s"]
-    time.sleep(1.5)
-    tel = invoke("telemetry")
-    check("deck plays on engine clock", tel["decks"][0]["playing"] and tel["decks"][0]["position_s"] - p0 > 1.0, f"{tel['decks'][0]['position_s'] - p0:.2f}s advanced")
+    wait(lambda: invoke("telemetry")["decks"][0]["playing"], 5, 0.1)
+    p0, pt0 = invoke("telemetry")["decks"][0]["position_s"], time.time()
+    tel = wait(lambda: (lambda t: t if t["decks"][0]["position_s"] - p0 > 1.0 else None)(invoke("telemetry")), 8, 0.1) or invoke("telemetry")
+    # the engine clock runs at real time: the advance must keep pace with the wall clock that passed while waiting
+    el = time.time() - pt0
+    check("deck plays on engine clock", tel["decks"][0]["playing"] and tel["decks"][0]["position_s"] - p0 > 1.0 and (tel["decks"][0]["position_s"] - p0) / el > 0.6,
+          f"{tel['decks'][0]['position_s'] - p0:.2f}s advanced in {el:.2f}s")
     # Anticipation (ADR-099): live model, entry advice for a cued deck, next-track list, lanes on the waveforms
     invoke("load_deck", {"deck": 1, "id": ids["Delta"]})
     ant = wait(lambda: (lambda a: a if a["now"] and a["entry"] and any(l["deck"] == 0 and l["points"] for l in a["lanes"]) else None)(invoke("booth_anticipation", {"k": 5})), 20, 0.5)
@@ -482,28 +488,41 @@ try:
     check("intent switch reaches the host", wait(lambda: invoke("booth_anticipation", {"k": 5})["intent"] == "lift", 5, 0.3))
     shot("08a-booth-anticipation")
     invoke("unload_deck", {"deck": 1})
+    # unloading deck 2 re-renders it empty and the rig rescales; press nothing until that has happened (seen under
+    # load: the Key lock press landed on its neighbour while the rig was still resizing)
+    find("//section[@aria-label='Deck 2']//*[contains(., 'Empty — load from Library')]", 10)
+    time.sleep(0.5)
     click("//section[@aria-label='Deck 1']//button[normalize-space()='Key lock']")
     kl = wait(lambda: (lambda d: d if d["keylock"] and d["playing"] else None)(invoke("telemetry")["decks"][0]), 5, 0.2)
     check("key lock engages on a playing deck", kl, kl and f"{kl['keylock_latency_ms']:.0f} ms look-ahead")
     # hardware deck behaviour: loop IN/OUT, hot cue pad set + jump, jog scratch on a paused deck (real pointer input)
     deck1 = "//section[@aria-label='Deck 1']"
+    li0 = invoke("telemetry")["decks"][0]["position_s"]
     click(deck1 + "//button[normalize-space()='IN']")
+    # IN and OUT use the position the UI last polled: under load that poll can stall, and an OUT at the same polled
+    # position as IN is (rightly) ignored. Press OUT once the UI shows IN taken and its own clock 2 s further on.
+    out_btn = deck1 + "//button[normalize-space()='OUT']"
+    wait(lambda: js("const b = document.evaluate(arguments[0], document, null, 9, null).singleNodeValue; return b && !b.disabled", out_btn), 5, 0.1)
+    ui_secs = lambda: js("const t = document.querySelector('section[aria-label=\"Deck 1\"] .scr-time'); const m = t && t.textContent.match(/(\\d+):(\\d+)/); return m ? (+m[1]) * 60 + (+m[2]) : null")
+    t_in = ui_secs()
     time.sleep(1.5)
-    click(deck1 + "//button[normalize-space()='OUT']")
+    if t_in is not None and not wait(lambda: (ui_secs() or 0) >= t_in + 2, 10, 0.1): print("note: the deck's time display did not advance 2 s after IN", flush=True)
+    click(out_btn)
     lp = wait(lambda: (lambda d: d if d["loop_active"] else None)(invoke("telemetry")["decks"][0]), 5, 0.2)
-    check("deck loop IN/OUT sets a manual loop", lp and 1.0 < lp["loop_end_s"] - lp["loop_start_s"] < 2.5, lp and f"{lp['loop_end_s'] - lp['loop_start_s']:.2f} s loop")
+    # the loop spans the time between the presses: at least the 1.5 s pause, at most the playhead travel since before IN
+    span = lp and lp["loop_end_s"] - lp["loop_start_s"]
+    check("deck loop IN/OUT sets a manual loop", lp and 1.0 < span <= (lp["loop_end_s"] - li0) + 0.1, lp and f"{span:.2f} s loop")
     click(deck1 + "//button[normalize-space()='EXIT']")
     click(deck1 + "//button[@aria-label='Set hot cue A']")
     hc = wait(lambda: [c for c in invoke("track_detail", {"id": ids["Gamma"]})["cues"] if c["hotcue_slot"] == 0], 5, 0.2)
     invoke("transport", {"deck": 0, "command": {"action": "seek", "frame": 0}})
-    time.sleep(0.5)
+    wait(lambda: invoke("telemetry")["decks"][0]["position_s"] < 1.0, 5, 0.1)
     click(deck1 + "//button[starts-with(@aria-label, 'Hot cue A')]")
-    time.sleep(0.4)
-    dd = invoke("telemetry")["decks"][0]
+    dd = (hc and wait(lambda: (lambda d: d if d["position_frames"] >= hc[0]["frame"] - 1 else None)(invoke("telemetry")["decks"][0]), 5, 0.1)) or invoke("telemetry")["decks"][0]
     check("hot cue pad A stores a cue and jumps back to it", hc and dd["position_frames"] >= hc[0]["frame"] - 1 and dd["position_frames"] - hc[0]["frame"] < 48000,
           hc and f"cue {hc[0]['frame'] / 44100:.2f}s, now {dd['position_s']:.2f}s")
     invoke("transport", {"deck": 0, "command": {"action": "pause"}})
-    time.sleep(0.4)
+    wait(lambda: not invoke("telemetry")["decks"][0]["playing"], 5, 0.1)
     p_before = invoke("telemetry")["decks"][0]["position_s"]
     r = js("const r = document.querySelector('[aria-label=\"Deck 1 jog wheel\"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width / 2];")
     import math
@@ -515,20 +534,22 @@ try:
     steps.append({"type": "pointerUp", "button": 0})
     req("POST", S + "/actions", {"actions": [{"type": "pointer", "id": "jog", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
     req("DELETE", S + "/actions")
-    time.sleep(0.5)
-    dj = invoke("telemetry")["decks"][0]
+    dj = wait(lambda: (lambda d: d if d["position_s"] - p_before > 0.2 else None)(invoke("telemetry")["decks"][0]), 3, 0.1) or invoke("telemetry")["decks"][0]
     check("jog scratch moves a paused deck forward and leaves it paused", dj["position_s"] - p_before > 0.2 and not dj["playing"],
           f"moved {dj['position_s'] - p_before:+.2f}s, playing {dj['playing']}")
     invoke("transport", {"deck": 0, "command": {"action": "play", "quantize": False}})
+    wait(lambda: invoke("telemetry")["decks"][0]["playing"], 5, 0.1)
     time.sleep(0.5)
     click(deck1 + "//button[@aria-label='Slip']")
+    wait(lambda: invoke("telemetry")["decks"][0]["slip_active"], 5, 0.1)
     click(deck1 + "//button[@aria-label='Reverse']")
-    r0 = invoke("telemetry")["decks"][0]
-    time.sleep(1.0)
-    r1 = invoke("telemetry")["decks"][0]
+    r0 = wait(lambda: (lambda d: d if d["reverse"] else None)(invoke("telemetry")["decks"][0]), 5, 0.05) or invoke("telemetry")["decks"][0]
+    rt0 = time.time()
+    r1 = wait(lambda: (lambda d: d if d["position_s"] < r0["position_s"] - 0.5 else None)(invoke("telemetry")["decks"][0]), 5, 0.1) or invoke("telemetry")["decks"][0]
+    time.sleep(max(0.0, 1.0 - (time.time() - rt0)))   # at least 1 s reversed, so SLIP's jump is unmistakable
     click(deck1 + "//button[@aria-label='Reverse']")
-    time.sleep(0.3)
-    r2 = invoke("telemetry")["decks"][0]
+    # read as soon as reverse is off: with SLIP the playhead is already ahead of r0, without it it would be behind
+    r2 = wait(lambda: (lambda d: d if not d["reverse"] else None)(invoke("telemetry")["decks"][0]), 5, 0.05) or invoke("telemetry")["decks"][0]
     click(deck1 + "//button[@aria-label='Slip']")
     check("REV plays backwards; with SLIP it resumes where playback would have been",
           r1["reverse"] and r1["slip_active"] and r1["position_s"] < r0["position_s"] - 0.5 and r2["position_s"] > r0["position_s"] + 0.8 and not r2["reverse"],
@@ -541,12 +562,13 @@ try:
     pause_deck(0)
     click("//*[@aria-label='Number of decks']//button[normalize-space()='4 decks']")
     find("//section[@aria-label='Deck 4']")
-    nav("Library")
+    nav("Get music")   # the open-licence panel lives in Get music since the branch merge
     click("//details[@aria-label='Free music (open licences)']/summary")
-    check("Library offers free music under open licences, switched off until online services are on",
+    check("Get music offers free music under open licences, switched off until online services are on",
           find("//details[@aria-label='Free music (open licences)']//*[@role='status'][contains(.,'Online services are off')]", 10)
           and find("//details[@aria-label='Free music (open licences)']//button[normalize-space()='Search' and @disabled]", 10))
     click("//details[@aria-label='Free music (open licences)']/summary")
+    nav("Library")
     click("//td[normalize-space()='Delta']")
     click("//button[@aria-label='Load deck 3']")
     nav("Booth")
@@ -653,14 +675,14 @@ try:
     n_crates = len(invoke("list_crates"))
     invoke("create_crate", {"name": "after backup"})
     invoke("transport", {"deck": 0, "command": {"action": "play", "quantize": False}})
-    time.sleep(0.3)
+    wait(lambda: invoke("telemetry")["decks"][0]["playing"], 5, 0.1)
     try:
         invoke("restore_backup", {"path": bk}); refused = False
     except RuntimeError as e:
         refused = "stop all decks" in str(e)
     check("restore refused while a deck is playing", refused)
     invoke("transport", {"deck": 0, "command": {"action": "pause"}})
-    time.sleep(0.3)
+    wait(lambda: not invoke("telemetry")["decks"][0]["playing"], 5, 0.1)
     r = invoke("restore_backup", {"path": bk})
     check("backup restores the library (safety copy kept)", len(invoke("list_crates")) == n_crates and os.path.exists(r["safety_backup"]) and b["assets"] == r["assets"],
           f"{r['assets']} tracks, {r['projects']} projects, safety {os.path.basename(r['safety_backup'])}")

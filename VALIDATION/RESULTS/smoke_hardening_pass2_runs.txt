@@ -1,0 +1,24 @@
+normal load:
+run 2 rc=0 142s 85 passed, 0 failed notes=1 
+run 3 rc=0 152s 85 passed, 0 failed notes=1 
+run 4 rc=0 142s 85 passed, 0 failed notes=1 
+run 5 rc=0 139s 85 passed, 0 failed notes=1 
+done
+85 passed, 0 failed
+full CPU load:
+load 1: 56 passed, 2 failed FAIL deck loop IN/OUT sets a manual loop
+load 2: 85 passed, 0 failed 
+load 3: 85 passed, 0 failed 
+load 4: 85 passed, 0 failed 
+load 5: 85 passed, 0 failed 
+load 6: 55 passed, 1 failed FAIL scenario completed  [RuntimeError("press on //section[@aria-label='Deck 1']//button[normalize-space()='Key lock'] landed on 'Tempo range ±16%' instead")]
+load 7: 85 passed, 0 failed 
+load 8: 85 passed, 0 failed 
+load 9: 85 passed, 0 failed 
+load 10: 85 passed, 0 failed 
+load 11: 55 passed, 1 failed FAIL scenario completed  [RuntimeError("press on //section[@aria-label='Deck 1']//button[normalize-space()='Key lock'] landed on 'Tempo range ±16%' instead")]
+load 12: 85 passed, 0 failed 
+load 13: 85 passed, 0 failed 
+load 14: 85 passed, 0 failed 
+load 15: 85 passed, 0 failed 
+load 16: 85 passed, 0 failed 
