@@ -13,6 +13,8 @@ pub mod library;
 pub mod live;
 pub mod midi;
 pub mod models;
+pub mod expectation;
+pub mod anticipation;
 pub mod musicbrainz;
 pub mod planner;
 pub mod profile;

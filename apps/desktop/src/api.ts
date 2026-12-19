@@ -104,7 +104,22 @@ export interface ExternalMatch { id: string; provider: string; external_id: stri
   data: { title: string; artist: string; length_s: number | null; isrcs: string[]; releases: [string, string][]; disambiguation: string | null } }
 export interface Discovery { id: string; title: string; artist: string | null; score: number; similarity: number; rate: number; key_relation: string; reasons: string[] }
 
+// Anticipation (ADR-068): model estimates of musical expectation, advisory only.
+export type Intent = "keep" | "lift" | "reset";
+export type LanePoint = { bar: number; frame: number; surprise: number; saturation: number; phrase: boolean; past: boolean };
+export type Moment = { exit_bar: number; exit_frame: number; entry_bar: number; entry_frame: number; bars_until: number; beats_until: number;
+  surprise: number; risk: number; score: number; on_phrase: boolean; build_release: boolean };
+export type EntryAdvice = { deck: number; outgoing_deck: number; moments: Moment[]; suggestion: number | null; reason: string };
+export type NextTrack = { id: string; title: string; artist: string | null; score: number; surprise: number; risk: number; entry_bar: number;
+  entry_frame: number; bars_until: number; rate: number; key_relation: string; reason: string };
+export type BoothAnticipation = { intent: Intent; now: { deck: number; surprise: number; uncertainty: number; saturation: number; groove_bars: number;
+  cause: string; warming_up: boolean; bars_to_phrase: number | null } | null; lanes: { deck: number; points: LanePoint[] }[];
+  entry: EntryAdvice[]; next: NextTrack[]; not_analysed: number; too_risky: number; note: string | null };
+
 export const api = {
+  boothAnticipation: (k?: number) => invoke<BoothAnticipation>("booth_anticipation", { k: k ?? null }),
+  setBoothIntent: (intent: Intent) => invoke<void>("set_booth_intent", { intent }),
+  resetAnticipation: () => invoke<void>("reset_anticipation"),
   appInfo: () => invoke<AppInfo>("app_info"),
   importFolder: (path: string) => invoke<ImportReport>("import_folder", { path }),
   listTracks: (search: string) => invoke<TrackSummary[]>("list_tracks", { search }),

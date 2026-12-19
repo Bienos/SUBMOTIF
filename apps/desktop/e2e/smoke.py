@@ -199,6 +199,22 @@ try:
     time.sleep(1.5)
     tel = invoke("telemetry")
     check("deck plays on engine clock", tel["decks"][0]["playing"] and tel["decks"][0]["position_s"] - p0 > 1.0, f"{tel['decks'][0]['position_s'] - p0:.2f}s advanced")
+    # Anticipation (ADR-068): live model, entry advice for a cued deck, next-track list, lanes on the waveforms
+    invoke("load_deck", {"deck": 1, "id": ids["Delta"]})
+    ant = wait(lambda: (lambda a: a if a["now"] and a["entry"] and any(l["deck"] == 0 and l["points"] for l in a["lanes"]) else None)(invoke("booth_anticipation", {"k": 5})), 20, 0.5)
+    check("Anticipation hears the playing deck and advises on the cued one", ant,
+          ant and f"surprise {ant['now']['surprise']:.2f}, groove {ant['now']['groove_bars']} bars, deck 2: {ant['entry'][0]['reason'][:70]}, next {len(ant['next'])}, not analysed {ant['not_analysed']}")
+    check("Anticipation panel and waveform lane render in the Booth",
+          find("//section[@aria-label='Anticipation']//*[contains(., 'Surprise')]", 10) and find("//section[@aria-label='Deck 1']//canvas[contains(@class,'ant-lane')]", 10)
+          and find("//section[@aria-label='Anticipation']//*[contains(., 'enter in') or contains(., 'no suggestion')]", 10))
+    warm = wait(lambda: (lambda a: a if a["now"] and not a["now"]["warming_up"] else None)(invoke("booth_anticipation", {"k": 5})), 40, 1)
+    sug = warm and warm["entry"] and warm["entry"][0]
+    check("after warm-up Anticipation suggests an entry or says why not, and ranks next tracks", warm and sug and sug["reason"] and (sug["suggestion"] is not None or "No good entry" in sug["reason"]),
+          warm and f"groove {warm['now']['groove_bars']} bars, surprise {warm['now']['surprise']:.2f}; deck 2: {sug['reason'][:90]}; next: {[n['title'] for n in warm['next']]}")
+    click("//section[@aria-label='Anticipation']//button[normalize-space()='Lift']")
+    check("intent switch reaches the host", wait(lambda: invoke("booth_anticipation", {"k": 5})["intent"] == "lift", 5, 0.3))
+    shot("08a-booth-anticipation")
+    invoke("unload_deck", {"deck": 1})
     click("//section[@aria-label='Deck 1']//button[normalize-space()='Key lock']")
     kl = wait(lambda: (lambda d: d if d["keylock"] and d["playing"] else None)(invoke("telemetry")["decks"][0]), 5, 0.2)
     check("key lock engages on a playing deck", kl, kl and f"{kl['keylock_latency_ms']:.0f} ms look-ahead")

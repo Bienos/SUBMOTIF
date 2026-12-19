@@ -211,7 +211,7 @@ pub fn release_bars(t: &TrackModel) -> Vec<i64> {
     out
 }
 
-fn phrase_fit(t: &TrackModel, bar: i64) -> f64 {
+pub fn phrase_fit(t: &TrackModel, bar: i64) -> f64 {
     let start = t.segment_at(bar).map(|s| s.start_bar).unwrap_or(0);
     let d = (bar - start).rem_euclid(16);
     if d % 8 == 0 { 1.0 } else if d % 4 == 0 { 0.5 } else { 0.0 }

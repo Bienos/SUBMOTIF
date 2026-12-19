@@ -16,6 +16,7 @@ use submotif_host::profile::{self, Profile};
 use submotif_host::learning;
 use submotif_host::project::{self, Snapshot};
 use submotif_host::transitions::{self, Proposal, ProposeOptions};
+use submotif_host::anticipation::{self, DeckInput, Intent, LiveAnticipation};
 use submotif_host::{library, retrieval, HostError, Result};
 use tauri::{Emitter, Manager, State};
 
@@ -35,7 +36,12 @@ pub struct App {
     previews: Mutex<HashMap<String, String>>,
     render_cancel: Arc<AtomicBool>,
     rendering: Arc<std::sync::atomic::AtomicUsize>,
+    anticipation: Arc<Mutex<AnticipationState>>,
 }
+
+/// Live Anticipation model plus a short-lived library cache (analysis data changes rarely while playing).
+#[derive(Default)]
+struct AnticipationState { live: LiveAnticipation, library: Option<(std::time::Instant, Arc<Vec<TrackModel>>)> }
 
 type R<T> = std::result::Result<T, HostError>;
 
@@ -544,6 +550,49 @@ async fn load_deck(app: State<'_, App>, deck: u16, id: String) -> R<()> {
     app.live.lock().unwrap().load(deck, pcm, grid, &title.0, &title.1, cue)
 }
 
+// ------------------------------------------------------------------ Anticipation (ADR-068): advisory, never moves a control
+
+/// Feeds the live expectation model with any bars started since the last call and returns the lanes,
+/// entry suggestions and next-track ranking. The UI polls it while the Booth shows Anticipation.
+#[tauri::command(rename_all = "snake_case")]
+async fn booth_anticipation(app: State<'_, App>, k: Option<usize>) -> R<anticipation::BoothAnticipation> {
+    let Some(view) = app.live.lock().unwrap().telemetry() else { return Err(HostError::unavailable("audio engine not running")) };
+    let (db, st) = (app.db.clone(), app.anticipation.clone());
+    let k = k.unwrap_or(5).clamp(1, 20);
+    blocking(move || {
+        let cached = st.lock().unwrap().library.clone().filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(20));
+        let lib = match cached { Some((_, l)) => l, None => {
+            let l = Arc::new(models(&db)?);
+            st.lock().unwrap().library = Some((std::time::Instant::now(), l.clone()));
+            l
+        } };
+        let c = |id: &str, ch: usize, def: f64| view.controls.get(&format!("{id}:{ch}")).copied().unwrap_or(def);
+        let lin = |db: f64| if db <= -79.0 { 0.0 } else { 10f64.powf(db / 20.0) };
+        let xf = c("xf_pos", 0, 0.0);
+        let decks: Vec<DeckInput> = view.decks.iter().enumerate().map(|(i, d)| {
+            let model = d.asset_id.as_deref().and_then(|id| lib.iter().find(|t| t.id == id));
+            let side = match c("xf_assign", i, 0.0).round() as i32 { 1 => (1.0 - xf).clamp(0.0, 1.0), 2 => (1.0 + xf).clamp(0.0, 1.0), _ => 1.0 };
+            DeckInput {
+                deck: i as u16, model, playing: d.playing && d.has_track, position_frames: d.position_frames,
+                cue_frames: d.cue_s * model.map(|m| m.sample_rate).unwrap_or(44100.0),
+                gain: (c("fader", i, 1.0) * side * lin(c("trim", i, 0.0))).clamp(0.0, 1.5),
+                eq_db: [c("eq_lo", i, 0.0), c("eq_lomid", i, 0.0), c("eq_himid", i, 0.0), c("eq_hi", i, 0.0)],
+                rate: if d.rate > 0.0 { d.rate } else { 1.0 },
+            }
+        }).collect();
+        let mut s = st.lock().unwrap();
+        s.live.update(&decks);
+        Ok(s.live.snapshot(&decks, &lib, k))
+    }).await
+}
+
+#[tauri::command]
+fn set_booth_intent(app: State<'_, App>, intent: Intent) { app.anticipation.lock().unwrap().live.intent = intent; }
+
+/// Forget what the live model has heard (e.g. a new set).
+#[tauri::command]
+fn reset_anticipation(app: State<'_, App>) { app.anticipation.lock().unwrap().live.reset(); }
+
 #[tauri::command]
 fn list_devices() -> Vec<engine::DeviceInfo> { engine::list_devices(false) }
 
@@ -680,6 +729,7 @@ pub fn run() {
                 db, data_dir, queue, live, midi: mapper, midi_inputs: Mutex::new(None), midi_error: Mutex::new(None), midi_tx: Mutex::new(tx),
                 live_warning: Mutex::new(warn), plans: Mutex::new(HashMap::new()),
                 previews: Mutex::new(HashMap::new()), render_cancel: Arc::new(AtomicBool::new(false)), rendering: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                anticipation: Arc::new(Mutex::new(AnticipationState::default())),
             });
             rescan_midi(&tapp.state::<App>());
             Ok(())
@@ -689,7 +739,8 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding,
+            booth_anticipation, set_booth_intent, reset_anticipation
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

@@ -1,0 +1,52 @@
+note: document.visibilityState = visible (hidden => WebKit throttles timers under Xvfb)
+PASS app starts on Library with empty state and getting-started steps
+PASS analyser available  [submotif-engine 0.1.0 (dsp rev 1)]
+PASS import adds fixtures  [{"scanned": 7, "added": 7, "duplicates": 0, "relinked": 0, "unsupported": 0, "errors": 0}]
+PASS background analysis completes  [6.1s]
+PASS library table shows BPM and key
+PASS inspector shows grid tools and marker
+PASS grid correction creates verified revision
+PASS discovery modes rank mixable ideas (complement)  [top: Epsilon]
+PASS online lookups are off by default (default deny)
+PASS release build: research stems off and refused
+PASS rendered preview plays  [pos 7.42s]
+PASS A/B comparison recorded and the preference model reports its status  [needs at least 12 comparisons (have 1)]
+PASS Learn: A/B lessons built from the library and an example plays  [bass: Band collision A 0.50 B 0.00; phrase: Phrase fit A 1.00 B 0.67; filter: Outgoing presence A 0.53 B 0.42; groove: High-band collision A 0.12 B 0.99, Combined density A 5.11 B 4.59; tempo: This library has no contrast between a near-equal and a clearly different tempo (needs one pair within 1% and one 2–8% apart).]
+PASS accepting a set feeds the set-preference model  [2 pairs, needs at least 12 comparisons (have 2)]
+PASS accepted set is a new revision  [5 tracks, 656s]
+PASS accepted set shows its development and explains each transition  [changes land on phrase boundaries; little frequency overlap (band collision 0.00) | changes land on phrase boundaries; little frequency overlap (band collision 0.00)]
+PASS lock recorded
+PASS regenerate keeps locked opening
+PASS undo moves head back
+PASS full set renders and passes gates  [656s peak -1.10 dBFS]
+PASS cue sheet exported
+PASS portable project exports and re-imports as a new project  [5 tracks, 3974622 bytes, locks re-hashed 1]
+PASS malformed project file refused  [import_project: {'retryable': False, 'code': 'invalid_input', 'message': 'not a ]
+PASS deck plays on engine clock  [1.50s advanced]
+PASS Anticipation hears the playing deck and advises on the cued one  [surprise 1.00, groove 1 bars, deck 2: Warming up: no suggestion yet., next 0, not analysed 0]
+PASS Anticipation panel and waveform lane render in the Booth
+PASS after warm-up Anticipation suggests an entry or says why not, and ranks next tracks  [groove 9 bars, surprise 0.01; deck 2: On the phrase in 8 bars: model surprise 0.83 (target 0.15), clash risk 0.22.; next: ['Alpha', 'Zeta', 'Beta', 'Epsilon']]
+PASS intent switch reaches the host
+PASS key lock engages on a playing deck  [150 ms look-ahead]
+PASS deck loop IN/OUT sets a manual loop  [1.51 s loop]
+PASS hot cue pad A stores a cue and jumps back to it  [cue 15.89s, now 16.30s]
+PASS jog scratch moves a paused deck forward and leaves it paused  [moved +1.69s, playing False]
+PASS REV plays backwards; with SLIP it resumes where playback would have been  [18.58s → reversed to 17.57s → resumed at 19.90s]
+PASS 4-deck Booth: deck 3 loads and plays  [Delta]
+PASS club mixer model: 3-band EQ/ISO switch and per-channel colour filter drive the engine  [colour ch1 -0.25]
+PASS turntable model: 45 plays 35% faster, 33 back to normal  [45 → 1.35, 33 → 1]
+PASS analogue mixer model restores its 4-band isolator
+PASS MIDI status is reported honestly  [MIDI unavailable: MIDI support could not be initialized]
+PASS MIDI learn arms and cancels
+PASS Booth knobs show host values after navigating away and back  [host -2.15 ui -2.15]
+PASS taste profile: avoided track and technique are not used, and this is reported  [profile v2, 3 options; avoided ['filter_out']; zeta used False; recipes ['bass_swap', 'percussion_first']]
+PASS musical models active (analysis v2 in the packaged analyser)  [tension [0.87, 0.83, 0.83, 0.8], novelty [0, 0.53, 0.06, 0.01]]
+PASS three-deck brief plans validly (layers where they complement, never avoided tracks)  [3 layer(s): Delta deck 3; Epsilon deck 3; Eta deck 3]
+PASS taste profile reset deletes profile and recorded choices
+PASS exports can never overwrite the live library
+PASS invalid export destinations are refused
+PASS restore refused while a deck is playing
+PASS backup restores the library (safety copy kept)  [7 tracks, 2 projects, safety pre-restore-20261219T123104Z-644b9ea7.sqlite]
+PASS notifications expire on their own
+PASS no uncaught UI errors
+50 passed, 0 failed

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, errText, TransportCmd } from "../api";
+import { api, BoothAnticipation, errText, Intent, TransportCmd } from "../api";
+import { AnticipationNext, AnticipationPanel } from "../components/AnticipationPanel";
 import { UnitBoundary } from "../components/UnitBoundary";
 import { useApp, useTelemetry } from "../ctx";
 import { HwDefs } from "../components/hardware/Hw";
@@ -84,6 +85,27 @@ export default function Booth() {
     return () => window.removeEventListener("keydown", onKey);
   });
   const decks = t?.decks ?? [];
+  // Anticipation (ADR-068): polled twice a second while shown; the host only does work when a bar starts
+  const [antOn, setAntOn] = useState(() => localStorage.getItem("booth.anticipation") !== "off");
+  const [ant, setAnt] = useState<BoothAnticipation | null>(null);
+  const [intent, setIntentS] = useState<Intent>("keep");
+  useEffect(() => {
+    if (!antOn) { setAnt(null); return; }
+    let live = true;
+    const poll = () => api.boothAnticipation(5).then((a) => { if (live) { setAnt(a); setIntentS(a.intent); } }).catch(() => {});
+    poll();
+    const id = setInterval(poll, 500);
+    return () => { live = false; clearInterval(id); };
+  }, [antOn]);
+  const setIntent = (i: Intent) => { setIntentS(i); api.setBoothIntent(i).catch((e) => notify(errText(e), "err")); };
+  const laneFor = (i: number) => {
+    if (!ant) return undefined;
+    const points = ant.lanes.find((l) => l.deck === i)?.points ?? [];
+    const asIn = ant.entry.find((e) => e.deck === i && e.suggestion != null);
+    const asOut = ant.entry.find((e) => e.outgoing_deck === i && e.suggestion != null);
+    const mark = asIn ? asIn.moments[asIn.suggestion!].entry_frame : asOut ? asOut.moments[asOut.suggestion!].exit_frame : null;
+    return points.length || mark != null ? { points, mark } : undefined;
+  };
   const [deckPref, setNDecks] = useState<number>(() => { const k = Number(localStorage.getItem("booth.decks")); return k === 3 || k === 4 ? k : 2; });
   const profileId = t?.controls?.["eq_profile:0"] ?? 0;
   const profile = info?.eq_profiles.find((p) => p.id === profileId) ?? info?.eq_profiles[0] ?? { id: 0, name: "", summary: "", bands: [] };
@@ -117,7 +139,7 @@ export default function Booth() {
     : <MixerFace model={(MIXERS.some((m) => m.id === mixerModel) ? mixerModel : "sm-a4") as MixerModel} n={nDecks} v={v} set={set} t={t} profile={profile} profiles={info?.eq_profiles ?? []} deckColors={colors} />;
   const deck = (i: number, compact?: boolean) => playerModel.startsWith("lic-") && LicPlayer ? <UnitBoundary name={playerModel}><Suspense fallback={null}><LicPlayer model={playerModel} n={i} d={decks[i]} tr={tr} color={colors[i]} decks={decks} /></Suspense></UnitBoundary>
     : playerModel === "sm-tt" ? <TurntableFace n={i} d={decks[i]} tr={tr} color={colors[i]} compact={compact} />
-    : <PlayerFace n={i} d={decks[i]} tr={tr} color={colors[i]} compact={compact} />;
+    : <PlayerFace n={i} d={decks[i]} tr={tr} color={colors[i]} compact={compact} lane={laneFor(i)} />;
   // Each unit keeps its natural proportions; the whole rig scales to the window like a photo of a real booth
   // (CSS zoom keeps pointer coordinates consistent for knobs, faders and jog wheels).
   const wrapRef = useRef<HTMLDivElement>(null), rigRef = useRef<HTMLDivElement>(null), zoomRef = useRef(1);
@@ -165,6 +187,8 @@ export default function Booth() {
         <span className="muted">Keys: Q play/pause deck 1 · P deck 2 · Esc stop preview</span>
         <button className="btn danger" onClick={() => api.panicStop().catch(() => {})}>Stop all</button>
       </div>
+      <AnticipationPanel a={ant} on={antOn} setOn={(on) => { setAntOn(on); localStorage.setItem("booth.anticipation", on ? "on" : "off"); }}
+        intent={intent} setIntent={setIntent} reset={() => api.resetAnticipation().catch(() => {})} colors={colors} />
       <div ref={wrapRef} className="hw-rig-wrap">
         {ctrl && LicController ? (
           <div ref={rigRef} className="hw-rig two" style={{ zoom: rigZoom } as React.CSSProperties}>
@@ -180,6 +204,7 @@ export default function Booth() {
           </div>
         )}
       </div>
+      {antOn && <AnticipationNext a={ant} intent={intent} decks={decks} nDecks={nDecks} load={(deck, id) => api.loadDeck(deck, id).catch((e) => notify(errText(e), "err"))} />}
       {t && (t.command_overflows! > 0 || t.late_commands! > 0 || t.over_deadline! > 0) &&
         <div className="notice warn" style={{ marginTop: 12 }}>Engine diagnostics: {t.command_overflows} queue overflows, {t.late_commands} late commands, {t.over_deadline} audio callbacks over deadline.</div>}
     </div>

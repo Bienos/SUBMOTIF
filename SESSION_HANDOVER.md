@@ -1,4 +1,19 @@
-# Session handover — 14 Dec 2026
+# Session handover — 19 Dec 2026
+Branch `claude/dreamy-tesla-ukxwq2`.
+
+## 19 Dec 2026 — Anticipation (Expectation Engine) E1–E2
+- Design: SPECIFICATIONS/EXPECTATION_ENGINE.md (rev 3), ADR-068 (E1–E2 accepted, E3–E5 proposed).
+- Code: `host/src/expectation.rs` (model core), `host/src/anticipation.rs` (Booth logic), IPC `booth_anticipation` /
+  `set_booth_intent` / `reset_anticipation`, UI `AnticipationPanel` (above the rig), `AnticipationNext` (below it) and
+  `AnticipationLane` (under the generic player's beat view).
+- Verified here: host lib 33/33 + integration suites; app smoke 50/50 (7 synthetic fixtures made with
+  `engine/build/sm_fixture`, e.g. `sm_fixture Alpha.wav --bpm 126 --seed 1`; Beta/Delta use `--hats sixteenths`, Epsilon `--style perc`).
+- Container setup needed here: `apt-get install libasound2-dev libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev
+  librsvg2-dev webkit2gtk-driver`, `cargo install tauri-driver --version 2.2.0 --locked`.
+- Not verified: listening, targets and weights on real music, lanes on the turntable and licensed faces (not drawn), hardware.
+- Next: E3 (Anticipation view on the Set screen over the rendered mix), then E4 (drawn shape + influence slider).
+
+# Earlier handover — 14 Dec 2026
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
 no Windows host (Wine broken here).
 

@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { api, CueInfo, DeckView, errText, fmtTime, TrackDetail, TransportCmd } from "../../api";
 import { useApp } from "../../ctx";
 import { Waveform } from "../Waveform";
+import { AnticipationLane } from "../AnticipationLane";
+import type { LanePoint } from "../../api";
 import { HwButton, HwFader, Screw } from "./Hw";
 
 const PAD_COLORS = ["#e2453c", "#f08a2e", "#f2d22e", "#62d26f", "#33c4c4", "#3f7cf0", "#9a5cf0", "#e65bbd"];
@@ -12,7 +14,8 @@ const RPM_DEG_PER_S = 200; // 33⅓ rpm platter
 
 export type Tr = (deck: number, c: TransportCmd) => void;
 
-export function PlayerFace({ n, d, tr, color, compact }: { n: number; d?: DeckView; tr: Tr; color: string; compact?: boolean }) {
+export function PlayerFace({ n, d, tr, color, compact, lane }: { n: number; d?: DeckView; tr: Tr; color: string; compact?: boolean;
+  /** Anticipation lane (advisory model estimates) and the suggested entry frame on this deck */ lane?: { points: LanePoint[]; mark: number | null } }) {
   const { notify } = useApp();
   const [detail, setDetail] = useState<TrackDetail | null>(null);
   const [remain, setRemain] = useState(false);
@@ -100,6 +103,7 @@ export function PlayerFace({ n, d, tr, color, compact }: { n: number; d?: DeckVi
           <Waveform label={`Deck ${n + 1} beat view`} placeholder={has ? undefined : " "} wf={detail?.waveform ?? null} height={compact ? 40 : 64}
             beats={detail?.grid?.beats} beatInBar={detail?.grid?.beat_in_bar} cues={detail?.cues} frames={detail?.frames ?? undefined} position={pos}
             view={[pos - fpb * zoom, pos + fpb * zoom]} />
+          {lane && has && <AnticipationLane points={lane.points} view={[pos - fpb * zoom, pos + fpb * zoom]} mark={lane.mark} color={color} height={compact ? 10 : 14} />}
         </div>
         <div className="hw-side">
           <HwButton shape="small" onClick={() => setZoom((z) => (z >= 32 ? 4 : z * 2))} title="Beat view zoom" ariaLabel={`Zoom ${zoom} beats`}>ZOOM<br />{zoom}</HwButton>
