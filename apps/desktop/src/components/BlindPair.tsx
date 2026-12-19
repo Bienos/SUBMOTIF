@@ -20,7 +20,7 @@ export function BlindPair({ items, startS, question, master, onChoose, reveal, o
   const [heard, setHeard] = useState<[boolean, boolean]>([false, false]);
   const [obj, setObj] = useState<{ chosen: string | null; correct: boolean | null } | null>(null);
   const [done, setDone] = useState<{ chosen: string | null; choice: Choice } | null>(null);
-  // a new pair of renders or another output route is a new trial (ADR-109)
+  // a new pair of renders or another output route is a new trial (ADR-114)
   useEffect(() => { setHeard([false, false]); setObj(null); setDone(null); }, [items[0].cache_key, items[1].cache_key, master]);
   const play = (i: 0 | 1) => api.audition(order[i].cache_key, master, startS).then(() => setHeard((h) => (i === 0 ? [true, h[1]] : [h[0], true]))).catch((e) => notify(errText(e), "err"));
   const pick = (choice: Choice) => {

@@ -12,6 +12,7 @@ pub mod features;
 pub mod freemusic;
 pub mod gaps;
 pub mod google;
+pub mod groove;
 pub mod generation;
 mod ffi;
 pub mod landing;

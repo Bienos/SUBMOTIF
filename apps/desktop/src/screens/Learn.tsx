@@ -97,7 +97,7 @@ function TransferStep({ master }: { master: boolean }) {
             </div>
             {open === i && <div style={{ marginTop: 8 }}><KeepLanding master={master} resetKey={c.from_id + c.to_id} allowed={c.advance_beats}
               run={(b, m) => api.compareLanding(c.from_id, c.to_id, c.proposal, b, m).then((comparison) => ({ base_rev: null, comparison }))}
-              // exposure = both takes played and answered, not merely rendered (ADR-109)
+              // exposure = both takes played and answered, not merely rendered (ADR-114)
               onAnswered={(b) => api.recordTransferTrial(c.from_id, c.to_id, b, "exposure", null).then(() => setProgressNonce((n) => n + 1)).catch(() => {})} /></div>}
           </div>
         );

@@ -1,4 +1,4 @@
-// Pure helpers for listening comparisons (ADR-109). No React, no IPC: unit-tested with `node --test tests/*.test.mjs`.
+// Pure helpers for listening comparisons (ADR-114). No React, no IPC: unit-tested with `node --test tests/*.test.mjs`.
 // Type-only syntax so Node can run this file by stripping types.
 
 export type Beats = 4 | 8;

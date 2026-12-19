@@ -155,7 +155,7 @@ pub fn authorise(db: &Db, q: &Quote, request_id: &str, project_id: Option<&str>,
         return Err(HostError::invalid("quote does not match its brief"));
     }
     // Check and reserve in one write-locked transaction: two windows (or processes) sharing this library cannot both
-    // fit under a limit that holds one. The queued row is the reservation (ADR-109).
+    // fit under a limit that holds one. The queued row is the reservation (ADR-114).
     db.conn.execute_batch("BEGIN IMMEDIATE")?;
     let r = (|| -> Result<String> {
         if let Some(id) = db.conn.query_row("SELECT id FROM music_jobs WHERE request_id=?1", [request_id], |r| r.get::<_, String>(0)).optional()? { return Ok(id); }

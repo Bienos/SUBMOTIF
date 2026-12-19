@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
-import { api, errText, GoogleStatus, MusicJob, MusicQuote, TalkCommand, TalkPin, Understood } from "../api";
+import { api, errText, GoogleStatus, GrooveAction, GrooveLane, MusicJob, MusicQuote, TalkCommand, TalkPin, Understood } from "../api";
 import { useApp } from "../ctx";
 import { QuoteCard } from "./QuoteCard";
 
@@ -9,13 +9,18 @@ type Listening = { turn: number; started: boolean; released: boolean; timer?: nu
 
 /** Talk (ADR-098): say or type what the mix should do. The host returns what it understood, bound to the
  *  revision and transition on screen when you started; nothing is saved or bought from here. */
-export function Talk({ projectId, revisionId, placementId, onPreview, onJob, onTakeLayer, onTone, onLesson }: {
+export function Talk({ projectId, revisionId, placementId, onPreview, onJob, onTakeLayer, onTone, onLesson, sketch, shortcuts = true, title = "Talk" }: {
   projectId: string; revisionId: string; placementId: string | null;
   onPreview: (beats: 4 | 8) => void;
   onJob: () => void;
   onTakeLayer: (assetId: string, placementId: string) => void;
   onLesson: (lesson: string) => void;
   onTone: (deltaDb: number) => void;
+  /** the groove sketch's own Talk: requests carry its pins, and groove changes come back through onGroove */
+  sketch?: { pins: GrooveLane[]; onGroove: (a: GrooveAction, replace: boolean) => void } | null;
+  /** global push-to-talk shortcuts (backquote key, MIDI button); only one Talk on screen should own them */
+  shortcuts?: boolean;
+  title?: string;
 }) {
   const { notify } = useApp();
   const [text, setText] = useState("");
@@ -23,6 +28,8 @@ export function Talk({ projectId, revisionId, placementId, onPreview, onJob, onT
   const [busy, setBusy] = useState<string | null>(null);
   const [g, setG] = useState<GoogleStatus | null>(null);
   const [listening, setListening] = useState<string | null>(null);
+  const misses = useRef(0);
+  const [fallback, setFallback] = useState(false);
   const live = useRef<Listening | null>(null);
   const screen = useRef({ projectId, revisionId, placementId });
   screen.current = { projectId, revisionId, placementId };
@@ -31,13 +38,19 @@ export function Talk({ projectId, revisionId, placementId, onPreview, onJob, onT
   // a different revision or selection invalidates the card (the host would refuse it anyway)
   useEffect(() => { setU(null); }, [projectId, revisionId, placementId]);
 
-  const pin = async (): Promise<TalkPin> => ({ project_id: screen.current.projectId, revision_id: screen.current.revisionId, placement_id: screen.current.placementId, turn: await api.talkBegin() });
+  const sketchRef = useRef(sketch); sketchRef.current = sketch;
+  const pin = async (): Promise<TalkPin> => ({ project_id: screen.current.projectId, revision_id: screen.current.revisionId, placement_id: screen.current.placementId, turn: await api.talkBegin(),
+    sketch: sketchRef.current ? { pins: sketchRef.current.pins } : null });
   const act = (r: Understood) => {
     setU(r);
     if (r.command.action === "preview_low_exit") onPreview(r.command.advance_beats);
     if (r.command.action === "stop") api.talkCancel().catch(() => {});
     if (r.command.action === "preview_take_layer" && r.command.take_asset_id && r.command.placement_id) onTakeLayer(r.command.take_asset_id, r.command.placement_id);
     if (r.command.action === "show_lesson") onLesson(r.command.lesson);
+    if (r.command.action === "try_groove") sketchRef.current?.onGroove(r.command.change, r.command.replace);
+    // two requests in a row not understood: offer the most useful buttons instead of asking again (guide: error recovery)
+    misses.current = r.command.action === "clarify" ? misses.current + 1 : 0;
+    setFallback(misses.current >= 2);
     if (r.command.action === "preview_tone") onTone(r.command.delta_db);
   };
   const choose = async (c: TalkCommand) => {
@@ -84,6 +97,7 @@ export function Talk({ projectId, revisionId, placementId, onPreview, onJob, onT
   const pressRef = useRef(press); pressRef.current = press;
   const releaseRef = useRef(release); releaseRef.current = release;
   useEffect(() => {
+    if (!shortcuts) return;
     const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
     const down = (e: KeyboardEvent) => { if (e.key === "`" && !e.repeat && !typing(e.target)) { e.preventDefault(); pressRef.current(); } };
     const up = (e: KeyboardEvent) => { if (e.key === "`") { e.preventDefault(); releaseRef.current(); } };
@@ -94,12 +108,13 @@ export function Talk({ projectId, revisionId, placementId, onPreview, onJob, onT
   }, []);
 
   return (
-    <div className="panel" role="group" aria-label="Talk" style={{ marginBottom: 8 }}
+    <div className="panel" role="group" aria-label={title} style={{ marginBottom: 8 }}
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancel(); } }}>
-      <b>Talk</b>
+      <b>{title}</b>
       <p className="muted" style={{ margin: "4px 0" }}>
-        Say or type what the mix should do, in English or Polish: “bass out one bar earlier”, “zdejmij dół dwa takty wcześniej”,
-        or “make 32 bars of dry metallic percussion at 140, no kick, no bass”. Nothing is saved or bought from here.
+        {sketch ? <>Say or type a change to the loop, in English or Polish: “make it roll”, “dodaj ruch”, “too busy”, “więcej swingu”, “drop the kick”. “No, the hats” starts again from A. Pinned parts stay put.</>
+          : <>Say or type what the mix should do, in English or Polish: “bass out one bar earlier”, “zdejmij dół dwa takty wcześniej”,
+        or “make 32 bars of dry metallic percussion at 140, no kick, no bass”. Nothing is saved or bought from here.</>}
       </p>
       <div className="row">
         <button className={`btn ${listening ? "primary" : ""}`} aria-pressed={!!listening} disabled={!!busy || !g?.voice_allowed}
@@ -116,6 +131,13 @@ export function Talk({ projectId, revisionId, placementId, onPreview, onJob, onT
       {busy && <p className="muted" role="status" style={{ margin: "4px 0 0" }}>{busy}</p>}
       {u && <div role="status" style={{ marginTop: 8 }}>
         <p className={u.command.action === "clarify" || u.command.action === "choose" ? "notice warn" : "notice"} style={{ margin: 0 }}>{u.summary}</p>
+        {fallback && <div className="row" role="group" aria-label="Suggestions" style={{ marginTop: 4 }}>
+          <span className="muted">Not getting it? Try one of these:</span>
+          {sketch ? (["roll", "space", "darken"] as GrooveAction[]).map((a) => <button key={a} className="btn small" onClick={() => { misses.current = 0; setFallback(false); sketch.onGroove(a, false); }}>{({ roll: "Make it roll", space: "More space", darken: "Make it darker" } as Record<string, string>)[a]}</button>)
+            : <>{placementId && <button className="btn small" onClick={() => { misses.current = 0; setFallback(false); onPreview(4); }}>Bass out 1 bar earlier</button>}
+                {placementId && <button className="btn small" onClick={() => { misses.current = 0; setFallback(false); onTone(-6); }}>Darker in the mix</button>}
+                <button className="btn small" onClick={() => { misses.current = 0; setFallback(false); onLesson("return"); }}>Show me a lesson</button></>}
+        </div>}
         {u.command.action === "choose" && <div className="row" style={{ marginTop: 4 }}>{u.command.options.map((o, i) => <button key={i} className="btn" onClick={() => choose(o)}>{label(o)}</button>)}</div>}
         {u.heard && <p className="muted" style={{ margin: "4px 0 0" }}>Heard: “{u.heard}” · {u.source === "typed" ? "understood on this computer" : `understood by ${u.source}`}</p>}
         {u.command.action === "draft_music" && <MusicDraft u={u} g={g} projectId={projectId} onJob={() => { setU(null); api.googleStatus().then(setG).catch(() => {}); onJob(); }} />}

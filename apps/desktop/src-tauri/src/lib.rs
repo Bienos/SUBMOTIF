@@ -539,12 +539,12 @@ async fn talk_text(app: State<'_, App>, pin: submotif_host::talk::Pin, text: Str
     let (bpm, cmd) = {
         let d = app.db.lock().unwrap();
         let bpm = talk::check_pin(&d, &pin)?.master_bpm;
-        (bpm, talk::parse_local(&text, bpm))
+        (bpm, talk::parse_local_in(&text, bpm, pin.sketch.is_some()))
     };
     // not understood locally: ask Google only when spoken requests are switched on (same capability, text only)
     let (cmd, source) = if talk::is_unrecognised(&cmd) && google_allowed(&app, "voice_command") {
         let key = google_key(&app)?;
-        let ctx = submotif_host::google::ScreenContext { project_bpm: bpm, transition_selected: pin.placement_id.is_some() };
+        let ctx = submotif_host::google::ScreenContext { project_bpm: bpm, transition_selected: pin.placement_id.is_some(), sketch_open: pin.sketch.is_some() };
         let t = text.clone();
         let (c, _) = blocking(move || submotif_host::google::understand(&submotif_host::google::Https, &key, &ctx, None, Some(&t))).await?;
         (c, submotif_host::google::UNDERSTAND_MODEL)
@@ -582,6 +582,84 @@ async fn compare_tone(app: State<'_, App>, project_id: String, placement_id: Str
 #[tauri::command(rename_all = "snake_case")]
 fn keep_tone(app: State<'_, App>, project_id: String, base_rev: String, placement_id: String, delta_db: f64) -> R<String> {
     submotif_host::tone::keep(&app.db.lock().unwrap(), &project_id, &base_rev, &placement_id, delta_db)
+}
+
+// ------------------------------------------------------------------ groove sketch (ADR-114)
+
+use submotif_host::groove::{self, Groove, Lane};
+
+#[derive(Serialize)]
+struct GrooveStep { groove: Groove, change: String, name: String, listen_for: Option<&'static str> }
+
+#[tauri::command(rename_all = "snake_case")]
+fn groove_takes(app: State<'_, App>, project_id: Option<String>) -> R<Vec<groove::Take>> { groove::list(&app.db.lock().unwrap(), project_id.as_deref()) }
+
+/// "Play a starter": keeps the original starting loop as the first take (kick pinned by default).
+#[tauri::command(rename_all = "snake_case")]
+fn groove_start(app: State<'_, App>, project_id: Option<String>, bpm: f64) -> R<groove::Take> {
+    let g = groove::starter(bpm)?;
+    groove::keep(&app.db.lock().unwrap(), project_id.as_deref(), None, &g, &[Lane::Kick], &format!("Starter · {bpm:.0}"), "starting groove")
+}
+
+/// One variation as version B (nothing is kept until Keep B).
+#[tauri::command(rename_all = "snake_case")]
+fn groove_try(base: Groove, action: String, pins: Vec<Lane>) -> R<GrooveStep> {
+    groove::validate(&base)?;
+    let a = groove::Action::from_id(&action).ok_or_else(|| HostError::invalid("unknown groove change"))?;
+    let g = groove::apply(&base, a, &pins)?;
+    Ok(GrooveStep { change: groove::describe_change(&base, &g), name: groove::name_for(Some(a), g.bpm), listen_for: Some(a.listen_for()), groove: g })
+}
+
+/// The user's own step edit as version B.
+#[tauri::command(rename_all = "snake_case")]
+fn groove_toggle(base: Groove, lane: Lane, step: usize) -> R<GrooveStep> {
+    groove::validate(&base)?;
+    let g = groove::toggle(&base, lane, step)?;
+    Ok(GrooveStep { change: groove::describe_change(&base, &g), name: groove::name_for(None, g.bpm), listen_for: None, groove: g })
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn groove_tempo(base: Groove, bpm: f64) -> R<Groove> { groove::validate(&base)?; groove::with_tempo(&base, bpm) }
+
+#[derive(Serialize)]
+struct GrooveAudio { cache_key: String, loop_s: f64, repeats: usize }
+
+/// Renders the loop (repeated, since the preview player does not loop) for cue audition.
+#[tauri::command(rename_all = "snake_case")]
+async fn groove_render(app: State<'_, App>, groove: Groove) -> R<GrooveAudio> {
+    groove::validate(&groove)?;
+    let dir = app.data_dir.join("renders");
+    let loop_s = groove::loop_seconds(&groove);
+    let (key, path) = blocking(move || {
+        let key = submotif_host::util::sha256_bytes(format!("{}\n{}", groove::GENERATOR, serde_json::to_string(&groove)?).as_bytes());
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join(format!("groove-{}.wav", &key[..24]));
+        if !path.exists() {
+            let x = groove::render(&groove, groove::AUDITION_REPEATS);
+            let mut w = submotif_host::schedule::WavWriter::create(&path, groove::RATE)?; w.write(&x)?; w.finish()?;
+        }
+        Ok((key, path.to_string_lossy().into_owned()))
+    }).await?;
+    app.previews.lock().unwrap().insert(key.clone(), path);
+    Ok(GrooveAudio { cache_key: key, loop_s, repeats: groove::AUDITION_REPEATS })
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn groove_keep(app: State<'_, App>, project_id: Option<String>, parent_id: Option<String>, groove: Groove, pins: Vec<Lane>, name: String, change: String) -> R<groove::Take> {
+    if change.chars().count() > 400 { return Err(HostError::invalid("change description too long")); }
+    groove::keep(&app.db.lock().unwrap(), project_id.as_deref(), parent_id.as_deref(), &groove, &pins, &name, &change)
+}
+
+/// Exports four passes of the loop (16 bars) as a 24-bit WAV to a user-chosen path.
+#[tauri::command(rename_all = "snake_case")]
+async fn groove_export(app: State<'_, App>, groove: Groove, dest: String) -> R<()> {
+    groove::validate(&groove)?;
+    let path = export_path(&app, &dest, &["wav"])?;
+    blocking(move || {
+        let x = groove::render(&groove, 4);
+        let mut w = submotif_host::schedule::WavWriter::create(&path, groove::RATE)?; w.write(&x)?; w.finish()?;
+        Ok(())
+    }).await
 }
 
 const GOOGLE_CAPS_KEY: &str = "google_capabilities";
@@ -664,7 +742,7 @@ fn music_set_budget(app: State<'_, App>, usd: f64) -> R<GoogleStatus> {
     google_status_of(&app)
 }
 
-/// Per-day limit (UTC day) on committed music spending, on top of the per-session budget (ADR-109).
+/// Per-day limit (UTC day) on committed music spending, on top of the per-session budget (ADR-114).
 #[tauri::command(rename_all = "snake_case")]
 fn music_set_daily_cap(app: State<'_, App>, usd: f64) -> R<GoogleStatus> {
     if !(usd.is_finite() && (0.0..=50.0).contains(&usd)) { return Err(HostError::invalid("daily limit must be between $0 and $50")); }
@@ -707,7 +785,7 @@ async fn talk_listen_stop(app: State<'_, App>, turn: u64) -> R<submotif_host::ta
     if pin.turn != turn { return Err(HostError::conflict("This request was replaced by a newer one.")); }
     let bpm = talk::check_pin(&app.db.lock().unwrap(), &pin)?.master_bpm;
     let key = google_key(&app)?;
-    let ctx = google::ScreenContext { project_bpm: bpm, transition_selected: pin.placement_id.is_some() };
+    let ctx = google::ScreenContext { project_bpm: bpm, transition_selected: pin.placement_id.is_some(), sketch_open: pin.sketch.is_some() };
     let (cmd, heard) = blocking(move || {
         let u = voice::prepare(&samples, rate, dropped)?;
         google::understand(&google::Https, &key, &ctx, Some(&u.wav), None)
@@ -1797,8 +1875,11 @@ pub fn run() {
             playlist_import_text, playlists, playlist_report, playlist_delete, playlist_crate, spotify_finish, open_catalog_search, open_catalog_item,
             open_catalog_import, asset_credits, compare_landing, compare_landing_in_set, keep_landing, record_skip, repair_options, apply_repair,
             evaluate_chapters, why_this_moment, add_drum_mark, add_drum_mark_bars, list_drum_marks, delete_drum_mark, transfer_candidates,
-            record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, controlled_lessons,
-            talk_begin, talk_cancel, talk_text, talk_choose, compare_tone, keep_tone, talk_listen_start, talk_listen_stop, talk_set_input, google_status, google_set_key, google_forget_key, google_set_capability, music_set_budget, music_set_daily_cap, music_quote, music_quote_edit, music_similar, music_generate, music_jobs, music_discard, music_audition, music_import, music_span, music_mark_span, compare_take_layer, keep_take_layer
+            record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, controlled_lessons, talk_begin, talk_cancel, talk_text,
+            talk_choose, compare_tone, keep_tone, talk_listen_start, talk_listen_stop, talk_set_input, google_status, google_set_key,
+            google_forget_key, google_set_capability, music_set_budget, music_set_daily_cap, music_quote, music_quote_edit, music_similar,
+            music_generate, music_jobs, music_discard, music_audition, music_import, music_span, music_mark_span, compare_take_layer, keep_take_layer,
+            groove_takes, groove_start, groove_try, groove_toggle, groove_tempo, groove_render, groove_keep, groove_export,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

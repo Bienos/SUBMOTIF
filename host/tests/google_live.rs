@@ -13,7 +13,7 @@ fn key() -> String { std::env::var("GEMINI_API_KEY").expect("set GEMINI_API_KEY 
 #[test]
 #[ignore]
 fn understand_typed_and_spoken() {
-    let ctx = ScreenContext { project_bpm: Some(140.0), transition_selected: true };
+    let ctx = ScreenContext { project_bpm: Some(140.0), transition_selected: true, sketch_open: false };
     for (text, want) in [("Zdejmij dół z pierwszego dwa takty wcześniej", Some(Command::PreviewLowExit { advance_beats: 8 })),
                          ("take the bass out one bar earlier on this one", Some(Command::PreviewLowExit { advance_beats: 4 })),
                          ("make it darker", None)] {
