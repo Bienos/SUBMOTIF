@@ -313,3 +313,39 @@ PASS no uncaught UI errors
 
 26 passed, 0 failed
 Dogmazic: not run (no account)
+
+## Tempo check of the 95.0 BPM Netlabels 'techno' track (WkBw0034/03-Monochromatic-LastNightFairytale-.mp3)
+analyser: 95.0 BPM, confidence 0.661, inliers 0.885; independent full-band onset autocorrelation (no tempo prior): 94.9 (next 189.7, 63.4)
+plot of the <150 Hz envelope 60–68 s: every kick on the 95 BPM grid (one kick per beat, 0.632 s) → 95 BPM correct; release subjects: Trip Hop; Electronica; Ambient; Pop; Techno
+Jamendo tag 'techno' (6 tracks): Lapislazuli 125.00 (conf 0.56), Big Plans 128.00 (0.44), Thought to Thing 126.73 (0.64) — grids on the kicks; sedub 117.32 (0.30) grid off, low confidence → shown as 'check'; Night flyer 148.00 (0.39), May 124.86 (0.69) — sampled window was a break, not judged. No analyser change.
+
+## Real app after showing release genre tags
+PASS free libraries are off by default and searches are refused (default deny)
+PASS Jamendo without a client ID is marked and not searchable
+PASS ccMixter search lists licensed tracks with a link to the track page (no app download)  [CC BY 4.0]
+PASS ccMixter download is refused by the host as well
+PASS Internet Archive releases expand into playable tracks
+PASS Play on deck 1 downloads, imports, analyses and plays the track  [0.8 MB, 3.1s, deck 1: Monster Cymbals]
+PASS track is in the library, analysed, with the provider's title  [Monster Cymbals · 133.1964 BPM]
+PASS source and licence recorded as provenance  [CC BY-SA 3.0 · https://archive.org/details/Torley_Wong_-_The_Final_Selection]
+PASS Library inspector shows source and licence
+PASS Netlabels 'Techno' button: release → Play on deck 1 plays a techno track  [8.7 MB, 6.2s, deck 1: 03 - Monochromatic - Last Night Fairytale-]
+PASS Audius lists gated Creative Commons tracks with a link only
+PASS Audius: Play on deck 1 downloads, imports, analyses and plays the track  [7.2s, deck 1: Extinction - Frost (epische orchestrale Musik | CC BY-SA 3.0)]
+SKIP Wikimedia Commons search: rate-limited on this connection
+PASS Jamendo client ID saved in Settings
+PASS Jamendo: Play on deck 1 downloads, imports, analyses and plays the track  [76 s track, 4.1s, deck 1: Techno background]
+PASS Jamendo provenance and licence recorded  [CC BY-NC-ND 3.0 · https://www.jamendo.com/track/2329760]
+PASS system keychain available to the app
+PASS Freesound key saved from Settings and shown only as saved
+PASS key is not written to the app's data folder (database, settings)  [18 files checked; leaked in: []]
+PASS Freesound becomes searchable once a key is saved
+PASS Freesound (key from the keychain path): Play on deck 1 plays the sound  [8 s, 3.1s, deck 1: 221 BPM Industrial Drum Loop #15619 (WAV)]
+PASS a wrong Openverse client gets a clear message  [free_search: {'retryable': False, 'code': 'invalid_input', 'message': 'Openverse refused the client ID/secret; check them in Settings → Online services'}]
+PASS Europeana: Play on deck 1 downloads from the archive, analyses and plays  [5.2s, deck 1: Temă de jazz]
+PASS Funkwhale (open.audio, no account): Play on deck 1 plays the track  [5.1s, deck 1: Holy sword, chill jungle ambient , the eternal sands & Caryil the Desert of Dreams (Tausdei vs Hitctrl vs Insydnis)]
+PASS a local or IP pod address is refused
+PASS keys removed from the keychain
+PASS no uncaught UI errors
+
+26 passed, 0 failed

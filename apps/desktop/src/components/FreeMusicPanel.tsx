@@ -147,7 +147,7 @@ export default function FreeMusicPanel() {
       {res && releases.length + tracks.length === 0 && <p className="muted">Nothing openly licensed found{res.skipped_unlicensed ? ` (${res.skipped_unlicensed} results without a recognised licence were left out)` : ""}.</p>}
       {releases.length > 0 && <table className="data" style={{ marginTop: 8 }}><tbody>
         {releases.map((r) => <Fragment key={r.id}>
-          <tr><td><button className="btn small" aria-expanded={!!open[r.id]} onClick={() => toggleRelease(r)}>{open[r.id] ? "▾" : "▸"}</button> {r.title}<div className="muted">{r.artist}{r.year ? ` · ${r.year}` : ""}</div></td>
+          <tr><td><button className="btn small" aria-expanded={!!open[r.id]} onClick={() => toggleRelease(r)}>{open[r.id] ? "▾" : "▸"}</button> {r.title}<div className="muted">{r.artist}{r.year ? ` · ${r.year}` : ""}{r.tags?.length ? ` · ${r.tags.join(", ")}` : ""}</div></td>
             <td colSpan={2}><LicenceBadge l={r.licence} /></td>
             <td><button className="btn small" onClick={() => openUrl(r.page_url).catch((e) => notify(errText(e), "err"))}>Source</button></td></tr>
           {open[r.id] === "loading" && <tr key={r.id + "-l"}><td colSpan={4} className="muted">Loading tracks…</td></tr>}

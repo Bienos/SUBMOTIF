@@ -107,7 +107,9 @@ pub struct FreeTrack {
 
 /// An Internet Archive item (album, EP, single); its tracks are listed with `release_tracks`.
 #[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct FreeRelease { pub provider: String, pub id: String, pub title: String, pub artist: String, pub year: Option<String>, pub licence: Licence, pub page_url: String }
+pub struct FreeRelease { pub provider: String, pub id: String, pub title: String, pub artist: String, pub year: Option<String>, pub licence: Licence, pub page_url: String,
+    /// genre/subject tags as the uploader gave them (a "techno" search can match a release that is mostly another genre)
+    pub tags: Vec<String> }
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct SearchResults { pub releases: Vec<FreeRelease>, pub tracks: Vec<FreeTrack>, pub skipped_unlicensed: usize }
@@ -142,7 +144,9 @@ pub fn parse_ia_search(v: &Value) -> SearchResults {
         let Some(licence) = s(&d["licenseurl"]).and_then(|u| classify_licence(&u)) else { out.skipped_unlicensed += 1; continue };
         out.releases.push(FreeRelease {
             provider: "internet_archive".into(), title: s(&d["title"]).unwrap_or_else(|| id.clone()), artist: s(&d["creator"]).unwrap_or_default(),
-            year: s(&d["year"]).or_else(|| s(&d["date"]).map(|x| x.chars().take(4).collect())), licence, page_url: format!("https://archive.org/details/{id}"), id,
+            year: s(&d["year"]).or_else(|| s(&d["date"]).map(|x| x.chars().take(4).collect())).filter(|y| y.len() == 4 && y.chars().all(|c| c.is_ascii_digit()) && y != "0000"), licence, page_url: format!("https://archive.org/details/{id}"),
+            tags: match &d["subject"] { Value::Array(a) => a.iter().filter_map(s).collect::<Vec<String>>(), v => s(v).map(|x| x.split([';', ',']).map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect::<Vec<String>>()).unwrap_or_default() }
+                .into_iter().take(8).map(|t: String| t.chars().take(40).collect()).collect(), id,
         });
     }
     out
@@ -531,7 +535,7 @@ fn check_query(q: &str) -> Result<String> {
 
 fn ia_search_url(terms: &str, netlabels: bool) -> String {
     let lucene = format!("{terms} AND mediatype:audio AND licenseurl:*creativecommons.org*{}", if netlabels { " AND collection:netlabels" } else { "" });
-    format!("https://archive.org/advancedsearch.php?q={}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=licenseurl&fl[]=year&sort[]=downloads+desc&rows={MAX_RESULTS}&output=json", enc_q(&lucene))
+    format!("https://archive.org/advancedsearch.php?q={}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=licenseurl&fl[]=year&fl[]=subject&sort[]=downloads+desc&rows={MAX_RESULTS}&output=json", enc_q(&lucene))
 }
 
 /// Genres offered as one-click searches (by tag where the library has tags).
@@ -875,13 +879,14 @@ mod tests {
     #[test]
     fn internet_archive_search_and_item_tracks() {
         let v: Value = serde_json::from_str(r#"{"response":{"docs":[
-          {"identifier":"MD_Gloss","licenseurl":"http://creativecommons.org/licenses/by-nc-nd/2.5/","title":"Gloss","creator":"M.D.","year":2007},
+          {"identifier":"MD_Gloss","licenseurl":"http://creativecommons.org/licenses/by-nc-nd/2.5/","title":"Gloss","creator":"M.D.","year":2007,"subject":"Trip Hop; Electronica; Techno"},
           {"identifier":"no_licence","title":"Unlicensed"},
           {"identifier":"../evil","licenseurl":"http://creativecommons.org/licenses/by/3.0/"}]}}"#).unwrap();
         let r = parse_ia_search(&v);
         assert_eq!(r.releases.len(), 1);
         assert_eq!(r.skipped_unlicensed, 1);
         assert_eq!(r.releases[0].year.as_deref(), Some("2007"));
+        assert_eq!(r.releases[0].tags, vec!["Trip Hop", "Electronica", "Techno"], "genre tags shown with the release");
         // real file list shape: Ogg original (not decodable) with MP3 derivatives; FLAC preferred when present
         let m: Value = serde_json::from_str(r#"{"metadata":{"identifier":"MD_Gloss","creator":"M.D.","licenseurl":"http://creativecommons.org/licenses/by-nc-nd/2.5/"},"files":[
           {"name":"MD_Gloss_64kb_mp3.zip","format":"64Kbps MP3 ZIP","source":"derivative"},

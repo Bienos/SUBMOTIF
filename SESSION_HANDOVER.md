@@ -7,7 +7,10 @@ WebKitGTK/GTK dev packages, webkit2gtk-driver, tauri-driver), null audio device,
   Netlabels, Jamendo, Audius, Funkwhale, Freesound. Verified live + real app (26 pass + 1 skip).
 - Dogmazic (Ampache 8, Bearer key from the keychain) implemented from the docs, NOT verified: the owner could not
   sign up. Live test `live_dogmazic` runs with DOGMAZIC_API_KEY when an account exists.
-- Observed: a Netlabels techno track analysed at 95.0 BPM (likely half-time) — worth a look in the analyser.
+- Checked the 95.0 BPM Netlabels "techno" track: correct (kicks on the 95 BPM grid; the release is mainly trip-hop).
+  Six Jamendo techno tracks: 125/126.73/128 BPM grids sit on the kicks; sedub 117.32 BPM is wrong but reported with
+  confidence 0.30 (shown as "check"); two others could not be judged in the sampled window. No analyser change.
+  Release genre tags are now shown in Internet Archive / Netlabels results.
 
 ## 19 Dec 2026 (later) — Europeana key default (ADR-113)
 - Owner asked to build their Europeana key in: not done (Europeana terms: keys confidential, per user/application;
