@@ -3,17 +3,22 @@ import { api, errText, TrackSummary } from "../api";
 import { useApp } from "../ctx";
 import { Icon } from "../components/Icon";
 
-/** Start screen: where you are (library, sets) and the next useful step, one click away. */
+const WORDS = ["Plan it.", "Hear it.", "Play it."];
+
+/** Landing page: shows what SUBMOTIF does in motion, where you are, and the next step one click away. */
 export default function Home() {
   const { go, notify, libraryVersion, bumpLibrary } = useApp();
   const [tracks, setTracks] = useState<TrackSummary[] | null>(null);
   const [projects, setProjects] = useState(0);
   const [installing, setInstalling] = useState(false);
+  const [w, setW] = useState(0);
   useEffect(() => { api.listTracks("").then(setTracks).catch(() => setTracks([])); api.listProjects().then((p) => setProjects(p.length)).catch(() => {}); }, [libraryVersion]);
+  useEffect(() => { const id = setInterval(() => setW((x) => (x + 1) % WORDS.length), 2200); return () => clearInterval(id); }, []);
   const ready = useMemo(() => (tracks ?? []).filter((t) => t.status === "ready" && !t.stem_of), [tracks]);
-  const pending = (tracks ?? []).filter((t) => t.status !== "ready" && t.status !== "failed" && t.status !== "missing").length;
+  const pending = (tracks ?? []).filter((t) => !["ready", "failed", "missing"].includes(t.status)).length;
   const minutes = ready.reduce((a, t) => a + (t.duration_s ?? 0), 0) / 60;
   const bpms = ready.map((t) => t.bpm).filter((b): b is number => b != null);
+  const empty = tracks != null && ready.length === 0 && pending === 0;
 
   const quickStart = async () => {
     setInstalling(true);
@@ -22,42 +27,117 @@ export default function Home() {
     setInstalling(false);
   };
 
-  const step = (n: number, done: boolean, title: string, body: string, icon: string, action: React.ReactNode) => (
-    <section className={`card step${done ? " done" : ""}`} aria-label={title}>
-      <div className="row"><span className="stepno">{done ? "✓" : n}</span><Icon name={icon} /></div>
-      <h2>{title}</h2><p className="text2">{body}</p>{action}
-    </section>
-  );
   return (
-    <div className="page">
-      <header className="hero big">
-        <div>
-          <p className="eyebrow">SUBMOTIF</p>
-          <h1>Plan it, hear it, play it.</h1>
-          <p className="text2" style={{ maxWidth: 640 }}>Bring in music, let the Set maker build a set that flows — tempo, key, energy and phrasing worked out — listen to every transition, then take it to the decks.</p>
+    <div className="page landing">
+      <section className="hero-stage" aria-label="Welcome">
+        <div className="blob b1" aria-hidden /><div className="blob b2" aria-hidden /><div className="blob b3" aria-hidden />
+        <div className="hero-copy">
+          <p className="eyebrow">SUBMOTIF · your local DJ studio</p>
+          <h1 className="headline">Turn a pile of tracks into a set that <span className="flow">flows</span>.</h1>
+          <p className="cycler" aria-live="off"><span key={w} className="word">{WORDS[w]}</span></p>
+          <p className="text2 lede">It listens to every track — beat grid, key, energy, phrasing — then plans the order and every transition, lets you hear each one before you commit, and hands the set to the decks.</p>
+          <div className="row" style={{ gap: 10 }}>
+            {empty ? <button className="btn primary hero-cta" disabled={installing} onClick={quickStart}><Icon name="spark" size={18} /> {installing ? "Making tracks…" : "Try it now with the free starter pack"}</button>
+              : <button className="btn primary hero-cta" onClick={() => go("set", { quick: true })}><Icon name="wand" size={18} /> Make a set</button>}
+            <button className="btn ghost-cta" onClick={() => go("designer")}><Icon name="wave" size={18} /> Design a track</button>
+            <button className="btn ghost-cta" onClick={() => go("booth")}><Icon name="decks" size={18} /> Open the decks</button>
+          </div>
+          {ready.length > 0 && <p className="muted" style={{ marginTop: 10 }}>{ready.length} tracks ready · {Math.round(minutes)} min of music{pending ? ` · ${pending} analysing` : ""}</p>}
         </div>
-        {tracks && ready.length === 0 && pending === 0 && <button className="btn primary hero-cta" disabled={installing} onClick={quickStart}>
-          <Icon name="spark" size={18} /> {installing ? "Making tracks…" : "Try it now with the free starter pack"}</button>}
-      </header>
+        <HeroScene />
+      </section>
 
-      <div className="cards three">
-        {step(1, ready.length >= 4, "Get music", ready.length ? `${ready.length} tracks ready · ${Math.round(minutes)} min${pending ? ` · ${pending} analysing` : ""}` : pending ? `${pending} tracks analysing…` : "Starter pack, your own files or free Creative Commons music.", "download",
-          <button className="btn" onClick={() => go("get")}>Get music →</button>)}
-        {step(2, projects > 0, "Make a set", ready.length >= 3 ? `Enough for about ${Math.max(5, Math.floor(minutes * 0.7 / 5) * 5)} minutes. Pick a vibe and press one button.` : "Needs at least three analysed tracks.", "wand",
-          <button className={`btn${ready.length >= 3 ? " primary" : ""}`} onClick={() => go("set", { quick: true })}>Open Set maker →</button>)}
-        {step(3, false, "Play it", "Two to four decks and a mixer. Load from the browser under the decks; suggestions show what mixes next.", "decks",
-          <button className="btn" onClick={() => go("booth")}>Go to the Booth →</button>)}
-      </div>
+      <section aria-label="How it works" className="how">
+        <h2 className="section-title">How it works</h2>
+        <div className="path">
+          <Step n={1} done={ready.length >= 4} title="Bring music" icon="download" anim="drop"
+            body={ready.length ? `${ready.length} tracks ready${pending ? ` · ${pending} analysing` : ""}.` : "Starter pack, tracks you design, free Creative Commons music, your own files — or turn a Spotify playlist into a shopping list."}
+            cta="Get music" onClick={() => go("get")} />
+          <Step n={2} done={projects > 0} title="Let it plan" icon="wand" anim="plan"
+            body={ready.length >= 3 ? `Pick a vibe — warm-up, peak time, waves — and a length (up to ~${Math.max(5, Math.floor((minutes * 0.7) / 5) * 5)} min with your music).` : "Pick a vibe and a length. It compares thousands of orders, entry points and transitions."}
+            cta="Open Set maker" primary={ready.length >= 3} onClick={() => go("set", { quick: true })} />
+          <Step n={3} done={false} title="Hear it, play it" icon="decks" anim="play"
+            body="Audition every transition, keep what you like, render a mix — or take it to 2–4 decks with “mixes next” suggestions."
+            cta="Go to the Booth" onClick={() => go("booth")} />
+        </div>
+      </section>
+
+      <section aria-label="What it understands" className="skills">
+        <h2 className="section-title">What it hears in your music</h2>
+        <div className="skill-grid">
+          <Skill title="Beat grid & phrases" body="Downbeats and 8-bar phrases, so transitions land where DJs would put them." glyph={<div className="g-grid" aria-hidden>{Array.from({ length: 16 }, (_, i) => <i key={i} className={i % 4 === 0 ? "down" : ""} />)}</div>} />
+          <Skill title="Key & harmony" body="Camelot keys and which neighbours blend without clashing." glyph={<div className="g-wheel" aria-hidden><span /></div>} />
+          <Skill title="Energy journey" body="Builds a warm-up, a peak-time run or waves — not just a playlist." glyph={<svg className="g-curve" viewBox="0 0 120 40" aria-hidden><path d="M2 36 C30 34 40 20 60 18 S95 6 118 4" /></svg>} />
+          <Skill title="Transitions, explained" body="Bass swaps, filters, breakdown hand-overs — rendered so you can hear them, with the reasons in plain words." glyph={<div className="g-xfade" aria-hidden><i className="a" /><i className="b" /></div>} />
+        </div>
+      </section>
 
       {ready.length > 0 && <section className="card wide" aria-label="Your library at a glance">
         <h2>Your library at a glance</h2>
-        <div className="glance">
-          <TempoHistogram bpms={bpms} />
-          <KeyWheel tracks={ready} />
-        </div>
+        <div className="glance"><TempoHistogram bpms={bpms} /><KeyWheel tracks={ready} /></div>
         <p className="muted">Each bar is a 2-BPM range. Tracks within about 6 % of each other mix without audible pitch change; gaps in the chart are where new music helps the Set maker most.</p>
       </section>}
+      <p className="muted footnote">Everything runs on this computer. No account, no cloud, no AI service — the models here are measurable music heuristics.</p>
     </div>
+  );
+}
+
+function Step({ n, done, title, body, icon, anim, cta, primary, onClick }: { n: number; done: boolean; title: string; body: string; icon: string; anim: string; cta: string; primary?: boolean; onClick: () => void }) {
+  return (
+    <section className={`card step${done ? " done" : ""}`} aria-label={title}>
+      <div className={`step-anim a-${anim}`} aria-hidden>{anim === "drop" ? <><i /><i /><i /><b /></> : anim === "plan" ? <><i /><i /><i /><i /></> : <><i /><i /><i /><i /><i /><i /><i /></>}</div>
+      <div className="row"><span className="stepno">{done ? "✓" : n}</span><Icon name={icon} /></div>
+      <h2>{title}</h2><p className="text2">{body}</p>
+      <button className={`btn${primary ? " primary" : ""}`} onClick={onClick}>{cta} →</button>
+    </section>
+  );
+}
+
+function Skill({ title, body, glyph }: { title: string; body: string; glyph: React.ReactNode }) {
+  return <div className="skill">{glyph}<b>{title}</b><p className="text2">{body}</p></div>;
+}
+
+/** The animated hero: two decks, a mixer, and a set assembling itself on a timeline. Pure SVG + CSS. */
+function HeroScene() {
+  const blocks = [{ x: 8, w: 118, c: "var(--deck-a)" }, { x: 98, w: 120, c: "var(--deck-b)" }, { x: 192, w: 118, c: "#b9f0c8" }, { x: 284, w: 108, c: "#f5a8d0" }];
+  return (
+    <svg className="scene" viewBox="0 0 400 330" role="img" aria-label="Two decks and a mixer play a set that the Set maker arranges on a timeline">
+      <defs>
+        <radialGradient id="vin" cx="50%" cy="50%" r="50%"><stop offset="0" stopColor="#2a2d2a" /><stop offset=".25" stopColor="#111" /><stop offset=".26" stopColor="#1b1c1b" /><stop offset="1" stopColor="#0b0b0b" /></radialGradient>
+        <linearGradient id="nrg" x1="0" x2="1"><stop offset="0" stopColor="#9ebeff" /><stop offset=".5" stopColor="#c9fa36" /><stop offset="1" stopColor="#f5a8d0" /></linearGradient>
+      </defs>
+      {/* decks */}
+      {[{ cx: 82, col: "var(--deck-a)", cls: "spin" }, { cx: 318, col: "var(--deck-b)", cls: "spin slow" }].map((p, i) => <g key={i}>
+        <rect x={p.cx - 70} y={12} width={140} height={140} rx={14} className="unit" />
+        <g className={p.cls} style={{ transformOrigin: `${p.cx}px 82px` }}>
+          <circle cx={p.cx} cy={82} r={56} fill="url(#vin)" />
+          {[44, 36, 28].map((r) => <circle key={r} cx={p.cx} cy={82} r={r} fill="none" stroke="#ffffff10" />)}
+          <circle cx={p.cx} cy={82} r={16} fill={p.col} />
+          <rect x={p.cx - 1.5} y={30} width={3} height={14} rx={1.5} fill="#fff" opacity=".85" />
+        </g>
+        <circle cx={p.cx} cy={82} r={3} fill="#101110" />
+      </g>)}
+      {/* mixer */}
+      <rect x={160} y={12} width={80} height={140} rx={10} className="unit" />
+      {[0, 1].map((i) => <g key={i}>{Array.from({ length: 9 }, (_, k) => <rect key={k} x={176 + i * 40} y={120 - k * 9} width={8} height={6} rx={1.5} className={`led l${k} ch${i}`} />)}</g>)}
+      <rect x={174} y={134} width={52} height={4} rx={2} fill="#2b2e2b" />
+      <rect x={192} y={128} width={16} height={16} rx={3} className="xfader" />
+      {/* timeline */}
+      <g className="timeline-g">
+        <rect x={4} y={176} width={392} height={118} rx={12} className="unit soft" />
+        {blocks.map((b, i) => <g key={i} className={`blk k${i}`}>
+          <rect x={b.x} y={i % 2 ? 222 : 192} width={b.w} height={24} rx={6} fill={b.c} opacity=".85" />
+          {i > 0 && <rect x={b.x} y={190} width={blocks[i - 1].x + blocks[i - 1].w - b.x} height={60} rx={4} className="ovl" />}
+        </g>)}
+        <path className="energy" d="M10 284 C60 282 80 270 120 266 S180 256 210 258 S260 240 300 236 S360 222 392 216" fill="none" stroke="url(#nrg)" strokeWidth={3} strokeLinecap="round" />
+        <line className="phead" x1={8} y1={184} x2={8} y2={290} />
+      </g>
+      <g className="chips-g">
+        <g className="chip-f c1"><rect x={110} y={156} width={72} height={18} rx={9} /><text x={146} y={168}>bass swap</text></g>
+        <g className="chip-f c2"><rect x={214} y={156} width={64} height={18} rx={9} /><text x={246} y={168}>8A → 9A</text></g>
+        <g className="chip-f c3"><rect x={300} y={300} width={70} height={18} rx={9} /><text x={335} y={312}>128 BPM</text></g>
+      </g>
+    </svg>
   );
 }
 

@@ -111,6 +111,18 @@ export interface ReleaseDetail { release: Release; tracks: CatalogTrack[]; page:
 export interface CatalogDownload { asset_id: string; title: string; licence: Licence; new: boolean }
 export interface StarterReport { tracks: number; added: number; crate_id: string; folder: string }
 
+export type FreeSource = "ccmixter" | "jamendo";
+export interface FreeTrack { source: FreeSource; id: string; title: string; artist: string; length_s: number | null; bpm: number | null; licence: Licence; page: string; tags: string[] }
+export interface SourcesView { online: boolean; jamendo_client_id: string | null; spotify_client_id: string | null; spotify_connected: boolean; spotify_redirect: string }
+export type Style = "deep" | "techno" | "minimal" | "melodic";
+export interface Design { title: string; bpm: number; root: number; minor: boolean; style: Style; seed: number; length: number }
+export interface DesignPreview { cache_key: string; drop_s: number; duration_s: number; sections: [string, number][] }
+export interface PlEntry { artist: string; title: string; album: string | null; length_s: number | null; isrc: string | null; link: string | null }
+export interface PlLine { entry: PlEntry; status: "have" | "other_version" | "missing"; asset_id: string | null; asset_title: string | null; note: string; links: [string, string][] }
+export interface PlReport { id: string; name: string; source: string; link: string | null; have: number; other_version: number; missing: number; lines: PlLine[] }
+export interface PlSummary { id: string; name: string; source: string; entries: number; imported_at: string }
+export interface SpotifyPlaylist { id: string; name: string; owner: string; total: number | null; link: string | null }
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   importFolder: (path: string) => invoke<ImportReport>("import_folder", { path }),
@@ -169,6 +181,21 @@ export const api = {
   catalogSearch: (query: string, genre: string, page: number) => invoke<Release[]>("catalog_search", { query, genre, page }),
   catalogRelease: (id: string) => invoke<ReleaseDetail>("catalog_release", { id }),
   catalogDownload: (release_id: string, file: string) => invoke<CatalogDownload>("catalog_download", { release_id, file }),
+  sourcesConfig: () => invoke<SourcesView>("sources_config"),
+  setClientId: (service: "jamendo" | "spotify", client_id: string) => invoke<void>("set_client_id", { service, client_id }),
+  freeSearch: (source: FreeSource, query: string, genre: string, bpm: number | null, page: number) => invoke<FreeTrack[]>("free_search", { source, query, genre, bpm, page }),
+  freeDownload: (source: FreeSource, id: string) => invoke<CatalogDownload>("free_download", { source, id }),
+  designPreview: (design: Design) => invoke<DesignPreview>("design_preview", { design }),
+  designKeep: (design: Design) => invoke<{ asset_id: string; title: string }>("design_keep", { design }),
+  playlistImportText: (name: string, text: string) => invoke<PlReport>("playlist_import_text", { name, text }),
+  playlists: () => invoke<PlSummary[]>("playlists"),
+  playlistReport: (id: string) => invoke<PlReport>("playlist_report", { id }),
+  playlistDelete: (id: string) => invoke<void>("playlist_delete", { id }),
+  playlistCrate: (id: string) => invoke<string>("playlist_crate", { id }),
+  spotifyBegin: () => invoke<string>("spotify_begin"),
+  spotifyFinish: () => invoke<void>("spotify_finish"),
+  spotifyPlaylists: () => invoke<SpotifyPlaylist[]>("spotify_playlists"),
+  spotifyImport: (playlist: string) => invoke<PlReport>("spotify_import", { playlist }),
   discoverMode: (seed_id: string, mode: "familiar" | "complement" | "fresh", max_rate_change: number) => invoke<Discovery[]>("discover_mode", { seed_id, mode, max_rate_change }),
   saveProfile: (base_version: number, profile: Profile) => invoke<ProfileView>("save_profile", { base_version, profile }),
   tasteExport: (dest: string) => invoke<void>("taste_export", { dest }),

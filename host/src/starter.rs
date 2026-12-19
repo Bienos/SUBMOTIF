@@ -12,7 +12,8 @@ use crate::{HostError, Result};
 pub const RATE: u32 = 44_100;
 pub const ARTIST: &str = "SUBMOTIF Starter";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Style { Deep, Techno, Minimal, Melodic }
 
 #[derive(Debug, Clone)]
@@ -251,6 +252,43 @@ pub fn write_wav(path: &Path, samples: &[f32]) -> Result<()> {
     Ok(())
 }
 
+// ------------------------------------------------------------------ track designer (ADR-069)
+
+/// A user-designed track: same synthesiser, the user's choices. Output is the user's own generated audio.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+pub struct Design { pub title: String, pub bpm: f64, pub root: i32, pub minor: bool, pub style: Style, pub seed: u64,
+                    /// arrangement length multiplier: 0.67 short, 1 normal, 1.33 extended
+                    pub length: f64 }
+
+pub const DESIGN_ARTIST: &str = "My Studio";
+
+impl Design {
+    pub fn validate(&self) -> Result<()> {
+        if !(90.0..=150.0).contains(&self.bpm) { return Err(HostError::invalid("tempo must be 90–150 BPM")); }
+        if !(0..12).contains(&self.root) { return Err(HostError::invalid("key")); }
+        if !(0.5..=2.0).contains(&self.length) { return Err(HostError::invalid("length")); }
+        if self.safe_title().is_empty() { return Err(HostError::invalid("give the track a name")); }
+        Ok(())
+    }
+    /// File-system safe title (no separators the library would read as "Artist - Title").
+    pub fn safe_title(&self) -> String {
+        self.title.chars().map(|c| if c.is_alphanumeric() || " ()&',.!+_".contains(c) { c } else { ' ' }).collect::<String>()
+            .split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect()
+    }
+    fn spec(&self) -> Spec { Spec { title: "", bpm: self.bpm, root: self.root, minor: self.minor, style: self.style, seed: self.seed.max(1) } }
+    pub fn render(&self) -> Vec<f32> { render(&self.spec(), self.length) }
+    /// Seconds from the start to the first bar of the drop (where a preview is most telling).
+    pub fn drop_start_s(&self) -> f64 {
+        let bars: u32 = LAYOUT.iter().take_while(|(k, _)| *k != Sec::Drop).map(|&(_, b)| ((b as f64 * self.length).round() as u32).max(1)).sum();
+        bars as f64 * 4.0 * 60.0 / self.bpm
+    }
+    /// Arrangement as (section, bars) for display.
+    pub fn sections(&self) -> Vec<(&'static str, u32)> {
+        LAYOUT.iter().map(|&(k, b)| (match k { Sec::Intro => "intro", Sec::Groove => "groove", Sec::Breakdown => "breakdown", Sec::Build => "build", Sec::Drop => "drop", Sec::Outro => "outro" },
+                                     ((b as f64 * self.length).round() as u32).max(1))).collect()
+    }
+}
+
 /// Writes the pack into `dir` (existing files are kept, so re-installing is cheap). Returns all paths.
 pub fn install(dir: &Path, mut progress: impl FnMut(usize, usize)) -> Result<Vec<PathBuf>> {
     std::fs::create_dir_all(dir)?;
@@ -271,6 +309,21 @@ pub fn install(dir: &Path, mut progress: impl FnMut(usize, usize)) -> Result<Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn designs_are_validated_and_shaped_by_their_settings() {
+        let d = Design { title: "Night / Drive: <1>".into(), bpm: 124.0, root: 9, minor: true, style: Style::Techno, seed: 3, length: 0.25 };
+        assert_eq!(d.safe_title(), "Night Drive 1");
+        Design { length: 1.0, ..d.clone() }.validate().unwrap();  // the test renders at 0.25 for speed
+        assert!(Design { length: 0.25, ..d.clone() }.validate().is_err());
+        assert!(Design { bpm: 200.0, ..d.clone() }.validate().is_err() && Design { title: "///".into(), ..d.clone() }.validate().is_err());
+        let a = d.render();
+        let b = Design { seed: 4, ..d.clone() }.render();
+        assert_eq!(a.len(), b.len());
+        assert!(a != b, "a different variation changes the audio");
+        let bars: u32 = d.sections().iter().map(|x| x.1).sum();
+        assert_eq!(a.len(), (bars as f64 * 4.0 * 60.0 / 124.0 * RATE as f64) as usize + RATE as usize);
+        assert!(d.drop_start_s() > 0.0 && d.drop_start_s() < a.len() as f64 / RATE as f64);
+    }
     #[test]
     fn short_track_is_loud_unclipped_and_tempo_shaped() {
         let s = &pack()[5];

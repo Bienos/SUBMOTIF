@@ -26,6 +26,24 @@
         },
         {
           "url": "https://archive.org/details/*"
+        },
+        {
+          "url": "https://accounts.spotify.com/authorize*"
+        },
+        {
+          "url": "https://open.spotify.com/*"
+        },
+        {
+          "url": "https://developer.spotify.com/dashboard*"
+        },
+        {
+          "url": "https://ccmixter.org/files/*"
+        },
+        {
+          "url": "https://www.jamendo.com/*"
+        },
+        {
+          "url": "https://devportal.jamendo.com/*"
         }
       ]
     }

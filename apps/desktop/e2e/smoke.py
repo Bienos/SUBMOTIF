@@ -60,7 +60,7 @@ def wait(fn, timeout=60, step=0.5):
 
 try:
     js("window.__errs = []; window.addEventListener('error', e => window.__errs.push(String(e.message))); window.addEventListener('unhandledrejection', e => window.__errs.push(String(e.reason && e.reason.message || e.reason)));")
-    find("//h1[normalize-space()='Plan it, hear it, play it.']")
+    find("//h1[contains(normalize-space(),'into a set that')]")
     check("app starts on Home with the starter-pack call to action", find("//button[contains(., 'free starter pack')]"))
     nav("Library")
     find("//h1[normalize-space()='Library']")

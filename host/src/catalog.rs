@@ -51,7 +51,7 @@ pub fn licence(url: &str) -> Option<Licence> {
             let ver = parts.get(3).copied().unwrap_or("");
             let terms: Vec<&str> = code.split('-').collect();
             if terms.is_empty() || !terms.iter().all(|t| ["by", "nc", "nd", "sa", "sampling", "sampling+"].contains(t)) { return None; }
-            let nc = terms.contains(&"nc");
+            let nc = terms.contains(&"nc") || terms.iter().any(|t| t.starts_with("sampling"));
             let nd = terms.contains(&"nd");
             let mut s = String::from("Free to download and play with credit to the artist");
             if nc { s.push_str("; non-commercial use only (paid gigs or monetised streams need the artist's permission)"); }
@@ -180,8 +180,16 @@ pub fn download(dir: &Path, release_id: &str, file: &str) -> Result<(PathBuf, Li
     let dest = dir.join(local_name(t));
     if dest.exists() { return Ok((dest, detail.release.licence)); }
     let path_enc: String = file.split('/').map(enc).collect::<Vec<_>>().join("/");
-    let url = format!("{DOWNLOAD}{release_id}/{path_enc}");
-    let mut resp = agent().get(&url).call().map_err(|e| HostError::unavailable(format!("download failed: {e}")))?;
+    fetch_file(&format!("{DOWNLOAD}{release_id}/{path_enc}"), &dest)?;
+    let note = serde_json::json!({ "source": detail.page, "file": file, "artist": t.creator, "title": t.title, "release": detail.release.title,
+                                   "licence": detail.release.licence.name, "licence_url": detail.release.licence.url, "terms": detail.release.licence.summary });
+    std::fs::write(dest.with_extension("licence.json"), serde_json::to_vec_pretty(&note)?)?;
+    Ok((dest, detail.release.licence))
+}
+
+/// Streams a URL to `dest` (via a .part file) with the size cap; nothing is left behind on failure.
+fn fetch_file(url: &str, dest: &Path) -> Result<()> {
+    let mut resp = agent().get(url).call().map_err(|e| HostError::unavailable(format!("download failed: {e}")))?;
     let tmp = dest.with_extension("part");
     let mut out = std::fs::File::create(&tmp)?;
     let mut reader = resp.body_mut().with_config().limit(MAX_DOWNLOAD_BYTES + 1).reader();
@@ -196,11 +204,136 @@ pub fn download(dir: &Path, release_id: &str, file: &str) -> Result<(PathBuf, Li
     }
     drop(out);
     if total == 0 { std::fs::remove_file(&tmp).ok(); return Err(HostError::unavailable("empty download")); }
-    std::fs::rename(&tmp, &dest)?;
-    let note = serde_json::json!({ "source": detail.page, "file": file, "artist": t.creator, "title": t.title, "release": detail.release.title,
-                                   "licence": detail.release.licence.name, "licence_url": detail.release.licence.url, "terms": detail.release.licence.summary });
-    std::fs::write(dest.with_extension("licence.json"), serde_json::to_vec_pretty(&note)?)?;
-    Ok((dest, detail.release.licence))
+    std::fs::rename(&tmp, dest)?;
+    Ok(())
+}
+
+// ------------------------------------------------------------------ track-level sources: ccMixter, Jamendo
+
+/// Free sources beyond the Internet Archive. ccMixter needs no key; Jamendo needs the user's own free client id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source { Ccmixter, Jamendo }
+
+/// One downloadable track with its licence, as offered by a track-level source.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct FreeTrack { pub source: Source, pub id: String, pub title: String, pub artist: String, pub length_s: Option<f64>, pub bpm: Option<f64>,
+                       pub licence: Licence, pub page: String, pub tags: Vec<String>, #[serde(skip)] pub url: String }
+
+const CCM: &str = "https://ccmixter.org/api/query";
+const JAMENDO: &str = "https://api.jamendo.com/v3.0/tracks/";
+
+/// ccMixter tempo tags are 5-BPM buckets: bpm_120_125.
+pub fn ccmixter_bpm_tag(bpm: f64) -> String { let lo = ((bpm / 5.0).floor() * 5.0) as i64; format!("bpm_{}_{}", lo, lo + 5) }
+
+/// Results per page. ccMixter's server intermittently answers 502 for larger pages (single records always
+/// work), so a page is fetched in chunks of [`CCM_CHUNK`] with a record-by-record fallback.
+pub const CCM_PAGE: u32 = 16;
+pub const CCM_CHUNK: u32 = 4;
+
+pub fn ccmixter_url(genre: &str, bpm: Option<f64>, offset: u32, limit: u32) -> String {
+    let mut tags: Vec<String> = genre.split([',', ' ']).map(|t| t.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect::<String>().to_ascii_lowercase()).filter(|t| !t.is_empty()).take(3).collect();
+    if let Some(b) = bpm.filter(|b| (60.0..=200.0).contains(b)) { tags.push(ccmixter_bpm_tag(b)); }
+    format!("{CCM}?f=json&tags={}&type=all&limit={limit}&offset={offset}&sort=rank", enc(&tags.join(",")))
+}
+
+fn ccmixter_page(genre: &str, bpm: Option<f64>, page: u32) -> Result<Vec<FreeTrack>> {
+    let start = (page.clamp(1, 50) - 1) * CCM_PAGE;
+    let (mut out, mut ok_any, mut last_err) = (Vec::new(), false, None);
+    for c in 0..CCM_PAGE / CCM_CHUNK {
+        let off = start + c * CCM_CHUNK;
+        let chunk = get_json(&ccmixter_url(genre, bpm, off, CCM_CHUNK)).or_else(|_| get_json(&ccmixter_url(genre, bpm, off, CCM_CHUNK)));
+        match chunk {
+            Ok(v) => { ok_any = true; let n = v.as_array().map_or(0, |a| a.len()); out.extend(parse_ccmixter(&v)); if (n as u32) < CCM_CHUNK { break; } }
+            Err(_) => for k in 0..CCM_CHUNK {   // skip whatever record breaks the server's page
+                match get_json(&ccmixter_url(genre, bpm, off + k, 1)) { Ok(v) => { ok_any = true; out.extend(parse_ccmixter(&v)); } Err(e) => last_err = Some(e) }
+            },
+        }
+    }
+    if !ok_any { return Err(last_err.unwrap_or_else(|| HostError::unavailable("ccMixter did not answer"))); }
+    Ok(out)
+}
+
+pub fn parse_ccmixter(v: &Value) -> Vec<FreeTrack> {
+    v.as_array().map(|a| a.iter().filter_map(|r| {
+        let id = r["upload_id"].as_u64()?.to_string();
+        let licence = licence(&text(&r["license_url"]))?;
+        let f = r["files"].as_array()?.iter().find(|f| f["file_format_info"]["default-ext"].as_str() == Some("mp3") || text(&f["download_url"]).ends_with(".mp3"))?;
+        let url = text(&f["download_url"]);
+        if !url.starts_with("https://ccmixter.org/content/") && !url.starts_with("http://ccmixter.org/content/") { return None; }
+        let url = url.replacen("http://", "https://", 1);
+        if text(&f["file_rawsize"]).parse::<u64>().ok().is_some_and(|b| b > MAX_DOWNLOAD_BYTES) { return None; }
+        let len = length(&f["file_format_info"]["ps"]);
+        if len.is_some_and(|l| l > MAX_TRACK_SECONDS) { return None; }
+        let tags = text(&r["upload_extra"]["usertags"]).split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).take(8).collect();
+        Some(FreeTrack { source: Source::Ccmixter, id, title: clean(&text(&r["upload_name"])), artist: clean(&text(&r["user_name"])), length_s: len,
+                         bpm: r["upload_extra"]["bpm"].as_f64().filter(|b| *b > 40.0 && *b < 250.0), licence, page: text(&r["file_page_url"]), tags, url })
+    }).collect()).unwrap_or_default()
+}
+
+pub fn valid_client_id(id: &str) -> bool { !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric()) }
+
+pub fn jamendo_url(client_id: &str, query: &str, genre: &str, bpm: Option<f64>, page: u32) -> String {
+    let words: String = query.chars().filter(|c| c.is_alphanumeric() || *c == ' ').take(80).collect();
+    let genre: String = genre.chars().filter(|c| c.is_ascii_alphanumeric()).take(30).collect::<String>().to_ascii_lowercase();
+    let mut u = format!("{JAMENDO}?client_id={}&format=json&limit=24&offset={}&audiodownload_allowed=true&include=licenses+musicinfo&order=popularity_total", enc(client_id), (page.clamp(1, 50) - 1) * 24);
+    if !words.trim().is_empty() { u.push_str(&format!("&search={}", enc(words.trim()))); }
+    if !genre.is_empty() { u.push_str(&format!("&tags={}", enc(&genre))); }
+    if let Some(b) = bpm.filter(|b| (60.0..=200.0).contains(b)) { u.push_str(&format!("&speed={}", if b < 100.0 { "medium" } else if b < 130.0 { "high" } else { "veryhigh" })); }
+    u
+}
+
+pub fn parse_jamendo(v: &Value) -> Result<Vec<FreeTrack>> {
+    if v["headers"]["status"].as_str() == Some("failed") {
+        return Err(HostError::invalid(format!("Jamendo refused the request: {}", text(&v["headers"]["error_message"]))));
+    }
+    Ok(v["results"].as_array().map(|a| a.iter().filter_map(|r| {
+        if r["audiodownload_allowed"].as_bool() == Some(false) { return None; }
+        let licence = licence(&text(&r["license_ccurl"]))?;
+        let url = text(&r["audiodownload"]);
+        let host_ok = url.strip_prefix("https://").and_then(|x| x.split('/').next()).is_some_and(|h| h == "jamendo.com" || h.ends_with(".jamendo.com"));
+        if !host_ok { return None; }
+        let len = r["duration"].as_f64();
+        if len.is_some_and(|l| l > MAX_TRACK_SECONDS) { return None; }
+        let tags = r["musicinfo"]["tags"]["genres"].as_array().map(|g| g.iter().filter_map(|x| x.as_str().map(String::from)).take(8).collect()).unwrap_or_default();
+        Some(FreeTrack { source: Source::Jamendo, id: text(&r["id"]), title: clean(&text(&r["name"])), artist: clean(&text(&r["artist_name"])), length_s: len, bpm: None,
+                         licence, page: text(&r["shareurl"]), tags, url })
+    }).collect()).unwrap_or_default())
+}
+
+pub fn search_tracks(source: Source, client_id: Option<&str>, query: &str, genre: &str, bpm: Option<f64>, page: u32) -> Result<Vec<FreeTrack>> {
+    match source {
+        Source::Ccmixter => ccmixter_page(genre, bpm, page),
+        Source::Jamendo => {
+            let id = client_id.filter(|c| valid_client_id(c)).ok_or_else(|| HostError::invalid("add your free Jamendo client id first"))?;
+            parse_jamendo(&get_json(&jamendo_url(id, query, genre, bpm, page))?)
+        }
+    }
+}
+
+/// Re-reads the track from its source by id (never trusts a URL from the UI), downloads it and writes the licence note.
+pub fn download_track(dir: &Path, source: Source, client_id: Option<&str>, id: &str) -> Result<(PathBuf, FreeTrack)> {
+    if id.is_empty() || id.len() > 20 || !id.bytes().all(|b| b.is_ascii_digit()) { return Err(HostError::invalid("track id")); }
+    let found = match source {
+        // ccMixter's file server refuses downloads from applications (HTTP 403, checked 19 Dec 2026): the user
+        // downloads on the track page with the site's own button and imports the file. Never worked around.
+        Source::Ccmixter => return Err(HostError::invalid("ccMixter only allows downloads from its website — use “Download on ccMixter”, then import the file")),
+        Source::Jamendo => {
+            let c = client_id.filter(|c| valid_client_id(c)).ok_or_else(|| HostError::invalid("add your free Jamendo client id first"))?;
+            parse_jamendo(&get_json(&format!("{JAMENDO}?client_id={}&format=json&id={id}&include=licenses+musicinfo", enc(c)))?)?
+        }
+    };
+    let t = found.into_iter().find(|t| t.id == id).ok_or_else(|| HostError::invalid("that track is not available for free download"))?;
+    std::fs::create_dir_all(dir)?;
+    let ct = CatalogTrack { release_id: String::new(), file: format!("{id}.mp3"), title: t.title.clone(), creator: t.artist.clone(), length_s: t.length_s, bytes: None, format: "MP3".into() };
+    let dest = dir.join(local_name(&ct));
+    if !dest.exists() {
+        fetch_file(&t.url, &dest)?;
+        let note = serde_json::json!({ "source": t.page, "provider": format!("{:?}", t.source), "artist": t.artist, "title": t.title,
+                                       "licence": t.licence.name, "licence_url": t.licence.url, "terms": t.licence.summary });
+        std::fs::write(dest.with_extension("licence.json"), serde_json::to_vec_pretty(&note)?)?;
+    }
+    Ok((dest, t))
 }
 
 #[cfg(test)]
@@ -238,5 +371,29 @@ mod tests {
         assert!(parse_item("x", &json!({"metadata": {"title": "t"}, "files": []})).is_err());
         let t = CatalogTrack { title: "01 - MonoChromatic - Immobility-".into(), creator: "MonoChromatic".into(), file: "a/01.mp3".into(), ..d.tracks[0].clone() };
         assert_eq!(local_name(&t), "MonoChromatic - Immobility.mp3");
+    }
+    #[test]
+    fn ccmixter_and_jamendo_parsers_keep_only_licensed_tracks_from_their_own_hosts() {
+        assert_eq!(ccmixter_bpm_tag(123.4), "bpm_120_125");
+        assert!(ccmixter_url("deep house", Some(124.0), 16, 4).contains("tags=deep%2Chouse%2Cbpm_120_125&type=all&limit=4&offset=16"));
+        let c = json!([
+            {"upload_id": 1, "upload_name": "Groove", "user_name": "ann", "license_url": "http://creativecommons.org/licenses/by/3.0/", "file_page_url": "https://ccmixter.org/files/ann/1",
+             "upload_extra": {"bpm": 124, "usertags": "house,electronic"}, "files": [{"download_url": "https://ccmixter.org/content/ann/ann_-_Groove.mp3", "file_rawsize": 5000000, "file_format_info": {"default-ext": "mp3", "ps": "4:10"}}]},
+            {"upload_id": 2, "upload_name": "Elsewhere", "user_name": "bob", "license_url": "http://creativecommons.org/licenses/by/3.0/",
+             "upload_extra": {}, "files": [{"download_url": "https://evil.example/x.mp3", "file_format_info": {"default-ext": "mp3"}}]},
+            {"upload_id": 3, "upload_name": "No licence", "user_name": "cy", "license_url": "", "upload_extra": {}, "files": [{"download_url": "https://ccmixter.org/content/c/x.mp3", "file_format_info": {"default-ext": "mp3"}}]}]);
+        let r = parse_ccmixter(&c);
+        assert_eq!(r.len(), 1);
+        assert_eq!((r[0].bpm, r[0].length_s, r[0].tags.len()), (Some(124.0), Some(250.0), 2));
+        let j = json!({"headers": {"status": "success"}, "results": [
+            {"id": "77", "name": "Sunrise", "artist_name": "Dee", "duration": 301, "audiodownload_allowed": true, "audiodownload": "https://prod-1.storage.jamendo.com/download/track/77/mp32/",
+             "license_ccurl": "http://creativecommons.org/licenses/by-nc-sa/3.0/", "shareurl": "https://www.jamendo.com/track/77", "musicinfo": {"tags": {"genres": ["house"]}}},
+            {"id": "78", "name": "Locked", "artist_name": "E", "audiodownload_allowed": false, "audiodownload": "https://prod-1.storage.jamendo.com/x", "license_ccurl": "http://creativecommons.org/licenses/by/3.0/"},
+            {"id": "79", "name": "Spoof", "artist_name": "F", "audiodownload_allowed": true, "audiodownload": "https://jamendo.com.evil.example/x", "license_ccurl": "http://creativecommons.org/licenses/by/3.0/"}]});
+        let r = parse_jamendo(&j).unwrap();
+        assert_eq!(r.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), vec!["77"]);
+        assert!(!r[0].licence.commercial_use);
+        assert!(parse_jamendo(&json!({"headers": {"status": "failed", "error_message": "bad client"}})).is_err());
+        assert!(!licence("http://creativecommons.org/licenses/sampling+/1.0/").unwrap().commercial_use);
     }
 }

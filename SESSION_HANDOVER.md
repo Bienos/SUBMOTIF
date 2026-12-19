@@ -1,6 +1,19 @@
 # Session handover — 19 Dec 2026
 Branch `claude/brave-shannon-9s7rvj`.
 
+## 19 Dec 2026 (later) — sources, designer, playlists, landing (ADR-069)
+- catalog.rs: ccMixter (chunked fetch of 4 + record fallback because its API 502s on bigger pages; BPM tags),
+  Jamendo (user client id; download host *.jamendo.com; re-read by id). ccMixter's file server returns 403 to app
+  downloads → in-app download refused, UI opens the track page instead (do not work around).
+- starter::Design + design_preview/design_keep + screens/Designer.tsx.
+- wishlist.rs (parse/match/store) + spotify.rs (PKCE loopback 127.0.0.1:43821/callback, token in memory) +
+  components/Playlists.tsx. Spotify API per Dec 2026 changelog: /playlists/{id}/items, `item` field, Personal tier.
+- Home.tsx: animated landing (CSS/SVG only; reduced-motion respected).
+- Commands: host `cargo test -q --lib` 34/34; `cargo test --release --test free_sources_live -- --ignored` ok;
+  real app `e2e/getmusic.py --online` 15/15, offline 12/12, `e2e/smoke.py` 47/47; engine unchanged.
+- Not verified: Jamendo live, Spotify live sign-in/import (needs owner's app + Premium), listeners, users.
+- Next: Openverse with registered credentials; Bandcamp collection once permitted; auto-cue next set track in Booth.
+
 ## 19 Dec 2026 — first-run experience (ADR-068)
 Owner asked for SoundCloud/Spotify import "regardless of licences", default music, a proactive Set Maker,
 usable decks and a more creative design.

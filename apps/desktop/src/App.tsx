@@ -12,12 +12,13 @@ import Learn from "./screens/Learn";
 import Settings from "./screens/Settings";
 import GetMusic from "./screens/GetMusic";
 import Home from "./screens/Home";
+import Designer from "./screens/Designer";
 import { Icon } from "./components/Icon";
 
 const NAV: { group: string; items: [Screen, string, string][] }[] = [
   { group: "", items: [["home", "Home", "home"]] },
   { group: "Music", items: [["get", "Get music", "download"], ["library", "Library", "library"], ["discover", "Discover", "compass"]] },
-  { group: "Create", items: [["set", "Set maker", "wand"], ["lab", "Transition lab", "flask"]] },
+  { group: "Create", items: [["set", "Set maker", "wand"], ["designer", "Track designer", "wave"], ["lab", "Transition lab", "flask"]] },
   { group: "Play", items: [["booth", "Booth", "decks"]] },
   { group: "More", items: [["learn", "Learn", "book"], ["settings", "Settings", "gear"]] },
 ];
@@ -89,6 +90,7 @@ export default function App() {
         {screen === "library" && <Library />}
         {screen === "discover" && <Discover />}
         {screen === "set" && <SetScreen />}
+        {screen === "designer" && <Designer />}
         {screen === "lab" && <Lab />}
         {screen === "booth" && <Booth />}
         {screen === "learn" && <Learn />}

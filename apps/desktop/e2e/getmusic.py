@@ -49,7 +49,7 @@ def wait(fn, timeout=60, step=0.5):
 
 try:
     js("window.__errs = []; window.addEventListener('error', e => window.__errs.push(String(e.message))); window.addEventListener('unhandledrejection', e => window.__errs.push(String(e.reason && e.reason.message || e.reason)));")
-    find("//h1[normalize-space()='Plan it, hear it, play it.']")
+    find("//h1[contains(normalize-space(),'into a set that')]")
     shot("g01-home-empty")
     click("//button[contains(., 'free starter pack')]")
     find("//section[@aria-label='Quick set']", 120)
@@ -90,20 +90,62 @@ try:
     nav("Get music")
     find("//h1[normalize-space()='Get music to mix']")
     shot("g07-getmusic")
+    # playlist → shopping list (pasted list; works offline)
+    click("//button[@role='tab' and starts-with(normalize-space(),'Paste a list')]")
+    js("""const t = document.querySelector("textarea[aria-label='Track list']"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, arguments[0]); t.dispatchEvent(new Event('input', {bubbles: true}));""".replace("arguments[0]", json.dumps("SUBMOTIF Starter - Night Bus\nSUBMOTIF Starter - Night Bus (Dub Mix)\nBicep - Glue")))
+    click("//button[normalize-space()='Check my library']")
+    find("//div[contains(@class,'shopping')]", 30)
+    rep = invoke("playlist_report", {"id": invoke("playlists")[0]["id"]})
+    check("pasted playlist becomes a shopping list (have / other version / to get)", [l["status"] for l in rep["lines"]] == ["have", "other_version", "missing"],
+          "; ".join(f"{l['entry']['title']}: {l['status']}" for l in rep["lines"]))
+    shot("g08-shopping")
+    click("//button[@role='tab' and normalize-space()='Spotify']")
+    find("//input[@aria-label='Spotify client id'] | //button[normalize-space()='Turn on online services']", 10)
+    try:
+        invoke("spotify_begin"); sp = False
+    except RuntimeError as e:
+        sp = "online services are off" in str(e) or "client id" in str(e)
+    check("Spotify sign-in refuses without online services and a client id", sp)
+    # track designer: compose, preview the drop, keep
+    nav("Track designer")
+    find("//h1[normalize-space()='Track designer']")
+    click("//button[@role='radio' and .//b[normalize-space()='Techno']]")
+    click("//button[contains(normalize-space(),'Hear the drop')]")
+    find("//div[@aria-label='Arrangement']//em[normalize-space()='drop']", 60)
+    playing = wait(lambda: invoke("telemetry").get("preview_playing"), 10)
+    check("designer composes and previews from the drop", playing)
+    shot("g10-designer")
+    n0 = len(invoke("list_tracks", {"search": ""}))
+    click("//button[starts-with(normalize-space(),'Keep it')]")
+    ok = wait(lambda: any(c["name"] == "My tracks" for c in invoke("list_crates")) and len(invoke("list_tracks", {"search": ""})) == n0 + 1, 60)
+    t_new = wait(lambda: (lambda ts: ts if ts and ts[0]["status"] == "ready" else None)([t for t in invoke("list_tracks", {"search": ""}) if t["artist"] == "My Studio"]), 120, 1)
+    check("kept design is imported, analysed and in “My tracks”", ok and t_new, t_new and f"{t_new[0]['title']} {t_new[0]['bpm']:.1f} BPM")
+    invoke("audition_stop")
     if ONLINE:
+        nav("Get music")
         click("//button[normalize-space()='Turn on online services']")
+        find("//div[contains(@class,'track-grid')]//article", 60)
+        shot("g11-ccmixter")
+        n_cc = js("return document.querySelectorAll('.track-grid article').length")
+        bpms = js("return [...document.querySelectorAll('.track-grid article .release-art b')].map(b => +b.textContent)")
+        check("ccMixter: browse free CC tracks by genre and tempo (download happens on ccMixter's site)", n_cc > 0 and all(115 <= b <= 130 for b in bpms) and
+              js("return [...document.querySelectorAll('.track-grid button')].some(b => b.textContent.includes('Download on ccMixter'))"), f"{n_cc} tracks, tempos {sorted(set(bpms))}")
+        try:
+            invoke("free_download", {"source": "ccmixter", "id": "14582"}); refused = False
+        except RuntimeError as e:
+            refused = "website" in str(e) or "online services" in str(e) or "not permitted" in str(e).lower() or "off" in str(e)
+        check("in-app ccMixter download is refused (site does not allow app downloads)", refused)
+        click("//button[@role='tab' and normalize-space()='Internet Archive']")
         click("//div[@aria-label='Genre']//button[normalize-space()='techno']")
         find("//div[contains(@class,'release-grid')]//article", 60)
-        shot("g08-catalogue")
         click("(//div[contains(@class,'release-grid')]//article//button)[1]")
         find("//div[contains(@class,'release-detail')]//button[normalize-space()='Download']", 60)
         title = js("return document.querySelector('.release-detail td').textContent")
         click("(//div[contains(@class,'release-detail')]//button[normalize-space()='Download'])[1]")
         done = find("//div[contains(@class,'release-detail')]//span[contains(., 'in library')]", 240)
-        crate = [c for c in invoke("list_crates") if c["name"] == "Free music (Internet Archive)"]
         note = [f for f in os.listdir(os.path.join(invoke("app_info")["data_dir"], "free-music")) if f.endswith(".licence.json")]
-        check("free catalogue: search, open a release, download a CC track into the library with its licence", done and crate and note, f"{title}; {note[:1]}")
-        shot("g09-downloaded")
+        check("Internet Archive: open a release, download a CC track with its licence note", done and len(note) >= 1, f"{title}; {len(note)} licence note(s)")
+        shot("g12-archive")
     errs = js("return window.__errs")
     check("no uncaught UI errors", not errs, "; ".join(errs or []))
 except Exception as e:

@@ -16,6 +16,8 @@ const P: Record<string, string> = {
   play: "M8 5v14l11-7L8 5Z",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 4 4",
   arrow: "M5 12h14m-5-5 5 5-5 5",
+  wave: "M2 12h2l2-6 3 12 3-14 3 16 3-10 2 4h2",
+  list: "M8 6h12M8 12h12M8 18h8M4 6h.01M4 12h.01M4 18h.01",
 };
 export function Icon({ name, size = 22 }: { name: keyof typeof P | string; size?: number }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round"><path d={P[name] ?? P.spark} /></svg>;
