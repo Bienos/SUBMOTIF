@@ -387,7 +387,7 @@ pub fn checked_url(provider: &str, url: &str) -> Result<String> {
 }
 
 fn agent(timeout: Duration) -> ureq::Agent {
-    ureq::Agent::config_builder().timeout_global(Some(timeout)).user_agent(USER_AGENT).https_only(true).max_redirects(5)
+    ureq::Agent::config_builder().tls_config(crate::util::platform_tls()).timeout_global(Some(timeout)).user_agent(USER_AGENT).https_only(true).max_redirects(5)
         .proxy(ureq::Proxy::try_from_env()).build().into()
 }
 
@@ -486,7 +486,7 @@ pub fn valid_token(k: &str) -> bool { !k.is_empty() && k.len() <= 512 && k.chars
 pub struct OpenverseClient { pub client_id: String, pub client_secret: String }
 
 fn post_agent() -> ureq::Agent {
-    ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(25))).user_agent(USER_AGENT).https_only(true).max_redirects(0)
+    ureq::Agent::config_builder().tls_config(crate::util::platform_tls()).timeout_global(Some(Duration::from_secs(25))).user_agent(USER_AGENT).https_only(true).max_redirects(0)
         .http_status_as_error(false).proxy(ureq::Proxy::try_from_env()).build().into()
 }
 

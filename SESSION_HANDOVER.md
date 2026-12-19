@@ -10,11 +10,14 @@ WebKitGTK/GTK dev packages, webkit2gtk-driver, tauri-driver), null audio device,
   token, cached in memory; only Wikimedia files playable) added as credential-gated libraries.
 - Verified: unit 9 (freemusic/providers/secrets), real GNOME Keyring round trip + no-keychain message, real app 23/23
   incl. key never in the data folder or IPC and clear wrong-key messages. SBOM 378 (21 new, all MIT/Apache).
-- Not verified: Freesound with a real key; Openverse registration/token/search (rate-limited address); macOS and
+- Freesound verified with the owner's key (environment network secret; proxy-injected): live + real app 23/23.
+- Fix: HTTPS clients now use the OS trust store (`util::platform_tls`); before, ureq's bundled roots were used
+  despite ADR-055 (failed behind a TLS-inspecting proxy). All live tests re-run (Wikimedia still rate-limited here;
+  MusicBrainz passed on retry after one "busy").
+- Not verified: Openverse registration/token/search (rate-limited address); macOS and
   Windows keychains at runtime.
-- Owner: Freesound API key (freesound.org/apiv2/apply) → Settings; optionally add it as an environment network
-  secret for freesound.org (`Authorization: Token <key>`) so a session can run the live test; Freesound commercial
-  agreement before release.
+- Owner: Freesound commercial agreement before release. The Freesound key is a network secret on this cloud
+  environment (live test: `FREESOUND_API_KEY=proxy-injected`; the proxy CA must be in the system trust store).
 
 ## 19 Dec 2026 (later) — more free libraries (ADR-109)
 - Added Wikimedia Commons (CC MP3s, opt-in) and Audius (CC tracks; only ungated artist-enabled downloads play,

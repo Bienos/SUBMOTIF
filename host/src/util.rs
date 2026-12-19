@@ -139,3 +139,9 @@ mod path_tests {
         std::fs::remove_dir_all(&base).ok();
     }
 }
+
+/// TLS for every HTTPS client: the operating system's trust store and verifier (ADR-055) — not ureq's default,
+/// which is a bundled root list and ignores certificates the user's system trusts (e.g. a company proxy CA).
+pub fn platform_tls() -> ureq::tls::TlsConfig {
+    ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build()
+}

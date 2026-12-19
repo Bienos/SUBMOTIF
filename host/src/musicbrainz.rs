@@ -63,7 +63,7 @@ pub fn parse_search(v: &Value, artist: Option<&str>, title: &str, duration_s: Op
 fn escape(s: &str) -> String { s.chars().map(|c| if "+-&|!(){}[]^\"~*?:\\/".contains(c) { format!("\\{c}") } else { c.to_string() }).collect() }
 
 fn get(url: &str) -> Result<Value> {
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).user_agent(USER_AGENT)
+    let agent: ureq::Agent = ureq::Agent::config_builder().tls_config(crate::util::platform_tls()).timeout_global(Some(Duration::from_secs(20))).user_agent(USER_AGENT)
         .proxy(ureq::Proxy::try_from_env()).build().into();
     for attempt in 0..4 {
         {   // one request per second across the process

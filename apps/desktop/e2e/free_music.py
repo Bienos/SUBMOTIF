@@ -177,9 +177,29 @@ try:
     check("key is not written to the app's data folder (database, settings)", not leaked, f"{len(data_files)} files checked; leaked in: {leaked}")
     fs_lib = next(l for l in invoke("free_music_status")["libraries"] if l["id"] == "freesound")
     check("Freesound becomes searchable once a key is saved", fs_lib["ready"])
-    try: invoke("free_search", {"provider": "freesound", "query": "kick"}); msg = "accepted a dummy key?"
-    except RuntimeError as e: msg = str(e)
-    check("a wrong Freesound key gets a clear message", "refused your key" in msg, msg[:160])
+    if os.environ.get("FREESOUND_VIA_PROXY"):
+        # cloud session: the user's real key is a network secret; the proxy replaces whatever key the app sends
+        nav("Discover")
+        find(P + "//select/option[@value='freesound' and not(contains(., 'needs'))]")
+        set_value(P + "//select", "freesound")
+        set_value(P + "//input[@placeholder='artist, title, genre…']", "drum loop")
+        click(P + "//button[normalize-space()='Search']")
+        find(P + "//table//tr[1]//button[normalize-space()='Play on deck 1']", 90)
+        pick = js("""const rows = [...document.querySelectorAll("section[aria-label='Free music libraries'] tr")].filter(r => [...r.querySelectorAll('button')].some(b => b.textContent === 'Play on deck 1'));
+          const sec = r => { const m = /(\\d+):(\\d\\d)/.exec(r.querySelector('td.num').textContent); return m ? +m[1] * 60 + +m[2] : 1e9; };
+          const ok = rows.filter(r => sec(r) >= 8).sort((a, b) => sec(a) - sec(b)); ok[0].setAttribute('data-pick', 'f'); return [ok[0].querySelector('td').firstChild.textContent, sec(ok[0])];""")
+        shot("free-07-freesound")
+        t0 = time.time()
+        click(P + "//tr[@data-pick='f']//button[normalize-space()='Play on deck 1']")
+        playing = wait(lambda: (lambda t: t if t and t["decks"][0]["playing"] and t["decks"][0].get("title") == pick[0] else None)(invoke("telemetry")), 240, 1)
+        check("Freesound (key from the keychain path): Play on deck 1 plays the sound", playing, f"{pick[1]} s, {time.time() - t0:.1f}s, deck 1: {playing and playing['decks'][0].get('title')}")
+        invoke("transport", {"deck": 0, "command": {"action": "pause"}})
+        nav("Settings")
+    else:
+        try: invoke("free_search", {"provider": "freesound", "query": "kick"}); msg = "accepted a dummy key?"
+        except RuntimeError as e: msg = str(e)
+        check("a wrong Freesound key gets a clear message", "refused your key" in msg, msg[:160])
+    find("//input[@aria-label='Openverse client ID']")
     set_value("//input[@aria-label='Openverse client ID']", "e2eDummyClient")
     click("//label[contains(., 'Openverse client ID')]/following-sibling::button[normalize-space()='Save']")
     set_value("//input[@aria-label='Openverse client secret']", dummy)
