@@ -167,6 +167,7 @@ export const api = {
   freeMusicStatus: () => invoke<FreeMusicView>("free_music_status"),
   setFreeMusic: (enabled: boolean, jamendo_client_id?: string) => invoke<FreeMusicView>("set_free_music", { enabled, jamendo_client_id: jamendo_client_id ?? null }),
   freeSearch: (provider: string, query: string) => invoke<{ releases: FreeRelease[]; tracks: FreeTrack[]; skipped_unlicensed: number }>("free_search", { provider, query }),
+  freeSearchGenre: (provider: string, genre: string) => invoke<{ releases: FreeRelease[]; tracks: FreeTrack[]; skipped_unlicensed: number }>("free_search_genre", { provider, genre }),
   freeReleaseTracks: (provider: string, id: string) => invoke<FreeTrack[]>("free_release_tracks", { provider, id }),
   freeAdd: (track: FreeTrack) => invoke<{ asset_id: string; title: string; already_in_library: boolean }>("free_add", { track }),
   freeSource: (id: string) => invoke<FreeTrack | null>("free_source", { id }),

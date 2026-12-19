@@ -224,3 +224,64 @@ fn live_funkwhale() {
         None => eprintln!("no Opus/Ogg upload among the results: transcoding not exercised"),
     }
 }
+
+/// Dogmazic with the user's API key. In a cloud session the key is a network secret for play.dogmazic.net and
+/// the proxy replaces the placeholder; locally pass the key itself (never stored in the repo):
+///   DOGMAZIC_API_KEY=<key|proxy-injected> cargo test --release --test freemusic_live -- --ignored --nocapture dogmazic
+#[test]
+#[ignore]
+fn live_dogmazic() {
+    let Ok(key) = std::env::var("DOGMAZIC_API_KEY") else { eprintln!("DOGMAZIC_API_KEY not set: skipped"); return };
+    assert!(freemusic::search("dogmazic", "electro", None).is_err(), "no key → refused");
+    let r = freemusic::search("dogmazic", "electro", Some(&key)).unwrap_or_else(|e| panic!("Dogmazic search: {} ({})", e.message, e.code));
+    eprintln!("Dogmazic 'electro': {} songs, {} skipped (no recognised licence)", r.tracks.len(), r.skipped_unlicensed);
+    eprintln!("licences: {:?} · formats: {:?}", r.tracks.iter().map(|t| t.licence.name.as_str()).collect::<std::collections::BTreeSet<_>>(), r.tracks.iter().map(|t| t.format.as_str()).collect::<std::collections::BTreeSet<_>>());
+    let mut ts: Vec<_> = r.tracks.iter().filter(|t| t.duration_s.is_some_and(|d| d >= 30.0)).collect();
+    ts.sort_by(|a, b| a.duration_s.partial_cmp(&b.duration_s).unwrap());
+    let t = freemusic::validate(ts.first().expect("a song of 30 s or more")).unwrap();
+    let dir = std::env::temp_dir().join(format!("submotif-dogmazic-{}", submotif_host::util::new_id()));
+    let db = Db::open(&dir.join("data")).unwrap();
+    let file = freemusic::download_auth(&t, &dir.join("free_music"), Some(&format!("Bearer {key}"))).expect("download with the key");
+    eprintln!("downloaded {} by {} ({}) {} bytes as {}", t.title, t.artist, t.licence.name, std::fs::metadata(&file).unwrap().len(), file.extension().unwrap().to_string_lossy());
+    let added = freemusic::import_downloaded(&db, &t, &file).expect("import");
+    let db = Mutex::new(db);
+    analysis::analyze_asset(&db, &added.asset_id, None).expect("analysis");
+    let d = db.lock().unwrap();
+    let s = library::track_summary(&d, &added.asset_id).unwrap();
+    eprintln!("analysed: status {} · {:?} BPM · {:?} s", s.status, s.bpm, s.duration_s);
+    assert_eq!(s.status, "ready");
+    assert!(Pcm::decode(&library::verified_path(&d, &added.asset_id).unwrap().to_string_lossy(), 0.0).expect("decode").frames() > 44_100 * 10);
+}
+
+/// Genre browsing: techno on Netlabels (download + analyse one track), Funkwhale and Jamendo (counts).
+///   [JAMENDO_CLIENT_ID=…] cargo test --release --test freemusic_live -- --ignored --nocapture techno
+#[test]
+#[ignore]
+fn live_techno_by_genre() {
+    let r = freemusic::search_genre("netlabels", "techno", None).unwrap_or_else(|e| panic!("Netlabels: {}", e.message));
+    eprintln!("Netlabels techno: {} releases, {} skipped (no recognised licence)", r.releases.len(), r.skipped_unlicensed);
+    for x in r.releases.iter().take(5) { eprintln!("  {} — {} ({})", x.artist, x.title, x.licence.name); }
+    let dir = std::env::temp_dir().join(format!("submotif-techno-{}", submotif_host::util::new_id()));
+    let db = Db::open(&dir.join("data")).unwrap();
+    let (t, file) = r.releases.iter().take(6).find_map(|rel| {
+        let mut ts = freemusic::release_tracks("internet_archive", &rel.id).ok()?;
+        ts.retain(|t| t.duration_s.is_some_and(|d| d >= 60.0) && t.bytes.is_some_and(|b| b < 25_000_000));
+        ts.sort_by_key(|t| t.bytes);
+        let t = freemusic::validate(ts.first()?).ok()?;
+        freemusic::download(&t, &dir.join("free_music")).ok().map(|f| (t, f))
+    }).expect("one techno track downloads");
+    eprintln!("downloaded {} by {} ({}) {} bytes", t.title, t.artist, t.licence.name, std::fs::metadata(&file).unwrap().len());
+    let added = freemusic::import_downloaded(&db, &t, &file).expect("import");
+    let db = Mutex::new(db);
+    analysis::analyze_asset(&db, &added.asset_id, None).expect("analysis");
+    let s = library::track_summary(&db.lock().unwrap(), &added.asset_id).unwrap();
+    eprintln!("analysed: status {} · {:?} BPM · {:?} s", s.status, s.bpm, s.duration_s);
+    assert_eq!(s.status, "ready");
+    let fw = freemusic::search_genre("funkwhale", "techno", Some("open.audio")).expect("Funkwhale tag");
+    eprintln!("Funkwhale open.audio tag techno: {} licensed tracks ({} skipped)", fw.tracks.len(), fw.skipped_unlicensed);
+    if let Ok(id) = std::env::var("JAMENDO_CLIENT_ID") {
+        let j = freemusic::search_genre("jamendo", "techno", Some(&id)).expect("Jamendo tag");
+        eprintln!("Jamendo tag techno: {} tracks", j.tracks.len());
+        assert!(!j.tracks.is_empty());
+    }
+}

@@ -112,6 +112,23 @@ try:
     check("Library inspector shows source and licence", '"' in title or find("//*[@aria-label='Source and licence']//span[contains(@class,'badge')]", 30))
     shot("free-04-library-source")
 
+    # Netlabels: one-click "Techno" genre → release → play on deck 1
+    nav("Discover")
+    find(P + "//select/option[@value='netlabels']")
+    set_value(P + "//select", "netlabels")
+    click(P + "//div[@aria-label='Genres']//button[normalize-space()='Techno']")
+    click(P + "//table//tr[1]//button[@aria-expanded='false']", 90)
+    find(P + "//button[normalize-space()='Play on deck 1']", 90)
+    pick = js("""const rows = [...document.querySelectorAll("section[aria-label='Free music libraries'] tr")].filter(r => [...r.querySelectorAll('button')].some(b => b.textContent === 'Play on deck 1'));
+      const mb = r => { const m = /([0-9.]+) MB/.exec(r.textContent); return m ? +m[1] : 1e9; };
+      rows.sort((a, b) => mb(a) - mb(b)); rows[0].setAttribute('data-pick', 'n'); return [rows[0].querySelector('td').firstChild.textContent, mb(rows[0])];""")
+    shot("free-10-netlabels-techno")
+    t0 = time.time()
+    click(P + "//tr[@data-pick='n']//button[normalize-space()='Play on deck 1']")
+    playing = wait(lambda: (lambda t: t if t and t["decks"][0]["playing"] and t["decks"][0].get("title") == pick[0] else None)(invoke("telemetry")), 240, 1)
+    check("Netlabels 'Techno' button: release → Play on deck 1 plays a techno track", playing, f"{pick[1]} MB, {time.time() - t0:.1f}s, deck 1: {playing and playing['decks'][0].get('title')}")
+    invoke("transport", {"deck": 0, "command": {"action": "pause"}})
+
     # Audius: Creative Commons tracks; free downloads play, gated ones only link to their page
     nav("Discover")
     find(P + "//select/option[@value='audius']")

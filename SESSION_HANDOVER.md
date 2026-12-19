@@ -2,6 +2,13 @@
 Branch `claude/lucid-wright-pldyhj`. Environment: fresh Linux x86_64 container (installed here: libasound2-dev,
 WebKitGTK/GTK dev packages, webkit2gtk-driver, tauri-driver), null audio device, network to the music libraries.
 
+## 19 Dec 2026 (later) — Netlabels, genres, Dogmazic (ADR-114)
+- Netlabels (IA `collection:netlabels`) as its own library; genre buttons (Techno, House, …) search by tag in IA,
+  Netlabels, Jamendo, Audius, Funkwhale, Freesound. Verified live + real app (26 pass + 1 skip).
+- Dogmazic (Ampache 8, Bearer key from the keychain) implemented from the docs, NOT verified: the owner could not
+  sign up. Live test `live_dogmazic` runs with DOGMAZIC_API_KEY when an account exists.
+- Observed: a Netlabels techno track analysed at 95.0 BPM (likely half-time) — worth a look in the analyser.
+
 ## 19 Dec 2026 (later) — Europeana key default (ADR-113)
 - Owner asked to build their Europeana key in: not done (Europeana terms: keys confidential, per user/application;
   secrets never in the repo). Added a build-time `SUBMOTIF_EUROPEANA_PROJECT_KEY` slot used when no user key is set;
