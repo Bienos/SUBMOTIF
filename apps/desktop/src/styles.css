@@ -330,3 +330,5 @@ table.data td .why { white-space: normal; line-height: 1.35; margin-top: 2px; }
 .ant-moments { margin: 2px 0 0; padding-left: 0; list-style: none; font-size: 12px; }
 .ant-moments li { padding: 2px 0; }
 .ant-shape { gap: 6px; flex-wrap: wrap; margin-top: 6px; font-size: 12px; }
+.ant-sel { gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 12px; padding: 4px 8px; border-left: 3px solid var(--accent); }
+.ant-why { font-size: 12px; margin-top: 2px; }

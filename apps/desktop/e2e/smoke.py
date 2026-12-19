@@ -50,6 +50,14 @@ def nav(label): click(f"//nav//button[normalize-space()='{label}']")
 def check(name, cond, detail=""):
     results.append((name, bool(cond), detail))
     print(("PASS " if cond else "FAIL ") + name + (f"  [{detail}]" if detail else ""), flush=True)
+def pause_deck(n):
+    """Clicks a deck's Pause and confirms the engine stopped it. If the click did not take (seen once as a flake),
+    says so in the output and pauses through the same transport IPC the button uses, so later steps start clean."""
+    click(f"//section[@aria-label='Deck {n + 1}']//button[@aria-label='Pause']")
+    if wait(lambda: not invoke("telemetry")["decks"][n]["playing"], 3, 0.2): return
+    print(f"note: deck {n + 1} still playing after its Pause click; paused via transport IPC", flush=True)
+    invoke("transport", {"deck": n, "command": {"action": "pause"}})
+    assert wait(lambda: not invoke("telemetry")["decks"][n]["playing"], 3, 0.2), f"deck {n + 1} does not pause"
 def wait(fn, timeout=60, step=0.5):
     t = time.time()
     while time.time() - t < timeout:
@@ -177,6 +185,19 @@ try:
     pl = wait(lambda: (lambda t: t if t["preview_playing"] else None)(invoke("telemetry")), 15, 0.3)
     check("clicking a moment plays the rendered mix from there", pl, pl and f"{'listed moment' if moment else 'direct call (no moment listed)'}, preview at {pl['preview_position_s']:.1f}s")
     invoke("audition_stop")
+    # E5: disagree with a selected moment (stored locally); stream weights recompute the map
+    if moment:
+        click(av + "//*[@aria-label='Selected moment']//button[normalize-space()='Felt more surprising']")
+        noted = find("//*[contains(., 'Noted: felt more surprising')]", 10)
+    else:
+        noted = None
+    check("disagree feedback on a selected moment is stored", noted, "" if moment else "no moment listed to select")
+    click(av + "//details[contains(@class,'ant-weights')]/summary")
+    set_value(av + "//input[@aria-label='Weight of key']", 0)
+    wm = wait(lambda: js("return !!document.evaluate(arguments[0], document, null, 9, null).singleNodeValue", av + "//summary[contains(., '(custom)')]"), 10, 0.3)
+    rw = invoke("anticipation_map", {"project_id": pid, "rendered": True, "weights": [0.4, 0.3, 0.2, 0.0]}) if wm else None
+    check("stream weights recompute the map (key off)", wm and rw and rw["stream_weights"][3] == 0 and all(b["cause"] != "harmony" for b in rw["bars"]),
+          rw and f"weights {[round(x, 2) for x in rw['stream_weights']]}")
     # E4: draw a target shape (preset, keyboard edit, pin), plan with it, then discard (keeps the flow below unchanged)
     click(av + "//*[@aria-label='Target shape']//button[normalize-space()='Hypnotic']")
     find(av + "//*[@aria-label='Target shape']//button[normalize-space()='Plan with this shape']", 10)
@@ -192,6 +213,17 @@ try:
     click(av + "//*[@aria-label='Target shape']//button[normalize-space()='Plan with this shape']")
     planned = find("//button[normalize-space()='Accept this option']", 90)
     check("planning with the shape offers options", planned)
+    whys = js("return [...document.querySelectorAll('.ant-why')].map(e => e.textContent)")
+    check("shaped proposals explain each handover with the model's numbers", whys and all("model surprise" in w for w in whys), (whys or ["none"])[0][:160])
+    swap_btn = js("return !!document.evaluate(\"(//div[contains(@class,'ant-why')]//button[starts-with(normalize-space(),'Use ')])[1]\", document, null, 9, null).singleNodeValue")
+    if swap_btn:
+        before = js("return document.querySelector('.ant-why').closest('li').textContent")
+        name = js("return document.evaluate(\"(//div[contains(@class,'ant-why')]//button[starts-with(normalize-space(),'Use ')])[1]\", document, null, 9, null).singleNodeValue.textContent").replace("Use ", "").replace(" instead", "")
+        click("(//div[contains(@class,'ant-why')]//button[starts-with(normalize-space(),'Use ')])[1]")
+        swapped = wait(lambda: (lambda li: li if li and name in li.split("Anticipation:")[0] else None)(js("const w = document.querySelector('.ant-why'); return w ? w.closest('li').textContent : null")), 90, 1)
+        check("Use the runner-up re-plans with it in place", swapped, f"swapped in {name}")
+    else:
+        print("note: no runner-up offered for these fixtures (the panel says so); swap not exercised", flush=True)
     click("//button[normalize-space()='Discard proposals']")
     shot("06b-set-anticipation")
     shot("06-set-accepted")
@@ -305,7 +337,7 @@ try:
     req("POST", S + f"/element/{eid(lo)}/click", {})
     js("document.querySelector('[aria-label=\"Low\"][role=slider]').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}))")
     shot("08-booth")
-    click("//section[@aria-label='Deck 1']//button[@aria-label='Pause']")
+    pause_deck(0)
     click("//*[@aria-label='Number of decks']//button[normalize-space()='4 decks']")
     find("//section[@aria-label='Deck 4']")
     nav("Library")
@@ -318,8 +350,9 @@ try:
     check("4-deck Booth: deck 3 loads and plays", d3, d3 and d3["title"])
     find("//section[@aria-label='Mixer']//*[@aria-label='Channel 4']")
     shot("08b-booth-4-decks")
-    click("//section[@aria-label='Deck 3']//button[@aria-label='Pause']")
-    wait(lambda: not any(d["playing"] for d in invoke("telemetry")["decks"]), 5)
+    pause_deck(2)
+    playing = [i + 1 for i, d in enumerate(invoke("telemetry")["decks"]) if d["playing"]]
+    check("every deck is stopped before the mixer model changes", not playing, f"still playing: {playing}" if playing else "")
     # equipment models: club mixer (3-band EQ/ISO + colour filter), turntable (33/45), back to defaults
     set_value("//select[@aria-label='Mixer model']", "sm-c9")
     ok_club = wait(lambda: invoke("telemetry")["controls"].get("eq_profile:0") == 2 and js("return !!document.querySelector('[aria-label=\"Mid\"][role=slider]') && !document.querySelector('[aria-label=\"Hi-mid\"][role=slider]')"), 5)

@@ -42,11 +42,11 @@ fn set_map_estimated_and_rendered() {
     };
 
     // estimated map: one entry per output bar, deterministic
-    let est = setmap::estimated(&snap, &models).expect("estimated map");
+    let est = setmap::estimated(&snap, &models, None).expect("estimated map");
     let dur = snap.duration_frames as f64 / 48000.0;
     eprintln!("estimated: {} bars of {:.3} s over {:.1} s; handovers at {:?}", est.bars.len(), est.bar_s, dur, snap.placements.iter().skip(1).map(|p| p.start_s).collect::<Vec<_>>());
     assert!((est.bars.len() as f64 - dur / est.bar_s).abs() <= 3.0, "bars cover the set");
-    assert_eq!(est.bars, setmap::estimated(&snap, &models).unwrap().bars, "deterministic");
+    assert_eq!(est.bars, setmap::estimated(&snap, &models, None).unwrap().bars, "deterministic");
     assert!(est.bars.iter().any(|b| b.tracks.len() >= 2), "overlaps list both tracks");
     // a handover to a different hi-hat pattern is heard as a change: the peak surprise around a handover exceeds
     // the typical settled bar
@@ -62,7 +62,7 @@ fn set_map_estimated_and_rendered() {
     // rendered map: render, analyse on the output grid, compare with the estimate
     let cache = dir.join("cache");
     let t0 = std::time::Instant::now();
-    let r = setmap::render_and_hear(&db, &snap, &models, &cache, &|| false).unwrap();
+    let r = setmap::render_and_hear(&db, &snap, &models, &cache, None, &|| false).unwrap();
     eprintln!("rendered: {} bars in {:?}; agreement with the estimate r = {:?} over {} bars", r.bars.len(), t0.elapsed(), r.agreement, r.compared_bars);
     assert_eq!(r.source, "rendered");
     assert!(r.bars.len() as f64 >= 0.8 * est.bars.len() as f64, "rendered bars {} vs estimated {}", r.bars.len(), est.bars.len());
@@ -70,9 +70,20 @@ fn set_map_estimated_and_rendered() {
     let (wav, json) = setmap::cache_paths(&cache, &r.key);
     assert!(wav.exists() && json.exists());
     let t1 = std::time::Instant::now();
-    let again = setmap::render_and_hear(&db, &snap, &models, &cache, &|| false).unwrap();
+    let again = setmap::render_and_hear(&db, &snap, &models, &cache, None, &|| false).unwrap();
     assert_eq!(again.bars, r.bars, "cached map");
     assert!(t1.elapsed().as_secs_f64() < 2.0, "served from cache");
+
+    // E5: custom stream weights give their own map (cached separately, same rendered audio); disagreement is stored
+    let w = Some([1.0, 1.0, 1.0, 0.0]);
+    let rw = setmap::render_and_hear(&db, &snap, &models, &cache, w, &|| false).unwrap();
+    assert_eq!(rw.stream_weights[3], 0.0);
+    assert_ne!(setmap::cache_paths_w(&cache, &r.key, w).1, json, "separate cache file");
+    assert!(rw.bars.iter().all(|b| b.cause != "harmony"), "key changes no longer count");
+    let n1 = setmap::record_disagreement(&db.lock().unwrap(), "p", &r, r.bars[20].bar, "more").unwrap();
+    let n2 = setmap::record_disagreement(&db.lock().unwrap(), "p", &r, r.bars[30].bar, "less").unwrap();
+    assert_eq!((n1, n2), (1, 2));
+    assert!(setmap::record_disagreement(&db.lock().unwrap(), "p", &r, r.bars[30].bar, "maybe").is_err());
 
     // E4: a drawn shape steers the plan within the time budget; influence 0 changes nothing
     let shaped = |infl: f64, name: &str| { let mut b = brief.clone(); b.expectation_target = Some(submotif_host::shape::ExpectationTarget { points: submotif_host::shape::preset(name).unwrap(), pinned: vec![], influence: infl }); b };

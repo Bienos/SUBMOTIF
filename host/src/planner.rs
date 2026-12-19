@@ -60,6 +60,9 @@ pub struct Brief {
     /// weighted by its influence. None or influence 0 = no effect (plans identical to having no shape).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expectation_target: Option<crate::shape::ExpectationTarget>,
+    /// Expectation model stream weights (rhythm, timbre, density, harmony), E5. None = model defaults.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_weights: Option<[f64; 4]>,
 }
 
 /// Preference bonus per favourite track / preferred technique. Small on purpose: it reorders
@@ -133,6 +136,22 @@ pub struct Candidate {
     pub development: crate::models::Development,
     /// third/fourth-deck layers added over solo spans (empty for two-deck briefs)
     pub layers: Vec<crate::layering::Layer>,
+    /// per step: how the Anticipation shape judged this handover and the runner-up (only with an active shape)
+    pub anticipation: Vec<Option<StepWhy>>,
+}
+
+/// The best other track for a handover, by the same local score (E5 why panel).
+#[derive(Debug, Clone, Serialize)]
+pub struct RunnerUp { pub asset_id: String, pub title: String, pub entry_bar: i64, pub junction: Junction, pub surprise: Option<f64>, pub local_score: f64 }
+
+/// Model numbers behind a step chosen under an Anticipation shape.
+#[derive(Debug, Clone, Serialize)]
+pub struct StepWhy {
+    pub surprise: f64, pub uncertainty: f64, pub cause: &'static str,
+    pub target: f64, pub target_uncertainty: Option<f64>,
+    /// transition estimate − development penalty − shape penalty for this step
+    pub local_score: f64,
+    pub runner_up: Option<RunnerUp>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -177,7 +196,10 @@ struct Ctx<'a> {
     /// model after hearing the outgoing track before an exit bar, per (track, exit bar)
     memory: HashMap<(usize, i64), Option<crate::expectation::Listener>>,
     /// model (surprise, uncertainty) per handover (from, exit, to, entry)
-    handovers: HashMap<(usize, i64, usize, i64), Option<(f64, f64)>>,
+    handovers: HashMap<(usize, i64, usize, i64), Option<crate::setmap::Handover>>,
+    /// tempo-reachable pool and closing anchor (for the why panel's runner-up)
+    pool: Vec<usize>,
+    end: Option<usize>,
 }
 
 impl Ctx<'_> {
@@ -245,18 +267,59 @@ impl Ctx<'_> {
     }
     /// Anticipation-shape penalty for a handover at `t` seconds: influence × distance between the model's
     /// surprise (and uncertainty, where the shape has one) and the drawn line. 0 without a shape or influence.
-    fn shape_penalty(&mut self, from: usize, to: usize, j: &Junction, t: f64) -> f64 {
-        let Some(tg) = self.brief.expectation_target.as_ref().filter(|t| t.influence > 0.0 && !t.points.is_empty()) else { return 0.0 };
-        let Some((ws, wu)) = tg.at((t / self.brief.duration_s.max(1.0)).clamp(0.0, 1.0)) else { return 0.0 };
-        let infl = tg.influence;
+    fn shape(&self) -> Option<&crate::shape::ExpectationTarget> {
+        self.brief.expectation_target.as_ref().filter(|t| t.influence > 0.0 && !t.points.is_empty())
+    }
+    /// Model estimate of a handover (cached per handover; the outgoing memory per exit).
+    fn handover_model(&mut self, from: usize, to: usize, j: &Junction) -> Option<crate::setmap::Handover> {
         let key = (from, j.exit_bar, to, j.entry_bar);
         if !self.handovers.contains_key(&key) {
-            let mem = self.memory.entry((from, j.exit_bar)).or_insert_with(|| crate::setmap::outgoing_memory(&self.m[from], j.exit_bar)).clone();
+            let w = self.brief.stream_weights;
+            let mem = self.memory.entry((from, j.exit_bar)).or_insert_with(|| crate::setmap::outgoing_memory(&self.m[from], j.exit_bar, w)).clone();
             let h = mem.and_then(|l| crate::setmap::handover(&l, &self.m[from], j.exit_bar, &self.m[to], j.entry_bar, j.overlap_bars));
             self.handovers.insert(key, h);
         }
-        let Some((s, u)) = self.handovers[&key] else { return 0.0 };
-        infl * ((s - ws).abs() + wu.map(|w| 0.5 * (u - w).abs()).unwrap_or(0.0))
+        self.handovers[&key]
+    }
+    /// Anticipation-shape penalty for a handover at `t` seconds: influence × distance between the model's
+    /// surprise (and uncertainty, where the shape has one) and the drawn line. 0 without a shape or influence.
+    fn shape_penalty(&mut self, from: usize, to: usize, j: &Junction, t: f64) -> f64 {
+        let Some(tg) = self.shape() else { return 0.0 };
+        let Some((ws, wu)) = tg.at((t / self.brief.duration_s.max(1.0)).clamp(0.0, 1.0)) else { return 0.0 };
+        let infl = tg.influence;
+        let Some(h) = self.handover_model(from, to, j) else { return 0.0 };
+        infl * ((h.surprise - ws).abs() + wu.map(|w| 0.5 * (h.uncertainty - w).abs()).unwrap_or(0.0))
+    }
+    /// Why step `i` was chosen under the shape, and the best other track for that handover (E5 why panel).
+    /// Local score = transition estimate − development penalty − shape penalty (the terms this step adds).
+    fn step_why(&mut self, steps: &[(usize, i64, Option<(Junction, Estimate)>)], i: usize, starts: &[f64]) -> Option<StepWhy> {
+        let tg = self.shape()?.clone();
+        let (pi, pe, pj) = (steps[i - 1].0, steps[i - 1].1, steps[i - 1].2.as_ref().map(|x| x.0.overlap_bars as i64).unwrap_or(0));
+        let (ci, (j, est)) = (steps[i].0, steps[i].2.clone()?);
+        let at = |cx: &Ctx, j: &Junction| starts[i - 1] + cx.dur(pi, cx.m[pi].bar_frame(pe).unwrap_or(0.0), cx.m[pi].bar_frame(j.exit_bar).unwrap_or(0.0));
+        let t = at(self, &j);
+        let h = self.handover_model(pi, ci, &j)?;
+        let (ws, wu) = tg.at((t / self.brief.duration_s.max(1.0)).clamp(0.0, 1.0))?;
+        let local = est.score - self.development_penalty(&steps[..i], ci) - self.shape_penalty(pi, ci, &j, t);
+        let used: Vec<usize> = steps.iter().map(|x| x.0).collect();
+        let last = i + 1 == steps.len();
+        let mut best: Option<RunnerUp> = None;
+        // with a closing anchor the last track is fixed: no other track can take its place
+        if !(last && self.end.is_some()) {
+            let exit_min = pe + self.brief.min_play_bars.max(pj + 4);
+            for c in self.pool.clone() {
+                if used.contains(&c) || (self.end == Some(c) && !last) { continue; }
+                for (j2, e2) in self.junctions(pi, exit_min, c) {
+                    let t2 = at(self, &j2);
+                    let sc = e2.score - self.development_penalty(&steps[..i], c) - self.shape_penalty(pi, c, &j2, t2);
+                    if best.as_ref().is_none_or(|b| sc > b.local_score) {
+                        let s2 = self.handover_model(pi, c, &j2).map(|h| h.surprise);
+                        best = Some(RunnerUp { asset_id: self.m[c].id.clone(), title: self.m[c].title.clone(), entry_bar: j2.entry_bar, junction: j2, surprise: s2, local_score: sc });
+                    }
+                }
+            }
+        }
+        Some(StepWhy { surprise: h.surprise, uncertainty: h.uncertainty, cause: h.cause, target: ws, target_uncertainty: wu, local_score: local, runner_up: best })
     }
     fn end_of(&self, i: usize, entry: i64) -> f64 {
         let t = &self.m[i];
@@ -318,7 +381,7 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
     let emin = es.iter().cloned().fold(f64::INFINITY, f64::min);
     let emax = es.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     let sigs = models.iter().map(crate::models::signature).collect();
-    let mut cx = Ctx { m: models, brief, master, emin, erange: (emax - emin).max(1.0), cache: HashMap::new(), sigs, cap: vec![0.0; models.len()], pool_cap: 0.0, memory: HashMap::new(), handovers: HashMap::new() };
+    let mut cx = Ctx { m: models, brief, master, emin, erange: (emax - emin).max(1.0), cache: HashMap::new(), sigs, cap: vec![0.0; models.len()], pool_cap: 0.0, memory: HashMap::new(), handovers: HashMap::new(), pool: pool.clone(), end };
     for &i in &pool {
         let full = cx.dur(i, 0.0, models[i].frames);
         let ov = cx.dur(i, 0.0, models[i].bar_frames() * 8.0);
@@ -441,14 +504,24 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
     }
     let mut candidates = Vec::new();
     for (k, s) in chosen.iter().enumerate() {
-        candidates.push(build_candidate(&cx, s, k, brief)?);
+        candidates.push(build_candidate(&mut cx, s, k, brief)?);
     }
     let status = if !candidates.is_empty() { "estimated" } else { "no_solution_within_budget" };
     if candidates.is_empty() { diag.push("no sequence met duration/anchor/tempo constraints; widen tolerance, tempo range or pool".into()); }
     Ok(PlanResult { status, candidates, expanded_states: expanded, elapsed_ms: t_start.elapsed().as_millis(), planner: PLANNER_VERSION, diagnostics: diag })
 }
 
-fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidate> {
+/// "Use the other one" (E5): re-plans with steps before `i` kept exactly and the runner-up at step `i`.
+/// Returns normal proposals (the caller shows them for audition and acceptance).
+pub fn swap_step(models: &[TrackModel], brief: &Brief, cand: &Candidate, i: usize) -> Result<PlanResult> {
+    let ru = cand.anticipation.get(i).and_then(|w| w.as_ref()).and_then(|w| w.runner_up.as_ref())
+        .ok_or_else(|| HostError::invalid("this step has no runner-up to swap in"))?;
+    let mut prefix: Vec<(String, i64, Option<Junction>)> = cand.steps[..i].iter().map(|s| (s.asset_id.clone(), s.entry_bar, s.junction)).collect();
+    prefix.push((ru.asset_id.clone(), ru.entry_bar, Some(ru.junction)));
+    plan_with_prefix(models, brief, &prefix)
+}
+
+fn build_candidate(cx: &mut Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidate> {
     let fs = brief.project_rate as f64;
     let m = cx.m;
     let steps: Vec<Step> = {
@@ -481,10 +554,12 @@ fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidat
         (x.1, exit)
     }).collect();
     let development = crate::models::development(&tracks, &played);
+    let starts: Vec<f64> = steps.iter().map(|x| x.start_s).collect();
+    let anticipation: Vec<Option<StepWhy>> = (0..s.steps.len()).map(|i| if i == 0 { None } else { cx.step_why(&s.steps, i, &starts) }).collect();
     Ok(Candidate {
         id: format!("cand-{k}"), status: if schedule::has_errors(&issues) { "failed" } else { "estimated" },
         duration_s: sched.total_frames as f64 / fs, master_bpm: cx.master,
-        transition_mean: s.tsum / n, worst_transition: s.worst, journey_penalty: jp, score: q(s), schedule: sched, issues, steps, development, layers,
+        transition_mean: s.tsum / n, worst_transition: s.worst, journey_penalty: jp, score: q(s), schedule: sched, issues, steps, development, layers, anticipation,
     })
 }
 
@@ -560,7 +635,7 @@ pub(crate) mod tests {
         let brief = Brief {
             duration_s: 300.0, tolerance_s: 10.0, pool: None, start: Some("A".into()), end: Some("Z".into()), exclude: vec![], master_bpm: None,
             max_rate_change: 0.06, recipes: Some(vec![Recipe::BassSwap, Recipe::Blend]), energy_corridor: vec![], seed: 7, beam_width: 1,
-            alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8, expectation_target: None,
+            alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8, expectation_target: None, stream_weights: None,
         };
         (vec![a, b, z], brief)
     }
@@ -588,6 +663,16 @@ pub(crate) mod tests {
         let shaped = |name: &str, influence: f64| { let mut b = brief.clone(); b.expectation_target = Some(ExpectationTarget { points: preset(name).unwrap(), pinned: vec![], influence }); b };
         assert_eq!(run(&shaped("hypnotic", 1.0)).steps[1].asset_id, "SAME", "a hypnotic shape keeps the groove");
         assert_eq!(run(&shaped("exploratory", 1.0)).steps[1].asset_id, "DIFF", "an exploratory shape brings in the new groove");
+        // why panel: the model's numbers for the chosen handover and the runner-up; swapping it in re-plans from there
+        let hyp = run(&shaped("hypnotic", 1.0));
+        let why = hyp.anticipation[1].as_ref().expect("why for a shaped step");
+        let ru = why.runner_up.as_ref().expect("a runner-up");
+        assert_eq!(ru.asset_id, "DIFF");
+        assert!(why.local_score >= ru.local_score && why.surprise < ru.surprise.unwrap(), "{why:?}");
+        assert!((why.target - 0.11).abs() < 0.02, "hypnotic target near 0.1: {}", why.target);
+        let sw = swap_step(&m, &shaped("hypnotic", 1.0), &hyp, 1).unwrap();
+        assert_eq!(sw.candidates[0].steps[1].asset_id, "DIFF", "swapped in as a normal proposal");
+        assert!(run(&brief).anticipation.iter().all(|w| w.is_none()), "no shape, no why");
         let (none, zero) = (run(&brief), run(&shaped("exploratory", 0.0)));
         assert_eq!(serde_json::to_string(&none.steps).unwrap(), serde_json::to_string(&zero.steps).unwrap(), "influence 0 = no shape");
         assert_eq!(none.score, zero.score);

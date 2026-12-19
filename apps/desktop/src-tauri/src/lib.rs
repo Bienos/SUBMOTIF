@@ -253,6 +253,7 @@ async fn generate_set(app: State<'_, App>, project_id: String, base_rev: String,
         if brief.novelty_target.is_none() { brief.novelty_target = planner::journey_novelty(&j); }
     }
     brief.expectation_target = brief.expectation_target.take().map(|t| t.sanitised()).filter(|t| !t.points.is_empty());
+    brief.stream_weights = brief.stream_weights.map(submotif_host::expectation::normalise_weights);
     brief.beam_width = brief.beam_width.clamp(1, 128);
     brief.alternatives = brief.alternatives.clamp(1, 5);
     brief.time_budget_ms = brief.time_budget_ms.min(30000);
@@ -598,18 +599,18 @@ fn reset_anticipation(app: State<'_, App>) { app.anticipation.lock().unwrap().li
 /// Anticipation view of the project's head revision: estimated from the schedule (fast), or heard from the
 /// rendered mix (renders and analyses once per revision; cached).
 #[tauri::command(rename_all = "snake_case")]
-async fn anticipation_map(app: State<'_, App>, project_id: String, rendered: bool) -> R<setmap::ExpectationMap> {
+async fn anticipation_map(app: State<'_, App>, project_id: String, rendered: bool, weights: Option<[f64; 4]>) -> R<setmap::ExpectationMap> {
     let db = app.db.clone();
     let (_, snap) = project::head(&db.lock().unwrap(), &project_id)?;
     if snap.placements.is_empty() { return Err(HostError::invalid("project has no set yet")); }
     if !rendered {
-        return blocking(move || setmap::estimated(&snap, &models(&db)?).ok_or_else(|| HostError::invalid("the set has no analysed bars to map"))).await;
+        return blocking(move || setmap::estimated(&snap, &models(&db)?, weights).ok_or_else(|| HostError::invalid("the set has no analysed bars to map"))).await;
     }
     let dir = app.data_dir.join("anticipation");
     app.render_cancel.store(false, Ordering::SeqCst);
     let cancel = app.render_cancel.clone();
     app.rendering.fetch_add(1, Ordering::SeqCst);
-    let r = blocking(move || { let ms = models(&db)?; setmap::render_and_hear(&db, &snap, &ms, &dir, &|| cancel.load(Ordering::Relaxed)) }).await;
+    let r = blocking(move || { let ms = models(&db)?; setmap::render_and_hear(&db, &snap, &ms, &dir, weights, &|| cancel.load(Ordering::Relaxed)) }).await;
     app.rendering.fetch_sub(1, Ordering::SeqCst);
     r
 }
@@ -624,6 +625,42 @@ async fn anticipation_play(app: State<'_, App>, project_id: String, from_s: f64,
     let mut l = app.live.lock().unwrap();
     l.preview_load(pcm, to_master)?;
     l.preview_play(from_s.max(0.0))
+}
+
+/// "Felt more / less surprising than shown" for one bar of the head revision's map (stored locally, E5).
+#[tauri::command(rename_all = "snake_case")]
+async fn anticipation_feedback(app: State<'_, App>, project_id: String, rendered: bool, weights: Option<[f64; 4]>, bar: i64, felt: String) -> R<i64> {
+    let db = app.db.clone();
+    let dir = app.data_dir.join("anticipation");
+    blocking(move || {
+        let (_, snap) = project::head(&db.lock().unwrap(), &project_id)?;
+        let ms = models(&db)?;
+        let map = if rendered {
+            let (wav, json) = setmap::cache_paths_w(&dir, &project::snapshot_hash(&snap), weights);
+            if !wav.exists() || !json.exists() { return Err(HostError::not_found("rendered map for this revision")); }
+            setmap::render_and_hear(&db, &snap, &ms, &dir, weights, &|| false)?
+        } else {
+            setmap::estimated(&snap, &ms, weights).ok_or_else(|| HostError::invalid("the set has no analysed bars to map"))?
+        };
+        setmap::record_disagreement(&db.lock().unwrap(), &project_id, &map, bar, &felt)
+    }).await
+}
+
+/// "Use the other one" (E5): keeps the steps before `step`, puts the runner-up there and re-plans the rest.
+/// The result is a new set of proposals, shown for audition and acceptance like any other.
+#[tauri::command(rename_all = "snake_case")]
+async fn swap_step(app: State<'_, App>, token: String, candidate_id: String, step: usize) -> R<PlanView> {
+    let (project_id, base_rev, brief, cand) = {
+        let plans = app.plans.lock().unwrap();
+        let p = plans.get(&token).ok_or_else(|| HostError::not_found("plan (regenerate)"))?;
+        let c = p.result.candidates.iter().find(|c| c.id == candidate_id).ok_or_else(|| HostError::not_found("candidate"))?.clone();
+        (p.project_id.clone(), p.base_rev.clone(), p.brief.clone(), c)
+    };
+    if step == 0 || step >= cand.steps.len() { return Err(HostError::invalid("step")); }
+    let db = app.db.clone();
+    let b2 = brief.clone();
+    let result = blocking(move || planner::swap_step(&models(&db)?, &b2, &cand, step)).await?;
+    Ok(store_plan(&app, project_id, base_rev, brief, result, None))
 }
 
 /// Applies a preset to the drawn Anticipation shape, keeping its pinned ranges (none = a fresh preset).
@@ -780,7 +817,7 @@ pub fn run() {
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
             import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding,
-            booth_anticipation, set_booth_intent, reset_anticipation, anticipation_map, anticipation_play, shape_preset
+            booth_anticipation, set_booth_intent, reset_anticipation, anticipation_map, anticipation_play, shape_preset, anticipation_feedback, swap_step
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

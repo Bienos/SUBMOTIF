@@ -14,6 +14,12 @@ use std::collections::{BTreeMap, HashMap};
 pub const STREAMS: [&str; 4] = ["rhythm", "timbre", "density", "harmony"];
 /// Starting weights (spec §3). Documented, not calibrated.
 pub const WEIGHTS: [f64; 4] = [0.4, 0.3, 0.2, 0.1];
+/// Stream weights from user settings: clamped to ≥ 0 and normalised; all zero or non-finite → [`WEIGHTS`].
+pub fn normalise_weights(w: [f64; 4]) -> [f64; 4] {
+    let w = w.map(|x| if x.is_finite() { x.max(0.0) } else { 0.0 });
+    let s: f64 = w.iter().sum();
+    if s <= 1e-9 { WEIGHTS } else { w.map(|x| x / s) }
+}
 /// Effective alphabet sizes used for the never-heard symbol probability and for normalisation.
 /// Rhythm tokens are 32-bit patterns; 1024 is the assumed number of patterns a listener could tell apart.
 const ALPHABET: [f64; 4] = [1024.0, 729.0, 8.0, 25.0];
@@ -197,7 +203,7 @@ pub struct BarState {
 pub struct Probe { hist: Vec<[u32; 4]>, anchor: Option<[u32; 4]>, run: u32, heard: u64 }
 
 #[derive(Debug, Clone)]
-pub struct Listener { stm: [Ppm; 4], ltm: [Ppm; 4], probe: Probe, t: u64 }
+pub struct Listener { stm: [Ppm; 4], ltm: [Ppm; 4], probe: Probe, t: u64, weights: [f64; 4] }
 
 impl Default for Listener { fn default() -> Self { Self::new() } }
 
@@ -221,8 +227,11 @@ fn symbol_distance(stream: usize, a: u32, b: u32) -> f64 {
 impl Listener {
     pub fn new() -> Listener {
         let p = |h| [Ppm::new(h), Ppm::new(h), Ppm::new(h), Ppm::new(h)];
-        Listener { stm: p(STM_HALF_LIFE), ltm: p(LTM_HALF_LIFE), probe: Probe { hist: vec![], anchor: None, run: 0, heard: 0 }, t: 0 }
+        Listener { stm: p(STM_HALF_LIFE), ltm: p(LTM_HALF_LIFE), probe: Probe { hist: vec![], anchor: None, run: 0, heard: 0 }, t: 0, weights: WEIGHTS }
     }
+    /// A listener with the user's stream weights (E5): non-negative, normalised to sum 1; all zero or invalid → defaults.
+    pub fn with_weights(w: [f64; 4]) -> Listener { let mut l = Listener::new(); l.weights = normalise_weights(w); l }
+    pub fn weights(&self) -> [f64; 4] { self.weights }
     pub fn bars_heard(&self) -> u64 { self.probe.heard }
     /// A cursor at the current state for evaluating hypothetical continuations ([`Listener::step`]).
     pub fn probe(&self) -> Probe { self.probe.clone() }
@@ -248,10 +257,11 @@ impl Listener {
                 uncertainty: (d.entropy(ALPHABET[i]) / norm).clamp(0.0, 1.0),
             };
         }
-        let surprise = (0..4).map(|i| WEIGHTS[i] * streams[i].surprise).sum::<f64>();
-        let uncertainty = (0..4).map(|i| WEIGHTS[i] * streams[i].uncertainty).sum::<f64>();
+        let w = self.weights;
+        let surprise = (0..4).map(|i| w[i] * streams[i].surprise).sum::<f64>();
+        let uncertainty = (0..4).map(|i| w[i] * streams[i].uncertainty).sum::<f64>();
         match pr.anchor { Some(a) if same_groove(a, tok) => pr.run += 1, _ => { pr.anchor = Some(tok); pr.run = 1; } }
-        let (ci, cv) = (0..4).map(|i| (i, WEIGHTS[i] * streams[i].surprise)).fold((0, -1.0), |m, x| if x.1 > m.1 { x } else { m });
+        let (ci, cv) = (0..4).map(|i| (i, w[i] * streams[i].surprise)).fold((0, -1.0), |m, x| if x.1 > m.1 { x } else { m });
         let cause = if surprise > 0.35 && cv > 0.0 { STREAMS[ci] } else { "settled" };
         let warming_up = pr.heard < WARM_UP_BARS;
         pr.hist.push(tok);
@@ -348,6 +358,19 @@ pub(crate) mod tests {
         let hi_killed = mix(&[Channel { obs: &a, gain: 1.0, eq_db: [0.0; 4] }, Channel { obs: &b, gain: 1.0, eq_db: [0.0, 0.0, 0.0, -80.0] }]).unwrap();
         assert_eq!(hi_killed.tokens()[0] >> 16, a.tokens()[0] >> 16, "a killed high band hides its hats");
         assert!(mix(&[Channel { obs: &a, gain: 0.0, eq_db: [0.0; 4] }]).is_none());
+    }
+
+    #[test]
+    fn stream_weights_change_what_counts_as_surprise() {
+        let a = bar(&[2, 6, 10, 14], 0.0, 1.5);
+        let mut key_change = a.clone(); key_change.key = Some((3, 'A'));
+        let mut d = Listener::new();
+        let mut no_key = Listener::with_weights([1.0, 1.0, 1.0, 0.0]);
+        for _ in 0..32 { d.observe(&a); no_key.observe(&a); }
+        let (sd, sn) = (d.peek_seq(&[key_change.clone()])[0].surprise, no_key.peek_seq(&[key_change])[0].surprise);
+        assert!(sd > 0.05 && sn < 1e-6, "default {sd}, harmony off {sn}");
+        assert_eq!(normalise_weights([0.0; 4]), WEIGHTS);
+        assert_eq!(normalise_weights([2.0, 0.0, f64::NAN, 2.0]), [0.5, 0.0, 0.0, 0.5]);
     }
 
     #[test]

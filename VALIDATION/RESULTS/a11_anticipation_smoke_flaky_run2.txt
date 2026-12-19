@@ -1,0 +1,29 @@
+note: document.visibilityState = visible (hidden => WebKit throttles timers under Xvfb)
+PASS app starts on Library with empty state and getting-started steps
+PASS analyser available  [submotif-engine 0.1.0 (dsp rev 1)]
+PASS import adds fixtures  [{"scanned": 7, "added": 7, "duplicates": 0, "relinked": 0, "unsupported": 0, "errors": 0}]
+PASS background analysis completes  [6.1s]
+PASS library table shows BPM and key
+PASS inspector shows grid tools and marker
+PASS grid correction creates verified revision
+PASS discovery modes rank mixable ideas (complement)  [top: Epsilon]
+PASS online lookups are off by default (default deny)
+PASS release build: research stems off and refused
+FAIL scenario completed  [RuntimeError("not found: //button[normalize-space()='Propose' and not(@disabled)]")]
+Transition lab
+
+Outgoing
+→
+Incoming
+Tempo range
+Propose
+Bass exchange
+Extended blend
+Percussion first
+Filter-assisted
+Breakdown handover
+Estimated scores are pre-render proxies (timing, bass overlap, key, tempo change, energy step, structure); they are not a quality percentage. Rendered previews are measured with the same engine used live.
+
+Propose transitions, then click one to render it.
+errors: []
+10 passed, 1 failed

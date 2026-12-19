@@ -55,8 +55,13 @@ pub struct ExpectationMap {
     pub agreement: Option<f64>,
     /// bars compared for `agreement`
     pub compared_bars: usize,
+    /// rhythm, timbre, density, harmony weights the map was computed with (normalised)
+    #[serde(default = "default_weights")]
+    pub stream_weights: [f64; 4],
     pub notes: Vec<String>,
 }
+
+fn default_weights() -> [f64; 4] { crate::expectation::WEIGHTS }
 
 /// The set's output bar grid (constant master tempo): first downbeat and bar length in output frames.
 #[derive(Debug, Clone, Copy)]
@@ -129,21 +134,21 @@ fn hear(l: &mut Listener, b: &SchedBar, o: &BarObs) -> MapBar {
 }
 
 /// The map estimated from the schedule. None when the set has no usable grid or no analysed track.
-pub fn estimated(s: &Snapshot, models: &[TrackModel]) -> Option<ExpectationMap> {
+pub fn estimated(s: &Snapshot, models: &[TrackModel], weights: Option<[f64; 4]>) -> Option<ExpectationMap> {
     let g = output_grid(s, models)?;
-    let mut l = Listener::new();
+    let mut l = weights.map(Listener::with_weights).unwrap_or_default();
     let bars: Vec<MapBar> = schedule_bars(s, models, &g).iter().filter_map(|b| b.obs.as_ref().map(|o| hear(&mut l, b, o))).collect();
     if bars.is_empty() { return None; }
     let mut notes = vec!["Estimated from the schedule: each track's analysed bars mixed with the planned fader, trim and EQ moves (filters and effects not modelled).".to_string()];
     if s.master_bpm.is_none() { notes.push("No fixed master tempo: bars follow the opening track's grid.".into()); }
-    Some(ExpectationMap { source: "estimated".into(), key: snapshot_hash(s), model_version: MODEL_VERSION, bar_s: g.bar_s(), bars, agreement: None, compared_bars: 0, notes })
+    Some(ExpectationMap { source: "estimated".into(), key: snapshot_hash(s), model_version: MODEL_VERSION, bar_s: g.bar_s(), bars, agreement: None, compared_bars: 0, stream_weights: l.weights(), notes })
 }
 
 /// The map heard from the analysed rendered mix (`mix`, analysed on the set's output grid).
-pub fn rendered_from(s: &Snapshot, models: &[TrackModel], mixm: &TrackModel) -> Option<ExpectationMap> {
+pub fn rendered_from(s: &Snapshot, models: &[TrackModel], mixm: &TrackModel, weights: Option<[f64; 4]>) -> Option<ExpectationMap> {
     let g = output_grid(s, models)?;
     let sched = schedule_bars(s, models, &g);
-    let mut l = Listener::new();
+    let mut l = weights.map(Listener::with_weights).unwrap_or_default();
     let mut bars = Vec::new();
     for (i, &f) in mixm.bars.start_frame.iter().enumerate() {
         let t = f / mixm.sample_rate.max(1.0);
@@ -154,13 +159,13 @@ pub fn rendered_from(s: &Snapshot, models: &[TrackModel], mixm: &TrackModel) -> 
         bars.push(hear(&mut l, sb, &o));
     }
     if bars.is_empty() { return None; }
-    let est = estimated(s, models);
+    let est = estimated(s, models, weights);
     let pairs: Vec<(f64, f64)> = est.as_ref().map(|e| {
         let by: HashMap<i64, &MapBar> = e.bars.iter().map(|b| (b.bar, b)).collect();
         bars.iter().filter(|b| !b.warming_up).filter_map(|b| by.get(&b.bar).filter(|x| !x.warming_up).map(|x| (b.surprise, x.surprise))).collect()
     }).unwrap_or_default();
     Some(ExpectationMap {
-        source: "rendered".into(), key: snapshot_hash(s), model_version: MODEL_VERSION, bar_s: g.bar_s(), agreement: pearson(&pairs), compared_bars: pairs.len(), bars,
+        source: "rendered".into(), key: snapshot_hash(s), model_version: MODEL_VERSION, bar_s: g.bar_s(), agreement: pearson(&pairs), compared_bars: pairs.len(), stream_weights: l.weights(), bars,
         notes: vec!["Heard from the rendered mix (same DSP core as playback), analysed on the set's bar grid.".into()],
     })
 }
@@ -175,8 +180,13 @@ fn pearson(p: &[(f64, f64)]) -> Option<f64> {
 }
 
 /// Where the rendered mix and its map for a snapshot are cached.
-pub fn cache_paths(dir: &Path, key: &str) -> (PathBuf, PathBuf) {
-    (dir.join(format!("anticipation-mix-{key}.wav")), dir.join(format!("anticipation-map-{key}-m{MODEL_VERSION}.json")))
+pub fn cache_paths(dir: &Path, key: &str) -> (PathBuf, PathBuf) { cache_paths_w(dir, key, None) }
+/// As [`cache_paths`]; maps computed with custom stream weights get their own file.
+pub fn cache_paths_w(dir: &Path, key: &str, weights: Option<[f64; 4]>) -> (PathBuf, PathBuf) {
+    let w = weights.map(crate::expectation::normalise_weights).filter(|w| *w != crate::expectation::WEIGHTS)
+        .map(|w| format!("-w{}", w.iter().map(|x| format!("{:03}", (x * 1000.0).round() as i64)).collect::<Vec<_>>().join("")))
+        .unwrap_or_default();
+    (dir.join(format!("anticipation-mix-{key}.wav")), dir.join(format!("anticipation-map-{key}-m{MODEL_VERSION}{w}.json")))
 }
 
 fn grid_from(v: &serde_json::Value) -> Option<GridInfo> {
@@ -191,10 +201,10 @@ fn grid_from(v: &serde_json::Value) -> Option<GridInfo> {
 
 /// Renders the set (if not cached), analyses the audio on the set's grid and returns the rendered map.
 /// Only the latest rendered mix is kept on disk (maps are small and kept per revision).
-pub fn render_and_hear(db: &Mutex<Db>, s: &Snapshot, models: &[TrackModel], dir: &Path, cancel: &dyn Fn() -> bool) -> Result<ExpectationMap> {
+pub fn render_and_hear(db: &Mutex<Db>, s: &Snapshot, models: &[TrackModel], dir: &Path, weights: Option<[f64; 4]>, cancel: &dyn Fn() -> bool) -> Result<ExpectationMap> {
     let g = output_grid(s, models).ok_or_else(|| HostError::invalid("the set has no usable bar grid"))?;
     let key = snapshot_hash(s);
-    let (wav, json) = cache_paths(dir, &key);
+    let (wav, json) = cache_paths_w(dir, &key, weights);
     if let Ok(m) = std::fs::read(&json).map_err(|_| ()).and_then(|b| serde_json::from_slice::<ExpectationMap>(&b).map_err(|_| ())) {
         if m.model_version == MODEL_VERSION && wav.exists() { return Ok(m); }
     }
@@ -210,7 +220,7 @@ pub fn render_and_hear(db: &Mutex<Db>, s: &Snapshot, models: &[TrackModel], dir:
     let v = run_analyzer(&wav, Some((g.first, g.bar / 4.0, g.first)), std::time::Duration::from_secs_f64(120.0 + secs))?;
     let grid = grid_from(&v["grid"]);
     let mixm = TrackModel::from_summary("mix", &key, &s.name, None, &v, grid.as_ref());
-    let m = rendered_from(s, models, &mixm).ok_or_else(|| HostError::new("analysis", "the rendered mix has no analysis v2 bars"))?;
+    let m = rendered_from(s, models, &mixm, weights).ok_or_else(|| HostError::new("analysis", "the rendered mix has no analysis v2 bars"))?;
     let tmp = json.with_extension("part");
     std::fs::write(&tmp, serde_json::to_vec(&m).map_err(|e| HostError::new("internal", e.to_string()))?)?;
     std::fs::rename(&tmp, &json)?;
@@ -224,8 +234,8 @@ pub fn render_and_hear(db: &Mutex<Db>, s: &Snapshot, models: &[TrackModel], dir:
 pub const HANDOVER_MEMORY_BARS: i64 = 32;
 
 /// The model after hearing the outgoing track's last bars before `exit_bar`. None without analysis v2 data.
-pub fn outgoing_memory(a: &TrackModel, exit_bar: i64) -> Option<Listener> {
-    let mut l = Listener::new();
+pub fn outgoing_memory(a: &TrackModel, exit_bar: i64, weights: Option<[f64; 4]>) -> Option<Listener> {
+    let mut l = weights.map(Listener::with_weights).unwrap_or_default();
     for i in (exit_bar - HANDOVER_MEMORY_BARS).max(0)..exit_bar.max(0) {
         if let Some(o) = BarObs::from_track(a, i as usize) { l.observe(&o); }
     }
@@ -234,8 +244,12 @@ pub fn outgoing_memory(a: &TrackModel, exit_bar: i64) -> Option<Listener> {
 
 /// Model (surprise, uncertainty) of a handover heard after `memory`: the incoming track enters with its low end
 /// cut for the first half of the overlap, then the low ends swap (the same approximation the Booth uses).
-/// Surprise = the largest of the entry, the bar after it and the swap; uncertainty = at the entry.
-pub fn handover(memory: &Listener, a: &TrackModel, exit_bar: i64, b: &TrackModel, entry_bar: i64, overlap: u32) -> Option<(f64, f64)> {
+/// Surprise = the largest of the entry, the bar after it and the swap; uncertainty = at the entry; cause = the
+/// stream behind that largest surprise.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+pub struct Handover { pub surprise: f64, pub uncertainty: f64, pub cause: &'static str }
+
+pub fn handover(memory: &Listener, a: &TrackModel, exit_bar: i64, b: &TrackModel, entry_bar: i64, overlap: u32) -> Option<Handover> {
     let n = (overlap as i64).clamp(2, 16);
     let half = n / 2;
     let mut pr = memory.probe();
@@ -249,6 +263,20 @@ pub fn handover(memory: &Listener, a: &TrackModel, exit_bar: i64, b: &TrackModel
         st.push(memory.step(&mut pr, &m));
     }
     if st.len() < 2 { return None; }
-    let s = [0, 1, half as usize].iter().filter_map(|&i| st.get(i)).map(|x| x.surprise).fold(0.0, f64::max);
-    Some((s, st[0].uncertainty))
+    let top = [0, 1, half as usize].iter().filter_map(|&i| st.get(i)).fold(&st[0], |m, x| if x.surprise > m.surprise { x } else { m });
+    Some(Handover { surprise: top.surprise, uncertainty: st[0].uncertainty, cause: top.cause })
+}
+
+// ------------------------------------------------------------------ disagree feedback (E5)
+
+/// "This moment felt more/less surprising than shown": stored locally with the model's value, for later
+/// calibration. Not used for learning yet; exported and deleted with the taste data. Returns how many are stored.
+pub fn record_disagreement(db: &Db, project_id: &str, map: &ExpectationMap, bar: i64, felt: &str) -> Result<i64> {
+    if felt != "more" && felt != "less" { return Err(HostError::invalid("felt must be 'more' or 'less'")); }
+    let b = map.bars.iter().find(|b| b.bar == bar).ok_or_else(|| HostError::not_found("bar"))?;
+    crate::profile::observe(db, "anticipation_disagree", serde_json::json!({
+        "project_id": project_id, "revision_key": map.key, "source": map.source, "model_version": map.model_version,
+        "stream_weights": map.stream_weights, "bar": b.bar, "time_s": b.time_s, "surprise": b.surprise, "cause": b.cause, "tracks": b.tracks }),
+        serde_json::json!({ "felt": felt }))?;
+    Ok(db.conn.query_row("SELECT COUNT(*) FROM preference_observations WHERE json_extract(context_json, '$.kind') = 'anticipation_disagree'", [], |r| r.get(0))?)
 }

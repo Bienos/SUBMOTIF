@@ -1,7 +1,7 @@
 # Session handover — 19 Dec 2026
 Branch `claude/dreamy-tesla-ukxwq2`.
 
-## 19 Dec 2026 — Anticipation (Expectation Engine) E1–E4
+## 19 Dec 2026 — Anticipation (Expectation Engine) v1, E1–E5
 - Design: SPECIFICATIONS/EXPECTATION_ENGINE.md (rev 3), ADR-068 (E1–E2 accepted, E3–E5 proposed).
 - Code: `host/src/expectation.rs` (model core), `host/src/anticipation.rs` (Booth logic), IPC `booth_anticipation` /
   `set_booth_intent` / `reset_anticipation`, UI `AnticipationPanel` (above the rig), `AnticipationNext` (below it) and
@@ -18,7 +18,12 @@ Branch `claude/dreamy-tesla-ukxwq2`.
   using `setmap::handover`, IPC `shape_preset`, shape editing on the Anticipation view + preset/influence in the brief.
 - App smoke 55/55. One run of the same build failed 3 Booth mixer checks (a deck still playing at the EQ switch), and the re-run
   passed: a timing flake in the Booth part of `e2e/smoke.py`, root cause not found (log `a11_anticipation_smoke_flaky_run.txt`).
-- Next: E5 (stream weights, why panel with second-best swap, disagree feedback), or the v2 items (reveal timing, refresh layers).
+- E5: stream weights (`Brief.stream_weights`, map weights), why panel (`Candidate.anticipation`, `planner::swap_step`,
+  IPC `swap_step`), disagree feedback (IPC `anticipation_feedback`, kind `anticipation_disagree`). App smoke 60/60.
+- Smoke flakes: Booth pause made robust (`pause_deck`); a second, separate flake at the Transition lab Propose button
+  (log `a11_anticipation_smoke_flaky_run2.txt`). Worth a pass over the smoke's waits.
+- Next: v2 items (transition reveal timing with A/B renders, refresh layers, "surprise it well" discovery, inspector map,
+  Learn lessons), or calibration once real music and listeners are available.
 
 # Earlier handover — 14 Dec 2026
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,

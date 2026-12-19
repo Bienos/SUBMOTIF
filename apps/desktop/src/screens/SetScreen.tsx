@@ -91,6 +91,16 @@ function Project({ id }: { id: string }) {
     } catch (e) { notify(errText(e), "err"); }
     setBusy(null);
   };
+  const swapStep = async (i: number) => {
+    if (!plan || !cand) return;
+    setBusy("Re-planning with the runner-up…");
+    try {
+      const r = await api.swapStep(plan.token, cand, i);
+      if (r.result.candidates.length === 0) notify(r.result.diagnostics.join(" ") || "No set found with that track there", "warn");
+      else { setPlan(r); setCand(r.result.candidates[0].id); }
+    } catch (e) { notify(errText(e), "err"); }
+    setBusy(null);
+  };
   const accept = async () => {
     if (!plan || !cand) return;
     try { await api.acceptCandidate(plan.token, cand); setPlan(null); notify("Accepted as a new project revision"); load(); }
@@ -193,7 +203,12 @@ function Project({ id }: { id: string }) {
           <Timeline label="Proposed set timeline" schedule={candidate.schedule} titles={candTitle} />
           {candidate.development && <DevelopmentChart dev={candidate.development} titles={candidate.steps.map((s) => s.title)} />}
           <ol style={{ margin: "8px 0", paddingLeft: 20 }}>
-            {candidate.steps.map((s, i) => <li key={i}>{fmtTime(s.start_s)} <b>{s.title}</b> {s.junction ? <span className="text2">— {RECIPE_NAMES[s.junction.recipe]} {s.junction.overlap_bars} bars, est. {s.estimate?.score.toFixed(2)}</span> : <span className="text2">— opens</span>}{s.estimate && s.estimate.notes.length > 0 && <div className="muted why" style={{ fontSize: 12 }}>{s.estimate.notes.join(" · ")}</div>} <span className="muted num">({((s.rate - 1) * 100).toFixed(1)}%)</span></li>)}
+            {candidate.steps.map((s, i) => <li key={i}>{fmtTime(s.start_s)} <b>{s.title}</b> {s.junction ? <span className="text2">— {RECIPE_NAMES[s.junction.recipe]} {s.junction.overlap_bars} bars, est. {s.estimate?.score.toFixed(2)}</span> : <span className="text2">— opens</span>}{s.estimate && s.estimate.notes.length > 0 && <div className="muted why" style={{ fontSize: 12 }}>{s.estimate.notes.join(" · ")}</div>}
+              {candidate.anticipation?.[i] && (() => { const w = candidate.anticipation![i]!; return <div className="ant-why text2">
+                Anticipation: model surprise {Math.round(w.surprise * 100)}% here (shape wants {Math.round(w.target * 100)}%{w.cause !== "settled" ? `; change in ${w.cause === "harmony" ? "key" : w.cause}` : ""}), step score {w.local_score.toFixed(2)}.
+                {w.runner_up ? <> Best other track here: <b>{w.runner_up.title}</b> (surprise {w.runner_up.surprise != null ? `${Math.round(w.runner_up.surprise * 100)}%` : "unknown"}, step score {w.runner_up.local_score.toFixed(2)}){w.runner_up.local_score > w.local_score ? " — it scores higher at this step alone; the plan chose for the whole set (later handovers, energy journey, length)" : ""}.{" "}
+                  <button className="btn small" disabled={!!busy} onClick={() => swapStep(i)}>Use {w.runner_up.title} instead</button></> : " No other track fits this handover."}
+              </div>; })()} <span className="muted num">({((s.rate - 1) * 100).toFixed(1)}%)</span></li>)}
           </ol>
           {candidate.layers.length > 0 && <div className="text2" style={{ margin: "4px 0 8px" }}><b>Layers</b> (extra decks, low end removed):
             <ul style={{ margin: "4px 0", paddingLeft: 20 }}>{candidate.layers.map((l) => <li key={l.segment_id}>{fmtTime(l.out_start / candidate.schedule.rate_hz)} <b>{l.title}</b> on deck {l.deck + 1}{l.kind === "bridge" ? ` — bridge into ${candidate.steps.find((s) => s.asset_id === l.bridge_to)?.title ?? "the next track"}` : ""}, {l.bars} bars at {l.gain_db.toFixed(0)} dB — {l.reasons.join("; ")}</li>)}</ul></div>}
@@ -207,7 +222,8 @@ function Project({ id }: { id: string }) {
           <Timeline label="Accepted set timeline" schedule={snap.schedule} titles={segTitle} locked={new Set([...locked].map((p) => snap.schedule.segments[snap.placements.findIndex((x) => x.id === p)]?.id))} selected={sel} onSelect={setSel} />
           {insight?.development && <DevelopmentChart dev={insight.development} titles={snap.placements.map((p) => p.title)} />}
           {pv && <AnticipationView projectId={id} revisionId={pv.revision_id} handovers={snap.placements.slice(1).map((p) => p.start_s)} master={master} notify={notify}
-            target={brief.expectation_target ?? null} setTarget={(t) => setBrief((b) => ({ ...b, expectation_target: t }))} onPlan={() => generate(false)} planning={!!busy} />}
+            target={brief.expectation_target ?? null} setTarget={(t) => setBrief((b) => ({ ...b, expectation_target: t }))} onPlan={() => generate(false)} planning={!!busy}
+            weights={brief.stream_weights ?? null} setWeights={(w) => setBrief((b) => ({ ...b, stream_weights: w }))} />}
           <table className="data" style={{ marginTop: 8 }}>
             <thead><tr><th>Lock</th><th>#</th><th>Start</th><th>Track</th><th>Transition in</th><th>Tempo</th><th /></tr></thead>
             <tbody>{snap.placements.map((p, i) => <tr key={p.id} className={snap.schedule.segments[i]?.id === sel ? "sel" : ""} onClick={() => setSel(snap.schedule.segments[i]?.id)}>

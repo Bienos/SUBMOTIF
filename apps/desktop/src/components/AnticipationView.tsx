@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, errText, ExpectationMap, ExpectationTarget, fmtTime, MapBar, SHAPES, TargetPoint } from "../api";
+import { api, DEFAULT_WEIGHTS, errText, ExpectationMap, ExpectationTarget, fmtTime, MapBar, SHAPES, TargetPoint } from "../api";
 
 const STREAMS = ["rhythm", "timbre", "density", "key"];
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -18,11 +18,20 @@ const why = (b: MapBar) => b.warming_up ? "warming up" : b.cause === "settled" ?
 
 /** Anticipation view of an accepted set (ADR-068 E3): the expectation model over the whole mix, estimated from the
  *  schedule or heard from the rendered audio. Click a point (or a listed moment) to hear it from 8 bars before. */
-export function AnticipationView({ projectId, revisionId, handovers, master, notify, target, setTarget, onPlan, planning }: {
+export function AnticipationView({ projectId, revisionId, handovers, master, notify, target, setTarget, onPlan, planning, weights, setWeights }: {
   projectId: string; revisionId: string; handovers: number[]; master: boolean; notify: (m: string, k?: "err" | "warn" | "ok") => void;
   /** drawn shape (E4): shown over the map; editable in shape mode */
   target: ExpectationTarget | null; setTarget: (t: ExpectationTarget | null) => void; onPlan: () => void; planning: boolean;
+  /** model stream weights (E5): null = defaults */
+  weights: number[] | null; setWeights: (w: [number, number, number, number] | null) => void;
 }) {
+  const [sel, setSel] = useState<MapBar | null>(null);
+  const feedback = (felt: "more" | "less") => {
+    if (!map || !sel) return;
+    api.anticipationFeedback(projectId, map.source === "rendered", weights, sel.bar, felt)
+      .then((n) => notify(`Noted: felt ${felt} surprising at ${fmtTime(sel.time_s)} (${n} notes stored on this computer; not used for learning yet)`, "ok"))
+      .catch((e) => notify(errText(e), "err"));
+  };
   const [editing, setEditing] = useState(false);
   const [drag, setDrag] = useState<number | null>(null);
   const [focusPt, setFocusPt] = useState<number | null>(null);
@@ -42,13 +51,21 @@ export function AnticipationView({ projectId, revisionId, handovers, master, not
   const [map, setMap] = useState<ExpectationMap | null>(null);
   const [busy, setBusy] = useState(false);
   const [hover, setHover] = useState<MapBar | null>(null);
+  const wkey = JSON.stringify(weights);
   useEffect(() => {
-    setMap(null); setHover(null);
-    api.anticipationMap(projectId, false).then(setMap).catch((e) => notify(errText(e), "err"));
+    setMap(null); setHover(null); setSel(null);
+    api.anticipationMap(projectId, false, weights).then(setMap).catch((e) => notify(errText(e), "err"));
   }, [projectId, revisionId]);
+  useEffect(() => {
+    // new weights: recompute the map that is shown (the rendered audio is reused; only the model runs again)
+    if (!map) return;
+    const rendered = map.source === "rendered";
+    if (rendered) setBusy(true);
+    api.anticipationMap(projectId, rendered, weights).then(setMap).catch((e) => notify(errText(e), "err")).finally(() => setBusy(false));
+  }, [wkey]);
   const hearRendered = async () => {
     setBusy(true);
-    try { setMap(await api.anticipationMap(projectId, true)); } catch (e) { notify(errText(e), "err"); } finally { setBusy(false); }
+    try { setMap(await api.anticipationMap(projectId, true, weights)); } catch (e) { notify(errText(e), "err"); } finally { setBusy(false); }
   };
   const play = (b: MapBar) => {
     if (map?.source !== "rendered") { notify("Render the mix first (Hear the rendered mix) to listen from a point.", "warn"); return; }
@@ -81,7 +98,7 @@ export function AnticipationView({ projectId, revisionId, handovers, master, not
         }}
         onMouseLeave={() => { setHover(null); setDrag(null); }} onMouseUp={() => setDrag(null)}
         onClick={(e) => {
-          if (!editing || !target) { play(pick(e.clientX, e.currentTarget)); return; }
+          if (!editing || !target) { const b = pick(e.clientX, e.currentTarget); setSel(b); play(b); return; }
           // shape mode: a click on empty space adds a point there (never inside a pinned range)
           const r = e.currentTarget.getBoundingClientRect(), xf = Math.min(1, Math.max(0, ((e.clientX - r.left) / r.width * W - P) / (W - 2 * P)));
           const sv = Math.min(1, Math.max(0, (H - 18 - ((e.clientY - r.top) / r.height) * H) / (H - 30)));
@@ -113,6 +130,7 @@ export function AnticipationView({ projectId, revisionId, handovers, master, not
               if ((e.key === "Delete" || e.key === "Backspace") && !pinnedAt(p.x) && target.points.length > 1) { e.preventDefault(); setPoints(target.points.filter((_, k) => k !== i)); }
             }}><title>{`${Math.round(p.x * 100)}%: surprise ${pct(p.surprise)}${pinnedAt(p.x) ? " — pinned" : ""}`}</title></circle>)}
         </>}
+        {sel && <line x1={x(sel.time_s)} x2={x(sel.time_s)} y1={y(1)} y2={y(0)} stroke="var(--accent)" strokeWidth={2} />}
         {hover && <line x1={x(hover.time_s)} x2={x(hover.time_s)} y1={y(1)} y2={y(0)} stroke="#fff" opacity={0.6} />}
       </svg>
       <div className="muted" style={{ fontSize: 12 }}>
@@ -137,8 +155,26 @@ export function AnticipationView({ projectId, revisionId, handovers, master, not
           uncertainty {pct(hover.uncertainty)} · groove {hover.groove_bars} bars{hover.tension != null && <> · tension {pct(hover.tension)}</>}
           <span className="muted"> · per stream: {hover.streams.map((s, i) => `${STREAMS[i]} ${pct(s.surprise)}`).join(", ")}</span></>
         : <span className="muted">{editing ? "Shape editing: clicks add points. Use Done editing to click-to-listen again." : "Point at the map to see why; click to listen from 8 bars before."}</span>}</div>
+      {sel && <div className="row ant-sel" role="group" aria-label="Selected moment">
+        <span><b className="num">{fmtTime(sel.time_s)}</b> selected · model surprise {pct(sel.surprise)} ({why(sel)})</span>
+        <span className="muted">Did it feel different?</span>
+        <button className="btn small" onClick={() => feedback("more")}>Felt more surprising</button>
+        <button className="btn small" onClick={() => feedback("less")}>Felt less surprising</button>
+        <button className="btn small" onClick={() => setSel(null)} aria-label="Clear selection">×</button>
+      </div>}
+      <details className="ant-weights" style={{ marginTop: 6 }}>
+        <summary className="text2" style={{ fontSize: 12, cursor: "pointer" }}>Model streams{weights ? " (custom)" : ""}</summary>
+        <p className="muted" style={{ fontSize: 12, margin: "4px 0" }}>How much each kind of change counts as surprise. Turn key down for percussive material. Applies to this map and to planning.</p>
+        <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
+          {STREAMS.map((name, i) => { const w = weights ?? DEFAULT_WEIGHTS; return <label key={name} className="row text2" style={{ fontSize: 12 }}>{name}
+            <input type="range" min={0} max={1} step={0.05} value={w[i]} aria-label={`Weight of ${name}`}
+              onChange={(e) => { const nw = [...w] as [number, number, number, number]; nw[i] = Number(e.target.value); setWeights(nw.some((v) => v > 0) ? nw : null); }} />
+            <span className="num">{w[i].toFixed(2)}</span></label>; })}
+          {weights && <button className="btn small" onClick={() => setWeights(null)}>Defaults</button>}
+        </div>
+      </details>
       {peaks.length > 0 && <div style={{ marginTop: 6 }}><span className="text2" style={{ fontSize: 12 }}>Biggest moments:</span>
-        <ul className="ant-moments">{peaks.map((b) => <li key={b.bar}><button className="btn small" onClick={() => play(b)} title="Listen from 8 bars before">▶ {fmtTime(b.time_s)}</button>
+        <ul className="ant-moments">{peaks.map((b) => <li key={b.bar}><button className="btn small" onClick={() => { setSel(b); play(b); }} title="Listen from 8 bars before">▶ {fmtTime(b.time_s)}</button>
           {" "}{why(b)}: {b.tracks.join(" + ")} — surprise {pct(b.surprise)}</li>)}</ul></div>}
       {!est && map.agreement != null && <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>The schedule estimate and the rendered mix agree with r = {map.agreement.toFixed(2)} over {map.compared_bars} bars (the rendered map is shown).</p>}
     </section>

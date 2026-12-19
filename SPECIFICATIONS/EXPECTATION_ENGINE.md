@@ -1,5 +1,5 @@
 # Expectation Engine — modelling the listener's expectations across a mix
-Status: **revision 3**, 19 Dec 2026. E1–E4 implemented, not fully verified (ADR-068 lists the differences from this spec); E5 not started. Builds on ADR-051 (analysis v2 and musical
+Status: **revision 3**, 19 Dec 2026. E1–E5 (version 1) implemented, not fully verified (ADR-068 lists the differences from this spec); version 2 items not started. Builds on ADR-051 (analysis v2 and musical
 models), ADR-052 (layering), JOURNEY_ENGINE.md, R37 "Neuroscience synthesis" and PRIOR_RESEARCH_SYNTHESIS (R28).
 Revision 2 (owner): a smaller first version, product framing, more user control, live use first.
 Revision 3 (owner): the feature is called **Anticipation**. The Booth suggests the best entry moment, shows the

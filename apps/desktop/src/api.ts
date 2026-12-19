@@ -59,9 +59,11 @@ export interface Brief {
   beam_width: number; alternatives: number; min_play_bars: number; time_budget_ms: number; project_rate: number; max_decks?: number;
   /** drawn Anticipation shape (ADR-068 E4) */
   expectation_target?: ExpectationTarget | null;
+  /** model stream weights: rhythm, timbre, density, key (E5); null = defaults */
+  stream_weights?: [number, number, number, number] | null;
 }
 export interface Step { asset_id: string; title: string; entry_bar: number; junction: Junction | null; estimate: Estimate | null; rate: number; start_s: number }
-export interface Candidate { id: string; status: string; steps: Step[]; duration_s: number; master_bpm: number; transition_mean: number; worst_transition: number; journey_penalty: number; score: number; schedule: Schedule; issues: Issue[]; development: Development; layers: Layer[] }
+export interface Candidate { id: string; status: string; steps: Step[]; duration_s: number; master_bpm: number; transition_mean: number; worst_transition: number; journey_penalty: number; score: number; schedule: Schedule; issues: Issue[]; development: Development; layers: Layer[]; anticipation?: (StepWhy | null)[] }
 export interface PlanResult { status: string; candidates: Candidate[]; expanded_states: number; elapsed_ms: number; planner: string; diagnostics: string[] }
 export type Leaning = "prefer" | "neutral" | "avoid";
 export interface Profile { version: number; updated_at: string; neutral: boolean; favourites: string[]; avoid: string[]; recipes: [Recipe, Leaning][]; play_length: "short" | "medium" | "long" }
@@ -118,17 +120,23 @@ export type BoothAnticipation = { intent: Intent; now: { deck: number; surprise:
   cause: string; warming_up: boolean; bars_to_phrase: number | null } | null; lanes: { deck: number; points: LanePoint[] }[];
   entry: EntryAdvice[]; next: NextTrack[]; not_analysed: number; too_risky: number; note: string | null };
 
+export type RunnerUp = { asset_id: string; title: string; entry_bar: number; junction: Junction; surprise: number | null; local_score: number };
+export type StepWhy = { surprise: number; uncertainty: number; cause: string; target: number; target_uncertainty: number | null; local_score: number; runner_up: RunnerUp | null };
+export const DEFAULT_WEIGHTS: [number, number, number, number] = [0.4, 0.3, 0.2, 0.1];
 export type TargetPoint = { x: number; surprise: number; uncertainty?: number | null };
 export type ExpectationTarget = { points: TargetPoint[]; pinned: [number, number][]; influence: number };
 export const SHAPES: [string, string][] = [["hypnotic", "Hypnotic (settled)"], ["journey", "Journey (builds, then lands)"], ["exploratory", "Exploratory (open, varied)"], ["warm_up", "Warm-up (slowly opens)"]];
 export type MapBar = { bar: number; time_s: number; surprise: number; uncertainty: number; saturation: number; groove_bars: number; cause: string;
   streams: { surprise: number; uncertainty: number }[]; warming_up: boolean; tension: number | null; release: boolean; tracks: string[] };
-export type ExpectationMap = { source: "estimated" | "rendered"; key: string; model_version: number; bar_s: number; bars: MapBar[];
+export type ExpectationMap = { source: "estimated" | "rendered"; key: string; model_version: number; bar_s: number; bars: MapBar[]; stream_weights: number[];
   agreement: number | null; compared_bars: number; notes: string[] };
 
 export const api = {
   shapePreset: (name: string, current: ExpectationTarget | null) => invoke<ExpectationTarget>("shape_preset", { name, current }),
-  anticipationMap: (project_id: string, rendered: boolean) => invoke<ExpectationMap>("anticipation_map", { project_id, rendered }),
+  anticipationMap: (project_id: string, rendered: boolean, weights?: number[] | null) => invoke<ExpectationMap>("anticipation_map", { project_id, rendered, weights: weights ?? null }),
+  anticipationFeedback: (project_id: string, rendered: boolean, weights: number[] | null, bar: number, felt: "more" | "less") =>
+    invoke<number>("anticipation_feedback", { project_id, rendered, weights, bar, felt }),
+  swapStep: (token: string, candidate_id: string, step: number) => invoke<PlanView>("swap_step", { token, candidate_id, step }),
   anticipationPlay: (project_id: string, from_s: number, to_master: boolean) => invoke<void>("anticipation_play", { project_id, from_s, to_master }),
   boothAnticipation: (k?: number) => invoke<BoothAnticipation>("booth_anticipation", { k: k ?? null }),
   setBoothIntent: (intent: Intent) => invoke<void>("set_booth_intent", { intent }),
