@@ -26,6 +26,7 @@ for (const name of ["sample","kick","bassNote","hat","tom","rim","clap","stab","
 }
 vm.runInNewContext(part("const P = ", "const VIBES = ") +
   part("const VIBES = ", "    warehouse:") + "};" +
+  part("const DROPS = ", "  const BUILD") +
   part("function feelTimes(", "  let nextT") + `
   const v = VIBES.hardgroove, sd = 15/v.bpm;
   const S = {...v, vibe:'hardgroove', on:new Set(v.on), phase:"loop", phaseStep:0,

@@ -55,3 +55,4 @@ ADR-001 … ADR-064: unchanged, common to all branches.
 | ADR-108 | Free, openly licensed music libraries (search, add, play) | lucid-wright-pldyhj | ADR-068 on lucid-wright-pldyhj |
 | ADR-109 | Landing page: a two-deck DJ booth of researched hard techno, as a second view of the loop maker | magical-euler-ogpuc6 | ADR-090 on magical-euler-ogpuc6 (before the registry) |
 | ADR-110 | Hardgroove journey, listening exercise and browser comparison | serene-wright-27agbu, magical-euler-ogpuc6 | — |
+| ADR-111 | Loop maker: lazy sample kit, cheaper frame loop, per-style drops | focused-cannon-rrsbj5 | — |

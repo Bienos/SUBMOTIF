@@ -199,3 +199,6 @@ English and Polish loop makers open on Hardgroove. The 16-bar scheduler test pas
 
 ### Loop maker sound revision
 The owner requested rolling tribal hardgroove with realistic drums. The EN/PL loop maker now uses bundled, individually sequenced percussion takes, a muted bass and a steady kick. The stab is optional. The scheduler and PCM tests passed over 16 bars. The separate booth and desktop are unchanged in this revision.
+
+## 19 Dec · ADR-111 (loop maker performance and drops)
+Done on branch `claude/focused-cannon-rrsbj5` after merging `claude/magical-euler-ogpuc6` (the Render branch). Verified: `node tools/hardgroove_test.cjs`, offline renders of every style's drop (no clipping), headless load/playback timings in ADR-111. Not verified: listening, real devices, the deployed Render site. Render serves from `claude/magical-euler-ogpuc6`, so this branch must be merged there to go live.
