@@ -8,6 +8,12 @@ import { DevelopmentChart } from "../components/DevelopmentChart";
 import { PreviewPanel } from "./Lab";
 import { Icon } from "../components/Icon";
 import { TempoHistogram } from "./Home";
+import { KeepLanding } from "../components/KeepLanding";
+import { ChaptersPanel } from "../components/ChaptersPanel";
+import { ChapterEditor } from "../components/ChapterEditor";
+import { RepairPanel } from "../components/RepairPanel";
+import { MarksPanel } from "../components/MarksPanel";
+import { WhyPanel } from "../components/WhyPanel";
 
 const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["open", "Open (no energy goal)"]];
 const VIBES: { id: string; name: string; hint: string; path: string }[] = [
@@ -159,7 +165,9 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
 
   const generate = async (regen: boolean, over?: { brief: Brief; journey: string }) => {
     if (!pv) return;
-    setBusy(regen ? "Regenerating after locked tracks…" : "Planning set… comparing thousands of orders, entry points and transitions"); setPlan(null); setCand(null);
+    setBusy(regen ? "Regenerating after locked tracks…" : "Planning set… comparing thousands of orders, entry points and transitions");
+    if (plan) api.recordSkip(plan.token).catch(() => {});
+    setPlan(null); setCand(null);
     try {
       let b = over ? over.brief : { ...brief, pool: crate ? crates.find((c) => c.id === crate)?.members ?? null : null };
       const j = over ? over.journey : journey;
@@ -265,6 +273,7 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
           <label className="field">Seed<input type="number" value={brief.seed} onChange={(e) => setBrief({ ...brief, seed: Number(e.target.value) })} /></label>
           <button className="btn primary" disabled={!!busy || tracks.length < 2} onClick={() => generate(false)}>Generate</button>
         </div>
+        <ChapterEditor brief={brief} setBrief={setBrief} rate={brief.project_rate} />
         <p className="muted" style={{ marginTop: 6 }}>Energy journeys are engineering presets over each track's relative level, not emotion science. All tracks play at one master tempo; tracks outside the tempo range are excluded.</p>
       </details>
 
@@ -285,7 +294,7 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
         </div>
         {candidate && <>
           <Timeline label="Proposed set timeline" schedule={candidate.schedule} titles={candTitle} />
-          {candidate.development && <DevelopmentChart dev={candidate.development} titles={candidate.steps.map((s) => s.title)} />}
+          {candidate.development && <DevelopmentChart dev={candidate.development} titles={candidate.steps.map((s) => s.title)} schedule={candidate.schedule} />}
           <ol style={{ margin: "8px 0", paddingLeft: 20 }}>
             {candidate.steps.map((s, i) => <li key={i}>{fmtTime(s.start_s)} <b>{s.title}</b> {s.junction ? <span className="text2">— {RECIPE_NAMES[s.junction.recipe]} {s.junction.overlap_bars} bars, est. {s.estimate?.score.toFixed(2)}</span> : <span className="text2">— opens</span>}{s.estimate && s.estimate.notes.length > 0 && <div className="muted why" style={{ fontSize: 12 }}>{s.estimate.notes.join(" · ")}</div>} <span className="muted num">({((s.rate - 1) * 100).toFixed(1)}%)</span></li>)}
           </ol>
@@ -299,7 +308,7 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
       {snap.placements.length > 0 && <section className="split" style={{ height: "auto" }}>
         <div style={{ minWidth: 0 }}>
           <Timeline label="Accepted set timeline" schedule={snap.schedule} titles={segTitle} locked={new Set([...locked].map((p) => snap.schedule.segments[snap.placements.findIndex((x) => x.id === p)]?.id))} selected={sel} onSelect={setSel} />
-          {insight?.development && <DevelopmentChart dev={insight.development} titles={snap.placements.map((p) => p.title)} />}
+          {insight?.development && <DevelopmentChart dev={insight.development} titles={snap.placements.map((p) => p.title)} schedule={snap.schedule} />}
           <table className="data" style={{ marginTop: 8 }}>
             <thead><tr><th>Lock</th><th>#</th><th>Start</th><th>Track</th><th>Transition in</th><th>Tempo</th><th /></tr></thead>
             <tbody>{snap.placements.map((p, i) => <tr key={p.id} className={snap.schedule.segments[i]?.id === sel ? "sel" : ""} onClick={() => setSel(snap.schedule.segments[i]?.id)}>
@@ -319,6 +328,14 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
           </div>
         </div>
         <aside>
+          {snap && <RepairPanel projectId={id} titles={snap.placements.map((p) => p.title)} tracks={tracks} usedIds={snap.placements.map((p) => p.asset_id)} locked={new Set(snap.placements.map((p, i) => (locked.has(p.id) ? i : -1)).filter((i) => i >= 0))}
+            onApplied={() => { load(); notify("Repaired as a new revision"); }} onError={(e) => notify(errText(e), "err")} />}
+          <ChaptersPanel projectId={id} revision={pv.revision_id} />
+          {selP && <MarksPanel assetId={selP.asset_id} title={selP.title} maxBar={(() => { const t = tracks.find((x) => x.id === selP.asset_id); return t?.duration_s && t.bpm ? Math.floor(t.duration_s * t.bpm / 240) : 999; })()} onError={(e) => notify(errText(e), "err")} />}
+          {selP?.junction && selIdx > 0 && <WhyPanel projectId={id} idx={selIdx} revision={pv.revision_id} outgoingAssetId={snap.placements[selIdx - 1].asset_id} exitBar={selP.junction.exit_bar} overlapBars={selP.junction.overlap_bars} />}
+          {selP?.junction && selP.junction.recipe !== "filter_out" && selIdx > 0 && !locked.has(selP.id) && !locked.has(snap.placements[selIdx - 1].id) &&
+            <KeepLanding master={master} resetKey={`${pv.revision_id}|${selP.id}`} run={(b, m) => api.compareLandingInSet(id, selP.id, b, m)}
+              keep={(b, base) => api.keepLanding(id, base, selP.id, b).then(() => { load(); notify("Kept as a new revision"); })} />}
           {preview ? <PreviewPanel p={preview.p} pv={preview.pv} from={preview.from} to={preview.to} master={master} setMaster={setMaster} /> :
             selP ? <div className="panel"><div style={{ fontWeight: 600 }}>{selP.title}</div><dl className="kv">
               <dt>Starts</dt><dd className="num">{fmtTime(selP.start_s)}</dd><dt>Entry bar</dt><dd className="num">{selP.entry_bar + 1}</dd>

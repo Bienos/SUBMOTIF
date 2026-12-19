@@ -27,7 +27,7 @@ fn starter_pack_analyses_and_plans() {
     let brief = planner::Brief {
         duration_s: 900.0, tolerance_s: 120.0, pool: None, start: None, end: None, exclude: vec![], master_bpm: None, max_rate_change: 0.06, recipes: None,
         energy_corridor: planner::journey_preset("warm_up"), seed: 1, beam_width: 24, alternatives: 3, min_play_bars: 32, time_budget_ms: 8000, project_rate: 48000,
-        favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8,
+        favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8, chapters: vec![],
     };
     let r = planner::plan(&models, &brief).unwrap();
     let c = r.candidates.first().unwrap_or_else(|| panic!("no set: {:?}", r.diagnostics));
