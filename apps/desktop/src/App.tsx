@@ -50,20 +50,24 @@ export default function App() {
   const dev = t?.device;
   return (
     <AppCtx.Provider value={ctx}>
-      <header className="topbar">
-        <div className="brand">SUBMOTIF<small>Beyond the next track · provisional</small></div>
+      <aside className="sidebar">
+        <div className="brand">
+          <svg width="18" height="18" viewBox="0 0 22 22" aria-hidden="true"><rect x="1" y="1" width="20" height="20" rx="5" fill="none" stroke="var(--accent)" strokeWidth="1.5" /><path d="M5 13 L8 9 L11 12 L14 6 L17 10" fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          <div>SUBMOTIF<small>Beyond the next track · provisional</small></div>
+        </div>
         <nav className="tabs" aria-label="Main">
           {TABS.map(([id, label]) => <button key={id} aria-current={screen === id ? "page" : undefined} onClick={() => go(id)}>{label}</button>)}
         </nav>
         <div className="status" aria-live="polite">
           {t && t.analysis_pending > 0 && <span className="badge info">Analysing {t.analysis_pending}</span>}
           {t?.preview_playing && <span className="badge ok">Preview {Math.floor(t.preview_position_s ?? 0)}s · Esc stops</span>}
-          <span className={`badge ${t?.device_is_null ? "warn" : "ok"}`} title={info?.audio_warning ?? ""}>
+          <span className="dev" title={info?.audio_warning ?? ""}>
+            <span className={`dot ${t?.device_is_null ? "warn" : ""}`} aria-hidden="true" />
             {t?.device_is_null ? "No audio device (silent)" : dev ? `${dev.name} · ${t?.sample_rate} Hz` : "Audio starting"}
           </span>
           <Meter label="Master" height={32} peaks={t?.master_peak ?? [0, 0]} />
         </div>
-      </header>
+      </aside>
       <div style={{ position: "fixed", right: 16, bottom: 16, zIndex: 10, display: "flex", flexDirection: "column", gap: 8, maxWidth: 420, pointerEvents: "none" }} aria-live="assertive">
         {notices.map((n) => <div key={n.id} className={`notice ${n.kind === "ok" ? "" : n.kind}`} role={n.kind === "err" ? "alert" : "status"}
           style={{ pointerEvents: "auto", cursor: "pointer" }} title="Click to dismiss" onClick={() => setNotices((x) => x.filter((y) => y.id !== n.id))}>{n.msg}</div>)}

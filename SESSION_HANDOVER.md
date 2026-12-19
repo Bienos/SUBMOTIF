@@ -2,6 +2,15 @@
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
 no Windows host (Wine broken here).
 
+
+## 19 Dec 2026 — minimal visual refresh (ADR-068)
+- Desktop UI restyled: neutral near-black tokens, sparing lime accent, left sidebar navigation (status + master meter
+  at its foot), off-white primary / outlined secondary buttons, larger radii, roomier tables. CSS/TSX only.
+- Verified here: `npm run build` (tsc + vite) passes; Library, Set and Booth screens rendered in Chromium via
+  `vite preview` and inspected (no Tauri backend there, so IPC error toasts are expected).
+- Not verified: Tauri WebView rendering and the tauri-driver E2E smoke (nav selectors unchanged by design).
+- Mockups the restyle follows (landing page, Set planner, Library) are on the owner's private design canvas.
+
 ## 14 Dec 2026 — licensed units
 - 38 licensed replica units (flag-gated, NOT LICENSED; rights holders in COMMERCIAL/LICENSED_SKINS.md). Engine gained beat FX
   (17 types), SPACE/DUB ECHO, send bus, master isolator/EQ, booth bus, COMP, pre-EQ cue, key shift, vinyl start/brake, mute,

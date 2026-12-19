@@ -33,7 +33,7 @@ export function Knob(p: { label: string; value: number; min: number; max: number
           if (e.key === "End") set(p.max);
           if (e.key === "Enter") set(p.def);
         }}>
-        <circle cx="20" cy="20" r="15" fill="#252825" stroke="#343834" />
+        <circle cx="20" cy="20" r="15" fill="#1a1a1a" stroke="#333333" />
         <line x1={20 + Math.cos(rad(ang)) * 6} y1={20 + Math.sin(rad(ang)) * 6} x2={20 + Math.cos(rad(ang)) * 14} y2={20 + Math.sin(rad(ang)) * 14} stroke="#c9fa36" strokeWidth="3" strokeLinecap="round" />
       </svg>
       <span>{p.label}</span>

@@ -26,7 +26,7 @@ export function Timeline(p: { schedule: Schedule; titles: Record<string, string>
       <div className="timeline" role="group" aria-label={p.label}
         onKeyDown={(e) => { if (e.key === "+" || e.key === "=") setPps((v) => Math.min(40, v * 1.5)); if (e.key === "-") setPps((v) => Math.max(0.25, v / 1.5)); }} tabIndex={0}>
         <div style={{ width, position: "relative" }}>
-          <div style={{ height: 18, position: "relative", borderBottom: "1px solid #343834" }}>
+          <div style={{ height: 18, position: "relative", borderBottom: "1px solid var(--line)" }}>
             {ticks.map((s) => <span key={s} className="muted num" style={{ position: "absolute", left: s * pps + 2, fontSize: 10 }}>{fmtTime(s)}</span>)}
           </div>
           {Array.from({ length: Math.max(2, ...segs.map((g) => g.deck + 1)) }, (_, d) => d).map((d) => (
