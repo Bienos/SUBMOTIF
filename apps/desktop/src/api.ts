@@ -57,7 +57,7 @@ export interface Brief {
   duration_s: number; tolerance_s: number; pool?: string[] | null; start?: string | null; end?: string | null; exclude: string[];
   master_bpm?: number | null; max_rate_change: number; recipes?: Recipe[] | null; energy_corridor: [number, number, number][]; seed: number;
   beam_width: number; alternatives: number; min_play_bars: number; time_budget_ms: number; project_rate: number; max_decks?: number;
-  /** drawn Anticipation shape (ADR-068 E4) */
+  /** drawn Anticipation shape (ADR-099 E4) */
   expectation_target?: ExpectationTarget | null;
   /** model stream weights: rhythm, timbre, density, key (E5); null = defaults */
   stream_weights?: [number, number, number, number] | null;
@@ -108,7 +108,7 @@ export interface ExternalMatch { id: string; provider: string; external_id: stri
   data: { title: string; artist: string; length_s: number | null; isrcs: string[]; releases: [string, string][]; disambiguation: string | null } }
 export interface Discovery { id: string; title: string; artist: string | null; score: number; similarity: number; rate: number; key_relation: string; reasons: string[] }
 
-// Anticipation (ADR-068): model estimates of musical expectation, advisory only.
+// Anticipation (ADR-099): model estimates of musical expectation, advisory only.
 export type Intent = "keep" | "lift" | "reset";
 export type LanePoint = { bar: number; frame: number; surprise: number; saturation: number; phrase: boolean; past: boolean };
 export type Moment = { exit_bar: number; exit_frame: number; entry_bar: number; entry_frame: number; bars_until: number; beats_until: number;

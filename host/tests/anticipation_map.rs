@@ -1,4 +1,4 @@
-//! Anticipation view of a set (ADR-068 E3): estimated map from the schedule, rendered map from the analysed
+//! Anticipation view of a set (ADR-099 E3): estimated map from the schedule, rendered map from the analysed
 //! render, agreement between the two (reported, not thresholded), caching and determinism.
 //! Requires engine/build/sm_fixture and the analyser.
 mod common;

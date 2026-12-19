@@ -1,4 +1,4 @@
-//! Drawn Anticipation shape (ADR-068 E4): the surprise (and optionally uncertainty) the user wants over a
+//! Drawn Anticipation shape (ADR-099 E4): the surprise (and optionally uncertainty) the user wants over a
 //! set, as points along the set (0 = start, 1 = end). The planner prefers handovers whose model surprise
 //! follows the line, weighted by `influence` (0 = off: plans are exactly as without a shape).
 //! Presets are editable starting points, not laws. Pinned ranges keep their points when a preset is applied.

@@ -175,7 +175,7 @@ pub fn discover_mode(tracks: &[TrackModel], seed_id: &str, mode: Mode, max_rate_
     out
 }
 
-// ------------------------------------------------------------------ "surprise it well" (ADR-071)
+// ------------------------------------------------------------------ "surprise it well" (ADR-105)
 
 /// Ranks mixable tracks by how close the expectation model's surprise at the handover comes to `target` (0..1):
 /// the model hears the seed's 32 bars before `exit_bar` (default: its exit cue, else 32 bars before its end), then

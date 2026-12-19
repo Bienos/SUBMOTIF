@@ -38,16 +38,16 @@ pub struct Layer {
     /// bridge only: the incoming main track the layer carries into
     #[serde(default)]
     pub bridge_to: Option<String>,
-    /// Anticipation (ADR-070): chosen to refresh a long-running groove (opens the music up without a big surprise)
+    /// Anticipation (ADR-104): chosen to refresh a long-running groove (opens the music up without a big surprise)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub refresh: bool,
-    /// Anticipation (ADR-070): model surprise where the layer enters (only computed under an active shape)
+    /// Anticipation (ADR-104): model surprise where the layer enters (only computed under an active shape)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_surprise: Option<f64>,
 }
 fn solo_kind() -> String { "solo".into() }
 
-/// Anticipation shape for the layering pass (ADR-070); None = layering exactly as before.
+/// Anticipation shape for the layering pass (ADR-104); None = layering exactly as before.
 #[derive(Debug, Clone, Copy)]
 pub struct LayerExpect<'a> { pub target: &'a crate::shape::ExpectationTarget, pub duration_s: f64, pub weights: Option<[f64; 4]> }
 
@@ -179,7 +179,7 @@ pub fn add_layers(models: &[TrackModel], sched: &mut Schedule, used: &[String], 
                 let out_start = o0.round() as i64;
                 let out_end = out_start + ((src1 - src0) * fs / lay.sample_rate / rate).round() as i64;
                 let mid_cut_db = if col > 0.25 { -6.0 } else { 0.0 };
-                // Anticipation shape (ADR-070): settled stretches refuse layers that surprise; long-running grooves
+                // Anticipation shape (ADR-104): settled stretches refuse layers that surprise; long-running grooves
                 // prefer a layer that opens the music up (more uncertainty) without a big surprise
                 let (mut refresh, mut model_surprise, mut reasons) = (false, None, reasons);
                 if let Some(e) = expect {

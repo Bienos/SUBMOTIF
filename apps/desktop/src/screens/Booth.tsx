@@ -85,7 +85,7 @@ export default function Booth() {
     return () => window.removeEventListener("keydown", onKey);
   });
   const decks = t?.decks ?? [];
-  // Anticipation (ADR-068): polled twice a second while shown; the host only does work when a bar starts
+  // Anticipation (ADR-099): polled twice a second while shown; the host only does work when a bar starts
   const [antOn, setAntOn] = useState(() => localStorage.getItem("booth.anticipation") !== "off");
   const [ant, setAnt] = useState<BoothAnticipation | null>(null);
   const [intent, setIntentS] = useState<Intent>("keep");

@@ -77,7 +77,7 @@ fn three_deck_plan_layers_complementary_percussion() {
         if l.kind == "solo" { assert!((l.out_start..l.out_end).step_by(4800).all(|f| active(f) == 1), "solo layer only over a single playing track"); }
     }
 
-    // Anticipation (ADR-070): no effect at influence 0; a hypnotic shape refuses surprising layers; an "open" shape
+    // Anticipation (ADR-104): no effect at influence 0; a hypnotic shape refuses surprising layers; an "open" shape
     // may choose a refresh layer over a long-running groove (reported: depends on the material)
     use submotif_host::shape::{preset, ExpectationTarget, TargetPoint};
     let with_shape = |t: ExpectationTarget| { let mut b = brief.clone(); b.expectation_target = Some(t); planner::plan(&models, &b).unwrap().candidates.into_iter().next().unwrap() };

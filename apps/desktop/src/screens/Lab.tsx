@@ -95,7 +95,7 @@ export function StatusBadge({ s }: { s: string }) {
   return <span className="badge err">✕ failed gate</span>;
 }
 
-/** Reveal timing A/B (ADR-069): the model's surprise across the overlap per reveal, and the two most different
+/** Reveal timing A/B (ADR-103): the model's surprise across the overlap per reveal, and the two most different
  *  variants (early vs after the build) rendered with the mixer engine to hear side by side. */
 function RevealCompare({ p, fromId, toId, master }: { p: Proposal; fromId: string; toId: string; master: boolean }) {
   const { notify } = useApp();

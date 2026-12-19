@@ -220,7 +220,7 @@ fn tempo_lesson(ps: &[(&TrackModel, &TrackModel)]) -> Lesson {
 }
 
 /// All lessons for the current library. Pure function of the analysed models.
-// ------------------------------------------------------------------ expectation lessons (ADR-073)
+// ------------------------------------------------------------------ expectation lessons (ADR-107)
 
 const EXPECT_NOTE: &str = "Model estimates of musical expectation (Anticipation), not listener measurements.";
 

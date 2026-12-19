@@ -9,7 +9,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
 /** "bars.beats" countdown, like a player's beat counter */
 export const countdown = (beats: number) => `${Math.floor(beats / 4)}.${Math.floor(beats % 4) + 1}`;
 
-/** Anticipation in the Booth (ADR-068), above the rig: intent, the live model's view and suggested entries.
+/** Anticipation in the Booth (ADR-099), above the rig: intent, the live model's view and suggested entries.
  *  Advisory only: nothing here moves a fader, starts a deck or changes the master. */
 export function AnticipationPanel({ a, on, setOn, intent, setIntent, reset, colors }: {
   a: BoothAnticipation | null; on: boolean; setOn: (on: boolean) => void; intent: Intent; setIntent: (i: Intent) => void; reset: () => void; colors: string[];

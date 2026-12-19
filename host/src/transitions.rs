@@ -32,12 +32,12 @@ pub fn info(r: Recipe) -> RecipeInfo {
 pub struct Junction {
     pub recipe: Recipe, pub exit_bar: i64, pub entry_bar: i64, pub overlap_bars: u32,
     /// When the incoming track's defining element (its low end; with AfterBuild also its highs) is revealed
-    /// (ADR-069). Phrase = the recipe's usual point and is not written to JSON, so existing hashes are unchanged.
+    /// (ADR-103). Phrase = the recipe's usual point and is not written to JSON, so existing hashes are unchanged.
     #[serde(default, skip_serializing_if = "Reveal::is_phrase")]
     pub reveal: Reveal,
 }
 
-/// Reveal timing (ADR-069): earlier than the recipe's usual point, on it, or held back until after the build.
+/// Reveal timing (ADR-103): earlier than the recipe's usual point, on it, or held back until after the build.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Reveal { Early, #[default] Phrase, AfterBuild }
@@ -331,7 +331,7 @@ pub fn apply(o: &Outgoing, a: &TrackModel, b: &TrackModel, j: &Junction, rate_in
     // incoming channel starts silent with a neutral strip
     neutral(auto, db, t0);
     set(auto, owner, db, Control::Fader, t0, 0.0);
-    // reveal timing (ADR-069): r = bar where the incoming low end takes over; with AfterBuild the highs wait too
+    // reveal timing (ADR-103): r = bar where the incoming low end takes over; with AfterBuild the highs wait too
     let (r, hold_hi) = reveal_point(j);
     if hold_hi {
         set(auto, owner, db, Control::EqHi, t0, -12.0);

@@ -146,7 +146,7 @@ function Project({ id }: { id: string }) {
   candidate?.schedule.segments.forEach((s) => (candTitle[s.id] = (s.id.startsWith("p") ? candidate.steps[Number(s.id.slice(1))]?.title : candidate.layers.find((l) => l.segment_id === s.id)?.title) ?? title(s.asset_id)));
   const selIdx = sel ? snap.schedule.segments.findIndex((s) => s.id === sel) : -1;
   const selP = selIdx >= 0 ? snap.placements[selIdx] : null;
-  // "Surprise it well here" (ADR-071): what could follow this placement, ranked by the model's handover surprise
+  // "Surprise it well here" (ADR-105): what could follow this placement, ranked by the model's handover surprise
   // against the shape's value at that point (or a lift when there is no shape)
   const surpriseHere = async () => {
     if (!selP) return;

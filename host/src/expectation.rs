@@ -1,4 +1,4 @@
-//! Expectation Engine core (ADR-068, SPECIFICATIONS/EXPECTATION_ENGINE.md): a computational model of
+//! Expectation Engine core (ADR-099, SPECIFICATIONS/EXPECTATION_ENGINE.md): a computational model of
 //! musical expectation over a stream of bars. Inspired by statistical-learning models of music
 //! (IDyOM-style variable-order prediction, information content and entropy). It describes the audio
 //! the model has been fed; it is **not** a measurement or prediction of any listener's brain, body or

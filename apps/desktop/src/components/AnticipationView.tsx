@@ -16,7 +16,7 @@ function moments(bars: MapBar[], n: number): MapBar[] {
 }
 const why = (b: MapBar) => b.warming_up ? "warming up" : b.cause === "settled" ? "settled" : `change in ${b.cause === "harmony" ? "key" : b.cause}`;
 
-/** Anticipation view of an accepted set (ADR-068 E3): the expectation model over the whole mix, estimated from the
+/** Anticipation view of an accepted set (ADR-099 E3): the expectation model over the whole mix, estimated from the
  *  schedule or heard from the rendered audio. Click a point (or a listed moment) to hear it from 8 bars before. */
 export function AnticipationView({ projectId, revisionId, handovers, master, notify, target, setTarget, onPlan, planning, weights, setWeights }: {
   projectId: string; revisionId: string; handovers: number[]; master: boolean; notify: (m: string, k?: "err" | "warn" | "ok") => void;

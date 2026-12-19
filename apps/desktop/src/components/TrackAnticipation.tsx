@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, TrackMap } from "../api";
 
-/** One track's Anticipation map (ADR-072): model surprise per bar, its biggest reveals and cue advice. Clicking a
+/** One track's Anticipation map (ADR-106): model surprise per bar, its biggest reveals and cue advice. Clicking a
  *  reveal moves the inspector marker there. Model estimates of musical expectation, not listener measurements. */
 export function TrackAnticipation({ id, onMark, version }: { id: string; onMark: (frame: number) => void; version?: string }) {
   const [m, setM] = useState<TrackMap | null | undefined>(undefined);

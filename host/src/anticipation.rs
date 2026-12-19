@@ -1,4 +1,4 @@
-//! Anticipation in the Booth (ADR-068 E2): the Expectation Engine fed live from the decks.
+//! Anticipation in the Booth (ADR-099 E2): the Expectation Engine fed live from the decks.
 //! - Lanes: the model's surprise and saturation for each deck's coming bars.
 //! - Best moment: a suggested entry bar for each cued deck among the next three phrase boundaries.
 //! - Next track: the crate ranked for the current moment and the chosen intent.

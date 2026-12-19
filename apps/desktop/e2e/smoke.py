@@ -180,7 +180,7 @@ try:
     check("rendered preview plays", tel and tel["preview_position_s"] > 0, f"pos {tel and tel['preview_position_s']:.2f}s")
     shot("04-transition-lab")
     invoke("audition_stop")
-    # v2 reveal timing (ADR-069): model curves per reveal, then early vs after-the-build rendered and auditioned
+    # v2 reveal timing (ADR-103): model curves per reveal, then early vs after-the-build rendered and auditioned
     rv = "//section[@aria-label='Reveal timing']"
     curves = find(rv + "//figcaption[contains(., 'After the build')]", 20)
     caps = js("return [...document.querySelectorAll('section[aria-label=\"Reveal timing\"] figcaption')].map(e => e.textContent)")
@@ -235,7 +235,7 @@ try:
     why = invoke("set_insight", {"project_id": pid})
     check("accepted set shows its development and explains each transition", ok_why and why["development"] and all(x["notes"] for x in why["steps"][1:]),
           " | ".join("; ".join(x["notes"][:2]) for x in why["steps"][1:3]))
-    # Anticipation view (ADR-068 E3): estimate first, then the rendered mix, then click-to-hear a moment
+    # Anticipation view (ADR-099 E3): estimate first, then the rendered mix, then click-to-hear a moment
     av = "//section[@aria-label='Anticipation view']"
     check("Anticipation view shows the schedule estimate", find(av + "//*[name()='svg' and contains(@aria-label,'Anticipation map')]", 30) and find(av + "//*[contains(., 'estimate from the schedule')]", 10))
     click(av + "//button[normalize-space()='Hear the rendered mix']")
@@ -332,7 +332,7 @@ try:
     time.sleep(1.5)
     tel = invoke("telemetry")
     check("deck plays on engine clock", tel["decks"][0]["playing"] and tel["decks"][0]["position_s"] - p0 > 1.0, f"{tel['decks'][0]['position_s'] - p0:.2f}s advanced")
-    # Anticipation (ADR-068): live model, entry advice for a cued deck, next-track list, lanes on the waveforms
+    # Anticipation (ADR-099): live model, entry advice for a cued deck, next-track list, lanes on the waveforms
     invoke("load_deck", {"deck": 1, "id": ids["Delta"]})
     ant = wait(lambda: (lambda a: a if a["now"] and a["entry"] and any(l["deck"] == 0 and l["points"] for l in a["lanes"]) else None)(invoke("booth_anticipation", {"k": 5})), 20, 0.5)
     check("Anticipation hears the playing deck and advises on the cued one", ant,

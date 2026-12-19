@@ -2,7 +2,7 @@
 Branch `claude/dreamy-tesla-ukxwq2`.
 
 ## 19 Dec 2026 — Anticipation (Expectation Engine) v1, E1–E5
-- Design: SPECIFICATIONS/EXPECTATION_ENGINE.md (rev 3), ADR-068 (E1–E2 accepted, E3–E5 proposed).
+- Design: SPECIFICATIONS/EXPECTATION_ENGINE.md (rev 3), ADR-099 (E1–E2 accepted, E3–E5 proposed).
 - Code: `host/src/expectation.rs` (model core), `host/src/anticipation.rs` (Booth logic), IPC `booth_anticipation` /
   `set_booth_intent` / `reset_anticipation`, UI `AnticipationPanel` (above the rig), `AnticipationNext` (below it) and
   `AnticipationLane` (under the generic player's beat view).
@@ -22,29 +22,29 @@ Branch `claude/dreamy-tesla-ukxwq2`.
   IPC `swap_step`), disagree feedback (IPC `anticipation_feedback`, kind `anticipation_disagree`). App smoke 60/60.
 - Smoke flakes: Booth pause made robust (`pause_deck`); a second, separate flake at the Transition lab Propose button
   (log `a11_anticipation_smoke_flaky_run2.txt`). Worth a pass over the smoke's waits.
-- v2 reveal timing (ADR-069): `Junction.reveal`, planner `best_reveal`, Lab A/B, IPC `reveal_curves`. App smoke 61/61 once;
+- v2 reveal timing (ADR-103): `Junction.reveal`, planner `best_reveal`, Lab A/B, IPC `reveal_curves`. App smoke 61/61 once;
   other runs hit unrelated timing flakes (log `a11_smoke_flakes_v2a.txt`): the smoke needs a hardening pass.
-- v2 refresh layers (ADR-070): shape-aware solo layering, `Layer.refresh`; multideck test extended.
-- v2 surprise-it-well discovery (ADR-071): `retrieval::discover_surprise`, Discover button, Set "Surprise it well here".
-- v2 inspector map (ADR-072): `setmap::track_map`, IPC `track_anticipation`, `TrackAnticipation` in the Library inspector.
-- v2 Learn lessons (ADR-073): `reveal` and `settle` lessons; no refresh-layer lesson (needs a multi-deck preview).
+- v2 refresh layers (ADR-104): shape-aware solo layering, `Layer.refresh`; multideck test extended.
+- v2 surprise-it-well discovery (ADR-105): `retrieval::discover_surprise`, Discover button, Set "Surprise it well here".
+- v2 inspector map (ADR-106): `setmap::track_map`, IPC `track_anticipation`, `TrackAnticipation` in the Library inspector.
+- v2 Learn lessons (ADR-107): `reveal` and `settle` lessons; no refresh-layer lesson (needs a multi-deck preview).
 - App smoke 62/62 (first run) after all v2 items.
 - Merged the minimal visual refresh from `claude/happy-meitner-tvil3q` (sidebar nav, neutral tokens, real icons, WCAG
-  checks). Its ADR-068 is ADR-074 here (ADR-068 = Expectation Engine). Anticipation panels use the new panel style.
-  App smoke 62/62 on the merged app. Other branches reuse ADR numbers too (e.g. ADR-070 on `claude/laughing-bell-nwewoy`;
-  ADR-077–089 on the landing/legal branches): reconcile numbering when integrating.
+  checks), now ADR-102. Anticipation panels use the new panel style. App smoke 62/62 on the merged app.
+- ADR numbers reconciled across all branches (DECISIONS/ADR_REGISTRY.md): one number per decision; this branch's
+  Anticipation ADRs are ADR-099 and ADR-103–107, the visual refresh ADR-102. Next free number: see the registry.
 - Smoke hardened (VALIDATION/RESULTS/smoke_hardening.md): causes were layout shifts (inspector loading, the
   Anticipation hover line and Booth panel resizing under the pointer: app fixed with fixed-height lines), data loading
   after navigation and toasts. `click` now waits for an uncovered, settled target and fails clearly on a misdirected
   press. 5 consecutive runs 62/62 with no notes.
-- Next: calibration with real music and listeners when available; reconcile ADR numbering across branches.
+- Next: calibration with real music and listeners when available.
 
 # Earlier handover — 14 Dec 2026
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
 no Windows host (Wine broken here).
 
 
-## 19 Dec 2026 — minimal visual refresh (ADR-074; ADR-068 on its original branch)
+## 19 Dec 2026 — minimal visual refresh (ADR-102)
 - Desktop UI restyled: neutral near-black tokens, sparing lime accent, left sidebar navigation (status + master meter
   at its foot), off-white primary / outlined secondary buttons, larger radii, roomier tables. CSS/TSX only.
 - Verified here: `npm run build` (tsc + vite) passes; Library, Set and Booth screens rendered in Chromium via

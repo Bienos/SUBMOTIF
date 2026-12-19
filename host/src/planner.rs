@@ -56,7 +56,7 @@ pub struct Brief {
     /// None = no pacing preference (monotony and abrupt jumps are still discouraged).
     #[serde(default)]
     pub novelty_target: Option<f64>,
-    /// Drawn Anticipation shape (ADR-068 E4): handovers whose model surprise follows the line are preferred,
+    /// Drawn Anticipation shape (ADR-099 E4): handovers whose model surprise follows the line are preferred,
     /// weighted by its influence. None or influence 0 = no effect (plans identical to having no shape).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expectation_target: Option<crate::shape::ExpectationTarget>,
@@ -290,7 +290,7 @@ impl Ctx<'_> {
         let Some(h) = self.handover_model(from, to, j) else { return 0.0 };
         infl * ((h.surprise - ws).abs() + wu.map(|w| 0.5 * (h.uncertainty - w).abs()).unwrap_or(0.0))
     }
-    /// Under an active shape, the reveal timing whose model surprise best follows the line (ADR-069); otherwise
+    /// Under an active shape, the reveal timing whose model surprise best follows the line (ADR-103); otherwise
     /// the junction as proposed (Phrase).
     fn best_reveal(&mut self, from: usize, to: usize, j: Junction, t: f64) -> Junction {
         if self.shape().is_none() { return j; }

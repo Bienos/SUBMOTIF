@@ -92,7 +92,7 @@ async fn track_detail(app: State<'_, App>, id: String) -> R<analysis::TrackDetai
     blocking(move || analysis::track_detail(&db.lock().unwrap(), &id)).await
 }
 
-/// Anticipation map of one track on its own (ADR-072): how it builds and where it pays off, with cue advice.
+/// Anticipation map of one track on its own (ADR-106): how it builds and where it pays off, with cue advice.
 #[tauri::command(rename_all = "snake_case")]
 async fn track_anticipation(app: State<'_, App>, id: String) -> R<Option<setmap::TrackMap>> {
     let db = app.db.clone();
@@ -353,7 +353,7 @@ fn store_links(app: State<'_, App>, id: String) -> R<Vec<(String, String)>> {
     Ok(submotif_host::providers::store_links(t.artist.as_deref(), &t.title).into_iter().map(|(n, u)| (n.to_string(), u)).collect())
 }
 
-/// "Surprise it well" (ADR-071): mixable tracks ranked by how close the model's surprise at the handover comes to `target`.
+/// "Surprise it well" (ADR-105): mixable tracks ranked by how close the model's surprise at the handover comes to `target`.
 #[tauri::command(rename_all = "snake_case")]
 async fn discover_surprise(app: State<'_, App>, seed_id: String, target: f64, exit_bar: Option<i64>, max_rate_change: f64, exclude: Vec<String>) -> R<Vec<retrieval::Discovery>> {
     if !(0.0..=0.16).contains(&max_rate_change) { return Err(HostError::invalid("tempo range")); }
@@ -570,7 +570,7 @@ async fn load_deck(app: State<'_, App>, deck: u16, id: String) -> R<()> {
     app.live.lock().unwrap().load(deck, pcm, grid, &title.0, &title.1, cue)
 }
 
-// ------------------------------------------------------------------ Anticipation (ADR-068): advisory, never moves a control
+// ------------------------------------------------------------------ Anticipation (ADR-099): advisory, never moves a control
 
 /// Feeds the live expectation model with any bars started since the last call and returns the lanes,
 /// entry suggestions and next-track ranking. The UI polls it while the Booth shows Anticipation.
@@ -680,7 +680,7 @@ async fn swap_step(app: State<'_, App>, token: String, candidate_id: String, ste
     Ok(store_plan(&app, project_id, base_rev, brief, result, None))
 }
 
-/// Model surprise across a transition's overlap for each reveal timing (Transition lab A/B, ADR-069).
+/// Model surprise across a transition's overlap for each reveal timing (Transition lab A/B, ADR-103).
 #[tauri::command(rename_all = "snake_case")]
 async fn reveal_curves(app: State<'_, App>, from_id: String, to_id: String, junction: transitions::Junction) -> R<Vec<setmap::RevealCurve>> {
     let db = app.db.clone();

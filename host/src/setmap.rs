@@ -1,4 +1,4 @@
-//! Anticipation view of a set (ADR-068 E3): the Expectation Engine run over a planned set, bar by bar.
+//! Anticipation view of a set (ADR-099 E3): the Expectation Engine run over a planned set, bar by bar.
 //! - **Estimated:** the heard bar is approximated from the schedule (each deck's analysed bar, mixed with its
 //!   fader, trim and EQ automation). Fast; used before a render exists.
 //! - **Rendered:** the set is rendered with the same DSP core, the analyser runs on that audio (on the known
@@ -292,7 +292,7 @@ pub fn record_disagreement(db: &Db, project_id: &str, map: &ExpectationMap, bar:
     Ok(db.conn.query_row("SELECT COUNT(*) FROM preference_observations WHERE json_extract(context_json, '$.kind') = 'anticipation_disagree'", [], |r| r.get(0))?)
 }
 
-/// Model surprise across a transition's overlap for each reveal timing (Transition lab A/B, ADR-069).
+/// Model surprise across a transition's overlap for each reveal timing (Transition lab A/B, ADR-103).
 #[derive(Debug, Clone, Serialize)]
 pub struct RevealCurve { pub reveal: crate::transitions::Reveal, pub reveal_bar: f64, pub surprise: Vec<f64>, pub peak_bar: usize }
 
@@ -306,7 +306,7 @@ pub fn reveal_curves(a: &TrackModel, b: &TrackModel, j: &crate::transitions::Jun
     }).collect())
 }
 
-// ------------------------------------------------------------------ one track on its own (ADR-072)
+// ------------------------------------------------------------------ one track on its own (ADR-106)
 
 /// A moment where a track pays off expectation: a local peak of model surprise after warm-up.
 #[derive(Debug, Clone, Serialize)]
