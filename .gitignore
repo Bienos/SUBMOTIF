@@ -21,3 +21,7 @@ site/downloads/*.deb
 # Python bytecode
 __pycache__/
 *.pyc
+
+# local prefill of music-library keys (ADR-124): lives in the app data folder, never in the repo
+keys.local.json
+*.local.json

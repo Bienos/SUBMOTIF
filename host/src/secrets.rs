@@ -108,6 +108,55 @@ pub fn check_api_key(k: &str) -> Result<&str> {
     Ok(k)
 }
 
+// ------------------------------------------------------------------ local prefill (ADR-124)
+
+/// File name looked for in the app's data folder. Plain text on disk: it is only a hand-over to the system keychain, so
+/// the app offers to delete it after loading. It is never part of the repository (`.gitignore`) or of any build.
+pub const PREFILL_FILE: &str = "keys.local.json";
+
+/// What a prefill did. Names only: values are never returned, logged or put in an error.
+#[derive(Debug, Default, Clone, serde::Serialize)]
+pub struct PrefillReport {
+    pub file_found: bool,
+    /// Secrets newly stored in the keychain.
+    pub applied: Vec<String>,
+    /// Secrets left alone because you had already saved one (yours always wins).
+    pub already_set: Vec<String>,
+    /// Names whose value was not acceptable (empty, several lines, too long).
+    pub rejected: Vec<String>,
+    /// Names the app does not know.
+    pub unknown: Vec<String>,
+    /// A Jamendo client ID found in the file (a public identifier, not a secret); the caller stores it in settings if none is set.
+    #[serde(skip)]
+    pub jamendo_client_id: Option<String>,
+    pub file_deleted: bool,
+}
+
+/// Reads `path` (a JSON object of name → value, e.g. `{"freesound_api_key": "…", "jamendo_client_id": "…"}`) and stores
+/// every known secret that is not already in the keychain. A missing file is not an error. With `delete_file`, the file is
+/// removed once it has been read successfully.
+pub fn prefill_from_file(path: &std::path::Path, kc: &Keychain, delete_file: bool) -> Result<PrefillReport> {
+    let mut r = PrefillReport::default();
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(r),
+        Err(_) => return Err(HostError::invalid("the key file could not be read")),
+    };
+    r.file_found = true;
+    let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| HostError::invalid("keys.local.json is not valid JSON (an object of name: value pairs)"))?;
+    let obj = v.as_object().ok_or_else(|| HostError::invalid("keys.local.json must be a JSON object of name: value pairs"))?;
+    for (name, val) in obj {
+        let val = val.as_str().unwrap_or("").trim();
+        if name == "jamendo_client_id" { if !val.is_empty() { r.jamendo_client_id = Some(val.to_string()); } continue; }
+        if !NAMES.iter().any(|(n, _)| n == name) { r.unknown.push(name.clone()); continue; }
+        if kc.is_set(name)? { r.already_set.push(name.clone()); continue; }
+        match kc.set(name, val) { Ok(()) => r.applied.push(name.clone()), Err(_) => r.rejected.push(name.clone()) }
+    }
+    r.applied.sort(); r.already_set.sort(); r.rejected.sort(); r.unknown.sort();
+    if delete_file { r.file_deleted = std::fs::remove_file(path).is_ok(); }
+    Ok(r)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,4 +202,34 @@ mod tests {
         assert!(!e.message.contains("line1"), "errors never echo the value");
         assert!(k.set("openverse_client_secret", "").is_err());
     }
+
+    #[test]
+    fn prefill_stores_missing_keeps_existing_and_reports_names_only() {
+        let dir = std::env::temp_dir().join(format!("submotif-prefill-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join(PREFILL_FILE);
+        let kc = Keychain::with_store(Arc::new(MemoryStore::default()));
+        // no file: not an error
+        assert!(!prefill_from_file(&f, &kc, false).unwrap().file_found);
+        kc.set("europeana_api_key", "mine-already-saved").unwrap();
+        std::fs::write(&f, r#"{"freesound_api_key":"  fs-key-1234  ","europeana_api_key":"from-file","dogmazic_api_key":"bad\nkey",
+            "jamendo_client_id":"abc123","something_else":"x"}"#).unwrap();
+        let r = prefill_from_file(&f, &kc, true).unwrap();
+        assert!(r.file_found && r.file_deleted && !f.exists());
+        assert_eq!(r.applied, ["freesound_api_key"]);
+        assert_eq!(r.already_set, ["europeana_api_key"]);
+        assert_eq!(r.rejected, ["dogmazic_api_key"]);
+        assert_eq!(r.unknown, ["something_else"]);
+        assert_eq!(r.jamendo_client_id.as_deref(), Some("abc123"));
+        assert_eq!(kc.get("freesound_api_key").unwrap().as_deref(), Some("fs-key-1234"));
+        assert_eq!(kc.get("europeana_api_key").unwrap().as_deref(), Some("mine-already-saved"), "the user's own key wins");
+        let json = serde_json::to_string(&r).unwrap();
+        assert!(!json.contains("fs-key-1234") && !json.contains("abc123"), "values never leave the host");
+        // malformed file is an error that does not quote the content
+        std::fs::write(&f, "not json secret-xyz").unwrap();
+        let e = prefill_from_file(&f, &kc, false).unwrap_err();
+        assert!(!e.message.contains("secret-xyz"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }
+

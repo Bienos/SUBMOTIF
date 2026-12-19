@@ -1217,6 +1217,26 @@ fn secrets_view(app: &App) -> SecretsView {
     }
 }
 
+/// Local prefill (ADR-124): copies the keys in `<data folder>/keys.local.json` into the system keychain (never over a key
+/// you already saved) and a Jamendo client ID into settings if none is set. Reports names only.
+fn apply_local_keys(app: &App, delete_file: bool) -> R<submotif_host::secrets::PrefillReport> {
+    let path = app.data_dir.join(submotif_host::secrets::PREFILL_FILE);
+    let kc = keychain(app)?;
+    let mut r = submotif_host::secrets::prefill_from_file(&path, &kc, false)?;
+    if let Some(id) = r.jamendo_client_id.clone() {
+        let d = app.db.lock().unwrap();
+        if d.setting(JAMENDO_KEY).and_then(|v| v.as_str().map(str::to_string)).is_none() && freemusic::valid_client_id(&id) {
+            d.set_setting(JAMENDO_KEY, &serde_json::json!(id))?;
+            r.applied.push("jamendo_client_id".into());
+        } else if freemusic::valid_client_id(&id) { r.already_set.push("jamendo_client_id".into()); } else { r.rejected.push("jamendo_client_id".into()); }
+    }
+    if delete_file && r.file_found { r.file_deleted = std::fs::remove_file(&path).is_ok(); }
+    Ok(r)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn load_local_keys(app: State<'_, App>, delete_file: bool) -> R<submotif_host::secrets::PrefillReport> { apply_local_keys(&app, delete_file) }
+
 /// Which secrets are stored — never their values.
 #[tauri::command]
 async fn secrets_status(app: State<'_, App>) -> R<SecretsView> { Ok(secrets_view(&app)) }
@@ -1979,6 +1999,8 @@ pub fn run() {
                 openverse_token: Arc::new(Mutex::new(None)),
             });
             rescan_midi(&tapp.state::<App>());
+            // a keys.local.json in the data folder fills in missing music-library keys (ADR-124); silent if absent or the keychain is locked
+            let _ = apply_local_keys(&tapp.state::<App>(), false);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1999,7 +2021,7 @@ pub fn run() {
             google_forget_key, google_set_capability, music_set_budget, music_set_daily_cap, music_quote, music_quote_edit, music_similar,
             music_generate, music_jobs, music_discard, music_audition, music_import, music_span, music_mark_span, compare_take_layer, keep_take_layer,
             groove_takes, groove_start, groove_try, groove_toggle, groove_taps, groove_tempo, groove_render, groove_keep, groove_export,
-            audition_swap, set_funkwhale_pod, secrets_status, set_secret, delete_secret, openverse_register
+            audition_swap, set_funkwhale_pod, secrets_status, set_secret, delete_secret, openverse_register, load_local_keys
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");
