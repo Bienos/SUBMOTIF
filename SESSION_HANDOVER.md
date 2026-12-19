@@ -2,6 +2,16 @@
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
 no Windows host (Wine broken here).
 
+
+## 19 Dec 2026 — landing page realism pass (ADR-087), branch `claude/funny-ramanujan-q83dqw`
+- Fast-forwarded from `pensive-cray-raea1d` (the latest landing work), then: `site/wave.js` + `site/real.js` + `site/real.css` (generated waveforms,
+  invented example library, hero decks, tiles, explorer deck view + mixer, set planner table), loop-maker controls in `jam.js`/`jam.css`, new header
+  and footer, legal pages from `tools/landing_legal.py` (EN/PL). Old hero HUD, orbit words, marquee and journeys demo removed.
+- Checked: `landing_graphics.py --check`, `make_download_manifest.py --check`, `landing_legal.py --check` pass; headless Chromium 1440/390 px EN/PL with
+  no errors or overflow; planner, explorer and loop-maker interactions scripted (results in ADR-087).
+- Deployed 19 Dec 2026: merged `claude/hopeful-gates-zsjjf3` (logo, seven-style sound) here, then production deployment `dpl_FtV1uZFbS1r5zvjqWiPphUWCyqCb`
+  of commit 2bcc65d is live at https://submotif.vercel.app (checked: EN/PL/legal pages 200, both installers 200, no console errors).
+- Open for the owner: operator name/address and governing law for the legal pages; lawyer review; real track names now in use (sourced from SongBPM, ADR-087 addendum) need a lawyer's view; deploy (Vercel project `submotif`).
 ## 19 Dec 2026 — landing techno sketch: sound rebuilt (ADR-085)
 - Branch `claude/hopeful-gates-zsjjf3`, fast-forwarded onto `claude/pensive-cray-raea1d` (the latest landing work, ADR-084) before this change.
 - `site/jam.js` voices, mix and arrangement rewritten part by part after techno production tutorials; new Perc lane (EN/PL markup, CSS); Drop builds 4 bars.
@@ -16,10 +26,10 @@ no Windows host (Wine broken here).
 - Owner: Warehouse had "so much weird background". Measured: the rumble reverb filled every gap (quietest frames 9 dB under the hits). Fixed by a
   shorter rumble reverb that rolls (silent on the kick, swells to the off-beat, falls away before the next kick) and less rumble in Warehouse and
   Hard (ADR-086 addendum). A before/after MP3 pair was sent.
-- Owner (PL): the background was the hiss, and the rumble change sounded worse. Rumble change reverted. ADR-087: 18 real CC-licensed techno
+- Owner (PL): the background was the hiss, and the rumble change sounded worse. Rumble change reverted. ADR-088: 18 real CC-licensed techno
   tracks measured with `tools/jam_compare.py`; the sketch's highs were a constant white-noise wash. Hats now mostly metallic, shorter, quieter,
   darker reverb, presence at 3 kHz, less rumble. All styles inside the references' range; not yet heard by the owner.
-- Owner: "better", then "still weird, find real tracks per style". ADR-088: 33 CC tracks, 3-5 per style, per-style comparison
+- Owner: "better", then "still weird, find real tracks per style". ADR-089: 33 CC tracks, 3-5 per style, per-style comparison
   (`tools/jam_compare.py` rewritten: kick, hat decay, groove, stereo width). Hats much shorter, punchier kick with less 60-150 Hz, real stereo width,
   even 16ths, Hard brighter with parallel drive. Each style within 0-3 measures of its references. MP3s sent; owner's verdict pending.
 

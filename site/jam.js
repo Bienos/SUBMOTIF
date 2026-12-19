@@ -33,7 +33,9 @@
 
   // ------------------------------------------------------------------ pattern and presets (key: A minor, 8A)
   const LANES = ["kick", "rumble", "hats", "clap", "perc", "acid", "stab"];
-  const A1 = 55, A2 = 110, A3 = 220, A4 = 440;
+  let A1 = 55, A2 = 110, A3 = 220, A4 = 440; // moved together by the key control (A minor is 8A)
+  let KEY_SEMI = 0; const KEY_OFF = { A: 0, B: 2, C: 3, D: 5, E: -5, F: -4, G: -2 }; // nearest transposition to each minor key
+  const setKey = (k) => { KEY_SEMI = KEY_OFF[k] ?? 0; const r = 2 ** (KEY_SEMI / 12); A1 = 55 * r; A2 = 110 * r; A3 = 220 * r; A4 = 440 * r; };
   const P = (s) => s.split("").map((c) => (c === "x" ? 1 : c === "X" ? 2 : 0));
   const ACID_NOTES = [0, 12, 0, 0, 3, 0, 15, 12, 0, 7, 0, 10, 12, 0, 3, 5]; // semitones above A2
   const ACID_SLIDE = [0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0]; // glide into these steps when the previous step plays
@@ -44,7 +46,7 @@
   // kit fields: output trim (dB, evens out loudness between styles); kick start/end pitch (Hz), body sweep time constant, drive, low-pass (Hz) and boost (dB); rumble amount and
   // drive; hat level; bass voice; clap or snare and its level; crusher bits for clap/perc and for the synth (16 = off); synth voice;
   // echo feedback and tape wobble (0-1); hatNoise (noisier hat source), wide (stereo spread of hats and clap, 0-1) and grit (parallel
-  // drive above the low end) were set by measuring real tracks of each style with tools/jam_compare.py (ADR-088).
+  // drive above the low end) were set by measuring real tracks of each style with tools/jam_compare.py (ADR-089).
   const VIBES = {
     warehouse: { bpm: 130, x: 0.36, y: 0.6, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc", "stab"],
       kit: { hatNoise: 1, wide: 0.4, hatLv: 1, trim: 2.5, kStart: 210, kEnd: 50, kBody: 0.04, kDrive: 1.1, kLp: 20000, boom: 3, rum: 0.55, rumDrive: 2.4, bass: "tok", clap: "clap", clapLv: 0.9,
@@ -93,6 +95,7 @@
     vibe: "hypnotic", bpm: 128, x: 0.5, y: 0.45, swing: 0.5, kit: VIBES.hypnotic.kit,
     on: new Set(), pat: {}, shape: { kick: 0.5, rumble: 0.6, hats: 0.45, clap: 0.45, perc: 0.4, acid: 0.55, stab: 0.5 },
     playing: false, phase: "loop", phaseStep: 0, step: 0, n: 0,
+    vol: 0.75, res: 0.2, rev: 0.4, dly: 0.4, pv: { kick: 0.8, rumble: 0.8, hats: 0.8, clap: 0.8, perc: 0.8, acid: 0.8, stab: 0.8 },
   };
   const BUILD = 64, DROP = 128; // four bars of build, eight bars of drop
 
@@ -132,12 +135,12 @@
     // effect returns, ducked by the kick so the tails breathe
     const fxDuck = gain(1); fxDuck.connect(music);
     const revIn = gain(1), rev = ctx.createConvolver(); rev.buffer = impulse(2.0, 2, 4500, 900);
-    const revRet = gain(0.7); revIn.connect(filt("highpass", 320)).connect(rev).connect(revRet).connect(fxDuck);
+    const revRet = gain(0.7 * S.rev / 0.4); revIn.connect(filt("highpass", 320)).connect(rev).connect(revRet).connect(fxDuck);
     // short stereo room: decorrelated early reflections that give width without a long tail
     const room = gain(1), roomRev = ctx.createConvolver(); roomRev.buffer = impulse(0.35, 2, 9000, 2500);
     room.connect(filt("highpass", 250)).connect(roomRev).connect(gain(2.2)).connect(fxDuck);
     // ping-pong delay, dotted eighth, each repeat darker; a slow wobble on the delay time like a tape echo
-    const dIn = gain(1), dL = ctx.createDelay(2), dR = ctx.createDelay(2), fb = gain(0.5), dRet = gain(0.6);
+    const dIn = gain(1), dL = ctx.createDelay(2), dR = ctx.createDelay(2), fb = gain(0.5), dRet = gain(0.6 * S.dly / 0.4);
     const dHp = filt("highpass", 280), dLp = filt("lowpass", 2600, 0.5);
     dIn.connect(dHp).connect(dL); dL.connect(dLp).connect(dR); dR.connect(fb).connect(dL);
     dL.connect(panner(-0.75)).connect(dRet); dR.connect(panner(0.75)).connect(dRet); dRet.connect(fxDuck);
@@ -145,18 +148,30 @@
     // acid: one persistent mono voice, as on a TB-303
     const aOsc = ctx.createOscillator(); aOsc.type = "sawtooth"; aOsc.frequency.value = A2;
     const aF1 = filt("lowpass", 400, 10), aF2 = filt("lowpass", 400, 0), aVca = gain(0), aDrv = gain(2.4), aOut = gain(0.18);
-    aOsc.connect(aF1).connect(aF2).connect(aVca).connect(aDrv).connect(shaper(tanhCurve(1.6))).connect(filt("highpass", 95)).connect(aOut).connect(synth);
+    aOsc.connect(aF1).connect(aF2).connect(aVca).connect(aDrv).connect(shaper(tanhCurve(1.6))).connect(filt("highpass", 95)).connect(aOut);
     const aSend = gain(0.22); aOut.connect(aSend).connect(dIn); aOut.connect(gain(0.15)).connect(room);
     aOsc.start();
     // shared sources
     const sr = ctx.sampleRate;
     const noiseBuf = ctx.createBuffer(1, sr * 3, sr); const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     G = { grit, gritWet, room, mix, master, an, kbus, kLp, kBoom, bass, bassDuck, rumIn, rumSh, rumDuck, music, buildHp, drums, topDuck, lofi, crush, synth, sCrushIn, sCrush,
-          synLp, synDuck, fxDuck, revIn, dIn, dL, dR, fb, wowAmt, aOsc, aF1, aF2, aVca, noiseBuf, lastOpen: null,
+          synLp, synDuck, fxDuck, revIn, revRet, dRet, dIn, dL, dR, fb, wowAmt, aOsc, aF1, aF2, aVca, noiseBuf, lastOpen: null,
           hatBuf: metal([205.3, 304.4, 369.6, 522.7, 540, 800].map((f) => f * 1.6), 2, 0.08),      // metallic (Hypnotic, Detroit, Dub ...)
           hatBufN: metal([205.3, 304.4, 369.6, 522.7, 540, 800].map((f) => f * 1.6), 2, 0.2),     // noisier (Warehouse, Hard)                 // the 808/909 six-square cluster
           rideBuf: metal([1170, 1385, 1605, 1880, 2210, 2655], 3.2, 0.15, [312, 437, 589, 731, 1013]) };   // ring-modulated, noisier
-    applyKit(true); applyXY(true); setTempoFx(true);
+    // one channel per part, so the mixer faders are real gain stages
+    const dest = { kick: kbus, rumble: bass, hats: drums, clap: lofi, perc: lofi, acid: synth, stab: sCrushIn };
+    G.pg = {}; for (const l of LANES) { G.pg[l] = gain(partGain(l)); G.pg[l].connect(dest[l]); }
+    aOut.connect(G.pg.acid);
+    applyKit(true); applyXY(true); setTempoFx(true); applyFx(true);
+  }
+  const partGain = (l) => (S.pv[l] / 0.8) ** 2; // 80% on the fader is unity gain
+  function applyFx(now) { // master volume, pad-filter resonance, reverb and echo returns, part faders
+    if (!G) return;
+    const t = ctx.currentTime, set = (p, v) => (now ? (p.value = v) : p.setTargetAtTime(v, t, 0.05));
+    set(G.master.gain, 0.8 * S.vol / 0.75); set(G.synLp.Q, 0.5 + S.res * 12);
+    set(G.revRet.gain, 0.7 * S.rev / 0.4); set(G.dRet.gain, 0.6 * S.dly / 0.4);
+    for (const l of LANES) set(G.pg[l].gain, partGain(l));
   }
   function softClip(k) { const c = new Float32Array(2048); for (let i = 0; i < 2048; i++) { const u = (i / 1023.5 - 1) * 2; c[i] = Math.tanh(u * k) / k / 2; } return c; }
   function tanhCurve(k) { const c = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; c[i] = Math.tanh(x * k) / Math.tanh(k); } return c; }
@@ -229,11 +244,11 @@
     vca.gain.setValueAtTime(0, t); vca.gain.linearRampToValueAtTime(lv, t + 0.0015);
     vca.gain.setValueAtTime(lv, t + 0.006); vca.gain.setTargetAtTime(lv * 0.42, t + 0.006, 0.015); vca.gain.setTargetAtTime(0, t + 0.04, tau);
     drv.gain.value = 0.35 + K.kDrive * 0.4 + S.y * 0.3; sh.curve = kickCurve; out.gain.value = 0.62 / (1 + Math.max(0, K.kDrive - 1.3) * 0.15);
-    o.connect(vca).connect(drv).connect(sh).connect(out).connect(G.kbus); o.start(t); o.stop(t + 0.03 + tau * 7);
+    o.connect(vca).connect(drv).connect(sh).connect(out).connect(G.pg.kick); o.start(t); o.stop(t + 0.03 + tau * 7);
     // the click: a tiny high-passed noise burst so the kick reads on laptop speakers
     const n = src(G.noiseBuf, t, 0.02), nf = bq("highpass", 2200), ng = g0();
     ng.gain.setValueAtTime(0.32, t); ng.gain.setTargetAtTime(0, t + 0.0005, 0.0025);
-    n.connect(nf).connect(ng).connect(G.kbus);
+    n.connect(nf).connect(ng).connect(G.pg.kick);
     if (feed) send(vca, G.rumIn, 1);
     // everything else makes room for the kick
     duck(G.bassDuck, t, 0.92, 0.02, beat() * 0.09);
@@ -249,20 +264,20 @@
       o2.connect(m).connect(vca); o.connect(vca);
       const lv = (acc ? 0.38 : 0.3) * (0.8 + S.y * 0.3);
       vca.gain.setValueAtTime(0, t); vca.gain.linearRampToValueAtTime(lv, t + 0.006); vca.gain.setTargetAtTime(0, t + sd * 0.6, 0.04);
-      vca.connect(G.bass); for (const x of [o, o2]) { x.start(t); x.stop(t + sd * 2.5); }
+      vca.connect(G.pg.rumble); for (const x of [o, o2]) { x.start(t); x.stop(t + sd * 2.5); }
     } else if (K.bass === "tok") { // off-beat "tok": a short pitched thump, driven
       const o = osc("sine", f * 2.5), sh = ctx.createWaveShaper(); sh.curve = tanhCurve(2 + K.kDrive);
       o.frequency.setTargetAtTime(f, t, 0.012);
       const lv = (acc ? 0.17 : 0.14) * (0.7 + S.y * 0.4);
       vca.gain.setValueAtTime(0, t); vca.gain.linearRampToValueAtTime(lv, t + 0.002); vca.gain.setTargetAtTime(0, t + 0.01, 0.05);
-      o.connect(vca).connect(sh).connect(G.bass); o.start(t); o.stop(t + 0.5);
+      o.connect(vca).connect(sh).connect(G.pg.rumble); o.start(t); o.stop(t + 0.5);
     } else { // rolling bass: short saw notes with a fast filter pluck
       const o = osc("sawtooth", f), lp = bq("lowpass", 900, 4);
       const top = 260 + S.x * 700 + (acc ? 300 : 0);
       lp.frequency.setValueAtTime(top, t); lp.frequency.setTargetAtTime(130, t, 0.025);
       const lv = (acc ? 0.36 : 0.28) * (0.7 + S.y * 0.4);
       vca.gain.setValueAtTime(0, t); vca.gain.linearRampToValueAtTime(lv, t + 0.002); vca.gain.setTargetAtTime(0, t + 0.004, sd * 0.2);
-      o.connect(lp).connect(vca).connect(G.bass); o.start(t); o.stop(t + sd * 2.5);
+      o.connect(lp).connect(vca).connect(G.pg.rumble); o.start(t); o.stop(t + sd * 2.5);
     }
   }
   const GROOVE = [0.8, 0.6, 0.95, 0.65]; // hat velocity by 16th within the beat: on, e, AND, a (real tracks: nearly even 16ths)
@@ -276,7 +291,7 @@
       s.connect(hp).connect(pk).connect(panner(Math.max(-1, Math.min(1, pan + side * 0.6 * wide)))).connect(env);
     }
     env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(lv, t + 0.001); env.gain.setTargetAtTime(0, t + 0.002, tau);
-    env.connect(G.drums); send(env, G.room, 0.35);
+    env.connect(G.pg.hats); send(env, G.room, 0.35);
     if (G.lastOpen && G.lastOpen.until > t) { const p = G.lastOpen.env.gain; holdAt(p, t); p.setTargetAtTime(0, t, 0.006); } // choke
     if (open) G.lastOpen = { env, until: t + tau * 8 };
   }
@@ -285,14 +300,14 @@
     bp.gain.value = 4; const lv = 0.28 * vel;
     env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(lv, t + 0.0015); env.gain.setTargetAtTime(lv * 0.35, t + 0.003, 0.012);
     env.gain.setTargetAtTime(0, t + 0.03, 0.07);
-    s.connect(hp).connect(bp).connect(env).connect(panner(-0.35)).connect(G.drums); send(env, G.room, 0.2);
+    s.connect(hp).connect(bp).connect(env).connect(panner(-0.35)).connect(G.pg.hats); send(env, G.room, 0.2);
   }
   function crash(t, lvl = 1) {
     for (const [pan, off] of [[-0.55, 0.1], [0.55, 0.9]]) {
       const s = src(G.rideBuf, t, 2.2, off), n = src(G.noiseBuf, t, 2.2, off), hp = bq("highpass", 4200), env = g0(), mixG = ctx.createGain();
       mixG.gain.value = 0.5; n.connect(mixG);
       env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(0.3 * lvl, t + 0.002); env.gain.setTargetAtTime(0, t + 0.01, 0.5);
-      s.connect(hp); mixG.connect(hp); hp.connect(env).connect(panner(pan)).connect(G.drums);
+      s.connect(hp); mixG.connect(hp); hp.connect(env).connect(panner(pan)).connect(G.pg.hats);
       send(env, G.revIn, 0.25);
     }
   }
@@ -308,7 +323,7 @@
       env.gain.setValueAtTime(lv * (last ? 1 : 0.8), tk);
       env.gain.setTargetAtTime(last ? 0 : lv * 0.12, tk + 0.0008, last ? 0.04 + S.shape.clap * 0.05 : 0.0032);
     }
-    env.connect(G.lofi);
+    env.connect(G.pg.clap);
     send(env, G.revIn, 0.15 + S.shape.clap * 0.4); send(env, G.room, 0.7);
   }
   function snare(t, vel) { // 808/909-style: a pitched body and a band of noise
@@ -316,21 +331,21 @@
     o.frequency.setTargetAtTime(185, t, 0.012);
     oe.gain.setValueAtTime(0, t); oe.gain.linearRampToValueAtTime(0.42 * vel, t + 0.001); oe.gain.setTargetAtTime(0, t + 0.004, 0.04);
     ne.gain.setValueAtTime(0, t); ne.gain.linearRampToValueAtTime(0.75 * vel, t + 0.001); ne.gain.setTargetAtTime(0, t + 0.004, 0.035 + S.shape.clap * 0.04);
-    o.connect(oe).connect(G.lofi); s.connect(bp).connect(hp).connect(ne).connect(G.lofi); o.start(t); o.stop(t + 0.4);
+    o.connect(oe).connect(G.pg.clap); s.connect(bp).connect(hp).connect(ne).connect(G.pg.clap); o.start(t); o.stop(t + 0.4);
     send(ne, G.revIn, 0.2 + S.shape.clap * 0.6);
   }
   function rim(t, vel) { // 909-style rim shot: two short tones, panned right
     const env = g0(), hp = bq("highpass", 320), out = panner(Math.random() < 0.5 ? 0.6 : -0.6);
     for (const f of [480, 1650]) { const o = osc("triangle", f); o.connect(hp); o.start(t); o.stop(t + 0.08); }
     env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(0.22 * vel, t + 0.0007); env.gain.setTargetAtTime(0, t + 0.001, 0.009);
-    hp.connect(env).connect(out).connect(G.lofi);
+    hp.connect(env).connect(out).connect(G.pg.perc);
     send(env, G.dIn, 0.15 + S.shape.perc * 0.7); send(env, G.room, 0.6);
   }
   function tom(t, vel, semis) { // tuned tom with a pitch drop, panned left
     const f = A2 * 2 ** (semis / 12), o = osc("sine", f * 1.6), env = g0(), out = panner(-0.3);
     o.frequency.setTargetAtTime(f, t, 0.02);
     env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(0.26 * vel, t + 0.002); env.gain.setTargetAtTime(0, t + 0.01, 0.07);
-    o.connect(env).connect(bq("highpass", 90)).connect(out).connect(G.lofi); o.start(t); o.stop(t + 0.6); send(env, G.room, 0.3);
+    o.connect(env).connect(bq("highpass", 90)).connect(out).connect(G.pg.perc); o.start(t); o.stop(t + 0.6); send(env, G.room, 0.3);
     send(env, G.dIn, 0.1 + S.shape.perc * 0.5);
   }
   // acid: drive the persistent voice; slide = glide with the gate held and the filter not re-triggered
@@ -365,7 +380,7 @@
       const o = osc(det < 0 || !dub ? "sawtooth" : "square", A3 * 2 ** (n / 12)); o.detune.value = det; o.connect(panner(det < 0 ? -0.55 : 0.55)).connect(f); o.start(t); o.stop(t + 0.5);
     }
     if (dub) { const nz = src(G.noiseBuf, t, 0.1), ng = g0(); ng.gain.setValueAtTime(0.5, t); ng.gain.setTargetAtTime(0, t + 0.002, 0.015); nz.connect(ng).connect(f); }
-    f.connect(bq("highpass", 200)).connect(env).connect(out).connect(G.sCrushIn);
+    f.connect(bq("highpass", 200)).connect(env).connect(out).connect(G.pg.stab);
     send(env, G.dIn, dub ? 0.9 + S.shape.stab * 0.6 : 0.25 + S.shape.stab * 0.5); send(env, G.room, 0.6);
     send(env, G.revIn, dub ? 0.45 : 0.4);
   }
@@ -376,7 +391,7 @@
     const lv = (acc ? 0.17 : 0.13);
     env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(lv, t + 0.002); env.gain.setTargetAtTime(0, t + 0.01, 0.06);
     const m = ctx.createGain(); m.gain.value = 0.5; o2.connect(m).connect(lp); o.connect(lp);
-    lp.connect(bq("highpass", 160)).connect(env).connect(G.sCrushIn); for (const x of [o, o2]) { x.start(t); x.stop(t + 0.4); }
+    lp.connect(bq("highpass", 160)).connect(env).connect(G.pg.stab); for (const x of [o, o2]) { x.start(t); x.stop(t + 0.4); }
     send(env, G.dIn, 0.3 + S.shape.stab * 0.5); send(env, G.revIn, 0.25); send(env, G.room, 0.4);
   }
   function bellNote(t, acc, st) { // FM bell: a sine modulated at an inharmonic ratio, the brightness fading faster than the tone
@@ -386,7 +401,7 @@
     mod.connect(idx).connect(car.frequency);
     const lv = acc ? 0.045 : 0.035;
     env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(lv, t + 0.002); env.gain.setTargetAtTime(0, t + 0.01, 0.16 + S.shape.stab * 0.2);
-    car.connect(env).connect(G.sCrushIn); for (const x of [car, mod]) { x.start(t); x.stop(t + 1.5); }
+    car.connect(env).connect(G.pg.stab); for (const x of [car, mod]) { x.start(t); x.stop(t + 1.5); }
     send(env, G.dIn, 0.25 + S.shape.stab * 0.5); send(env, G.revIn, 0.35); send(env, G.room, 0.4);
   }
   function riser(t, dur) { // filtered noise sweep that swells into the drop
@@ -495,7 +510,7 @@
   document.addEventListener("visibilitychange", () => { if (document.hidden && S.playing) stop(); });
   function rumbleLevel(t, fast) {
     if (!G) return;
-    const lv = S.on.has("rumble") || S.phase === "drop" ? (0.35 + S.shape.rumble * 0.75) * S.kit.rum : 0;
+    const lv = S.on.has("rumble") || S.phase === "drop" ? (0.35 + S.shape.rumble * 0.75) * S.kit.rum * partGain("rumble") : 0;
     G.rumIn.gain.setTargetAtTime(lv, t ?? ctx.currentTime, fast ? 0.005 : 0.05);
   }
   function setTempoFx(now) { // delay follows the tempo: a dotted eighth
@@ -538,6 +553,15 @@
   const togglePart = (l) => { S.on.has(l) ? S.on.delete(l) : S.on.add(l); rumbleLevel(); render(); drawGrid(); };
   $$(".part").forEach((b) => b.addEventListener("click", () => togglePart(b.dataset.part)));
   $("#jam-play").addEventListener("click", () => (S.playing ? stop() : start()));
+  const tempo = (d) => { S.bpm = Math.min(150, Math.max(110, S.bpm + d)); setTempoFx(); render(); };
+  $(".jt-dn").addEventListener("click", () => tempo(-1)); $(".jt-up").addEventListener("click", () => tempo(1));
+  $(".j-swing").addEventListener("input", (e) => { S.swing = e.target.value / 100; drawGrid(); });
+  $(".j-key").addEventListener("change", (e) => { setKey(e.target.value); drawGrid(); });
+  $(".j-vol").addEventListener("input", (e) => { S.vol = e.target.value / 100; applyFx(); });
+  $(".fx-res").addEventListener("input", (e) => { S.res = e.target.value / 100; applyFx(); });
+  $(".fx-rev").addEventListener("input", (e) => { S.rev = e.target.value / 100; applyFx(); });
+  $(".fx-dly").addEventListener("input", (e) => { S.dly = e.target.value / 100; applyFx(); });
+  $$(".pvol input").forEach((r) => r.addEventListener("input", () => { S.pv[r.dataset.part] = r.value / 100; applyFx(); if (r.dataset.part === "rumble") rumbleLevel(); }));
   $("#jam-drop").addEventListener("click", async () => {
     if (!S.playing) await start();
     if (S.phase !== "loop") return;
@@ -575,10 +599,8 @@
       row.append(nm, cells, kn); g.append(row);
     });
     const bar = document.createElement("div"); bar.className = "g-bar";
-    bar.innerHTML = `<label class="g-swing">${W.swing} <input type="range" min="50" max="70" value="${Math.round(S.swing * 100)}"> <output>${Math.round(S.swing * 100)}%</output></label>
-      <button type="button" class="g-btn" data-act="mutate">${W.mutate} ↻</button><button type="button" class="g-btn" data-act="clear">${W.clear}</button><p class="g-hint">${W.hint}</p>`;
-    swingIn = bar.querySelector("input"); swingOut = bar.querySelector("output");
-    swingIn.addEventListener("input", (e) => { S.swing = e.target.value / 100; swingOut.textContent = `${e.target.value}%`; });
+    bar.innerHTML = `<button type="button" class="g-btn" data-act="mutate">${W.mutate} ↻</button><button type="button" class="g-btn" data-act="clear">${W.clear}</button><p class="g-hint">${W.hint}</p>`;
+    swingIn = $(".j-swing"); swingOut = $(".r-swing");
     bar.querySelector('[data-act="mutate"]').addEventListener("click", () => {
       for (const l of ["hats", "perc", "acid", "rumble"]) for (let k = 0; k < 3; k++) { const i = (Math.random() * 16) | 0; if (l === "rumble" && i % 4 === 0) continue; S.pat[l][i] = S.pat[l][i] ? 0 : Math.random() < 0.3 ? 2 : 1; }
       drawGrid();
@@ -594,7 +616,8 @@
       row.querySelectorAll(".g-cell").forEach((c, i) => {
         const v = S.pat[l][i]; c.classList.toggle("on", v > 0); c.classList.toggle("ac", v === 2); c.setAttribute("aria-pressed", String(v > 0));
         const mono = { cold: COLD_NOTES, bell: BELL_NOTES }[S.kit.synth];
-        c.textContent = !v ? "" : l === "acid" ? NOTE[ACID_NOTES[i] % 12] : l === "stab" && mono ? NOTE[mono[i] % 12] : "";
+        const nm = (x) => NOTE[(((x + KEY_SEMI) % 12) + 12) % 12];
+        c.textContent = !v ? "" : l === "acid" ? nm(ACID_NOTES[i]) : l === "stab" && mono ? nm(mono[i]) : "";
       });
     }
     if (swingIn) { swingIn.value = String(Math.round(S.swing * 100)); swingOut.textContent = `${Math.round(S.swing * 100)}%`; }
@@ -608,7 +631,7 @@
     $$(".vibe").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.vibe === S.vibe)));
     $$(".part").forEach((b) => b.setAttribute("aria-pressed", String(S.on.has(b.dataset.part))));
     const pb = $("#jam-play"); pb.setAttribute("aria-pressed", String(S.playing)); pb.setAttribute("aria-label", S.playing ? W.stop : W.play);
-    $(".r-bpm").textContent = `${S.bpm} BPM`;
+    $(".r-bpm").textContent = String(S.bpm);
     box.dataset.phase = S.phase; box.classList.toggle("playing", S.playing);
     stepLights.forEach((s, i) => s.classList.toggle("k", !!S.pat.kick?.[i]));
   }

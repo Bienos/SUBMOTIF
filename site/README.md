@@ -65,7 +65,7 @@ without JavaScript and under `prefers-reduced-motion`.
 
 ## Techno sketch (ADR-084)
 `jam.js` / `jam.css`: the playable groovebox in `#jam`. All sound is synthesised in Web Audio; the page says it is a browser sketch, not the
-app's engine. Its labels live in both pages and in the `W` table at the top of `jam.js`. How each part is built and why: ADR-085; the seven styles and their kits: ADR-086 and `RESEARCH/R44_TECHNO_SOUND_REFERENCES.md`. To hear and measure it without a browser session, run
+app's engine. Its labels live in both pages and in the `W` table at the top of `jam.js`. How each part is built and why: ADR-085; the seven styles and their kits: ADR-086, ADR-088, ADR-089 and `RESEARCH/R44_TECHNO_SOUND_REFERENCES.md`. To hear and measure it without a browser session, run
 `node tools/jam_render.js <out-dir>`: it renders every vibe and the Drop offline to WAV through the page's own code and prints peak, RMS, clipping and
 per-band levels (results in `VALIDATION/RESULTS/jam_sound.md`).
 
@@ -78,3 +78,14 @@ per-band levels (results in `VALIDATION/RESULTS/jam_sound.md`).
 It states the beta status, which builds are offered (and that they are unsigned), that nothing has been tested on real audio hardware or MIDI
 controllers, that the name is provisional and that no equipment maker is involved (CLAUDE.md, MASTER_SPEC). Keep claims in the
 "Checked" column to things that were run or read; move anything else to "Built, not yet proven".
+
+## Realistic views, example library, legal pages (ADR-087)
+`wave.js` generates every track waveform (three bands, beat by beat, deterministic per track) and holds the example library of invented artists
+and titles. `real.js` draws the hero decks, the six feature tiles, the explorer's deck view and mixer (it listens for `sm:pos` from `graphics.js`)
+and the set planner (it replaces the generated `.jr-main`). `real.css` styles them; `legal.css` styles the legal pages.
+The legal pages are generated, in both languages, by:
+```bash
+python3 -I tools/landing_legal.py            # terms, privacy, security, licences (from SBOM/sbom.json)
+python3 -I tools/landing_legal.py --check    # exits 1 if a page is out of date
+```
+Edit the texts in the tool, not in the HTML. Re-run it after `tools/sbom.py` changes the SBOM.

@@ -1,5 +1,5 @@
 # R44 — Techno sound references for the landing-page sketch
-19 December 2026 | Research notes behind ADR-085 and ADR-086 (`site/jam.js`). Production guidance, not a listening study.
+19 December 2026 | Research notes behind ADR-085, ADR-086, ADR-088 and ADR-089 (`site/jam.js`). Production guidance, not a listening study.
 
 The owner heard the first rebuild (ADR-085) and said "something is still a bit off" and asked for better research with examples of the best
 tracks in each style. This file lists, per style, well-known reference tracks, what defines their sound, the production recipes found, and what
@@ -56,7 +56,7 @@ in the sources found; the sketch's values (about 60 ms glide, shorter accent dec
 tempos marked "aggregator" come from database notation interpreted by hand. None of this replaces listening to the reference tracks side by side
 with the sketch on proper speakers, which has not been done.
 
-## Per-style measurement references (ADR-088)
+## Per-style measurement references (ADR-089)
 Real tracks released under Creative Commons on netlabels, downloaded from archive.org for analysis only (licences per release, mostly
 BY-NC-ND/BY-NC-SA; not redistributed). Style labels are ours, from the label and the sound.
 - **acid**: [mph009-01-Igor_O._Vlasov-Flachpassung](https://archive.org/details/mph009); [mph009-02-Igor_O._Vlasov-Atom_Auf_Zwischengitterplatz](https://archive.org/details/mph009); [1._D.Falk_-_Magsaft_EP_-_Wodan_Theme](https://archive.org/details/AoR001); [AoR002_Pushiro-Modify_EP_01-Pushiro-Modify](https://archive.org/details/AoR002); [(Fressen02) 01. TechnoBotts - Dampframme_TechnoBrett EP](https://archive.org/details/fressen002-techno-botts-techno-brett-ep)

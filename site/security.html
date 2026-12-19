@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Security · SUBMOTIF</title>
+<meta name="description" content="How to report a security problem in SUBMOTIF and how to check that a download is genuine.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#101110">
+<link rel="alternate" hreflang="pl" href="pl/security.html">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="legal.css">
+</head>
+<body class="legal">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="index.html"><img class="brand-logo" src="assets/logo.svg" alt="" width="28" height="28">SUBMOTIF</a>
+    <nav class="nav" aria-label="Legal pages"><a href="terms.html">Terms</a><a href="privacy.html">Privacy</a><a href="security.html" aria-current="page">Security</a><a href="licences.html">Licences</a></nav>
+    <nav class="lang" aria-label="Language"><a href="security.html" lang="en" hreflang="en" aria-current="true">EN</a><a href="pl/security.html" lang="pl" hreflang="pl">PL</a></nav>
+  </div>
+</header>
+<main id="main" class="wrap doc">
+<p class="kicker">Legal</p>
+<h1>Security</h1>
+<p class="meta">Last updated 19 December 2026 · Draft for the beta. It has not yet been reviewed by a lawyer.</p>
+<p class="lead">If you find a security problem in SUBMOTIF or this site, please tell us privately first, so it can be fixed before it is public.</p>
+<h2>1. Reporting a vulnerability</h2>
+<p>Use <strong>Report a vulnerability</strong> on the <a href="https://github.com/Bienos/SUBMOTIF/security">repository&rsquo;s Security tab</a> on GitHub if it is offered there. If it is not, open a <a href="https://github.com/Bienos/SUBMOTIF/issues">GitHub issue</a> that says only that you have a security report, without any details, and we will arrange a private way to receive it. Please include the version, your operating system and the steps to reproduce.</p>
+<p>We will acknowledge a report, keep you informed and credit you if you wish. Please do not test against other people&rsquo;s computers or data.</p>
+<h2>2. Checking a download</h2>
+<p>The beta packages are not yet signed by Apple or Microsoft, so your system warns before opening them. To make sure a file is the one we published, compare its SHA-256 checksum with the one on the <a href="index.html#download">download card</a>; the card also shows the command to compute it. Only download SUBMOTIF from this site or from GitHub.</p>
+<h2>3. How SUBMOTIF limits risk</h2>
+<ul>
+<li>The app works offline. Its only network code is the optional MusicBrainz lookup, which is off until you turn it on.</li>
+<li>Audio files, project files and other input are checked before use; corrupt, oversized and tampered files are refused without crashing (see <a href="index.html#status">Where it stands</a>).</li>
+<li>The interface cannot run shell commands, and secrets, if any are ever needed, go to your system&rsquo;s keychain, never into logs.</li>
+<li>This site loads nothing from other sites, uses no cookies and has a strict Content-Security-Policy.</li>
+</ul>
+</main>
+<footer class="doc-foot"><div class="wrap"><a href="index.html">&larr; Back to SUBMOTIF</a><span>© 2026 The SUBMOTIF developers.</span></div></footer>
+</body>
+</html>

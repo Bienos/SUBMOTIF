@@ -65,12 +65,12 @@ jam-peak-drop.wav {"peak":0.759,"peakDb":-2.4,"rmsDb":-13.3,"clippedSamples":0,"
 ```
 Live check repeated (EN 1440, PL 390): all styles, Drop, grid, stop; no errors, no overflow.
 
-## ADR-087: compared with 18 real techno tracks (Creative Commons netlabel releases, analysis only)
+## ADR-088: compared with 18 real techno tracks (Creative Commons netlabel releases, analysis only)
 Tracks (archive.org identifiers): mnlv04 (Sushitech Err9r: Koljah, STL Syntax, Automata, Dafluke), 1bit_022 (Sven Tasnadi), Auflegware017
 (A.J.S.A.R.S), MNF022 (DCM: Osc 3, Elevacion), Lars_Leonhard_Infected_Ep, mph009 (Igor O. Vlasov), RAR005 (Derek Scott), fud009 (Stanislav
 Tolkachev: Open Cage, Red Day), heavy-industries014 (R.V. Aggelen: Bloody Bassdrum, It Wasn't So Bad), RAR015 (Larix: Manifesto), SZ004
 (Zerogoki: Saya), RAR009 (Strial: Workaholic). 30 s from 45% into each track, 44.1 kHz. Not stored in the repository.
-Command: `python3 -I tools/jam_compare.py <refs> <renders before> <renders after>` ("final2" = ADR-086 code, "it2" = ADR-087 code):
+Command: `python3 -I tools/jam_compare.py <refs> <renders before> <renders after>` ("final2" = ADR-086 code, "it2" = ADR-088 code):
 ```
 clip                                bpm |    sub    low   lmid    mid   hmid   high  hfMed hfPulse   flat lowGap
 acid-mph009-01-Igor_O._Vlasov-Flac  128 |  -19.2  -14.9  -25.0  -34.2  -31.3  -33.4  -44.5   35.6   0.24  -32.7
@@ -111,7 +111,7 @@ it2:hypnotic.wav                    136 |  -20.2  -14.4  -25.7  -29.2  -33.3  -3
 it2:peak.wav                        133 |  -19.6  -15.2  -22.8  -26.4  -29.2  -35.7  -34.9   14.1   0.33  -22.8   outside: -
 it2:warehouse.wav                   130 |  -18.3  -15.0  -25.7  -31.6  -36.0  -38.5  -43.6   48.3   0.32  -21.9   outside: hfPulse
 ```
-`node tools/jam_render.js` after ADR-087:
+`node tools/jam_render.js` after ADR-088:
 ```
 jam-warehouse.wav {"seconds":17.3,"peak":0.744,"peakDb":-2.6,"rmsDb":-13.1,"clippedSamples":0,"bands":{"sub 30-60":-11.1,"low 60-150":-8.3,"lowmid 150-500":-19,"mid 500-2k":-26.2,"himid 2k-6k":-29.7,"high 6k-16k":-33.8},"sideBelow150Db":-40.9,"monoBelow150Db":-10.9}
 jam-hypnotic.wav {"seconds":16.6,"peak":0.741,"peakDb":-2.6,"rmsDb":-13.4,"clippedSamples":0,"bands":{"sub 30-60":-12.8,"low 60-150":-8.2,"lowmid 150-500":-19,"mid 500-2k":-24.4,"himid 2k-6k":-27.4,"high 6k-16k":-32.2},"sideBelow150Db":-47.7,"monoBelow150Db":-11.2}
@@ -123,9 +123,9 @@ jam-hard.wav {"seconds":15.7,"peak":0.756,"peakDb":-2.4,"rmsDb":-12.3,"clippedSa
 jam-peak-drop.wav {"seconds":27.8,"peak":0.763,"peakDb":-2.4,"rmsDb":-13.3,"clippedSamples":0,"bands":{"sub 30-60":-13,"low 60-150":-9.1,"lowmid 150-500":-17.1,"mid 500-2k":-19,"himid 2k-6k":-21.9,"high 6k-16k":-29.5},"sideBelow150Db":-49.7,"monoBelow150Db":-11.9}
 ```
 
-## ADR-088: per-style comparison with 33 real tracks
+## ADR-089: per-style comparison with 33 real tracks
 References: see R44, "Per-style measurement references". Two 20 s excerpts per track. Command:
-`python3 -I tools/jam_compare.py <refs> <renders>`. Before (ADR-087 code, after the first two fixes of this round):
+`python3 -I tools/jam_compare.py <refs> <renders>`. Before (ADR-088 code, after the first two fixes of this round):
 ```
 clip                            bpm |    sub    low   lmid    mid   hmid   high  hfMed   flat lowGap    kHz   kDec   hatC hatDec   offb   wMid    wHi
 ======================================================================================================================================================
@@ -329,7 +329,7 @@ WAREHOUSE (6 reference excerpts)
   reference max                   0 |  -14.4  -15.6  -21.3  -17.7  -18.5  -26.9  -24.2   0.39  -18.5     81     84   12.4     21    1.1   -3.5   -0.8
 > it8:warehouse                 130 |  -19.3  -15.0  -23.2  -28.1  -33.7  -35.3  -41.2   0.37  -21.1     57     40    8.0     12    0.4  -13.7  -11.1   outside: low
 ```
-`node tools/jam_render.js` after ADR-088:
+`node tools/jam_render.js` after ADR-089:
 ```
 jam-warehouse.wav {"seconds":17.3,"peak":0.76,"peakDb":-2.4,"rmsDb":-13.7,"clippedSamples":0,"bands":{"sub 30-60":-12.3,"low 60-150":-9.2,"lowmid 150-500":-17.7,"mid 500-2k":-23.5,"himid 2k-6k":-27.8,"high 6k-16k":-31.4},"sideBelow150Db":-37.3,"monoBelow150Db":-11.9}
 jam-hypnotic.wav {"seconds":16.6,"peak":0.773,"peakDb":-2.2,"rmsDb":-14.4,"clippedSamples":0,"bands":{"sub 30-60":-13.8,"low 60-150":-10,"lowmid 150-500":-18.3,"mid 500-2k":-21.9,"himid 2k-6k":-26.3,"high 6k-16k":-33},"sideBelow150Db":-41.8,"monoBelow150Db":-12.9}

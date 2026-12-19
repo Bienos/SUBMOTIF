@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compares the landing sketch's offline renders with real techno tracks of the same style (ADR-087, ADR-088).
+"""Compares the landing sketch's offline renders with real techno tracks of the same style (ADR-088, ADR-089).
 
 Usage:
   python3 -I tools/jam_compare.py <reference-dir> <render-dir> [<render-dir> ...]
