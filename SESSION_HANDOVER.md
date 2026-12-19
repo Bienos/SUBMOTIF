@@ -2,7 +2,7 @@
 Branch `claude/lucid-wright-pldyhj`. Environment: fresh Linux x86_64 container (installed here: libasound2-dev,
 WebKitGTK/GTK dev packages, webkit2gtk-driver, tauri-driver), null audio device, network to the music libraries.
 
-## 19 Dec 2026 — free music libraries (ADR-068)
+## 19 Dec 2026 — free music libraries (ADR-108)
 - New `host/src/freemusic.rs`: Internet Archive (CC/public-domain audio items), ccMixter, Jamendo (user's client ID);
   licence recognised from the URL or the result is dropped; download → normal library import → analysis → deck.
   Provenance + licence in `external_metadata` (confirmed); cue sheets append credits. Registry entries in

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real-app check of the free music libraries (ADR-068) via tauri-driver. Needs network access to
+"""Real-app check of the free music libraries (ADR-108) via tauri-driver. Needs network access to
 ccmixter.org and archive.org.
 
 Usage: python3 -I e2e/free_music.py <app-binary> <out-dir>

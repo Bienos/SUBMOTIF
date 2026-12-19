@@ -1,4 +1,4 @@
-# A6b free music libraries (ADR-068) — 19 Dec 2026, Linux x86_64 container, null audio device
+# A6b free music libraries (ADR-108) — 19 Dec 2026, Linux x86_64 container, null audio device
 
 ## Live host test: cargo test --release --test freemusic_live -- --ignored --nocapture
 running 1 test

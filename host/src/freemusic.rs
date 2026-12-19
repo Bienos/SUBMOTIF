@@ -1,4 +1,4 @@
-//! Free, openly licensed music libraries (ADR-068): Internet Archive (audio items with a Creative Commons
+//! Free, openly licensed music libraries (ADR-108): Internet Archive (audio items with a Creative Commons
 //! or public-domain licence), ccMixter and Jamendo (with the user's own client ID). Search, then download
 //! one permitted file into the app's data folder and import it as an ordinary local asset, so it plays,
 //! analyses and mixes through the same engine as every other track. The source, licence and attribution
