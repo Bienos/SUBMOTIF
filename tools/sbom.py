@@ -176,7 +176,7 @@ def main():
     if os.path.isdir(dist):
         marks = ("CDJ-3000X", "CDJ-2000NXS2", "DJM-A9", "DJM-V10", "DJM-900NXS2", "DJM-S11", "XONE:96", "XONE:92", "MODEL 1",
                  "SL-1200MK7", "SC6000", "DDJ-FLX", "XDJ-RX3", "OPUS-QUAD", "MIXSTREAM", "KONTROL S4", "licensed skin")
-        # Owner exception (19 Dec 2026, ADR-069 addenda 2–4): Pioneer DJ / AlphaTheta units — landing hero and Booth —
+        # Owner exception (19 Dec 2026, ADR-096 addenda 2–4): Pioneer DJ / AlphaTheta units — landing hero and Booth —
         # ship in every build, all from ONE chunk "pioneer-*" (vite.config.ts manualChunks). Only Pioneer DJ marks, only
         # in that chunk; any other manufacturer's replica, a licensed-* chunk, or these names elsewhere still fail.
         # Reported on every run: a release blocker until Pioneer DJ / AlphaTheta give written permission.

@@ -6,7 +6,7 @@ import { Icon } from "./Icon";
 
 const STATUS: Record<PlLine["status"], [string, string]> = { have: ["In your library", "ok"], other_version: ["Other version", "warn"], missing: ["To get", "info"] };
 
-/** Playlist → shopping list (ADR-069): read titles from Spotify or any pasted/exported list, match them
+/** Playlist → shopping list (ADR-096): read titles from Spotify or any pasted/exported list, match them
  *  against the library, and show what to buy or find. Never streams or downloads service audio. */
 export function Playlists() {
   const { notify, go, libraryVersion } = useApp();

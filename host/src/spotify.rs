@@ -1,4 +1,4 @@
-//! Spotify playlist reader (ADR-069): metadata only, for the playlist → shopping-list feature.
+//! Spotify playlist reader (ADR-096): metadata only, for the playlist → shopping-list feature.
 //! Authorisation Code with PKCE on a loopback redirect (no client secret; the user registers their own free
 //! Spotify app on the Personal tier and pastes its client id). Scopes: playlist-read-private and
 //! playlist-read-collaborative. The access token lives in memory only and is never written to disk or logs.

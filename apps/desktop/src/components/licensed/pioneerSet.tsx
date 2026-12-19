@@ -1,4 +1,4 @@
-// Pioneer DJ / AlphaTheta units in EVERY build, by owner decision of 19 Dec 2026 (ADR-069 addenda 2–4): the
+// Pioneer DJ / AlphaTheta units in EVERY build, by owner decision of 19 Dec 2026 (ADR-096 addenda 2–4): the
 // landing-page hero (CDJ-3000X + DJM-900NXS2) and every Pioneer DJ player, mixer and all-in-one unit in the Booth
 // (CDJ-3000X default). These are the only replicas allowed outside licensed builds; in the default build everything
 // under components/licensed/ is bundled into one chunk (pioneer-*, vite.config.ts) so tools/sbom.py can allow exactly

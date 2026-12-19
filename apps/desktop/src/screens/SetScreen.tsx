@@ -67,7 +67,7 @@ export default function SetScreen() {
   );
 }
 
-/** One-click set: vibe, length and source; everything else uses sensible defaults (ADR-068). */
+/** One-click set: vibe, length and source; everything else uses sensible defaults (ADR-095). */
 function QuickSet({ onMake }: { onMake: (b: Brief, journey: string) => void }) {
   const { libraryVersion, go } = useApp();
   const [tracks, setTracks] = useState<TrackSummary[]>([]);

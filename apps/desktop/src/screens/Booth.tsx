@@ -14,7 +14,7 @@ type PlayerModel = string;
 const LicController = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.LicensedController }))) : null;
 const LicPlayer = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.LicensedPlayer }))) : null;
 const LicMixer = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.LicensedMixer }))) : null;
-// Pioneer DJ units in every build, CDJ-3000X + DJM-900NXS2 as the Booth default — owner decision, ADR-069 addenda 3–4.
+// Pioneer DJ units in every build, CDJ-3000X + DJM-900NXS2 as the Booth default — owner decision, ADR-096 addenda 3–4.
 // Ids only here (names come from the pioneer chunk); same ids as in licensed builds, so the tables below apply.
 const PIO_PLAYER = "lic-cdj3000x", PIO_MIXER = "lic-djm900nxs2";
 const PIO_PLAYER_IDS = [PIO_PLAYER, "lic-cdj3000", "lic-cdj2000nxs2"];

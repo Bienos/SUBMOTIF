@@ -1,4 +1,4 @@
-//! Starter pack (ADR-068): the generated tracks import, analyse to the tempo they were written at, qualify
+//! Starter pack (ADR-095): the generated tracks import, analyse to the tempo they were written at, qualify
 //! their grids, and give the Set Maker enough material for a set. Run with --release (synthesis is slow in debug).
 use std::sync::Mutex;
 use submotif_host::{analysis, db::Db, features::TrackModel, library, planner, starter};

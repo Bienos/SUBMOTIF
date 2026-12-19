@@ -1,7 +1,7 @@
 # Session handover — 19 Dec 2026
 Branch `claude/brave-shannon-9s7rvj`.
 
-## 19 Dec 2026 (later) — sources, designer, playlists, landing (ADR-069)
+## 19 Dec 2026 (later) — sources, designer, playlists, landing (ADR-096)
 - catalog.rs: ccMixter (chunked fetch of 4 + record fallback because its API 502s on bigger pages; BPM tags),
   Jamendo (user client id; download host *.jamendo.com; re-read by id). ccMixter's file server returns 403 to app
   downloads → in-app download refused, UI opens the track page instead (do not work around).
@@ -14,7 +14,7 @@ Branch `claude/brave-shannon-9s7rvj`.
 - Not verified: Jamendo live, Spotify live sign-in/import (needs owner's app + Premium), listeners, users.
 - Next: Openverse with registered credentials; Bandcamp collection once permitted; auto-cue next set track in Booth.
 
-## 19 Dec 2026 — first-run experience (ADR-068)
+## 19 Dec 2026 — first-run experience (ADR-095)
 Owner asked for SoundCloud/Spotify import "regardless of licences", default music, a proactive Set Maker,
 usable decks and a more creative design.
 - Streaming audio is NOT imported (DRM + terms; CLAUDE.md). The app explains it and offers: own SoundCloud

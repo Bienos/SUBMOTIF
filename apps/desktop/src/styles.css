@@ -335,7 +335,7 @@ table.data td .why { white-space: normal; line-height: 1.35; margin-top: 2px; }
 .svg-unit .s-push.blink .s-face { animation: s-blink 1s steps(2, start) infinite; }
 @keyframes s-blink { 50% { fill: #25292d; } }
 
-/* ===================== pages, cards and hero (ADR-068 redesign) ===================== */
+/* ===================== pages, cards and hero (ADR-095 redesign) ===================== */
 .page { display: flex; flex-direction: column; gap: var(--s4); max-width: 1320px; }
 .hero { display: flex; align-items: flex-end; gap: var(--s4); justify-content: space-between; flex-wrap: wrap; padding: var(--s2) 0 var(--s2); }
 .hero h1 { font-size: 28px; letter-spacing: -.01em; margin-bottom: 6px; }
@@ -440,7 +440,7 @@ td.loadbtns .btn { margin-right: 3px; min-width: 26px; }
 .toast-x { pointer-events: auto; background: none; border: 0; color: var(--text2); font-size: 16px; line-height: 1; padding: 0 2px; cursor: pointer; }
 .toast-x:hover { color: var(--text); }
 
-/* ===================== landing (ADR-069) ===================== */
+/* ===================== landing (ADR-096) ===================== */
 .landing { gap: 28px; }
 .hero-stage { position: relative; display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(360px, 1.15fr); gap: 24px; align-items: center; padding: 28px 28px 24px;
   border-radius: 22px; border: 1px solid #2c302b; overflow: hidden; background: linear-gradient(160deg, #171a16 0%, #121412 60%, #10120f 100%); min-height: 420px; }
@@ -602,7 +602,7 @@ label.filebtn { display: inline-flex; align-items: center; cursor: pointer; font
 .btn.keep { justify-content: center; }
 .kept { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
 
-/* ===================== realistic hero booth (ADR-069 addendum) ===================== */
+/* ===================== realistic hero booth (ADR-096 addendum) ===================== */
 .hb { position: relative; z-index: 1; width: 100%; height: 500px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
 .hb-beam { position: absolute; top: -60px; width: 220px; height: 520px; background: linear-gradient(180deg, #c9fa3640, #c9fa3600 80%); clip-path: polygon(45% 0, 55% 0, 100% 100%, 0 100%);
   mix-blend-mode: screen; filter: blur(6px); opacity: .55; transform-origin: 50% 0; pointer-events: none; }

@@ -19,7 +19,7 @@ const WORDS_A = ["Midnight", "Velvet", "Neon", "Silent", "Golden", "Hidden", "El
 const WORDS_B = ["Motion", "Tides", "Signals", "Garden", "Engine", "Lights", "Rooms", "Echoes", "Drive", "Bloom", "Pulse", "Horizon", "Static", "Waves", "Run"];
 const randomName = () => `${WORDS_A[Math.floor(Math.random() * WORDS_A.length)]} ${WORDS_B[Math.floor(Math.random() * WORDS_B.length)]}`;
 
-/** Track designer (ADR-069): the built-in synthesiser with your choices. Preview the drop, then keep it. */
+/** Track designer (ADR-096): the built-in synthesiser with your choices. Preview the drop, then keep it. */
 export default function Designer() {
   const { notify, bumpLibrary, go } = useApp();
   const t = useTelemetry(15);

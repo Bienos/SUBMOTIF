@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end check of the first-run flow (ADR-068) in the real app via tauri-driver:
+"""End-to-end check of the first-run flow (ADR-095) in the real app via tauri-driver:
 Home → starter pack → Quick set → accept → Play in Booth (set browser, "mixes next", load) → free catalogue.
 
 Usage: python3 -I e2e/getmusic.py <app-binary> <out-dir> [--online]

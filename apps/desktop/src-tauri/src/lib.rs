@@ -347,7 +347,7 @@ async fn discover_mode(app: State<'_, App>, seed_id: String, mode: retrieval::Mo
     blocking(move || Ok(retrieval::discover_mode(&models(&db)?, &seed_id, mode, max_rate_change, 12))).await
 }
 
-// ------------------------------------------------------------------ getting music (ADR-068)
+// ------------------------------------------------------------------ getting music (ADR-095)
 
 /// Adds assets to the crate with this name (created on first use); keeps existing members and order.
 fn add_to_crate(d: &Db, name: &str, ids: &[String]) -> Result<String> {
@@ -425,7 +425,7 @@ async fn catalog_download(app: State<'_, App>, release_id: String, file: String)
     Ok(CatalogDownload { asset_id, title, licence, new: !rep.added.is_empty() })
 }
 
-// ------------------------------------------------------------------ more free sources, track designer, playlists (ADR-069)
+// ------------------------------------------------------------------ more free sources, track designer, playlists (ADR-096)
 
 const JAMENDO_KEY: &str = "jamendo_client_id";
 const SPOTIFY_KEY: &str = "spotify_client_id";

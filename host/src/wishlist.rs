@@ -1,4 +1,4 @@
-//! Playlist → shopping list (ADR-069). A playlist from a streaming service (or pasted / exported from any
+//! Playlist → shopping list (ADR-096). A playlist from a streaming service (or pasted / exported from any
 //! service, SoundCloud included) is metadata only: artist, title, ISRC, a link back. It is matched against
 //! the local library; what is missing becomes a list of tracks to buy or find, with store links.
 //! No streamed audio is ever fetched. A different version (remix, live, dub…) is reported as such and never

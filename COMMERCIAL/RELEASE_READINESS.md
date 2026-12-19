@@ -62,4 +62,4 @@ approximation. App icons are still the framework placeholders and must be replac
 5. Reconcile vendored Signalsmith Stretch version (recorded 1.4.0 vs header 1.3.2) against upstream.
 6. Real icons and final name; signed update channel if auto-update is ever added (none exists today).
 
-- **Open (19 Dec 2026):** landing-page hero and all 17 Pioneer DJ replica units in the Booth ship in the default build by owner decision (ADR-069 addendum 2). Needs written permission from Pioneer DJ / AlphaTheta before any public release, or revert to the generic rig.
+- **Open (19 Dec 2026):** landing-page hero and all 17 Pioneer DJ replica units in the Booth ship in the default build by owner decision (ADR-096 addendum 2). Needs written permission from Pioneer DJ / AlphaTheta before any public release, or revert to the generic rig.

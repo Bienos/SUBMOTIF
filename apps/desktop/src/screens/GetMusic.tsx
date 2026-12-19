@@ -15,7 +15,7 @@ const SOURCES: { id: Tab; name: string; blurb: string }[] = [
   { id: "jamendo", name: "Jamendo", blurb: "Large independent catalogue; needs your free Jamendo developer client id." },
 ];
 
-/** Every legitimate way to get mixable audio into the library, in one place (ADR-068/069). */
+/** Every legitimate way to get mixable audio into the library, in one place (ADR-095/069). */
 export default function GetMusic() {
   const { notify, bumpLibrary, go } = useApp();
   const [starter, setStarter] = useState<{ i: number; n: number } | null>(null);

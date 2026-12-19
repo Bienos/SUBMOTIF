@@ -1,4 +1,4 @@
-//! Free music catalogue: the Internet Archive "netlabels" collection (ADR-068).
+//! Free music catalogue: the Internet Archive "netlabels" collection (ADR-095).
 //! Netlabel releases are published by their artists under Creative Commons or public-domain terms for free
 //! download. This client only offers items whose record carries a Creative Commons / public-domain licence
 //! URL, shows that licence before download, and stores it next to the file. Downloads go to a folder inside

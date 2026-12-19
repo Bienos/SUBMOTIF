@@ -196,7 +196,7 @@ try:
     click("//td[normalize-space()='Gamma']")
     click("//button[@aria-label='Load deck 1']")
     nav("Booth")
-    # Booth default: the Pioneer DJ club set (CDJ-3000X + DJM-900NXS2, owner decision ADR-069 addendum 3)
+    # Booth default: the Pioneer DJ club set (CDJ-3000X + DJM-900NXS2, owner decision ADR-096 addendum 3)
     pio = find("//*[contains(@class,'lic-unit') and @aria-label='Deck 1']", 30) and find("//*[contains(@class,'lic-unit') and @aria-label='Mixer']", 30)
     invoke("transport", {"deck": 0, "command": {"action": "play", "quantize": False}})
     q0 = invoke("telemetry")["decks"][0]["position_s"]; time.sleep(1.0)

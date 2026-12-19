@@ -5,7 +5,7 @@ import { useApp } from "../ctx";
 const REL: Record<string, string> = { same: "same key", adjacent: "next key", relative: "relative key", diagonal: "energy shift", distant: "key clash", unknown: "key ?" };
 
 /** Track browser under the decks: library, crates or the planned set in order, with "mixes next"
- *  suggestions for the playing deck. Rows drag onto any deck; buttons load directly (ADR-068). */
+ *  suggestions for the playing deck. Rows drag onto any deck; buttons load directly (ADR-095). */
 export function BoothBrowser({ decks, n, colors }: { decks: (DeckView | undefined)[]; n: number; colors: string[] }) {
   const { notify, libraryVersion, go } = useApp();
   const [tracks, setTracks] = useState<TrackSummary[]>([]);

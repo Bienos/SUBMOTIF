@@ -34,11 +34,11 @@ all feasible advanced functionality sequentially; external verification gaps are
 10. **A10 Cross-platform** — DONE as far as practical here: Windows (GNU) cross-build of engine, host, tests and
     desktop crate; manual-dispatch CI matrix (ADR-059). Pending: first CI dispatch, macOS/Windows runtime.
 
-11. **A11 First-run experience** — DONE (ADR-068): generated starter pack, free Creative Commons catalogue
+11. **A11 First-run experience** — DONE (ADR-095): generated starter pack, free Creative Commons catalogue
     (Internet Archive netlabels, opt-in), one-click Quick set with automatic shortening, Booth browser with
     "mixes next", sidebar shell + Home + Get music. Streaming services remain link-only (terms/DRM).
 
-12. **A12 Sources, designer, playlists, landing** — DONE (ADR-069): ccMixter (browse by tempo; download on its
+12. **A12 Sources, designer, playlists, landing** — DONE (ADR-096): ccMixter (browse by tempo; download on its
     site), Jamendo (own client id; unverified live), Track designer, playlist → shopping list (paste/CSV/M3U +
     Spotify PKCE, metadata only), animated landing page.
 
