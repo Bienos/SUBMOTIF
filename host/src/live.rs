@@ -247,6 +247,8 @@ pub struct TelemetryView {
     pub mix_peak: [f32; 2],
     pub cue_bus_peak: [f32; 2],
     pub preview_playing: bool,
+    /// an A/B swap is waiting for its boundary or fading
+    pub preview_swap_pending: bool,
     pub preview_position_s: f64,
     pub preview_duration_s: f64,
     pub command_overflows: u64,
@@ -411,6 +413,18 @@ impl Live {
         self.engine.send(Command::new(cmd::PREVIEW_PLAY, 0, (from_s.max(0.0)) * rate)).map_err(HostError::unavailable)?;
         Ok(())
     }
+    /// A/B (ADR-115): the other version crossfades in at the next multiple of `period_s` (e.g. one bar), at the same
+    /// position, over `xfade_ms`. When nothing is playing it replaces the preview and keeps the position.
+    pub fn preview_swap(&mut self, pcm: Pcm, period_s: f64, xfade_ms: f64) -> Result<()> {
+        let (frames, rate) = (pcm.frames() as f64, pcm.sample_rate() as f64);
+        if self.preview.is_some_and(|p| (p.1 - rate).abs() > 0.5) { return Err(HostError::invalid("the two versions differ in sample rate")); }
+        let mut c = Command::new(cmd::PREVIEW_SWAP, 0, (period_s.max(0.0)) * rate);
+        c.value2 = xfade_ms;
+        c.pcm = Some(pcm);
+        self.engine.send(c).map_err(HostError::unavailable)?;
+        self.preview = Some((frames, rate));
+        Ok(())
+    }
     pub fn preview_stop(&self) -> Result<()> { self.engine.send(Command::new(cmd::PREVIEW_STOP, 0, 0.0)).map_err(HostError::unavailable)?; Ok(()) }
     pub fn panic(&self) -> Result<()> { self.engine.send(Command::new(cmd::PANIC, 0, 0.0)).map_err(HostError::unavailable)?; Ok(()) }
 
@@ -435,7 +449,7 @@ impl Live {
             frame: t.engine_frame, sample_rate: t.sample_rate, output_channels: t.output_channels, output_mode: t.output_mode,
             master_peak: [t.master_peak_l, t.master_peak_r], cue_peak: [t.cue_peak_l, t.cue_peak_r], submix_peak: [t.submix_peak_l, t.submix_peak_r],
             mix_peak: [t.mix_peak_l, t.mix_peak_r], cue_bus_peak: [t.cue_bus_peak_l, t.cue_bus_peak_r],
-            preview_playing: t.preview_playing != 0, preview_position_s: t.preview_position / pr, preview_duration_s: t.preview_frames / pr,
+            preview_playing: t.preview_playing != 0, preview_swap_pending: t.preview_swap_pending != 0, preview_position_s: t.preview_position / pr, preview_duration_s: t.preview_frames / pr,
             command_overflows: t.command_overflows, late_commands: t.late_commands, nonfinite_samples: t.nonfinite_samples,
             decks, device: self.device.as_ref().map(|d| d.info.clone()), device_is_null: self.null_device,
             over_deadline: stats.map(|s| s.over_deadline).unwrap_or(0), callbacks: stats.map(|s| s.callbacks).unwrap_or(0),

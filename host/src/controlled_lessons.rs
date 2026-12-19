@@ -26,6 +26,8 @@ pub struct Spec {
     pub kick_tau: f64,
     /// clap lateness in milliseconds
     pub clap_delay_ms: f64,
+    /// Optional ghost hats. Only these quiet sixteenths move.
+    pub ghost_swing: Option<f64>,
     /// per bar: which perc phrase plays (None = no perc voice at all)
     pub perc: Option<[u8; BARS]>,
     /// 16th-step positions of the rim hits in every bar (empty = no rim voice)
@@ -35,7 +37,7 @@ pub struct Spec {
 }
 
 impl Spec {
-    fn base() -> Spec { Spec { kick_off: vec![], kick_tau: 0.065, clap_delay_ms: 0.0, perc: None, rim_steps: vec![], trim_db: 0.0 } }
+    fn base() -> Spec { Spec { kick_off: vec![], kick_tau: 0.065, clap_delay_ms: 0.0, ghost_swing: None, perc: None, rim_steps: vec![], trim_db: 0.0 } }
 }
 
 const PHRASE_X: [usize; 4] = [2, 6, 11, 14];
@@ -52,6 +54,7 @@ pub fn lane(spec: &Spec, v: Voice) -> Vec<bool> {
             Voice::Kick => if spec.kick_off.contains(&bar) { vec![] } else { vec![0, 4, 8, 12] },
             Voice::Bass => vec![2, 6, 10, 14],
             Voice::Clap => vec![4, 12],
+            Voice::Hat if spec.ghost_swing.is_some() => (0..16).collect(),
             Voice::Hat => (0..16).step_by(2).collect(),
             Voice::Perc => spec.perc.map_or(vec![], |p| if p[bar] == 0 { PHRASE_X.to_vec() } else { PHRASE_Y.to_vec() }),
             Voice::Rim => spec.rim_steps.clone(),
@@ -109,8 +112,11 @@ pub fn render(spec: &Spec, mute: &[Voice], apply_trim: bool) -> Vec<f32> {
     if on(Voice::Hat) {
         let mut hs: u32 = 0x4A70_0002;
         for (i, _) in lane_of(Voice::Hat).iter().enumerate().filter(|(_, b)| **b) {
-            let s = at(i);
-            for k in 0..(0.03 * sr) as usize { hs = hs.wrapping_mul(1664525).wrapping_add(1013904223); let nz = ((hs >> 8) as f64 / 8_388_608.0) - 1.0; add(&mut m, s + k, 0.07 * nz * (-(k as f64) / sr * 120.0).exp()); }
+            let ghost = i % 2 == 1;
+            let delay = if ghost { (spec.ghost_swing.unwrap_or(0.5) - 0.5) * fpb() as f64 / 2.0 } else { 0.0 };
+            let s = at(i) + delay.round() as usize;
+            let gain = if ghost { 0.044 } else { 0.07 };
+            for k in 0..(0.03 * sr) as usize { hs = hs.wrapping_mul(1664525).wrapping_add(1013904223); let nz = ((hs >> 8) as f64 / 8_388_608.0) - 1.0; add(&mut m, s + k, gain * nz * (-(k as f64) / sr * 120.0).exp()); }
         }
     }
     let _ = &mut noise;
@@ -186,6 +192,10 @@ struct Def {
 
 fn defs() -> Vec<Def> {
     let pat = |p: [u8; BARS]| Spec { perc: Some(p), ..Spec::base() };
+    let shuffle = |swing| Spec {
+        ghost_swing: Some(swing), rim_steps: vec![3, 7, 9, 15],
+        perc: Some([0, 0, 0, 0, 0, 0, 0, 1]), ..Spec::base()
+    };
     vec![
         Def { id: "return", title: "Return: keep the landing",
             a: ("kick_continues", "The kick keeps running", Spec::base()),
@@ -232,6 +242,15 @@ fn defs() -> Vec<Def> {
             limit: "A syncopation number does not decide which rhythm is better, and the answer can change with the other drums and your goal.",
             level_policy: "One fixed gain for both versions.",
             transfer: "Choose between reinforcing the hats and answering them for the job the transition has to do.", has_transfer_step: false },
+        Def { id: "hardgroove", title: "Hardgroove · hear the hats lean back",
+            a: ("straight_hats", "Straight hats · 50%", shuffle(0.50)),
+            b: ("swung_hats", "Swung hats · 56%", shuffle(0.56)),
+            changed_voice: Voice::Hat, changed: "Only the quiet sixteenths move, about 13 ms later at 140 BPM. The two grids show the same steps.",
+            question: "Which groove would you keep under a long mix?", objective_question: "Which take delays the quiet hats?", objective_answer: "swung_hats",
+            explanation: "Tap the kick. Listen between two bass notes for the soft hat leaning towards the next accent. The rim answers the percussion in both takes, and the phrase changes in bar eight.",
+            limit: "56% is one example. Different patterns can feel better straight.",
+            level_policy: "Both takes use identical velocities and master gain.",
+            transfer: "Try Hardgroove in Set Maker. Preview a transition and listen for high accents filling gaps while the low pulse stays steady.", has_transfer_step: false },
     ]
 }
 

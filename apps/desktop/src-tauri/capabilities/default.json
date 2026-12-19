@@ -74,6 +74,9 @@
         },
         {
           "url": "https://*/library/tracks/*"
+        },
+        {
+          "url": "https://play.dogmazic.net/*"
         }
       ]
     }

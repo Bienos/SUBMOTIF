@@ -47,6 +47,10 @@ enum class Cmd : uint16_t {
   // ACTIVE LOOP: arm a saved loop (value = start, value2 = end source frames); it engages when playback reaches its
   // start. value2 <= value disarms.
   LoopArm,
+  // preview A/B (ADR-115): ptr = the other version (same rate); value = boundary period in its source frames (e.g. one
+  // bar; 0 = now), value2 = crossfade ms. While playing, it crossfades in at the next boundary at the same position;
+  // when stopped it replaces the preview and keeps the position. A newer swap replaces a pending one.
+  PreviewSwap,
 };
 
 enum class Param : uint16_t {
@@ -177,7 +181,7 @@ struct Telemetry {
   uint32_t sampleRate, outputChannels;
   uint64_t lastAppliedCommand;
   uint64_t commandOverflows, lateCommands, retireLeaks, nonFiniteSamples;
-  int32_t masterDeck, outputMode, previewPlaying, pad;
+  int32_t masterDeck, outputMode, previewPlaying, previewSwapPending;
   double previewPosition, previewFrames;
   float masterPeakL, masterPeakR, cuePeakL, cuePeakR;
   float submixPeakL, submixPeakR;
@@ -392,6 +396,9 @@ class Engine {
   int colorFxOf(int c) const { return ch_[c].colorFxSel >= 0 ? ch_[c].colorFxSel : colorFx_; }
 
   PcmBuffer* preview_ = nullptr;
+  PcmBuffer* previewNext_ = nullptr;  // pending A/B swap
+  double previewSwapAt_ = 0;
+  int previewXfadeLen_ = 0, previewXfadePos_ = -1;
   double previewPos_ = 0;
   bool previewPlaying_ = false;
 

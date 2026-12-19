@@ -48,6 +48,9 @@ pub fn registry() -> Vec<Provider> {
         Provider { id: "internet_archive", name: "Internet Archive (openly licensed audio)", outstanding: "none for Creative Commons / public-domain items; each item's licence is declared by its uploader and shown with the track",
             capabilities: vec![c("catalogue_search", OptIn, "audio items that declare a Creative Commons or public-domain licence; sends only your search words"),
                                c("download", OptIn, "one file into your library with its licence and credit recorded; items without a recognised licence are not offered")] },
+        Provider { id: "netlabels", name: "Netlabels (Internet Archive)", outstanding: "as Internet Archive: each release's licence is declared by its label and shown with the track",
+            capabilities: vec![c("catalogue_search", OptIn, "free electronic-music labels (techno, house, ambient …) in the Internet Archive's Netlabels collection; Creative Commons releases only"),
+                               c("download", OptIn, "one file into your library with its licence and credit recorded")] },
         Provider { id: "wikimedia_commons", name: "Wikimedia Commons", outstanding: "Wikimedia's User-Agent policy asks for contact details in the client identity; without them anonymous clients get 10 requests a minute — set before release",
             capabilities: vec![c("catalogue_search", OptIn, "MP3 files with a Creative Commons licence URL; sends only your search words"),
                                c("download", OptIn, "one file from upload.wikimedia.org with its licence and credit recorded")] },
@@ -63,6 +66,9 @@ pub fn registry() -> Vec<Provider> {
         Provider { id: "funkwhale", name: "Funkwhale (a pod you choose)", outstanding: "each pod has its own terms and decides whether anonymous listening is allowed; only tracks with an open licence code are offered",
             capabilities: vec![c("catalogue_search", NeedsUserCredential, "openly licensed tracks on the Funkwhale pod you choose (no account)"),
                                c("download", NeedsUserCredential, "through the pod's listen address; Opus/Ogg requested as MP3 where the pod transcodes")] },
+        Provider { id: "dogmazic", name: "Dogmazic", outstanding: "your own free Dogmazic account and its API key (kept in the system keychain); Dogmazic's terms apply",
+            capabilities: vec![c("catalogue_search", NeedsUserCredential, "freely licensed music (CC and other free licences; only recognised CC/PD links are offered)"),
+                               c("download", NeedsUserCredential, "original file (MP3/FLAC) or Ogg converted to MP3 by the server, with your key")] },
         Provider { id: "incompetech", name: "Incompetech (Kevin MacLeod)", outstanding: "its catalogue file has no per-track licence and some tracks are now under filmmusic.io's own licence instead of CC BY: not offered until each track's licence can be read",
             capabilities: vec![c("catalogue_search", NotBuilt, "no machine-readable licence per track")] },
         Provider { id: "openverse", name: "Openverse", outstanding: "your own registered client (ID + secret, kept in the system keychain); until its e-mail is verified, anonymous limits apply (10 searches a day)",
@@ -170,12 +176,14 @@ mod tests {
         assert!(!allowed_with_credential("spotify", "audio_processing", true, true), "streamed audio is never processed");
         
         assert!(!allowed("internet_archive", "download", false) && allowed("internet_archive", "download", true));
+        assert!(allowed("netlabels", "catalogue_search", true) && !allowed("netlabels", "catalogue_search", false));
         assert!(allowed("ccmixter", "catalogue_search", true) && !allowed_with_credential("ccmixter", "download", true, true), "hotlink-protected: no app downloads");
         assert!(allowed("wikimedia_commons", "download", true) && allowed("audius", "download", true) && !allowed("audius", "download", false));
         assert!(allowed_with_credential("freesound", "download", true, true) && !allowed_with_credential("freesound", "download", true, false), "needs the user's key");
         assert!(allowed_with_credential("openverse", "catalogue_search", true, true) && !allowed("openverse", "catalogue_search", true));
         assert!(allowed_with_credential("europeana", "download", true, true) && !allowed_with_credential("europeana", "download", true, false));
         assert!(allowed_with_credential("funkwhale", "download", true, true) && !allowed_with_credential("funkwhale", "download", true, false), "needs a chosen pod");
+        assert!(allowed_with_credential("dogmazic", "download", true, true) && !allowed_with_credential("dogmazic", "download", true, false));
         assert!(!allowed_with_credential("jamendo", "download", true, false), "needs the user's client ID");
         assert!(!allowed_with_credential("jamendo", "download", false, true), "and online use");
         assert!(allowed_with_credential("jamendo", "download", true, true));

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
-import { api, errText, LandingComparison, Lesson, LessonExample, Preview, RECIPE_NAMES, LessonManifest, TransferCandidate, TransferProgress } from "../api";
+import { useEffect, useMemo, useState } from "react";
+import { api, errText, GrooveAction, LandingComparison, Lesson, LessonExample, Preview, RECIPE_NAMES, LessonManifest, TransferCandidate, TransferProgress } from "../api";
 import { BlindPair } from "../components/BlindPair";
 import { KeepLanding } from "../components/KeepLanding";
-import { leadInSeconds } from "../landingChoice";
+import { changedSeconds, leadInSeconds, lessonChangedSeconds } from "../landingChoice";
 import { useApp } from "../ctx";
 
 const fmt = (v: number | null) => (v == null ? "—" : v.toFixed(2));
@@ -144,7 +144,7 @@ function UnheardRepeat({ master, refresh }: { master: boolean; refresh: number }
       {prog.can_repeat && !cmp && <button className="btn primary" disabled={busy} onClick={start}>{busy ? "Preparing…" : "Start check"}</button>}
       {prog.can_repeat && cand === null && <p className="muted">No further pair in your library that you have not already compared. Import more music to continue.</p>}
       {cmp && cand && <BlindPair items={[{ id: cmp.versions[0].variant_id, cache_key: cmp.versions[0].cache_key }, { id: cmp.versions[1].variant_id, cache_key: cmp.versions[1].cache_key }]}
-        startS={leadInSeconds(cmp)} master={master} factual question="In which take do the outgoing lows leave earlier?" onChoose={answered}
+        startS={leadInSeconds(cmp)} mustHear={changedSeconds(cmp)} master={master} factual question="In which take do the outgoing lows leave earlier?" onChoose={answered}
         reveal={() => <div role="status"><p style={{ marginTop: 0 }}>{result ?? "…"}</p><p className="muted">{cand.from_title} → {cand.to_title}. Only the outgoing low-EQ move differed.</p>
           <button className="btn small" onClick={() => { setCmp(null); setCand(undefined); setResult(null); }}>Done</button></div>} />}
       {prog.repeats > 0 && <p className="muted" style={{ marginBottom: 0 }}>Your checks: {prog.correct} correct of {prog.repeats}{prog.unsure ? ` (${prog.unsure} unsure)` : ""}. Stored only in this library. <button className="btn small" onClick={() => api.transferReset().then(() => api.transferProgress().then(setProg))}>Clear</button></p>}
@@ -152,10 +152,21 @@ function UnheardRepeat({ master, refresh }: { master: boolean; refresh: number }
   );
 }
 
+/** "Try it in my loop" (ADR-115): the closest groove-sketch change to what each lesson isolates. Lessons with no
+ *  honest equivalent in the sketch (pulse: kick decay; pattern: phrase order) get no button. */
+const TRY_IN_LOOP: Record<string, { action: GrooveAction; note: string }> = {
+  return: { action: "kick_break", note: "Like the lesson, B rests the kick in bar 3 so it lands again in bar 4. Your kick pin is lifted for this change only." },
+  rhythm: { action: "move_rim", note: "Like the lesson, B moves only the rim. Listen for whether it now answers the hats or doubles them." },
+  timing: { action: "swing", note: "The closest change the sketch has: B delays the off-beat hats a little (the lesson delayed the clap)." },
+};
+
 const VOICE_NAMES: Record<string, string> = { kick: "Kick", bass: "Bass", clap: "Clap", hat: "Hats", perc: "Upper phrase", rim: "Rim" };
 
 /** One controlled lesson on original synthetic audio: hear, notice, choose, reveal. Needs no music library. */
 function ControlledLesson({ m, master }: { m: LessonManifest; master: boolean }) {
+  const { go } = useApp();
+  const tryIt = TRY_IN_LOOP[m.lesson_id];
+  const span = useMemo(() => lessonChangedSeconds(m), [m]);
   const [skip, setSkip] = useState(false);
   const label = (id: string) => m.versions.find((v) => v.id === id)?.label ?? id;
   const [objOutcome, setObjOutcome] = useState<boolean | null | undefined>(undefined);
@@ -163,7 +174,7 @@ function ControlledLesson({ m, master }: { m: LessonManifest; master: boolean })
     <section className="lesson" data-lesson={m.lesson_id} style={{ marginBottom: 16 }}>
       <h3 style={{ marginBottom: 4 }}>{m.title}</h3>
       <p className="text2" style={{ marginTop: 0 }}>Two eight-bar takes at {m.bpm} BPM, original synthetic examples in a random order. Only one thing differs between them.</p>
-      <BlindPair items={[{ id: m.versions[0].id, cache_key: m.versions[0].cache_key }, { id: m.versions[1].id, cache_key: m.versions[1].cache_key }]} startS={0} master={master}
+      <BlindPair items={[{ id: m.versions[0].id, cache_key: m.versions[0].cache_key }, { id: m.versions[1].id, cache_key: m.versions[1].cache_key }]} startS={0} master={master} mustHear={span}
         question={m.question} objective={{ text: m.objective_question, answer: m.objective_answer }} onObjective={(_, c) => setObjOutcome(c)}
         reveal={(order, chosen, choice) => (
           <div className="panel">
@@ -190,6 +201,7 @@ function ControlledLesson({ m, master }: { m: LessonManifest; master: boolean })
             {m.shared_from_bar != null && <p className="muted">Bars {m.shared_from_bar + 1}–{m.bars} are identical in both takes.</p>}
             <p className="muted">{m.level_policy} {m.limit}</p>
             <p><b>Try it:</b> {m.transfer}</p>
+            {tryIt && <p><button className="btn" onClick={() => go("set", { groove: tryIt.action, note: tryIt.note, from_lesson: m.lesson_id, nonce: Date.now() })}>Try it in my loop</button> <span className="muted">Opens your groove sketch with this change ready as B.</span></p>}
             {m.has_transfer_step && <TransferStep master={master} />}
           </div>)} />
       <p className="muted" style={{ marginTop: 8 }}>{skip ? m.explanation : <button className="btn small" onClick={() => setSkip(true)}>Read the explanation instead</button>}</p>

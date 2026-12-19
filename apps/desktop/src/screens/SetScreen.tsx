@@ -2,7 +2,7 @@ import { LockIcon } from "../components/Controls";
 import { useEffect, useMemo, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
-import { api, Brief, Candidate, Crate, errText, fmtTime, Gap, Insight, PlanView, Preview, ProjectInfo, ProjectView, Proposal, RECIPE_NAMES, TrackSummary } from "../api";
+import { api, Brief, Candidate, Crate, errText, fmtTime, Gap, Insight, PlanView, Preview, ProjectInfo, ProjectView, Proposal, RECIPE_NAMES, TrackSummary, RepairIntent } from "../api";
 import { useApp } from "../ctx";
 import { Timeline } from "../components/Timeline";
 import { DevelopmentChart } from "../components/DevelopmentChart";
@@ -30,7 +30,7 @@ import { RepairPanel } from "../components/RepairPanel";
 import { MarksPanel } from "../components/MarksPanel";
 import { WhyPanel } from "../components/WhyPanel";
 
-const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["open", "Open (no energy goal)"]];
+const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["hardgroove", "Hardgroove (rolling, syncopated)"], ["open", "Open (no energy goal)"]];
 const VIBES: { id: string; name: string; hint: string; path: string }[] = [
   { id: "warm_up", name: "Warm-up", hint: "starts gentle, keeps rising", path: "M2 26 C12 24 20 18 30 12 S44 4 54 3" },
   { id: "peak_time", name: "Peak time", hint: "gets high fast and stays there", path: "M2 24 C8 8 14 5 22 5 S44 5 54 5" },
@@ -42,13 +42,20 @@ const BASE_BRIEF: Brief = { duration_s: 3600, tolerance_s: 120, exclude: [], max
 type Auto = { brief: Brief; journey: string; n: number };
 
 export default function SetScreen() {
-  const { notify } = useApp();
+  const { notify, navArg } = useApp();
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
   const [pid, setPid] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [auto, setAuto] = useState<Auto | null>(null);
   const refresh = () => api.listProjects().then((p) => { setProjects(p); if (!pid && p[0]) setPid(p[0].id); return p; }).catch((e) => { notify(errText(e), "err"); return [] as ProjectInfo[]; });
-  useEffect(() => { refresh(); }, []);
+  useEffect(() => {
+    refresh().then(async (p) => {
+      // A lesson's "Try it in my loop" with no project yet: make one to hold the sketch, and say so
+      if (!p.length && navArg?.groove) {
+        try { const id = await api.createProject("Sketches"); await refresh(); setPid(id); notify("Created the project “Sketches” to hold your groove sketch."); } catch (x) { notify(errText(x), "err"); }
+      }
+    });
+  }, []);
   const quick = async (brief: Brief, journey: string) => {
     const vibe = VIBES.find((v) => v.id === journey)?.name ?? "Set";
     const name = `${vibe} · ${Math.round(brief.duration_s / 60)} min · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
@@ -170,6 +177,7 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
   const [landReq, setLandReq] = useState<{ beats: 4 | 8; nonce: number } | null>(null);
   const [takes, setTakes] = useState(0);
   const [takeReq, setTakeReq] = useState<{ asset_id: string; placement_id: string; nonce: number } | null>(null);
+  const [repairReq, setRepairReq] = useState<{ from: number; intent: RepairIntent; nonce: number } | null>(null);
   const [toneReq, setToneReq] = useState<{ delta_db: number; placement_id: string; nonce: number } | null>(null);
   // a request belongs to the track and revision it was made for: another selection or revision closes it
   useEffect(() => { setToneReq((r) => r && r.placement_id === sel ? r : null); setTakeReq((r) => r && r.placement_id === sel ? r : null); }, [sel]);
@@ -180,7 +188,10 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
   useEffect(() => () => { api.auditionStop().catch(() => {}); }, [id]);
   useEffect(() => { load(); api.listTracks("").then((t) => setTracks(t.filter((x) => x.status === "ready"))); api.listCrates().then(setCrates); }, [id]);
   useEffect(() => { const un = listen<number>("render-progress", (e) => setProgress(e.payload)); return () => { un.then((f) => f()); }; }, []);
-  useEffect(() => { if (pv?.snapshot.brief) setBrief(pv.snapshot.brief); }, [pv?.snapshot.brief]);
+  useEffect(() => { if (pv?.snapshot.brief) {
+    setBrief(pv.snapshot.brief);
+    setJourney(prev => pv.snapshot.brief?.hardgroove ? "hardgroove" : prev === "hardgroove" ? "warm_up" : prev);
+  } }, [pv?.snapshot.brief]);
   useEffect(() => {
     setInsight(null);
     if (pv && pv.snapshot.placements.length > 0) api.setInsight(id).then(setInsight).catch(() => setInsight(null));
@@ -387,6 +398,7 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
           <label className="field">Seed<input type="number" value={brief.seed} onChange={(e) => setBrief({ ...brief, seed: Number(e.target.value) })} /></label>
           <button className="btn primary" disabled={!!busy || tracks.length < 2} onClick={() => generate(false)}>Generate</button>
         </div>
+        {journey === "hardgroove" && <p className="text2">Listen for a steady kick, bass between beats and percussion that answers the previous track. Set Maker favours these patterns, a little swing and recurring 8 or 16 bar phrases. Tempo follows your music. Try the hats exercise in Learn.</p>}
         <ChapterEditor brief={brief} setBrief={setBrief} rate={brief.project_rate} />
         <p className="muted" style={{ marginTop: 6 }}>Energy journeys are engineering presets over each track's relative level, not emotion science. Unless Tempo is set to ride, all tracks play at one master tempo; tracks outside the tempo range are excluded.</p>
       </details>
@@ -432,7 +444,7 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
         </>}
       </section>}
 
-      <details open={!snap.placements.length} className="panel" style={{ padding: 0, border: "none" }}>
+      <details open={!snap.placements.length || !!navArg?.groove} className="panel" style={{ padding: 0, border: "none" }}>
         <summary style={{ cursor: "pointer", fontWeight: 600, padding: "4px 0" }}>Groove sketch (beta)</summary>
         <GrooveSketch projectId={id} revisionId={pv.revision_id} projectBpm={snap.master_bpm ?? null} />
       </details>
@@ -465,14 +477,15 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
           <Talk projectId={id} revisionId={pv.revision_id} placementId={selP?.id ?? null} onPreview={(beats) => setLandReq({ beats, nonce: Date.now() })} onJob={() => setTakes((n) => n + 1)}
             onTakeLayer={(asset_id, placement_id) => { setSel(placement_id); setTakeReq({ asset_id, placement_id, nonce: Date.now() }); }}
             onTone={(delta_db) => selP && setToneReq({ delta_db, placement_id: selP.id, nonce: Date.now() })}
-            onLesson={(lesson) => go("learn", { lesson })} />
+            onLesson={(lesson) => go("learn", { lesson })}
+            onRepair={(intent, placement_id) => { const i = snap.placements.findIndex((p) => p.id === placement_id); if (i > 0) setRepairReq({ from: i, intent, nonce: Date.now() }); }} />
           {toneReq && selP?.id === toneReq.placement_id && <ToneCompare projectId={id} placementId={selP.id} title={selP.title} request={toneReq}
             onKept={() => { setToneReq(null); load(); }} onClose={() => setToneReq(null)} />}
           {takeReq && selP?.id === takeReq.placement_id && <TakeLayer projectId={id} placementId={selP.id} overTitle={selP.title} request={takeReq}
             onKept={() => { setTakeReq(null); load(); }} onClose={() => setTakeReq(null)} />}
           <TakeInbox refresh={takes} projectBpm={snap.master_bpm ?? null} maxRateChange={snap.brief?.max_rate_change ?? 0.06}
             canLayer={!!selP} onTryLayer={(asset_id) => selP && setTakeReq({ asset_id, placement_id: selP.id, nonce: Date.now() })} />
-          {snap && <RepairPanel projectId={id} titles={snap.placements.map((p) => p.title)} tracks={tracks} usedIds={snap.placements.map((p) => p.asset_id)} locked={new Set(snap.placements.map((p, i) => (locked.has(p.id) ? i : -1)).filter((i) => i >= 0))}
+          {snap && <RepairPanel projectId={id} titles={snap.placements.map((p) => p.title)} tracks={tracks} usedIds={snap.placements.map((p) => p.asset_id)} locked={new Set(snap.placements.map((p, i) => (locked.has(p.id) ? i : -1)).filter((i) => i >= 0))} request={repairReq}
             onApplied={() => { load(); notify("Repaired as a new revision"); }} onError={(e) => notify(errText(e), "err")} />}
           <ChaptersPanel projectId={id} revision={pv.revision_id} />
           {selP && <MarksPanel assetId={selP.asset_id} title={selP.title} maxBar={(() => { const t = tracks.find((x) => x.id === selP.asset_id); return t?.duration_s && t.bpm ? Math.floor(t.duration_s * t.bpm / 240) : 999; })()} onError={(e) => notify(errText(e), "err")} />}

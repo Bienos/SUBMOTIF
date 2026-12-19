@@ -3,6 +3,8 @@
 
 
 ## Current state
+
+- **ADR-115 (19 Dec):** A/B swap at the next bar (engine), Tap my rhythm, Try it in my loop, playback coverage gate for assessed answers, chapter-intent words → ranked repair. Implemented and tested in software; not verified on audio hardware.
 Production build in progress; latest work on branch `claude/laughing-keller-lmwzkm` (includes `claude/laughing-bell-nwewoy`). Verified on Linux x86_64 VM (no audio hardware, no Mac).
 
 | Phase | State | Evidence |
@@ -62,6 +64,7 @@ Chlär, Yanamaste, Dax J, Alarico and Phil Berg's published production traits, R
 three crossfader curves, beat FX and a 16-bar auto bass swap. Each track's main section measured against 16 CC netlabel tracks of its style
 (`tools/booth_render.js`, `jam_compare.py`). Implemented, not fully verified: headless Chromium only, not listened to on speakers here, not tried in
 Safari/Firefox or on phones.
+Live at https://submotif.onrender.com (Render, auto-deploys `site/` from this branch); submotif.vercel.app redirects there.
 Landing techno sketch (ADR-084, 19 Dec 2026): playable Web Audio groovebox in `#jam` (vibes, light pad, parts, Drop, 16-step grid). Implemented, not fully verified: runs and switches phases in headless Chromium; not yet listened to on speakers, not tried in Safari or on a phone.
 Sound rebuilt (ADR-085): each part redesigned after techno production practice (tuned 909-style kick, kick-reverb rumble and rolling bass, grooved hats with ride/crash, 909-style clap, new Perc lane, 303-style acid voice with real slides, dub chord into a tempo-synced ping-pong delay), the light pad no longer filters the drums, phrase fills, a 4-bar build. Fixed a zero-length delay that rang on every stab. Measured offline (`tools/jam_render.js`, `VALIDATION/RESULTS/jam_sound.md`); still not listened to on speakers, not tried in Safari/Firefox or on a phone.
 Seven styles (ADR-086, research R44): Warehouse, Hypnotic, Dub, Acid, Detroit, Peak time, Hard, each with its own kit (kick tuning/drive, rumble, bass voice, clap or snare, bit-crush, synth voice, echo); straight timing except Detroit; 6-bit hats; styles within 1 dB of each other. Implemented, measured offline and run in headless Chromium; not listened to on speakers.
@@ -78,7 +81,7 @@ Implemented, not fully verified: the macOS and Windows apps have never been run 
 Real audio device routing/latency/hotplug and MIDI ports (no hardware), macOS build/sign (no Mac), listening tests (SM16, MA07 DJ ratings), authorised music corpus, legal/licence approval, held-out analysis accuracy.
 
 ## Known issues
-- Migration numbering after merging `claude/laughing-bell-nwewoy` 91b5d7c4: 7 = `music_jobs`, 8 = editable takes (both shipped in the 19 Dec test .dmg), 9 = `drum_marks` (was 7 on that branch). A development library created by that branch's own build (schema 7 = drum marks) cannot be upgraded: migration 8 expects `music_jobs`. No release used that numbering; recreate such a library.
+- Migration numbers follow `DECISIONS/MIGRATION_REGISTRY.md` (canonical 1–10 from the integration line `claude/dreamy-tesla-ukxwq2`, 11 = groove takes; next free 12). The 19 Dec test .dmg's library (old Talk numbering, schema 8) upgrades cleanly (test `talk_line_test_dmg_library_upgrades`). A development library from this branch's builds between e52d5d3 and the registry (groove takes as 10) lacks `asset_licences` after upgrading; recreate it (never shipped).
 - macOS test .dmg with Talk (19 Dec 2026): CI run 50488347343 (`only: macos-latest`, `bundle`, tests on) passed on GitHub's Apple-silicon runner — engine 39/39, analyser 5/5, host lib 66 and all integration suites; `SUBMOTIF_0.1.0_aarch64.dmg` (sha256 e28c12f1…a293) ad-hoc signed, `codesign --verify` valid. Checked inside the .dmg: `NSMicrophoneUsageDescription` in Info.plist, `com.apple.security.device.audio-input` in the signatures. Not run on a person's Mac: Gatekeeper first-open, microphone prompt, keychain, audio output.
 - Talk/generated takes (ADR-098): never exercised against Google (no key; paid) or a real microphone. Tool-call accuracy, latency and Polish speech recognition are unmeasured; the Lyria response parser follows Google's documented shape, not an observed response. On Linux the key needs a running Secret Service (GNOME Keyring/KWallet); without one, Settings says so and spoken requests/new music stay off.
 - A take's preview uses the cue route: on a 2-output device in auto/master mode it is silent (engine plays master only); the take inbox says so and points to Output mode Cue/Split or a 4-output interface.
@@ -96,3 +99,6 @@ Close release blockers that need the owner or hardware (COMMERCIAL/RELEASE_READI
 macOS build + Developer ID signing/notarisation on a Mac, audio interface / MIDI controller qualification,
 key lock listening test, counsel review (MPL components, missing licence texts, rights wording, name),
 WCAG manual pass (automated checks clean: VALIDATION/RESULTS/ADR068_UI_REFRESH.md). Phase 10 (optional advanced work) only after those or by explicit choice.
+
+## 19 Dec 2026 · Hardgroove
+The Set Maker journey and the sixth controlled exercise are implemented. The web demo has a separate synth and an illustrative energy planner. See ADR-116 and VALIDATION/RESULTS/hardgroove.md.

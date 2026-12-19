@@ -35,6 +35,15 @@ fn live_null_device() {
     std::thread::sleep(std::time::Duration::from_millis(200));
     let t = live.telemetry().unwrap();
     assert!(t.preview_playing && t.preview_position_s > 0.05);
+    // A/B swap (ADR-115): waits for the next 0.5 s boundary, then the other version continues at the same position
+    let other = submotif_host::engine::Pcm::from_interleaved(&vec![0.1f32; 2 * rate as usize * 10], rate);
+    let before = live.telemetry().unwrap().preview_position_s;
+    live.preview_swap(other, 0.5, 20.0).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    assert!(live.telemetry().unwrap().preview_swap_pending, "pending until the boundary");
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    let t = live.telemetry().unwrap();
+    assert!(!t.preview_swap_pending && t.preview_playing && t.preview_position_s > before + 0.5, "swapped without restarting: {} s", t.preview_position_s);
 
     // MIDI bindings drive the same registry and transport paths as the UI
     use submotif_host::midi::{self, Binding, DeckAction, Mapper, Mode, Source, SourceKind, Target};

@@ -52,7 +52,7 @@ fn take_span_and_layer_keep_undo() {
     let brief = planner::Brief {
         duration_s: 420.0, tolerance_s: 90.0, pool: Some(pool), start: None, end: None, exclude: vec![take.id.clone()],
         master_bpm: None, max_rate_change: 0.06, recipes: None, energy_corridor: vec![], seed: 3,
-        beam_width: 16, alternatives: 1, min_play_bars: 32, time_budget_ms: 6000, project_rate: 48000, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 0, chapters: vec![],
+        beam_width: 16, alternatives: 1, min_play_bars: 32, time_budget_ms: 6000, project_rate: 48000, favourites: vec![], preferred_recipes: vec![], novelty_target: None, hardgroove: false, max_decks: 2, max_layers: 0, chapters: vec![],
         target_play_bars: None, fade_end: true, tools_in_main: false, tempo_ride: 0.0, lead_overlap_max_s: Some(submotif_host::models::LEAD_OVERLAP_MAX_S), layer_loops: true, expectation_target: None, stream_weights: None,
     };
     let r = planner::plan(&models, &brief).unwrap();

@@ -188,16 +188,17 @@ Engine::~Engine() {
   collectGarbage();
   Command c;
   while (cmds_.pop(c)) {
-    if (c.type == Cmd::Load || c.type == Cmd::PreviewLoad) releaseHandle(static_cast<PcmBuffer*>(c.ptr));
+    if (c.type == Cmd::Load || c.type == Cmd::PreviewLoad || c.type == Cmd::PreviewSwap) releaseHandle(static_cast<PcmBuffer*>(c.ptr));
     if (c.type == Cmd::Load || c.type == Cmd::SetGrid) releaseHandle(static_cast<BeatGrid*>(c.ptr2));
   }
   for (int i = 0; i < pendingCount_; ++i) {
     auto& p = pending_[i];
-    if (p.type == Cmd::Load || p.type == Cmd::PreviewLoad) releaseHandle(static_cast<PcmBuffer*>(p.ptr));
+    if (p.type == Cmd::Load || p.type == Cmd::PreviewLoad || p.type == Cmd::PreviewSwap) releaseHandle(static_cast<PcmBuffer*>(p.ptr));
     if (p.type == Cmd::Load || p.type == Cmd::SetGrid) releaseHandle(static_cast<BeatGrid*>(p.ptr2));
   }
   for (auto& d : decks_) { releaseHandle(d.pcm); releaseHandle(d.grid); delete d.kl; d.kl = nullptr; }
   releaseHandle(preview_);
+  releaseHandle(previewNext_);
 }
 
 bool Engine::send(Command c) {
@@ -262,7 +263,7 @@ void Engine::drainCommands() {
   while (cmds_.pop(c)) {
     if (!schedule(c)) {
       // pending overflow: reject visibly, release handles off-thread via retire queue
-      if (c.type == Cmd::Load || c.type == Cmd::PreviewLoad) retire(c.ptr, kKindPcm);
+      if (c.type == Cmd::Load || c.type == Cmd::PreviewLoad || c.type == Cmd::PreviewSwap) retire(c.ptr, kKindPcm);
       if (c.type == Cmd::Load || c.type == Cmd::SetGrid) retire(c.ptr2, kKindGrid);
       ++overflows_;
       ack(c.id, AckStatus::Rejected, 3);
@@ -489,9 +490,31 @@ void Engine::apply(const Command& c, bool lateIn) {
   }
   if (c.type == Cmd::PreviewLoad) {
     if (preview_) retire(preview_, kKindPcm);
+    if (previewNext_) { retire(previewNext_, kKindPcm); previewNext_ = nullptr; }
     preview_ = static_cast<PcmBuffer*>(c.ptr);
     previewPos_ = 0;
     previewPlaying_ = false;
+    previewXfadePos_ = -1;
+    ack(c.id, okStatus, 0);
+    return;
+  }
+  if (c.type == Cmd::PreviewSwap) {
+    auto* nb = static_cast<PcmBuffer*>(c.ptr);
+    if (!nb || (preview_ && nb->sampleRate != preview_->sampleRate)) { if (nb) retire(nb, kKindPcm); ack(c.id, AckStatus::Rejected, 4); return; }
+    if (previewNext_) retire(previewNext_, kKindPcm);
+    previewNext_ = nullptr;
+    previewXfadePos_ = -1;
+    if (!preview_ || !previewPlaying_) {  // nothing audible to fade from: replace now, keep the position
+      if (preview_) retire(preview_, kKindPcm);
+      preview_ = nb;
+      ack(c.id, okStatus, 0);
+      return;
+    }
+    const double period = std::isfinite(c.value) && c.value > 0 ? c.value : 0.0;
+    previewNext_ = nb;
+    previewSwapAt_ = period > 0 ? std::ceil(previewPos_ / period) * period : previewPos_;
+    const double ms = std::isfinite(c.value2) ? std::clamp(c.value2, 1.0, 500.0) : 30.0;
+    previewXfadeLen_ = std::max(1, int(ms * 1e-3 * double(nb->sampleRate)));
     ack(c.id, okStatus, 0);
     return;
   }
@@ -504,6 +527,8 @@ void Engine::apply(const Command& c, bool lateIn) {
   }
   if (c.type == Cmd::PreviewStop) {
     previewPlaying_ = false;
+    if (previewNext_) { retire(previewNext_, kKindPcm); previewNext_ = nullptr; }
+    previewXfadePos_ = -1;
     ack(c.id, okStatus, 0);
     return;
   }
@@ -1479,6 +1504,23 @@ void Engine::renderSub(float* out, uint32_t offset, uint32_t n) {
       if (previewPos_ < double(preview_->frames)) {
         pl = readSinc(preview_, previewPos_, 0) * pg;
         pr = readSinc(preview_, previewPos_, 1) * pg;
+        if (previewNext_) {  // A/B swap: equal-power crossfade at the same position from the boundary on
+          if (previewXfadePos_ < 0 && previewPos_ >= previewSwapAt_) previewXfadePos_ = 0;
+          if (previewXfadePos_ >= 0) {
+            const double x = double(previewXfadePos_) / double(previewXfadeLen_) * 1.5707963267948966;
+            const bool inNext = previewPos_ < double(previewNext_->frames);
+            const double nl = inNext ? readSinc(previewNext_, previewPos_, 0) * pg : 0.0;
+            const double nr = inNext ? readSinc(previewNext_, previewPos_, 1) * pg : 0.0;
+            pl = pl * std::cos(x) + nl * std::sin(x);
+            pr = pr * std::cos(x) + nr * std::sin(x);
+            if (++previewXfadePos_ >= previewXfadeLen_) {
+              retire(preview_, kKindPcm);
+              preview_ = previewNext_;
+              previewNext_ = nullptr;
+              previewXfadePos_ = -1;
+            }
+          }
+        }
         previewPos_ += pstep;
       } else {
         previewPlaying_ = false;
@@ -1636,6 +1678,7 @@ void Engine::publishTelemetry() {
   t.masterDeck = m;
   t.outputMode = int32_t(outputMode_);
   t.previewPlaying = previewPlaying_ ? 1 : 0;
+  t.previewSwapPending = previewNext_ ? 1 : 0;
   t.previewPosition = previewPos_;
   t.previewFrames = preview_ ? double(preview_->frames) : 0.0;
   t.masterPeakL = mMasterL_.peak; t.masterPeakR = mMasterR_.peak;

@@ -1,4 +1,4 @@
-//! SoundCloud playlist import for the shopping list (ADR-096, ADR-115): a public playlist link is resolved through the
+//! SoundCloud playlist import for the shopping list (ADR-096, ADR-119): a public playlist link is resolved through the
 //! official API with the user's own app credentials (providers.rs: soundcloud `library_import`). Only the list is read
 //! (title, artist, length, link); no audio is fetched. The entries become a saved playlist in `wishlist`, which matches
 //! them against the library and lists what is missing. The credentials are used for the call only and never stored.

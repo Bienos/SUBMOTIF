@@ -59,7 +59,7 @@ pub struct sm_telemetry {
     pub sample_rate: u32, pub output_channels: u32,
     pub last_applied_command: u64,
     pub command_overflows: u64, pub late_commands: u64, pub retire_leaks: u64, pub nonfinite_samples: u64,
-    pub master_deck: i32, pub output_mode: i32, pub preview_playing: i32, pub pad: i32,
+    pub master_deck: i32, pub output_mode: i32, pub preview_playing: i32, pub preview_swap_pending: i32,
     pub preview_position: f64, pub preview_frames: f64,
     pub master_peak_l: f32, pub master_peak_r: f32, pub cue_peak_l: f32, pub cue_peak_r: f32,
     pub submix_peak_l: f32, pub submix_peak_r: f32,

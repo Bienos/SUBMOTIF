@@ -1,6 +1,15 @@
 # Session handover — 19 Dec 2026
 Branch `claude/dreamy-tesla-ukxwq2`.
 
+## 19 Dec 2026 (later) — ADR-115: swap at the next bar, tap my rhythm, try it in my loop, coverage gate, intent repair
+Implemented and tested here (null audio device, Xvfb): engine `PreviewSwap`; groove-sketch A/B from the next bar; Tap my
+rhythm; lesson "Try it in my loop"; assessed answers gated on native playback coverage; Talk chapter-intent words rank
+repair options by `intent_fit`. Merged the integration line (`claude/dreamy-tesla-ukxwq2` @ 932052b) into this branch:
+the groove-sketch ADR is ADR-114 there; migration registry fingerprints for 10/11 now match the canonical SQL.
+**Not verified:** crossfade and tap timing on real audio hardware; the E2E smoke (64/64) ran before the merge, not on the
+merged tree. Not done: "Finish my phrase", "Keep what just happened", Gemini Live, MRT3. No DMG built (waiting for the
+other sessions to merge). See `VALIDATION/RESULTS/ADR115.md`.
+
 ## 19 Dec 2026 — Anticipation (Expectation Engine) v1, E1–E5
 - Design: SPECIFICATIONS/EXPECTATION_ENGINE.md (rev 3), ADR-099 (E1–E2 accepted, E3–E5 proposed).
 - Code: `host/src/expectation.rs` (model core), `host/src/anticipation.rs` (Booth logic), IPC `booth_anticipation` /
@@ -51,6 +60,24 @@ Branch `claude/lucid-wright-pldyhj`. Environment: fresh Linux x86_64 container (
 WebKitGTK/GTK dev packages, webkit2gtk-driver, tauri-driver), null audio device, network to the music libraries.
 
 ## 19 Dec 2026 (later) — more free libraries (ADR-110; was ADR-109 on lucid-wright, renumbered at the merge)
+
+## 19 Dec 2026 (later) — Netlabels, genres, Dogmazic (ADR-118)
+- Netlabels (IA `collection:netlabels`) as its own library; genre buttons (Techno, House, …) search by tag in IA,
+  Netlabels, Jamendo, Audius, Funkwhale, Freesound. Verified live + real app (26 pass + 1 skip).
+- Dogmazic (Ampache 8, Bearer key from the keychain) implemented from the docs, NOT verified: the owner could not
+  sign up. Live test `live_dogmazic` runs with DOGMAZIC_API_KEY when an account exists.
+- Checked the 95.0 BPM Netlabels "techno" track: correct (kicks on the 95 BPM grid; the release is mainly trip-hop).
+  Six Jamendo techno tracks: 125/126.73/128 BPM grids sit on the kicks; sedub 117.32 BPM is wrong but reported with
+  confidence 0.30 (shown as "check"); two others could not be judged in the sampled window. No analyser change.
+  Release genre tags are now shown in Internet Archive / Netlabels results.
+
+## 19 Dec 2026 (later) — Europeana key default (ADR-117)
+- Owner asked to build their Europeana key in: not done (Europeana terms: keys confidential, per user/application;
+  secrets never in the repo). Added a build-time `SUBMOTIF_EUROPEANA_PROJECT_KEY` slot used when no user key is set;
+  needs a Europeana-approved project key before use in a distributed build. Owner's key verified via environment.
+- Reviewed, not added: Dogmazic (account needed — possible with the owner's account), Library of Congress (no rights
+  data), DPLA (key; mostly links), Smithsonian (little audio). Real app 26 pass + 1 skip.
+
 ## 19 Dec 2026 (later) — Funkwhale (ADR-112)
 - Funkwhale 2.x pods (user chooses one in Settings; suggestions open.audio, music.humanoids.be, tanukitunes.com):
   anonymous `/api/v2/tracks/` search, licence codes → CC URLs, listen address on the chosen pod, Opus/Ogg requested
@@ -346,6 +373,13 @@ algorithm connect tracks on 2/3/4 decks, research and apply.
 - Owner: the page lags while mixing. Booth frame loop and audio graph optimised (ADR-109 "Performance": scheduler 250 ms ahead, worst stall
   94 ms; one deck's audio cost about 30-40 % lower; script and layout per frame down 4-9x); `jam.js` frame loop no longer reads layout per
   frame. Sound re-measured: within run-to-run variation. All interaction checks, the full auto-mix and the loop maker pass in headless Chromium.
+- Owner: "go live now", then "do it other way" (Vercel still refused new deployments, 402 daily limit). The site is now hosted on Render:
+  static site `submotif` (srv-dcjb0oqvcj2c73b7lav0, workspace "Patryk's workspace"), repo Bienos/SUBMOTIF, branch `claude/magical-euler-ogpuc6`,
+  root `site/`, no build, auto-deploy on commits that change `site/`. First deploy dep-dcjb0p2vcj2c73b7lbdg served bbe00b4 (the lag fix) at
+  https://submotif.onrender.com. `submotif.vercel.app` is a Vercel alias with a 307 redirect to submotif.onrender.com (paths kept); no Vercel
+  deployment was needed. Checked: EN/PL, legal pages, logo, both installers 200 on Render; booth with 32 tracks plays and auto-mixes, loop maker
+  intact, no console errors; the Vercel address redirects. To go back to Vercel hosting: assign the alias to a READY production deployment
+  (that removes the redirect). The scheduled Vercel retries were cancelled. Landing-page changes on this branch now go live on push.
 
 ## 19 Dec 2026 — landing page realism pass (ADR-087), branch `claude/funny-ramanujan-q83dqw`
 - Fast-forwarded from `pensive-cray-raea1d` (the latest landing work), then: `site/wave.js` + `site/real.js` + `site/real.css` (generated waveforms,
@@ -600,3 +634,15 @@ Implemented (see FEATURE_STATUS F19–F25, ADR-097, was ADR-070 on that branch):
 Verified: `cargo test --lib` 51 passed; `set_maker` end-to-end passed (~104 s; needs `engine/build` fixtures built with cmake); `tsc` and `npm run build` pass; Tauri `cargo check` passes.
 Not verified: nothing was run in the live app, no listening, no human study, no real provider. Since built: chapter editor, repair panel with steering, marks panel, learning versioning/shadow/events. Not built: real generation provider.
 No PR was opened.
+
+## 19 Dec · Hardgroove (ADR-116)
+Set brief → Journey → Hardgroove applies a soft rhythm preference. The saved brief keeps the preference for regeneration. Learn → Controlled exercises isolates swing on quiet hats. The public loop and energy examples are on the Render branch. See VALIDATION/RESULTS/hardgroove.md for coverage. Existing public installers are separate builds.
+
+## 19 Dec · ADR-116
+English and Polish loop makers open on Hardgroove. The 16-bar scheduler test passed including the 13.14 ms hat delay, steady bass and kick, two phrase turns and cleared percussion. Desktop implementation lives on the default branch. Download binaries are independent release artifacts.
+
+### Loop maker sound revision
+The owner requested rolling tribal hardgroove with realistic drums. The EN/PL loop maker now uses bundled, individually sequenced percussion takes, a muted bass and a steady kick. The stab is optional. The scheduler and PCM tests passed over 16 bars. The separate booth and desktop are unchanged in this revision.
+
+### Hardgroove guide alignment (loop maker)
+Implemented: guide bass and hat placements, bar-alternating high percussion, seeded performance variation. Verified: `node tools/hardgroove_test.cjs` passed over 16 bars (13.14 ms ghost delay, seed reproducibility, placements); offline Chromium render of 16 bars: peak −2.3 dB, 0 clipped samples. Not verified: listening, comparison with reference tracks (none available), live playback in this change. Not done: separate low/high percussion lanes, lock UI for generated steps.

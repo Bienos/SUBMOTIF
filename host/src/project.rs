@@ -310,7 +310,7 @@ pub fn cue_sheet(s: &Snapshot) -> String {
     o
 }
 
-/// Credits of the openly licensed material (ADR-115) in a set: its tracks and layers, one entry per source item.
+/// Credits of the openly licensed material (ADR-119) in a set: its tracks and layers, one entry per source item.
 pub fn credits(db: &Db, s: &Snapshot) -> Result<Vec<crate::freemusic::Credit>> {
     let ids: Vec<&str> = s.placements.iter().map(|p| p.asset_id.as_str()).chain(s.layers.iter().map(|l| l.asset_id.as_str())).collect();
     crate::freemusic::credits_for(db, &ids)
@@ -403,7 +403,7 @@ pub struct PortableAsset { pub sha256: String, pub title: String, pub artist: Op
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Portable {
-    /// credits of openly licensed tracks (ADR-115); absent in projects without any
+    /// credits of openly licensed tracks (ADR-119); absent in projects without any
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub credits: Vec<crate::freemusic::Credit>,
     pub format: String,
@@ -550,7 +550,7 @@ mod tests {
     fn brief(duration_s: f64) -> Brief {
         Brief { duration_s, tolerance_s: 60.0, pool: None, start: None, end: None, exclude: vec![], master_bpm: None,
             max_rate_change: 0.06, recipes: None, energy_corridor: vec![], seed: 3, beam_width: 16, alternatives: 3, min_play_bars: 32,
-            time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8, expectation_target: None, stream_weights: None,
+            time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, hardgroove: false, max_decks: 2, max_layers: 8, expectation_target: None, stream_weights: None,
             target_play_bars: None, fade_end: true, tools_in_main: false, tempo_ride: 0.0, lead_overlap_max_s: Some(crate::models::LEAD_OVERLAP_MAX_S), layer_loops: true, chapters: vec![] }
     }
 

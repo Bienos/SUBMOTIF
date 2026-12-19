@@ -1,0 +1,6 @@
+# Hardgroove validation · 19 December 2026
+
+- Apple silicon, host crate, `cargo test --offline --lib` passed 57 tests. New coverage checks neutral handling of missing rhythm data, complementary accents, swing on a tie, exclusions, unchanged master tempo, and legacy brief decoding. The controlled exercise suite checks deterministic output and identical audio with the changed voice muted.
+- Built the fixture tool with CMake and ran `cargo test --offline --test set_maker`. The standard integration scenario passed in 391.70 seconds, including preview, revision locks, regeneration, independent validation and identical WAV output after portable import. This checks regressions in the ordinary journey. The specific Hardgroove comparison uses synthetic models in the unit suite.
+- Desktop `npm run build` passed. No real-library listening study, hardware routing test or Windows build in this change.
+- Render branch `claude/magical-euler-ogpuc6` passed `node tools/hardgroove_test.cjs`. Observed 13.14 ms of ghost delay at 137 BPM and 56% swing. Verified live English playback controls, bilingual swing selection, and a new 10-track version keeping two locked examples in both planner demos. The web planner illustrates energy only.

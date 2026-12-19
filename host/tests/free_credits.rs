@@ -1,4 +1,4 @@
-//! Credits travel with a set that uses a track added from a free library (ADR-115): cue sheet, M3U, portable project
+//! Credits travel with a set that uses a track added from a free library (ADR-119): cue sheet, M3U, portable project
 //! and the file next to a render. The download itself is replaced by a local fixture file (no network); the provenance
 //! is recorded exactly as a real download records it. Requires engine/build/sm_fixture.
 mod common;

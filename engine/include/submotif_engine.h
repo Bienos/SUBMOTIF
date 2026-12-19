@@ -30,7 +30,8 @@ enum sm_cmd_type {
   SM_CMD_SET_REVERSE, /* value > 0.5: play backwards at the current tempo */
   SM_CMD_SET_SLIP, /* value > 0.5: slip mode (scratch/reverse/loop resume where playback would have been) */
   SM_CMD_SLIP_JUMP, /* hot cue: value = frame; value2 > 0.5 pressed, <= 0.5 released (SLIP returns to the shadow playhead) */
-  SM_CMD_LOOP_ARM /* active loop: value = start, value2 = end; engages when playback reaches it; value2 <= value disarms */
+  SM_CMD_LOOP_ARM, /* active loop: value = start, value2 = end; engages when playback reaches it; value2 <= value disarms */
+  SM_CMD_PREVIEW_SWAP /* pcm = other version; value = boundary period (source frames, 0 = now), value2 = crossfade ms */
 };
 enum sm_param {
   SM_P_CH_TRIM_DB = 0, SM_P_CH_EQ_LO_DB, SM_P_CH_EQ_LOMID_DB, SM_P_CH_EQ_HIMID_DB, SM_P_CH_EQ_HI_DB, SM_P_CH_FADER,
@@ -119,7 +120,7 @@ typedef struct sm_command {
   uint16_t target;   /* deck / channel / filter index */
   uint16_t param;    /* sm_param for SM_CMD_PARAM */
   double value, value2;
-  sm_pcm* pcm;       /* LOAD / PREVIEW_LOAD: ownership of one reference moves to engine on accept */
+  sm_pcm* pcm;       /* LOAD / PREVIEW_LOAD / PREVIEW_SWAP: ownership of one reference moves to engine on accept */
   sm_grid* grid;     /* LOAD / SET_GRID: same */
 } sm_command;
 
@@ -139,7 +140,7 @@ typedef struct sm_telemetry {
   uint32_t sample_rate, output_channels;
   uint64_t last_applied_command;
   uint64_t command_overflows, late_commands, retire_leaks, nonfinite_samples;
-  int32_t master_deck, output_mode, preview_playing, pad;
+  int32_t master_deck, output_mode, preview_playing, preview_swap_pending; /* was pad */
   double preview_position, preview_frames;
   float master_peak_l, master_peak_r, cue_peak_l, cue_peak_r;
   float submix_peak_l, submix_peak_r;

@@ -36,6 +36,7 @@ pub mod cmd {
     pub const SET_SLIP: u16 = 28;
     pub const SLIP_JUMP: u16 = 29;
     pub const LOOP_ARM: u16 = 30;
+    pub const PREVIEW_SWAP: u16 = 31;
 }
 
 pub mod param {
