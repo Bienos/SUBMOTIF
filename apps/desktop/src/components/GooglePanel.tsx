@@ -28,9 +28,17 @@ export default function GooglePanel() {
           ? <><span className="badge ok">API key saved in the system keychain</span>
               <button className="btn" onClick={() => { if (confirm("Remove the saved Google API key from this computer?")) apply(api.googleForgetKey(), "Key removed"); }}>Remove key</button></>
           : <><label className="field" style={{ flex: 1 }}>Google AI Studio API key
-                <input type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} placeholder="Paste the key" /></label>
+                <input type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} placeholder="Paste the key" />
+                <span className="muted">Create one at aistudio.google.com/app/apikey (billing must be on for music).</span></label>
               <button className="btn primary" disabled={key.trim().length < 20} onClick={() => apply(api.googleSetKey(key).finally(() => setKey("")), "Key saved in the system keychain")}>Save key</button></>}
       </div>
+      {st.has_key && !(st.online && st.voice_enabled && st.music_enabled) && <div className="row" style={{ marginTop: 8 }}>
+        <button className="btn primary" onClick={async () => {
+          try { if (!st.online) await api.setOnline(true); await api.googleSetCapability("voice_command", true); await apply(api.googleSetCapability("music_generation", true), "Google is on: spoken requests and new music. Every take still asks you to approve its price."); }
+          catch (e) { notify(errText(e), "err"); }
+        }}>Turn on Google (voice and music)</button>
+        <span className="muted">Allows online services and switches on spoken requests and new music. Spending still needs your approval each time, within the budget below.</span>
+      </div>}
       <label className="text2" style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8 }}>
         <input type="checkbox" checked={st.voice_enabled} onChange={(e) => apply(api.googleSetCapability("voice_command", e.target.checked))} />
         Spoken requests: while you hold Talk, your microphone (at most 20 s) is sent once to {st.understand_model}, which proposes one command. Not kept by SUBMOTIF; a fraction of a cent per request.
