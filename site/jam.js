@@ -149,7 +149,7 @@
     const aOsc = ctx.createOscillator(); aOsc.type = "sawtooth"; aOsc.frequency.value = A2;
     const aF1 = filt("lowpass", 400, 10), aF2 = filt("lowpass", 400, 0), aVca = gain(0), aDrv = gain(2.4), aOut = gain(0.18);
     aOsc.connect(aF1).connect(aF2).connect(aVca).connect(aDrv).connect(shaper(tanhCurve(1.6))).connect(filt("highpass", 95)).connect(aOut);
-    const aSend = gain(0.22); aOut.connect(aSend).connect(dIn); aOut.connect(gain(0.15)).connect(room);
+    const aSend = gain(0.22), aRoom = gain(0.15); // fed from the acid's mixer channel below, so they follow its fader
     aOsc.start();
     // shared sources
     const sr = ctx.sampleRate;
@@ -162,7 +162,7 @@
     // one channel per part, so the mixer faders are real gain stages
     const dest = { kick: kbus, rumble: bass, hats: drums, clap: lofi, perc: lofi, acid: synth, stab: sCrushIn };
     G.pg = {}; for (const l of LANES) { G.pg[l] = gain(partGain(l)); G.pg[l].connect(dest[l]); }
-    aOut.connect(G.pg.acid);
+    aOut.connect(G.pg.acid); G.pg.acid.connect(aSend).connect(dIn); G.pg.acid.connect(aRoom).connect(room);
     applyKit(true); applyXY(true); setTempoFx(true); applyFx(true);
   }
   const partGain = (l) => (S.pv[l] / 0.8) ** 2; // 80% on the fader is unity gain
@@ -223,7 +223,8 @@
   const g0 = () => { const n = ctx.createGain(); n.gain.value = 0; return n; };
   const bq = (type, f, q = 0.707) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
   const osc = (type, f) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; return o; };
-  const send = (from, to, v) => { const g = ctx.createGain(); g.gain.value = v; from.connect(g).connect(to); };
+  let PART = null; // the mixer channel of the voice being played, so its effect sends follow its fader
+  const send = (from, to, v) => { const g = ctx.createGain(); g.gain.value = v * (PART ? partGain(PART) : 1); from.connect(g).connect(to); };
   const human = (v) => v * (0.92 + Math.random() * 0.16);
   const beat = () => 60 / S.bpm;
   const stepDur = () => beat() / 4;
@@ -420,6 +421,10 @@
   }
 
   // ------------------------------------------------------------------ the sequencer
+  // each voice plays on its part's channel: tag it so send() scales its reverb/echo/room sends by that fader
+  const onPart = (l, fn) => (...a) => { const prev = PART; PART = l; try { return fn(...a); } finally { PART = prev; } };
+  kick = onPart("kick", kick); bassNote = onPart("rumble", bassNote); hat = onPart("hats", hat); ride = onPart("hats", ride); crash = onPart("hats", crash);
+  clap = onPart("clap", clap); snare = onPart("clap", snare); rim = onPart("perc", rim); tom = onPart("perc", tom); stab = onPart("stab", stab);
   function scheduleStep(st, t) {
     const p = S.pat, at = (l) => p[l][st];
     const build = S.phase === "build", drop = S.phase === "drop", k = S.phaseStep;
