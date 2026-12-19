@@ -50,6 +50,9 @@
         },
         {
           "url": "https://openverse.org/*"
+        },
+        {
+          "url": "https://www.europeana.eu/item/*"
         }
       ]
     }

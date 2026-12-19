@@ -368,6 +368,7 @@ fn credential(app: &App, d: &Db, provider: &str) -> Result<Cred> {
     Ok(match provider {
         "jamendo" => d.setting(JAMENDO_KEY).and_then(|v| v.as_str().map(String::from)).filter(|c| freemusic::valid_client_id(c)).map(Cred::Value).unwrap_or(Cred::None),
         "freesound" => keychain(app)?.get("freesound_api_key")?.map(Cred::Value).unwrap_or(Cred::None),
+        "europeana" => keychain(app)?.get("europeana_api_key")?.map(Cred::Value).unwrap_or(Cred::None),
         "openverse" => {
             let k = keychain(app)?;
             match (k.get("openverse_client_id")?, k.get("openverse_client_secret")?) {
@@ -393,7 +394,7 @@ fn free_grant(app: &App, d: &Db, provider: &str, capability: &str) -> Result<Cre
     Ok(cred)
 }
 
-fn needs_what(p: &str) -> &'static str { match p { "jamendo" => "Jamendo client ID", "freesound" => "Freesound API key", "openverse" => "Openverse client", _ => "key" } }
+fn needs_what(p: &str) -> &'static str { match p { "jamendo" => "Jamendo client ID", "freesound" => "Freesound API key", "europeana" => "Europeana API key", "openverse" => "Openverse client", _ => "key" } }
 
 /// The value to send: Jamendo ID / Freesound key as is; Openverse exchanges its client for a cached token.
 fn resolve(cred: Cred, cache: &Mutex<Option<(String, std::time::Instant)>>) -> Result<Option<String>> {
@@ -416,7 +417,7 @@ fn free_view(app: &App, d: &Db) -> FreeMusicView {
         let needs_cred = submotif_host::providers::allowed_with_credential(p, "catalogue_search", true, true) && !submotif_host::providers::allowed(p, "catalogue_search", true);
         let has = !needs_cred || matches!(credential(app, d, p), Ok(Cred::Value(_)) | Ok(Cred::Openverse(_)));
         FreeLibrary { id: p, name: freemusic::provider_name(p), ready: enabled && has,
-            needs: if !enabled { Some("turn on free music libraries") } else if !has { Some(match *p { "jamendo" => "your Jamendo client ID", "freesound" => "your Freesound API key", _ => "your Openverse client" }) } else { None },
+            needs: if !enabled { Some("turn on free music libraries") } else if !has { Some(match *p { "jamendo" => "your Jamendo client ID", "freesound" => "your Freesound API key", "europeana" => "your Europeana API key", _ => "your Openverse client" }) } else { None },
             downloads: submotif_host::providers::allowed_with_credential(p, "download", true, true) }
     }).collect() }
 }

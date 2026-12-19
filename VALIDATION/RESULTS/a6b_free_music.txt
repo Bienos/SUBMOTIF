@@ -158,3 +158,39 @@ PASS keys removed from the keychain
 PASS no uncaught UI errors
 
 23 passed, 0 failed
+
+## ADR-111 — Europeana live (EUROPEANA_API_KEY=api2demo cargo test --release --test freemusic_live -- --ignored --nocapture europeana)
+running 1 test
+Europeana 'jazz': 30 items (24 direct files, 6 page only), 0 skipped (not openly licensed)
+downloaded Temă de jazz (Romanian Radio Broadcasting Company, CC BY-SA 4.0) 1930203 bytes from https://resource.culturalia.ro/public/2000/01/01/_Z:/B-SRR/2020/Decembrie/Marta/DVD_FM-243_1001.mp3
+analysed: status ready · Some(123.4333) BPM · Some(60.312) s
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 5.02s
+
+## ADR-111 — real app, GNOME Keyring, FREESOUND_VIA_PROXY=1, JAMENDO_CLIENT_ID=<id>
+PASS free libraries are off by default and searches are refused (default deny)
+PASS Jamendo without a client ID is marked and not searchable
+PASS ccMixter search lists licensed tracks with a link to the track page (no app download)  [CC BY 4.0]
+PASS ccMixter download is refused by the host as well
+PASS Internet Archive releases expand into playable tracks
+PASS Play on deck 1 downloads, imports, analyses and plays the track  [0.8 MB, 3.1s, deck 1: Monster Cymbals]
+PASS track is in the library, analysed, with the provider's title  [Monster Cymbals · 133.1964 BPM]
+PASS source and licence recorded as provenance  [CC BY-SA 3.0 · https://archive.org/details/Torley_Wong_-_The_Final_Selection]
+PASS Library inspector shows source and licence
+PASS Audius lists gated Creative Commons tracks with a link only
+PASS Audius: Play on deck 1 downloads, imports, analyses and plays the track  [6.2s, deck 1: Extinction - Frost (epische orchestrale Musik | CC BY-SA 3.0)]
+SKIP Wikimedia Commons search: rate-limited on this connection
+PASS Jamendo client ID saved in Settings
+PASS Jamendo: Play on deck 1 downloads, imports, analyses and plays the track  [32 s track, 2.0s, deck 1: Dark Techno (30s)]
+PASS Jamendo provenance and licence recorded  [CC BY-NC-ND 3.0 · https://www.jamendo.com/track/2243147]
+PASS system keychain available to the app
+PASS Freesound key saved from Settings and shown only as saved
+PASS key is not written to the app's data folder (database, settings)  [16 files checked; leaked in: []]
+PASS Freesound becomes searchable once a key is saved
+PASS Freesound (key from the keychain path): Play on deck 1 plays the sound  [8 s, 3.1s, deck 1: 221 BPM Industrial Drum Loop #15619 (WAV)]
+PASS a wrong Openverse client gets a clear message  [free_search: {'retryable': False, 'code': 'unavailable', 'message': 'Openverse is limiting requests from your connection; try again later'}]
+PASS Europeana: Play on deck 1 downloads from the archive, analyses and plays  [5.1s, deck 1: Temă de jazz]
+PASS keys removed from the keychain
+PASS no uncaught UI errors
+
+23 passed, 0 failed

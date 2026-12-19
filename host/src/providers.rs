@@ -55,6 +55,11 @@ pub fn registry() -> Vec<Provider> {
         Provider { id: "freesound", name: "Freesound", outstanding: "your own API key (freesound.org/apiv2/apply), kept in the system keychain; API terms: free for non-commercial use, commercial use needs an agreement with UPF; original files need a Freesound login (OAuth2, not built)",
             capabilities: vec![c("catalogue_search", NeedsUserCredential, "Creative Commons sounds, loops and samples, with your API key"),
                                c("download", NeedsUserCredential, "HQ MP3 preview into your library (licence and credit recorded); originals need a Freesound login")] },
+        Provider { id: "europeana", name: "Europeana", outstanding: "your own free API key (pro.europeana.eu/page/get-api), kept in the system keychain; audio is hosted by the contributing archives under each item's licence",
+            capabilities: vec![c("catalogue_search", NeedsUserCredential, "openly licensed sound recordings from European archives and broadcasters"),
+                               c("download", NeedsUserCredential, "items whose archive offers a direct MP3/FLAC/WAV file; the others open their Europeana page")] },
+        Provider { id: "incompetech", name: "Incompetech (Kevin MacLeod)", outstanding: "its catalogue file has no per-track licence and some tracks are now under filmmusic.io's own licence instead of CC BY: not offered until each track's licence can be read",
+            capabilities: vec![c("catalogue_search", NotBuilt, "no machine-readable licence per track")] },
         Provider { id: "openverse", name: "Openverse", outstanding: "your own registered client (ID + secret, kept in the system keychain); until its e-mail is verified, anonymous limits apply (10 searches a day)",
             capabilities: vec![c("catalogue_search", NeedsUserCredential, "Creative Commons audio across Jamendo, Freesound, Wikimedia and ccMixter"),
                                c("download", NeedsUserCredential, "Wikimedia files only; results from other sources open their page (use those libraries directly)")] },
@@ -127,6 +132,7 @@ mod tests {
         assert!(allowed("wikimedia_commons", "download", true) && allowed("audius", "download", true) && !allowed("audius", "download", false));
         assert!(allowed_with_credential("freesound", "download", true, true) && !allowed_with_credential("freesound", "download", true, false), "needs the user's key");
         assert!(allowed_with_credential("openverse", "catalogue_search", true, true) && !allowed("openverse", "catalogue_search", true));
+        assert!(allowed_with_credential("europeana", "download", true, true) && !allowed_with_credential("europeana", "download", true, false));
         assert!(!allowed_with_credential("jamendo", "download", true, false), "needs the user's client ID");
         assert!(!allowed_with_credential("jamendo", "download", false, true), "and online use");
         assert!(allowed_with_credential("jamendo", "download", true, true));

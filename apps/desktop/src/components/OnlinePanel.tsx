@@ -35,7 +35,7 @@ export default function OnlinePanel() {
         Allow metadata lookups (MusicBrainz: track identity, ISRC, releases). Sends only artist and title of the track you identify.</label>
       <label className="text2" style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <input type="checkbox" checked={!!free?.enabled} onChange={(e) => api.setFreeMusic(e.target.checked).then(setFree).catch((x) => notify(errText(x), "err"))} />
-        Allow free music libraries (Internet Archive, Wikimedia Commons, Audius, Freesound, Jamendo, Openverse, ccMixter): search sends your search words; adding a track downloads that one openly licensed file.</label>
+        Allow free music libraries (Internet Archive, Wikimedia Commons, Audius, Freesound, Europeana, Jamendo, Openverse, ccMixter): search sends your search words; adding a track downloads that one openly licensed file.</label>
       <div className="row" style={{ marginTop: 4 }}>
         <label className="field">Jamendo client ID{free?.jamendo_client_id_set ? " (saved)" : ""}<input value={jid} maxLength={64} placeholder={free?.jamendo_client_id_set ? "••••••" : "from devportal.jamendo.com"} onChange={(e) => setJid(e.target.value)} /></label>
         <button className="btn small" disabled={!jid.trim()} onClick={() => api.setFreeMusic(!!free?.enabled, jid).then((v) => { setFree(v); setJid(""); notify("Jamendo client ID saved"); }).catch((x) => notify(errText(x), "err"))}>Save</button>
@@ -47,6 +47,8 @@ export default function OnlinePanel() {
         {sec && !sec.available && <p className="notice warn">No system keychain is available: {sec.error}. Keys cannot be saved; SUBMOTIF never stores them anywhere else.</p>}
         {secretField("freesound_api_key", "Freesound API key", "from freesound.org/apiv2/apply")}
         <p className="muted" style={{ margin: "2px 0 8px" }}>Freesound: free for non-commercial use with your own key. Sounds are added as HQ MP3 previews (original files need a Freesound login).</p>
+        {secretField("europeana_api_key", "Europeana API key", "free at pro.europeana.eu/page/get-api")}
+        <p className="muted" style={{ margin: "2px 0 8px" }}>Europeana: openly licensed recordings from European archives and broadcasters. Items with a direct audio file play; others open their page.</p>
         {secretField("openverse_client_id", "Openverse client ID", "from your Openverse registration")}
         {secretField("openverse_client_secret", "Openverse client secret", "from your Openverse registration")}
         {!(isSet("openverse_client_id") && isSet("openverse_client_secret")) && <details style={{ marginTop: 4 }}>

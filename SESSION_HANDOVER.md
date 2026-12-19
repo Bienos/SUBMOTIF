@@ -2,6 +2,13 @@
 Branch `claude/lucid-wright-pldyhj`. Environment: fresh Linux x86_64 container (installed here: libasound2-dev,
 WebKitGTK/GTK dev packages, webkit2gtk-driver, tauri-driver), null audio device, network to the music libraries.
 
+## 19 Dec 2026 (later) — Europeana (ADR-111)
+- Europeana added (user's free API key in the keychain, `X-Api-Key` header; open-licence sound items; archive files
+  play, viewer-only items open their page; archive hosts: public-DNS rule). Reviewed and not added: Incompetech (no
+  per-track licence), hearthis.at (no licence data), Funkwhale open.audio (API 404), Musopen (403).
+- Verified: unit 10, live (demo key api2demo: 30 items, 24 files → 123.4 BPM), real app 23 pass + 1 skip.
+- Owner: a personal Europeana key (pro.europeana.eu/page/get-api) for real use; the demo key is for tests only.
+
 ## 19 Dec 2026 (later) — key storage, Freesound, Openverse (ADR-110)
 - `host/src/secrets.rs`: OS keychain via keyring-core + native stores (macOS/Windows/Secret Service), allowlisted
   names, values never returned/logged/stored elsewhere. Settings → Online services → "Keys" (save/replace/remove,

@@ -15,6 +15,7 @@ pub const NAMES: &[(&str, &str)] = &[
     ("freesound_api_key", "Freesound API key"),
     ("openverse_client_id", "Openverse client ID"),
     ("openverse_client_secret", "Openverse client secret"),
+    ("europeana_api_key", "Europeana API key"),
 ];
 
 pub struct Keychain { store: Arc<CredentialStore> }

@@ -1,7 +1,8 @@
 //! Free, openly licensed music libraries (ADR-108, ADR-109): Internet Archive (audio items with a Creative
 //! Commons or public-domain licence), Wikimedia Commons, Audius (Creative Commons tracks the artist released
 //! for free download), Freesound (the user's API key, from the system keychain; ADR-110), Openverse (the
-//! user's registered client, from the keychain), ccMixter (search only) and Jamendo (the user's client ID). Search, then download
+//! user's registered client, from the keychain), Europeana (the user's API key, from the keychain; ADR-111),
+//! ccMixter (search only) and Jamendo (the user's client ID). Search, then download
 //! one permitted file into the app's data folder and import it as an ordinary local asset, so it plays,
 //! analyses and mixes through the same engine as every other track. The source, licence and attribution
 //! are recorded as confirmed provenance in `external_metadata`.
@@ -22,7 +23,7 @@ use std::time::Duration;
 
 /// Client identity: generic, no personal data (a contact is configured before release; see providers.rs).
 pub const USER_AGENT: &str = "SUBMOTIF/0.1.0 ( development build; contact not configured )";
-pub const PROVIDERS: &[&str] = &["internet_archive", "wikimedia_commons", "audius", "freesound", "jamendo", "openverse", "ccmixter"];
+pub const PROVIDERS: &[&str] = &["internet_archive", "wikimedia_commons", "audius", "freesound", "europeana", "jamendo", "openverse", "ccmixter"];
 /// Audius asks API clients to identify themselves with an app name (no personal data).
 const AUDIUS_APP: &str = "SUBMOTIF";
 /// Upper bound for one downloaded file (a long lossless track is well below this).
@@ -353,34 +354,64 @@ pub fn parse_openverse(v: &Value) -> SearchResults {
     out
 }
 
+/// Europeana `/record/v2/search.json` (TYPE:SOUND, reusability=open). Audio is hosted by the contributing
+/// archives: an item plays when `edmIsShownBy` is a file the decoder reads (.mp3/.flac/.wav); otherwise it is
+/// listed with its Europeana page (many archives show recordings only in their own web player).
+pub fn parse_europeana(v: &Value) -> SearchResults {
+    let mut out = SearchResults::default();
+    for it in v["items"].as_array().into_iter().flatten() {
+        let Some(id) = s(&it["id"]).filter(|i| i.len() <= 300) else { continue };
+        let Some(licence) = s(&it["rights"]).and_then(|r| classify_licence(&r)) else { out.skipped_unlicensed += 1; continue };
+        let page = s(&it["guid"]).map(|g| g.split('?').next().unwrap_or(&g).to_string()).unwrap_or_else(|| format!("https://www.europeana.eu/item{id}"));
+        let file = s(&it["edmIsShownBy"]).unwrap_or_default();
+        let path = file.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
+        let ext = path.rsplit_once('.').map(|(_, e)| e.to_string()).filter(|e| ["mp3", "flac", "wav"].contains(&e.as_str()));
+        let creator = s(&it["dcCreator"]).or_else(|| s(&it["dataProvider"])).unwrap_or_default();
+        out.tracks.push(FreeTrack {
+            provider: "europeana".into(), external_id: id.clone(), title: s(&it["title"]).unwrap_or_else(|| "Untitled".into()),
+            artist: creator.chars().take(120).collect(), duration_s: None, licence, page_url: page,
+            download_url: if ext.is_some() { file.clone() } else { String::new() }, format: ext.clone().unwrap_or_else(|| "mp3".into()), bytes: None, link_only: ext.is_none(),
+        });
+    }
+    out.tracks.sort_by_key(|t| t.link_only);
+    out
+}
+
 // ---------------------------------------------------------------- network
 
 fn host_allowed(provider: &str, host: &str) -> bool {
     let h = host.to_ascii_lowercase();
     let under = |d: &str| h == d || h.ends_with(&format!(".{d}"));
     match provider { "internet_archive" => under("archive.org"), "ccmixter" => under("ccmixter.org"), "jamendo" => under("jamendo.com"),
-        "wikimedia_commons" => under("wikimedia.org"), "audius" => under("audius.co"), "freesound" => under("freesound.org"),
+        "wikimedia_commons" => under("wikimedia.org"), "audius" => under("audius.co"), "freesound" => under("freesound.org"), "europeana" => under("europeana.eu"),
         // Openverse pages live at its sources; files are only fetched from Wikimedia (see parse_openverse)
         "openverse" => under("openverse.org") || under("wikimedia.org") || under("jamendo.com") || under("freesound.org") || under("ccmixter.org"),
         _ => false }
 }
 
 /// Where a download may end up after redirects. Audius serves files from content nodes run by independent
-/// operators on many domains, reached only through a signed redirect from api.audius.co: any public DNS
-/// name is accepted for Audius (no IP literals, no local names). Everyone else: their own domains only.
+/// operators on many domains, reached only through a signed redirect from api.audius.co; Europeana's audio is
+/// hosted by the contributing archives. For these two any public DNS name is accepted (no IP literals, no
+/// local names). Everyone else: their own domains only.
 fn final_host_allowed(provider: &str, host: &str) -> bool {
-    if provider != "audius" { return host_allowed(provider, host); }
+    if provider != "audius" && provider != "europeana" { return host_allowed(provider, host); }
+    public_dns(host)
+}
+
+fn public_dns(host: &str) -> bool {
     let h = host.to_ascii_lowercase();
     h.contains('.') && !h.ends_with(".local") && !h.ends_with(".internal") && !h.ends_with(".localhost") && h != "localhost"
         && !h.starts_with('[') && h.parse::<std::net::Ipv4Addr>().is_err() && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
 }
 
 /// The URL must be HTTPS (plain HTTP to a provider host is upgraded) and on the provider's own domain.
-pub fn checked_url(provider: &str, url: &str) -> Result<String> {
+pub fn checked_url(provider: &str, url: &str) -> Result<String> { checked_url_by(url, |h| host_allowed(provider, h), provider) }
+
+fn checked_url_by(url: &str, host_ok: impl Fn(&str) -> bool, provider: &str) -> Result<String> {
     let url = url.trim();
     let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")).ok_or_else(|| HostError::invalid("download URL must be HTTPS"))?;
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if host.contains('@') || host.contains(':') || !host_allowed(provider, host) || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    if host.contains('@') || host.contains(':') || !host_ok(host) || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err(HostError::invalid(format!("URL is not on {provider}'s own servers")));
     }
     Ok(format!("https://{rest}"))
@@ -391,12 +422,16 @@ fn agent(timeout: Duration) -> ureq::Agent {
         .proxy(ureq::Proxy::try_from_env()).build().into()
 }
 
-fn get_json(url: &str) -> Result<Value> { get_json_auth(url, None) }
+fn get_json(url: &str) -> Result<Value> { get_json_with(url, &[]) }
 
 /// GET with an optional `Authorization` header value (credentials never go into URLs).
 fn get_json_auth(url: &str, authorization: Option<&str>) -> Result<Value> {
+    match authorization { Some(a) => get_json_with(url, &[("Authorization", a)]), None => get_json(url) }
+}
+
+fn get_json_with(url: &str, headers: &[(&str, &str)]) -> Result<Value> {
     let mut req = agent(Duration::from_secs(25)).get(url);
-    if let Some(a) = authorization { req = req.header("Authorization", a); }
+    for (k, v) in headers { req = req.header(*k, *v); }
     req.call()
         .map_err(|e| match e {
             ureq::Error::StatusCode(429) => HostError::unavailable("the library is limiting requests from your connection; try again in a minute"),
@@ -466,6 +501,10 @@ pub fn search(provider: &str, query: &str, client_id: Option<&str>) -> Result<Se
         "freesound" => {
             let key = client_id.filter(|k| valid_token(k)).ok_or_else(|| HostError::invalid("Freesound needs your API key (Settings → Online services)"))?;
 Ok(parse_freesound(&get_json_auth(&format!("https://freesound.org/apiv2/search/?query={}&page_size={MAX_RESULTS}&fields=id,name,username,license,duration,previews,url", enc_q(&q)), Some(&format!("Token {key}")))?))
+        }
+        "europeana" => {
+            let key = client_id.filter(|k| valid_token(k)).ok_or_else(|| HostError::invalid("Europeana needs your API key (Settings → Online services)"))?;
+            Ok(parse_europeana(&get_json_with(&format!("https://api.europeana.eu/record/v2/search.json?query={}&qf=TYPE:SOUND&reusability=open&rows={MAX_RESULTS}&profile=rich", enc_q(&q)), &[("X-Api-Key", key)])?))
         }
         "openverse" => {
             let tok = client_id.filter(|k| valid_token(k)).ok_or_else(|| HostError::invalid("Openverse needs your registered client (Settings → Online services)"))?;
@@ -555,7 +594,7 @@ pub fn validate(t: &FreeTrack) -> Result<FreeTrack> {
     if t.provider == "openverse" && !t.download_url.starts_with("https://upload.wikimedia.org/") { return Err(HostError::invalid("from Openverse only Wikimedia files are added; open the page for the others")); }
     if t.provider == "audius" && !t.download_url.starts_with("https://api.audius.co/v1/tracks/") { return Err(HostError::invalid("Audius downloads go through api.audius.co")); }
     let mut v = t.clone();
-    v.download_url = checked_url(&t.provider, &t.download_url)?;
+    v.download_url = if t.provider == "europeana" { checked_url_by(&t.download_url, public_dns, "the archive")? } else { checked_url(&t.provider, &t.download_url)? };
     v.page_url = checked_url(&t.provider, &t.page_url)?;
     v.licence = licence;
     Ok(v)
@@ -644,7 +683,7 @@ pub fn source(db: &Db, asset_id: &str) -> Result<Option<FreeTrack>> {
 
 pub fn provider_name(p: &str) -> &'static str {
     match p { "internet_archive" => "Internet Archive", "wikimedia_commons" => "Wikimedia Commons", "audius" => "Audius", "freesound" => "Freesound",
-              "openverse" => "Openverse", "ccmixter" => "ccMixter", "jamendo" => "Jamendo", _ => "?" }
+              "openverse" => "Openverse", "europeana" => "Europeana", "ccmixter" => "ccMixter", "jamendo" => "Jamendo", _ => "?" }
 }
 
 /// Credits and licence conditions for the given assets (cue sheets, set exports). Empty if none came
@@ -809,6 +848,25 @@ mod tests {
         forged.download_url = "https://prod-1.storage.jamendo.com/?trackid=1".into();
         assert!(validate(&forged).is_err(), "Openverse downloads only from Wikimedia");
         assert!(valid_token("abcDEF123_-.") && !valid_token("a b") && !valid_token("x\nAuthorization: y") && !valid_token(""));
+    }
+
+    #[test]
+    fn europeana_results() {
+        // shape of a real search.json response (profile=rich), 19 Dec 2026
+        let v: Value = serde_json::from_str(r#"{"totalResults":3,"items":[
+          {"id":"/937/Culturalia_1","title":["Temă de jazz"],"rights":["http://creativecommons.org/licenses/by-sa/4.0/"],"dataProvider":["Romanian Radio Broadcasting Company"],
+           "edmIsShownBy":["https://resource.culturalia.ro/public/2020/Mai/AUR_ZW%20865%20I_07.mp3"],"guid":"https://www.europeana.eu/item/937/Culturalia_1?utm_source=api&utm_campaign=KEY"},
+          {"id":"/9200/bnf_1","title":["Chanson"],"rights":["http://creativecommons.org/publicdomain/mark/1.0/"],"edmIsShownBy":["http://gallica.bnf.fr/ark:/12148/bpt6k127183s/f1.audio"],"guid":"https://www.europeana.eu/item/9200/bnf_1"},
+          {"id":"/1/x","title":["Reserved"],"rights":["http://rightsstatements.org/vocab/InC/1.0/"],"edmIsShownBy":["https://a.example/x.mp3"]}]}"#).unwrap();
+        let r = parse_europeana(&v);
+        assert_eq!((r.tracks.len(), r.skipped_unlicensed), (2, 1), "in-copyright rights statements abstained");
+        let t = &r.tracks[0];
+        assert_eq!((t.link_only, t.licence.name.as_str(), t.artist.as_str()), (false, "CC BY-SA 4.0", "Romanian Radio Broadcasting Company"));
+        assert!(!t.page_url.contains("utm_") && !t.page_url.contains("KEY"), "tracking/key query stripped from the page link");
+        assert!(validate(t).is_ok(), "archive host accepted for Europeana");
+        assert!(r.tracks[1].link_only && validate(&r.tracks[1]).is_err(), "viewer pages are not downloaded");
+        let mut bad = t.clone();
+        for u in ["https://10.0.0.5/x.mp3", "https://localhost/x.mp3", "https://nas.local/x.mp3"] { bad.download_url = u.into(); assert!(validate(&bad).is_err(), "{u}"); }
     }
 
     #[test]
