@@ -83,6 +83,20 @@ fn set_maker_end_to_end() {
     assert_eq!(pv2.cache_key, pv.cache_key);
     assert_eq!(pv2.metrics.peak_dbfs, pv.metrics.peak_dbfs);
 
+    // Keep the landing: two approaches to the same bass-exchange arrival
+    if let Some(bs) = props.iter().find(|p| p.junction.recipe == transitions::Recipe::BassSwap) {
+        let c = submotif_host::landing::compare(&db, &cache, &a, &b, bs, 48000, 4).unwrap();
+        eprintln!("landing {} same_from {:?} same_suffix {} warnings {:?}", c.landing_frame, c.same_from_frame, c.same_suffix, c.warnings);
+        assert_ne!(c.versions[0].cache_key, c.versions[1].cache_key);
+        assert_eq!(c.changed_controls.len(), 1);
+        assert!(c.changed_controls[0].from_frame < c.changed_controls[0].baseline_from_frame);
+        assert!(c.same_from_frame.unwrap_or(i64::MAX) > 0, "the approaches must actually differ");
+        assert!(c.versions.iter().all(|v| v.metrics.nonfinite_samples == 0 && Path::new(&v.path).exists()));
+        let again = submotif_host::landing::compare(&db, &cache, &a, &b, bs, 48000, 4).unwrap();
+        assert_eq!(again.versions[1].cache_key, c.versions[1].cache_key, "repeatable");
+        assert!(submotif_host::landing::compare(&db, &cache, &a, &b, bs, 48000, 3).is_err());
+    }
+
     // Set Maker: ~9 minutes, start/end anchors, beam vs greedy
     let brief = planner::Brief {
         duration_s: 540.0, tolerance_s: 45.0, pool: None, start: Some(a.id.clone()), end: Some(by("Epsilon").id.clone()), exclude: vec![],

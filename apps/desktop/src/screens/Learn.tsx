@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, errText, Lesson, LessonExample, Preview, RECIPE_NAMES } from "../api";
+import { api, errText, Lesson, LessonExample, Preview, RECIPE_NAMES, ReturnLessonManifest } from "../api";
+import { BlindPair } from "../components/BlindPair";
 import { useApp } from "../ctx";
 
 const fmt = (v: number | null) => (v == null ? "—" : v.toFixed(2));
@@ -70,6 +71,42 @@ function ListenAndCompare() {
   );
 }
 
+/** Controlled lesson on original synthetic audio: same arrival, two approaches. Needs no music library. */
+function ReturnLesson() {
+  const { notify } = useApp();
+  const [m, setM] = useState<ReturnLessonManifest | null>(null);
+  const [master, setMaster] = useState(false);
+  const [skip, setSkip] = useState(false);
+  useEffect(() => { api.returnLesson().then(setM).catch((e) => notify(errText(e), "err")); }, []);
+  if (!m) return <p className="muted">Preparing the Return lesson…</p>;
+  const label: Record<string, string> = { kick_continues: "The kick keeps running", kick_removed_bars_3_4: "The kick drops out for bars 3 and 4" };
+  return (
+    <section className="lesson" data-lesson="return" style={{ marginBottom: 16 }}>
+      <h3 style={{ marginBottom: 4 }}>Return: keep the landing</h3>
+      <p className="text2" style={{ marginTop: 0 }}>Two eight-bar takes at {m.bpm} BPM. They end with exactly the same audio; only the lead-up differs. Original synthetic examples, in a random order.</p>
+      <label className="text2" style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={master} onChange={(e) => setMaster(e.target.checked)} style={{ minHeight: 0, margin: 0 }} /><span>Play on master output (default: cue/headphones)</span></label>
+      <BlindPair items={[{ id: m.versions[0].id, cache_key: m.versions[0].cache_key }, { id: m.versions[1].id, cache_key: m.versions[1].cache_key }]} startS={0} master={master} question={m.question}
+        reveal={(order, chosen, choice) => (
+          <div className="panel">
+            <p style={{ marginTop: 0 }}>{choice === "unsure" ? "No problem. " : ""}{chosen ? `You picked: ${label[chosen]}. ` : choice === "both" ? "Both work for you. " : ""}Take 1 was “{label[order[0]]}”, take 2 was “{label[order[1]]}”.</p>
+            <p>{m.changed} {m.explanation}</p>
+            {m.versions.map((v) => (
+              <div key={v.id} style={{ marginBottom: 4 }}>
+                <div className="text2">{label[v.id]} · kick on {v.kicks.length} of {m.bars * 4} beats</div>
+                <div role="img" aria-label={`${label[v.id]}: kick pattern per bar`} style={{ display: "grid", gridTemplateColumns: `repeat(${m.bars}, 1fr)`, gap: 3 }}>
+                  {Array.from({ length: m.bars }, (_, bar) => <span key={bar} style={{ fontFamily: "monospace", border: "1px solid var(--line)", textAlign: "center", opacity: bar >= 4 ? 1 : 0.9 }}
+                    title={`bar ${bar + 1}${bar >= 4 ? " (shared arrival)" : ""}`}>{[0, 1, 2, 3].map((b) => (v.kicks.some((k) => k.bar === bar && k.beat === b) ? "●" : "·")).join("")}</span>)}
+                </div>
+              </div>
+            ))}
+            <p className="muted">Bars 5–8 are identical in both takes. {m.limit}</p>
+            <p><b>Try it:</b> {m.transfer}</p>
+          </div>)} />
+      <p className="muted" style={{ marginTop: 8 }}>{skip ? m.explanation : <button className="btn small" onClick={() => setSkip(true)}>Read the explanation instead</button>}</p>
+    </section>
+  );
+}
+
 /** Practical lessons. Each one points to a real tool in the app; no neural or emotion claims. */
 export default function Learn() {
   const { info, go } = useApp();
@@ -77,6 +114,7 @@ export default function Learn() {
     <div style={{ maxWidth: 860 }}>
       <h1>Learn</h1>
       <p className="text2">Short, practical lessons. Every technique here is what the Transition lab and Set Maker actually generate, so you can hear it on your own music.</p>
+      <ReturnLesson />
       <ListenAndCompare />
       <h2>1. Trust, then verify the beat grid</h2>
       <p>Mixing by beat only works if the grid sits on the kick. In Library, place a marker on a kick in the overview, look at the zoomed view: green lines are downbeats. If they sit early or late, nudge the grid by 1 or 10 ms; if the bar starts on the wrong beat, use “Downbeat at marker”. Confirming creates a verified revision that later analysis keeps.</p>

@@ -50,6 +50,11 @@ export interface Metrics { peak_dbfs: number; clipped_samples: number; nonfinite
 export interface DeckSegment { id: string; deck: number; asset_id: string; source_start: number; source_end: number; source_rate: number; out_start: number; out_end: number; rate: number }
 export interface Automation { frame: number; target: number; control: string; value: number; owner: string }
 export interface Schedule { rate_hz: number; total_frames: number; segments: DeckSegment[]; automation: Automation[] }
+export interface LandingVariant { variant_id: "scheduled" | "earlier_low_exit"; path: string; cache_key: string; gain_db: number; metrics: Metrics }
+export interface ChangedControl { owner: string; control: string; deck: number; from_frame: number; to_frame: number; baseline_from_frame: number; baseline_to_frame: number }
+export interface LandingComparison { landing_frame: number; rate_hz: number; advance_beats: number; versions: [LandingVariant, LandingVariant]; changed_controls: ChangedControl[]; same_from_frame: number | null; same_suffix: boolean; warnings: string[] }
+export interface ReturnVersion { id: string; path: string; cache_key: string; kicks: { bar: number; beat: number; frame: number }[] }
+export interface ReturnLessonManifest { lesson_id: string; bpm: number; bars: number; rate_hz: number; frames_per_bar: number; landing_frame: number; versions: [ReturnVersion, ReturnVersion]; changed: string; question: string; objective_question: string; explanation: string; limit: string; transfer: string }
 export interface Preview { path: string; schedule: Schedule; overlap: [number, number]; metrics: Metrics; cache_key: string; cached: boolean }
 
 export interface Layer { kind: string; bridge_to: string | null; segment_id: string; deck: number; asset_id: string; sha256: string; title: string; over_asset_id: string; source_bar: number; bars: number; out_start: number; out_end: number; gain_db: number; mid_cut_db: number; complement: number; risk: number; reasons: string[] }
@@ -126,6 +131,8 @@ export const api = {
   renderTransition: (from_id: string, to_id: string, proposal: Proposal) => invoke<Preview>("render_transition", { from_id, to_id, proposal }),
   audition: (cache_key: string, to_master: boolean, from_s: number) => invoke<void>("audition", { cache_key, to_master, from_s }),
   auditionStop: () => invoke<void>("audition_stop"),
+  compareLanding: (from_id: string, to_id: string, proposal: Proposal, advance_beats: 4 | 8) => invoke<LandingComparison>("compare_landing", { from_id, to_id, proposal, advance_beats }),
+  returnLesson: () => invoke<ReturnLessonManifest>("return_lesson"),
   lessons: () => invoke<Lesson[]>("lessons"),
   importStems: (id: string, manifest_path: string) => invoke<{ stems: [string, string][]; generator: string; generator_revision: string; reconstruction_db: number }>("import_stems", { id, manifest_path }),
   setInsight: (project_id: string) => invoke<Insight>("set_insight", { project_id }),

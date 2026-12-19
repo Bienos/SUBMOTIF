@@ -190,6 +190,37 @@ async fn audition(app: State<'_, App>, cache_key: String, to_master: bool, from_
     l.preview_play(from_s)
 }
 
+/// "Keep the landing": renders two approaches to the same bass-exchange arrival. Never commits anything.
+#[tauri::command(rename_all = "snake_case")]
+async fn compare_landing(app: State<'_, App>, from_id: String, to_id: String, proposal: serde_json::Value, advance_beats: u32) -> R<submotif_host::landing::Comparison> {
+    let db = app.db.clone();
+    let dir = app.data_dir.join("renders");
+    let c = blocking(move || {
+        let (a, b) = { let d = db.lock().unwrap(); (TrackModel::load(&d, &from_id)?, TrackModel::load(&d, &to_id)?) };
+        let j: transitions::Junction = serde_json::from_value(proposal["junction"].clone())?;
+        let ra = proposal["rate_out"].as_f64().ok_or_else(|| HostError::invalid("rate_out"))?;
+        let rb = proposal["rate_in"].as_f64().ok_or_else(|| HostError::invalid("rate_in"))?;
+        let issues = transitions::feasibility(&a, &b, &j, rb, 0.16);
+        if submotif_host::schedule::has_errors(&issues) { return Err(HostError::invalid(issues[0].message.clone())); }
+        let est = transitions::estimate(&a, &b, &j, ra, rb, 0.16);
+        let p = Proposal { junction: j, rate_out: ra, rate_in: rb, estimate: est, issues };
+        submotif_host::landing::compare(&db, &dir, &a, &b, &p, 48000, advance_beats)
+    }).await?;
+    let mut pv = app.previews.lock().unwrap();
+    for v in &c.versions { pv.insert(v.cache_key.clone(), v.path.clone()); }
+    Ok(c)
+}
+
+/// The controlled Return lesson: original synthetic audio, needs no library.
+#[tauri::command]
+async fn return_lesson(app: State<'_, App>) -> R<submotif_host::return_lesson::Manifest> {
+    let dir = app.data_dir.join("lessons");
+    let m = blocking(move || submotif_host::return_lesson::build(&dir)).await?;
+    let mut pv = app.previews.lock().unwrap();
+    for v in &m.versions { pv.insert(v.cache_key.clone(), v.path.clone()); }
+    Ok(m)
+}
+
 #[tauri::command]
 fn audition_stop(app: State<'_, App>) -> R<()> { app.live.lock().unwrap().preview_stop() }
 
@@ -689,7 +720,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, return_lesson, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");
