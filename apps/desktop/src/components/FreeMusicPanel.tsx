@@ -105,7 +105,7 @@ export default function FreeMusicPanel() {
   if (st && !st.enabled) return (
     <section className="panel" aria-label="Free music libraries" style={{ marginBottom: 12 }}>
       <h2 style={{ marginTop: 0 }}>Free music libraries</h2>
-      <p className="text2">Search openly licensed music on the Internet Archive, Wikimedia Commons, Audius, Jamendo and ccMixter, add tracks to your library and play them on the decks.
+      <p className="text2">Search openly licensed music on the Internet Archive, Wikimedia Commons, Audius, Freesound, Europeana, Funkwhale, Jamendo, Openverse and ccMixter, add tracks to your library and play them on the decks.
         Searches send only your search words; only tracks with a Creative Commons or public-domain licence are offered, and each track's licence and credit are kept with it.</p>
       <button className="btn" onClick={() => api.setFreeMusic(true).then(setSt).catch((e) => notify(errText(e), "err"))}>Turn on free music libraries</button>
     </section>);
@@ -127,6 +127,10 @@ export default function FreeMusicPanel() {
         <label className="text2"><input type="checkbox" checked={commercial} onChange={(e) => setCommercial(e.target.checked)} /> Commercial use allowed (no NC)</label>
       </div>
       {lib && !lib.ready && <p className="muted">{lib.name} needs {lib.needs}: Settings → Online services.</p>}
+      {lib?.ready && lib.id === "freesound" && <p className="muted">Freesound sounds are added as HQ MP3 previews (original files need a Freesound login). Mostly samples, loops and one-shots.</p>}
+      {lib?.ready && lib.id === "funkwhale" && <p className="muted">Searching the Funkwhale pod {st?.funkwhale_pod}. Opus/Ogg tracks are requested as MP3; a pod that can't convert them is reported per track.</p>}
+      {lib?.ready && lib.id === "europeana" && <p className="muted">Europeana gathers recordings from archives and broadcasters. Items with a direct audio file play here; the others open their page (the archive's own player).</p>}
+      {lib?.ready && lib.id === "openverse" && <p className="muted">Openverse searches several libraries at once. Wikimedia files play here; for Jamendo, Freesound or ccMixter results, open the page or use that library directly.</p>}
       {lib?.ready && !lib.downloads && <p className="muted">{lib.name} lets you search here, but its file server only serves downloads from its own pages: “Get” opens the track page; import the file in Library afterwards.</p>}
       {res && releases.length + tracks.length === 0 && <p className="muted">Nothing openly licensed found{res.skipped_unlicensed ? ` (${res.skipped_unlicensed} results without a recognised licence were left out)` : ""}.</p>}
       {releases.length > 0 && <table className="data" style={{ marginTop: 8 }}><tbody>

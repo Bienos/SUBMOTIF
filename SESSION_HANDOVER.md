@@ -51,6 +51,38 @@ Branch `claude/lucid-wright-pldyhj`. Environment: fresh Linux x86_64 container (
 WebKitGTK/GTK dev packages, webkit2gtk-driver, tauri-driver), null audio device, network to the music libraries.
 
 ## 19 Dec 2026 (later) — more free libraries (ADR-110; was ADR-109 on lucid-wright, renumbered at the merge)
+## 19 Dec 2026 (later) — Funkwhale (ADR-112)
+- Funkwhale 2.x pods (user chooses one in Settings; suggestions open.audio, music.humanoids.be, tanukitunes.com):
+  anonymous `/api/v2/tracks/` search, licence codes → CC URLs, listen address on the chosen pod, Opus/Ogg requested
+  as MP3 (`to=mp3`). Pod login not built.
+- Verified: unit, live on open.audio (MP3 + transcoded Opus), real app 25 pass + 1 skip (Wikimedia rate limit).
+  Openverse's token rejection path also observed in that run.
+
+## 19 Dec 2026 (later) — Europeana (ADR-111)
+- Europeana added (user's free API key in the keychain, `X-Api-Key` header; open-licence sound items; archive files
+  play, viewer-only items open their page; archive hosts: public-DNS rule). Reviewed and not added: Incompetech (no
+  per-track licence), hearthis.at (no licence data), Funkwhale open.audio (API 404), Musopen (403).
+- Verified: unit 10, live (demo key api2demo: 30 items, 24 files → 123.4 BPM), real app 23 pass + 1 skip.
+- Owner: a personal Europeana key (pro.europeana.eu/page/get-api) for real use; the demo key is for tests only.
+
+## 19 Dec 2026 (later) — key storage, Freesound, Openverse (ADR-113)
+- `host/src/secrets.rs`: OS keychain via keyring-core + native stores (macOS/Windows/Secret Service), allowlisted
+  names, values never returned/logged/stored elsewhere. Settings → Online services → "Keys" (save/replace/remove,
+  shows "(saved)" only); Openverse registration form (e-mail goes to Openverse only).
+- Freesound (`/apiv2/search/`, `Authorization: Token`, HQ MP3 previews) and Openverse (client credentials → bearer
+  token, cached in memory; only Wikimedia files playable) added as credential-gated libraries.
+- Verified: unit 9 (freemusic/providers/secrets), real GNOME Keyring round trip + no-keychain message, real app 23/23
+  incl. key never in the data folder or IPC and clear wrong-key messages. SBOM 378 (21 new, all MIT/Apache).
+- Freesound verified with the owner's key (environment network secret; proxy-injected): live + real app 23/23.
+- Fix: HTTPS clients now use the OS trust store (`util::platform_tls`); before, ureq's bundled roots were used
+  despite ADR-055 (failed behind a TLS-inspecting proxy). All live tests re-run (Wikimedia still rate-limited here;
+  MusicBrainz passed on retry after one "busy").
+- Not verified: Openverse registration/token/search (rate-limited address); macOS and
+  Windows keychains at runtime.
+- Owner: Freesound commercial agreement before release. The Freesound key is a network secret on this cloud
+  environment (live test: `FREESOUND_API_KEY=proxy-injected`; the proxy CA must be in the system trust store).
+
+## 19 Dec 2026 (later) — more free libraries (ADR-110)
 - Added Wikimedia Commons (CC MP3s, opt-in) and Audius (CC tracks; only ungated artist-enabled downloads play,
   others "Open on Audius"; downloads redirect to independent content nodes → public-DNS-only rule for Audius).
   File signature now names the downloaded file (Audius WAV originals). Openverse and Freesound recorded as not built

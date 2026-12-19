@@ -48,6 +48,8 @@ pub struct App {
     secrets: Arc<dyn submotif_host::secrets::SecretStore>,
     quotes: Mutex<HashMap<String, submotif_host::music::Quote>>,
     session_start: String,
+    /// short-lived Openverse bearer token (memory only)
+    openverse_token: Arc<Mutex<Option<(String, std::time::Instant)>>>,
 }
 
 /// Live Anticipation model plus a short-lived library cache (analysis data changes rarely while playing).
@@ -1045,37 +1047,84 @@ fn store_links(app: State<'_, App>, id: String) -> R<Vec<(String, String)>> {
 use submotif_host::freemusic::{self, FreeTrack};
 const FREE_KEY: &str = "online_free_music";
 const JAMENDO_KEY: &str = "jamendo_client_id";
+const FUNKWHALE_KEY: &str = "funkwhale_pod";
 
 #[derive(Serialize)]
 struct FreeLibrary { id: &'static str, name: &'static str, ready: bool, needs: Option<&'static str>, downloads: bool }
 #[derive(Serialize)]
-struct FreeMusicView { enabled: bool, jamendo_client_id_set: bool, libraries: Vec<FreeLibrary> }
+struct FreeMusicView { enabled: bool, jamendo_client_id_set: bool, funkwhale_pod: Option<String>, libraries: Vec<FreeLibrary> }
 
-fn free_grant(d: &Db, provider: &str, capability: &str) -> Result<Option<String>> {
-    let enabled = d.setting(FREE_KEY).and_then(|v| v.as_bool()).unwrap_or(false);
-    let client_id = d.setting(JAMENDO_KEY).and_then(|v| v.as_str().map(String::from)).filter(|c| freemusic::valid_client_id(c));
-    if !freemusic::PROVIDERS.contains(&provider) { return Err(HostError::invalid("unknown music library")); }
-    if !enabled { return Err(HostError::invalid("free music libraries are off (turn them on in Discover or Settings → Online services)")); }
-    if !submotif_host::providers::allowed_with_credential(provider, capability, enabled, client_id.is_some()) {
-        let needs_credential = submotif_host::providers::registry().iter().find(|p| p.id == provider)
-            .and_then(|p| p.capabilities.iter().find(|c| c.id == capability)).is_some_and(|c| c.status == submotif_host::providers::Status::NeedsUserCredential);
-        return Err(HostError::invalid(if needs_credential { format!("{} needs your client ID (Settings → Online services)", freemusic::provider_name(provider)) }
-            else { format!("{} does not allow the app to {}; open the track page instead", freemusic::provider_name(provider), capability.replace('_', " ")) }));
-    }
-    Ok(client_id)
+/// The provider credential a search/download needs, resolved without network access.
+enum Cred { None, Value(String), Openverse(freemusic::OpenverseClient) }
+
+/// The allow-listed music-library secrets, in the same OS store Talk uses for the Google key (ADR-113).
+fn keychain(app: &App) -> Result<Arc<submotif_host::secrets::Keychain>> {
+    Ok(Arc::new(submotif_host::secrets::Keychain::with_store(app.secrets.clone())))
 }
 
-fn free_view(d: &Db) -> FreeMusicView {
+/// Whether the user has supplied what `provider` needs (Jamendo ID in settings; secrets in the keychain).
+fn credential(app: &App, d: &Db, provider: &str) -> Result<Cred> {
+    Ok(match provider {
+        "jamendo" => d.setting(JAMENDO_KEY).and_then(|v| v.as_str().map(String::from)).filter(|c| freemusic::valid_client_id(c)).map(Cred::Value).unwrap_or(Cred::None),
+        "freesound" => keychain(app)?.get("freesound_api_key")?.map(Cred::Value).unwrap_or(Cred::None),
+        "europeana" => keychain(app)?.get("europeana_api_key")?.map(Cred::Value).unwrap_or(Cred::None),
+        "funkwhale" => d.setting(FUNKWHALE_KEY).and_then(|v| v.as_str().map(String::from)).filter(|p| freemusic::valid_pod(p)).map(Cred::Value).unwrap_or(Cred::None),
+        "openverse" => {
+            let k = keychain(app)?;
+            match (k.get("openverse_client_id")?, k.get("openverse_client_secret")?) {
+                (Some(client_id), Some(client_secret)) => Cred::Openverse(freemusic::OpenverseClient { client_id, client_secret }),
+                _ => Cred::None,
+            }
+        }
+        _ => Cred::None,
+    })
+}
+
+fn free_grant(app: &App, d: &Db, provider: &str, capability: &str) -> Result<Cred> {
+    let enabled = d.setting(FREE_KEY).and_then(|v| v.as_bool()).unwrap_or(false);
+    if !freemusic::PROVIDERS.contains(&provider) { return Err(HostError::invalid("unknown music library")); }
+    if !enabled { return Err(HostError::invalid("free music libraries are off (turn them on in Discover or Settings → Online services)")); }
+    let needs_credential = submotif_host::providers::registry().iter().find(|p| p.id == provider)
+        .and_then(|p| p.capabilities.iter().find(|c| c.id == capability)).is_some_and(|c| c.status == submotif_host::providers::Status::NeedsUserCredential);
+    let cred = if needs_credential { credential(app, d, provider)? } else { Cred::None };
+    if !submotif_host::providers::allowed_with_credential(provider, capability, enabled, !matches!(cred, Cred::None)) {
+        return Err(HostError::invalid(if needs_credential { format!("{} needs your {} (Settings → Online services)", freemusic::provider_name(provider), needs_what(provider)) }
+            else { format!("{} does not allow the app to {}; open the track page instead", freemusic::provider_name(provider), capability.replace('_', " ")) }));
+    }
+    Ok(cred)
+}
+
+fn needs_what(p: &str) -> &'static str { match p { "jamendo" => "Jamendo client ID", "freesound" => "Freesound API key", "europeana" => "Europeana API key", "funkwhale" => "Funkwhale pod", "openverse" => "Openverse client", _ => "key" } }
+
+/// The value to send: Jamendo ID / Freesound key as is; Openverse exchanges its client for a cached token.
+fn resolve(cred: Cred, cache: &Mutex<Option<(String, std::time::Instant)>>) -> Result<Option<String>> {
+    Ok(match cred {
+        Cred::None => None,
+        Cred::Value(v) => Some(v),
+        Cred::Openverse(c) => {
+            if let Some((t, until)) = cache.lock().unwrap().clone() { if std::time::Instant::now() < until { return Ok(Some(t)); } }
+            let (t, secs) = freemusic::openverse_token(&c)?;
+            *cache.lock().unwrap() = Some((t.clone(), std::time::Instant::now() + std::time::Duration::from_secs(secs.saturating_sub(60))));
+            Some(t)
+        }
+    })
+}
+
+fn free_view(app: &App, d: &Db) -> FreeMusicView {
     let enabled = d.setting(FREE_KEY).and_then(|v| v.as_bool()).unwrap_or(false);
     let jamendo = d.setting(JAMENDO_KEY).and_then(|v| v.as_str().map(String::from)).is_some_and(|c| freemusic::valid_client_id(&c));
-    FreeMusicView { enabled, jamendo_client_id_set: jamendo, libraries: freemusic::PROVIDERS.iter().map(|p| FreeLibrary {
-        id: p, name: freemusic::provider_name(p), ready: enabled && (*p != "jamendo" || jamendo),
-        needs: if !enabled { Some("turn on free music libraries") } else if *p == "jamendo" && !jamendo { Some("your Jamendo client ID") } else { None },
-        downloads: submotif_host::providers::allowed_with_credential(p, "download", true, true) }).collect() }
+    let funkwhale_pod = d.setting(FUNKWHALE_KEY).and_then(|v| v.as_str().map(String::from)).filter(|p| freemusic::valid_pod(p));
+    FreeMusicView { enabled, jamendo_client_id_set: jamendo, funkwhale_pod, libraries: freemusic::PROVIDERS.iter().map(|p| {
+        let needs_cred = submotif_host::providers::allowed_with_credential(p, "catalogue_search", true, true) && !submotif_host::providers::allowed(p, "catalogue_search", true);
+        let has = !needs_cred || matches!(credential(app, d, p), Ok(Cred::Value(_)) | Ok(Cred::Openverse(_)));
+        FreeLibrary { id: p, name: freemusic::provider_name(p), ready: enabled && has,
+            needs: if !enabled { Some("turn on free music libraries") } else if !has { Some(match *p { "jamendo" => "your Jamendo client ID", "freesound" => "your Freesound API key", "europeana" => "your Europeana API key", "funkwhale" => "a Funkwhale pod", _ => "your Openverse client" }) } else { None },
+            downloads: submotif_host::providers::allowed_with_credential(p, "download", true, true) }
+    }).collect() }
 }
 
 #[tauri::command]
-fn free_music_status(app: State<'_, App>) -> FreeMusicView { free_view(&app.db.lock().unwrap()) }
+fn free_music_status(app: State<'_, App>) -> FreeMusicView { let d = app.db.lock().unwrap(); free_view(&app, &d) }
 
 /// `jamendo_client_id`: None keeps the stored ID, "" removes it. The client ID is a public application
 /// identifier (no client secret is requested or stored).
@@ -1088,18 +1137,30 @@ fn set_free_music(app: State<'_, App>, enabled: bool, jamendo_client_id: Option<
         else { return Err(HostError::invalid("a Jamendo client ID is letters and digits only")); }
     }
     d.set_setting(FREE_KEY, &serde_json::json!(enabled))?;
-    Ok(free_view(&d))
+    Ok(free_view(&app, &d))
+}
+
+/// The Funkwhale pod to use (a public host name such as open.audio); "" removes it.
+#[tauri::command(rename_all = "snake_case")]
+fn set_funkwhale_pod(app: State<'_, App>, pod: String) -> R<FreeMusicView> {
+    let p = pod.trim().trim_start_matches("https://").trim_end_matches('/').to_ascii_lowercase();
+    let d = app.db.lock().unwrap();
+    if p.is_empty() { d.set_setting(FUNKWHALE_KEY, &serde_json::Value::Null)?; }
+    else if freemusic::valid_pod(&p) { d.set_setting(FUNKWHALE_KEY, &serde_json::json!(p))?; }
+    else { return Err(HostError::invalid("enter the pod's address, e.g. open.audio")); }
+    Ok(free_view(&app, &d))
 }
 
 #[tauri::command(rename_all = "snake_case")]
 async fn free_search(app: State<'_, App>, provider: String, query: String) -> R<freemusic::SearchResults> {
-    let client_id = free_grant(&app.db.lock().unwrap(), &provider, "catalogue_search")?;
-    blocking(move || freemusic::search(&provider, &query, client_id.as_deref())).await
+    let cred = { let d = app.db.lock().unwrap(); free_grant(&app, &d, &provider, "catalogue_search")? };
+    let cache = app.openverse_token.clone();
+    blocking(move || { let c = resolve(cred, &cache)?; freemusic::search(&provider, &query, c.as_deref()) }).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
 async fn free_release_tracks(app: State<'_, App>, provider: String, id: String) -> R<Vec<FreeTrack>> {
-    free_grant(&app.db.lock().unwrap(), &provider, "catalogue_search")?;
+    { let d = app.db.lock().unwrap(); free_grant(&app, &d, &provider, "catalogue_search")?; }
     blocking(move || freemusic::release_tracks(&provider, &id)).await
 }
 
@@ -1107,7 +1168,13 @@ async fn free_release_tracks(app: State<'_, App>, provider: String, id: String) 
 #[tauri::command(rename_all = "snake_case")]
 async fn free_add(app: State<'_, App>, track: FreeTrack) -> R<freemusic::Added> {
     let t = freemusic::validate(&track)?;
-    free_grant(&app.db.lock().unwrap(), &t.provider, "download")?;
+    {
+        let d = app.db.lock().unwrap();
+        if let Cred::Value(pod) = free_grant(&app, &d, &t.provider, "download")? {
+            // Funkwhale: only from the pod the user chose
+            if t.provider == "funkwhale" && t.external_id.split('/').next() != Some(pod.as_str()) { return Err(HostError::invalid("this track is from a different Funkwhale pod than the one in Settings")); }
+        }
+    }
     let dir = app.data_dir.join("free_music").join(&t.provider);
     let db = app.db.clone();
     let added = blocking(move || {
@@ -1117,6 +1184,56 @@ async fn free_add(app: State<'_, App>, track: FreeTrack) -> R<freemusic::Added> 
     }).await?;
     app.queue.enqueue(&added.asset_id);
     Ok(added)
+}
+
+// ------------------------------------------------------------------ secrets in the system keychain (ADR-113)
+
+#[derive(Serialize)]
+struct SecretItem { name: &'static str, label: &'static str, set: bool }
+#[derive(Serialize)]
+struct SecretsView { available: bool, error: Option<String>, items: Vec<SecretItem> }
+
+fn secrets_view(app: &App) -> SecretsView {
+    match keychain(app) {
+        Ok(k) => {
+            let mut error = None;
+            let items = submotif_host::secrets::NAMES.iter().map(|(n, l)| SecretItem { name: n, label: l,
+                set: k.is_set(n).unwrap_or_else(|e| { error = Some(e.message); false }) }).collect();
+            SecretsView { available: true, error, items }
+        }
+        Err(e) => SecretsView { available: false, error: Some(e.message), items: submotif_host::secrets::NAMES.iter().map(|(n, l)| SecretItem { name: n, label: l, set: false }).collect() },
+    }
+}
+
+/// Which secrets are stored — never their values.
+#[tauri::command]
+async fn secrets_status(app: State<'_, App>) -> R<SecretsView> { Ok(secrets_view(&app)) }
+
+/// Stores or replaces a secret in the system keychain. The value is not returned, logged or kept elsewhere.
+#[tauri::command(rename_all = "snake_case")]
+async fn set_secret(app: State<'_, App>, name: String, value: String) -> R<SecretsView> {
+    keychain(&app)?.set(&name, &value)?;
+    if name.starts_with("openverse_") { *app.openverse_token.lock().unwrap() = None; }
+    Ok(secrets_view(&app))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn delete_secret(app: State<'_, App>, name: String) -> R<SecretsView> {
+    keychain(&app)?.delete(&name)?;
+    if name.starts_with("openverse_") { *app.openverse_token.lock().unwrap() = None; }
+    Ok(secrets_view(&app))
+}
+
+/// Registers an Openverse client and stores its ID and secret in the keychain. The e-mail goes to Openverse
+/// only (it sends a verification link); SUBMOTIF does not keep it.
+#[tauri::command(rename_all = "snake_case")]
+async fn openverse_register(app: State<'_, App>, name: String, description: String, email: String) -> R<SecretsView> {
+    let k = keychain(&app)?; // fail before registering if the secret could not be kept
+    let c = blocking(move || freemusic::openverse_register(&name, &description, &email)).await?;
+    k.set("openverse_client_id", &c.client_id)?;
+    k.set("openverse_client_secret", &c.client_secret)?;
+    *app.openverse_token.lock().unwrap() = None;
+    Ok(secrets_view(&app))
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1857,6 +1974,7 @@ pub fn run() {
                 spotify: Mutex::new(None), spotify_pending: Mutex::new(None),
                 talk_turn: std::sync::atomic::AtomicU64::new(0),
                 capture: Mutex::new(None), secrets: Arc::new(submotif_host::secrets::OsKeychain), quotes: Mutex::new(HashMap::new()), session_start: submotif_host::util::now_utc(),
+                openverse_token: Arc::new(Mutex::new(None)),
             });
             rescan_midi(&tapp.state::<App>());
             Ok(())
@@ -1880,6 +1998,7 @@ pub fn run() {
             google_forget_key, google_set_capability, music_set_budget, music_set_daily_cap, music_quote, music_quote_edit, music_similar,
             music_generate, music_jobs, music_discard, music_audition, music_import, music_span, music_mark_span, compare_take_layer, keep_take_layer,
             groove_takes, groove_start, groove_try, groove_toggle, groove_tempo, groove_render, groove_keep, groove_export,
+            set_funkwhale_pod, secrets_status, set_secret, delete_secret, openverse_register
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

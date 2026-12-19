@@ -55,10 +55,20 @@ pub fn registry() -> Vec<Provider> {
         Provider { id: "audius", name: "Audius", outstanding: "Audius API Terms not reviewed here (only the Open Music License was readable) — counsel to confirm before release; SUBMOTIF only takes Creative Commons tracks the artist released for free download",
             capabilities: vec![c("catalogue_search", OptIn, "tracks the artist licensed under Creative Commons; sends only your search words"),
                                c("download", OptIn, "only ungated downloads the artist enabled, via api.audius.co and its content nodes; gated or stream-only tracks link to their page")] },
-        Provider { id: "openverse", name: "Openverse", outstanding: "10 anonymous searches a day; registered access needs a client secret, which needs OS-keychain storage (not built); its downloadable sources are covered directly",
-            capabilities: vec![c("catalogue_search", NotBuilt, "Creative Commons audio aggregator")] },
-        Provider { id: "freesound", name: "Freesound", outstanding: "API key (a secret: needs OS-keychain storage, not built); original files need a Freesound login (OAuth2), otherwise only preview-quality MP3s; mostly samples and loops",
-            capabilities: vec![c("catalogue_search", NotBuilt, "Creative Commons sounds, loops and samples")] },
+        Provider { id: "freesound", name: "Freesound", outstanding: "your own API key (freesound.org/apiv2/apply), kept in the system keychain; API terms: free for non-commercial use, commercial use needs an agreement with UPF; original files need a Freesound login (OAuth2, not built)",
+            capabilities: vec![c("catalogue_search", NeedsUserCredential, "Creative Commons sounds, loops and samples, with your API key"),
+                               c("download", NeedsUserCredential, "HQ MP3 preview into your library (licence and credit recorded); originals need a Freesound login")] },
+        Provider { id: "europeana", name: "Europeana", outstanding: "your own free API key (pro.europeana.eu/page/get-api), kept in the system keychain; audio is hosted by the contributing archives under each item's licence",
+            capabilities: vec![c("catalogue_search", NeedsUserCredential, "openly licensed sound recordings from European archives and broadcasters"),
+                               c("download", NeedsUserCredential, "items whose archive offers a direct MP3/FLAC/WAV file; the others open their Europeana page")] },
+        Provider { id: "funkwhale", name: "Funkwhale (a pod you choose)", outstanding: "each pod has its own terms and decides whether anonymous listening is allowed; only tracks with an open licence code are offered",
+            capabilities: vec![c("catalogue_search", NeedsUserCredential, "openly licensed tracks on the Funkwhale pod you choose (no account)"),
+                               c("download", NeedsUserCredential, "through the pod's listen address; Opus/Ogg requested as MP3 where the pod transcodes")] },
+        Provider { id: "incompetech", name: "Incompetech (Kevin MacLeod)", outstanding: "its catalogue file has no per-track licence and some tracks are now under filmmusic.io's own licence instead of CC BY: not offered until each track's licence can be read",
+            capabilities: vec![c("catalogue_search", NotBuilt, "no machine-readable licence per track")] },
+        Provider { id: "openverse", name: "Openverse", outstanding: "your own registered client (ID + secret, kept in the system keychain); until its e-mail is verified, anonymous limits apply (10 searches a day)",
+            capabilities: vec![c("catalogue_search", NeedsUserCredential, "Creative Commons audio across Jamendo, Freesound, Wikimedia and ccMixter"),
+                               c("download", NeedsUserCredential, "Wikimedia files only; results from other sources open their page (use those libraries directly)")] },
         Provider { id: "ccmixter", name: "ccMixter", outstanding: "direct download by the app: ccMixter's file server refuses requests that do not come from its own pages (hotlink protection) — needs ccMixter's agreement; until then you download from the track page and import the file",
             capabilities: vec![c("catalogue_search", OptIn, "remixes and originals under Creative Commons; sends only your search words (retired Sampling+ uploads are not offered)"),
                                c("download", NeedsAgreement, "not done by the app: the file server blocks downloads from outside ccMixter's pages; the track page opens in your browser"),
@@ -166,7 +176,10 @@ mod tests {
         assert!(!allowed("internet_archive", "download", false) && allowed("internet_archive", "download", true));
         assert!(allowed("ccmixter", "catalogue_search", true) && !allowed_with_credential("ccmixter", "download", true, true), "hotlink-protected: no app downloads");
         assert!(allowed("wikimedia_commons", "download", true) && allowed("audius", "download", true) && !allowed("audius", "download", false));
-        assert!(!allowed_with_credential("openverse", "catalogue_search", true, true) && !allowed_with_credential("freesound", "catalogue_search", true, true), "not built");
+        assert!(allowed_with_credential("freesound", "download", true, true) && !allowed_with_credential("freesound", "download", true, false), "needs the user's key");
+        assert!(allowed_with_credential("openverse", "catalogue_search", true, true) && !allowed("openverse", "catalogue_search", true));
+        assert!(allowed_with_credential("europeana", "download", true, true) && !allowed_with_credential("europeana", "download", true, false));
+        assert!(allowed_with_credential("funkwhale", "download", true, true) && !allowed_with_credential("funkwhale", "download", true, false), "needs a chosen pod");
         assert!(!allowed_with_credential("jamendo", "download", true, false), "needs the user's client ID");
         assert!(!allowed_with_credential("jamendo", "download", false, true), "and online use");
         assert!(allowed_with_credential("jamendo", "download", true, true));

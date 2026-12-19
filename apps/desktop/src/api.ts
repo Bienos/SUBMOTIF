@@ -145,7 +145,7 @@ export interface Licence { url: string; name: string; attribution: boolean; comm
 export interface FreeTrack { provider: string; external_id: string; title: string; artist: string; duration_s: number | null; licence: Licence; page_url: string; download_url: string; format: string; bytes: number | null; link_only?: boolean }
 export interface FreeRelease { provider: string; id: string; title: string; artist: string; year: string | null; licence: Licence; page_url: string }
 export interface FreeLibrary { id: string; name: string; ready: boolean; needs: string | null; downloads: boolean }
-export interface FreeMusicView { enabled: boolean; jamendo_client_id_set: boolean; libraries: FreeLibrary[] }
+export interface FreeMusicView { enabled: boolean; jamendo_client_id_set: boolean; funkwhale_pod: string | null; libraries: FreeLibrary[] }
 export interface OpenLicence { id: "cc0" | "pd" | "cc-by" | "cc-by-sa"; url: string; label: string }
 export interface OpenHit { provider: string; item_id: string; title: string; creator: string; licence: OpenLicence; page_url: string; size_bytes: number | null }
 export interface OpenFile { name: string; format: string; size_bytes: number | null; title: string | null }
@@ -153,6 +153,7 @@ export interface OpenItem { hit: OpenHit; files: OpenFile[] }
 export interface OpenSearch { hits: OpenHit[]; refused: [string, number][] }
 export interface OpenImported { asset_id: string; path: string; licence: OpenLicence; title: string; creator: string; duplicate: boolean }
 export interface OpenCredit { title: string; creator: string; provider: string; licence_id: string; licence_label: string; licence_url: string; page_url: string }
+export interface SecretsView { available: boolean; error: string | null; items: { name: string; label: string; set: boolean }[] }
 export interface Discovery { id: string; title: string; artist: string | null; score: number; similarity: number; rate: number; key_relation: string; reasons: string[] }
 
 // Anticipation (ADR-099): model estimates of musical expectation, advisory only.
@@ -382,6 +383,11 @@ export const api = {
   spotifyFinish: () => invoke<void>("spotify_finish"),
   spotifyPlaylists: () => invoke<SpotifyPlaylist[]>("spotify_playlists"),
   spotifyImport: (playlist: string) => invoke<PlReport>("spotify_import", { playlist }),
+  setFunkwhalePod: (pod: string) => invoke<FreeMusicView>("set_funkwhale_pod", { pod }),
+  secretsStatus: () => invoke<SecretsView>("secrets_status"),
+  setSecret: (name: string, value: string) => invoke<SecretsView>("set_secret", { name, value }),
+  deleteSecret: (name: string) => invoke<SecretsView>("delete_secret", { name }),
+  openverseRegister: (name: string, description: string, email: string) => invoke<SecretsView>("openverse_register", { name, description, email }),
   saveProfile: (base_version: number, profile: Profile) => invoke<ProfileView>("save_profile", { base_version, profile }),
   tasteExport: (dest: string) => invoke<void>("taste_export", { dest }),
   compareTransitions: (a: CompareSide, b: CompareSide, choice: "a" | "b" | "equal" | "neither") => invoke<ProfileView>("compare_transitions", { a, b, choice }),

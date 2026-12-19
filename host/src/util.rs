@@ -192,3 +192,9 @@ mod b64_tests {
         assert!(b64_decode("Zm9vYmFy", 3).is_err(), "bounded");
     }
 }
+
+/// TLS for every HTTPS client: the operating system's trust store and verifier (ADR-055) — not ureq's default,
+/// which is a bundled root list and ignores certificates the user's system trusts (e.g. a company proxy CA).
+pub fn platform_tls() -> ureq::tls::TlsConfig {
+    ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build()
+}

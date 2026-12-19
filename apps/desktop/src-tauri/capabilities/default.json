@@ -62,6 +62,18 @@
         },
         {
           "url": "https://audius.co/*"
+        },
+        {
+          "url": "https://freesound.org/people/*"
+        },
+        {
+          "url": "https://openverse.org/*"
+        },
+        {
+          "url": "https://www.europeana.eu/item/*"
+        },
+        {
+          "url": "https://*/library/tracks/*"
         }
       ]
     }

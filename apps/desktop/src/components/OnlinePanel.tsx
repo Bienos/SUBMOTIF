@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, errText, FreeMusicView, Provider } from "../api";
+import { api, errText, FreeMusicView, Provider, SecretsView } from "../api";
 import { useApp } from "../ctx";
 
 const STATUS: Record<string, string> = {
@@ -13,7 +13,21 @@ export default function OnlinePanel() {
   const [st, setSt] = useState<{ online: boolean; providers: Provider[] } | null>(null);
   const [free, setFree] = useState<FreeMusicView | null>(null);
   const [jid, setJid] = useState("");
-  useEffect(() => { api.providers().then(setSt).catch(() => {}); api.freeMusicStatus().then(setFree).catch(() => {}); }, []);
+  const [pod, setPod] = useState("");
+  const [sec, setSec] = useState<SecretsView | null>(null);
+  const [vals, setVals] = useState<Record<string, string>>({});
+  const [reg, setReg] = useState({ name: "SUBMOTIF (personal)", description: "Personal desktop DJ app: search Creative Commons audio and play it locally with its licence and credit.", email: "" });
+  const refresh = () => { api.freeMusicStatus().then(setFree).catch(() => {}); };
+  useEffect(() => { api.providers().then(setSt).catch(() => {}); refresh(); api.secretsStatus().then(setSec).catch(() => {}); }, []);
+  const isSet = (n: string) => !!sec?.items.find((i) => i.name === n)?.set;
+  const save = (n: string) => api.setSecret(n, vals[n] ?? "").then((v) => { setSec(v); setVals((x) => ({ ...x, [n]: "" })); refresh(); notify("Saved in your system keychain"); }).catch((x) => notify(errText(x), "err"));
+  const remove = (n: string) => api.deleteSecret(n).then((v) => { setSec(v); refresh(); }).catch((x) => notify(errText(x), "err"));
+  const secretField = (n: string, label: string, hint: string) => <div className="row" style={{ marginTop: 4 }} key={n}>
+    <label className="field">{label}{isSet(n) ? " (saved)" : ""}<input type="password" autoComplete="off" spellCheck={false} value={vals[n] ?? ""} maxLength={512}
+      placeholder={isSet(n) ? "saved — type to replace" : hint} onChange={(e) => setVals((x) => ({ ...x, [n]: e.target.value }))} aria-label={label} /></label>
+    <button className="btn small" disabled={!(vals[n] ?? "").trim() || !sec?.available} onClick={() => save(n)}>Save</button>
+    {isSet(n) && <button className="btn small" onClick={() => remove(n)}>Remove</button>}
+  </div>;
   return (
     <section className="panel" aria-label="Online services">
       <h2 style={{ marginTop: 0 }}>Online services</h2>
@@ -22,13 +36,40 @@ export default function OnlinePanel() {
         Allow online services: metadata lookups (MusicBrainz sends only artist and title of the track you identify) and the free Creative Commons catalogue (archive.org receives only your search words).</label>
       <label className="text2" style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <input type="checkbox" checked={!!free?.enabled} onChange={(e) => api.setFreeMusic(e.target.checked).then(setFree).catch((x) => notify(errText(x), "err"))} />
-        Allow free music libraries (Internet Archive, Wikimedia Commons, Audius, Jamendo, ccMixter): search sends your search words; adding a track downloads that one openly licensed file.</label>
+        Allow free music libraries (Internet Archive, Wikimedia Commons, Audius, Freesound, Europeana, Funkwhale, Jamendo, Openverse, ccMixter): search sends your search words; adding a track downloads that one openly licensed file.</label>
       <div className="row" style={{ marginTop: 4 }}>
         <label className="field">Jamendo client ID{free?.jamendo_client_id_set ? " (saved)" : ""}<input value={jid} maxLength={64} placeholder={free?.jamendo_client_id_set ? "••••••" : "from devportal.jamendo.com"} onChange={(e) => setJid(e.target.value)} /></label>
         <button className="btn small" disabled={!jid.trim()} onClick={() => api.setFreeMusic(!!free?.enabled, jid).then((v) => { setFree(v); setJid(""); notify("Jamendo client ID saved"); }).catch((x) => notify(errText(x), "err"))}>Save</button>
         {free?.jamendo_client_id_set && <button className="btn small" onClick={() => api.setFreeMusic(!!free?.enabled, "").then(setFree).catch((x) => notify(errText(x), "err"))}>Remove</button>}
         <span className="muted">Jamendo's API is free for non-commercial use with your own client ID (no secret is needed or stored).</span>
       </div>
+      <div className="row" style={{ marginTop: 4 }} aria-label="Funkwhale pod">
+        <label className="field">Funkwhale pod{free?.funkwhale_pod ? ` (now: ${free.funkwhale_pod})` : ""}<input value={pod} maxLength={253} placeholder="e.g. open.audio" onChange={(e) => setPod(e.target.value)} aria-label="Funkwhale pod address" /></label>
+        <button className="btn small" disabled={!pod.trim()} onClick={() => api.setFunkwhalePod(pod).then((v) => { setFree(v); setPod(""); notify("Funkwhale pod saved"); }).catch((x) => notify(errText(x), "err"))}>Save</button>
+        {["open.audio", "music.humanoids.be", "tanukitunes.com"].map((p) => <button key={p} className="btn small" onClick={() => api.setFunkwhalePod(p).then(setFree).catch((x) => notify(errText(x), "err"))}>{p}</button>)}
+        <span className="muted">Funkwhale is run by independent servers ("pods"); each has its own terms. No account needed where the pod allows listening without one.</span>
+      </div>
+      <section aria-label="Keys in your system keychain" style={{ marginTop: 10 }}>
+        <h3 style={{ margin: "6px 0" }}>Keys (kept in your system keychain)</h3>
+        {sec && !sec.available && <p className="notice warn">No system keychain is available: {sec.error}. Keys cannot be saved; SUBMOTIF never stores them anywhere else.</p>}
+        {secretField("freesound_api_key", "Freesound API key", "from freesound.org/apiv2/apply")}
+        <p className="muted" style={{ margin: "2px 0 8px" }}>Freesound: free for non-commercial use with your own key. Sounds are added as HQ MP3 previews (original files need a Freesound login).</p>
+        {secretField("europeana_api_key", "Europeana API key", "free at pro.europeana.eu/page/get-api")}
+        <p className="muted" style={{ margin: "2px 0 8px" }}>Europeana: openly licensed recordings from European archives and broadcasters. Items with a direct audio file play; others open their page.</p>
+        {secretField("openverse_client_id", "Openverse client ID", "from your Openverse registration")}
+        {secretField("openverse_client_secret", "Openverse client secret", "from your Openverse registration")}
+        {!(isSet("openverse_client_id") && isSet("openverse_client_secret")) && <details style={{ marginTop: 4 }}>
+          <summary className="text2">No Openverse client yet? Register one</summary>
+          <div className="row" style={{ marginTop: 4 }}>
+            <label className="field">Name (unique)<input value={reg.name} maxLength={150} onChange={(e) => setReg({ ...reg, name: e.target.value })} /></label>
+            <label className="field">Your e-mail (sent to Openverse only)<input type="email" value={reg.email} maxLength={254} onChange={(e) => setReg({ ...reg, email: e.target.value })} /></label>
+            <button className="btn small" disabled={!reg.email.includes("@") || !reg.name.trim() || !sec?.available}
+              onClick={() => api.openverseRegister(reg.name, reg.description, reg.email).then((v) => { setSec(v); refresh(); notify("Registered: check your e-mail and click Openverse's verification link"); }).catch((x) => notify(errText(x), "err"))}>Register</button>
+          </div>
+          <label className="field" style={{ marginTop: 4 }}>Description<input value={reg.description} maxLength={2000} onChange={(e) => setReg({ ...reg, description: e.target.value })} /></label>
+          <p className="muted" style={{ margin: "2px 0" }}>Openverse e-mails a verification link; until you click it, Openverse allows about 10 searches a day. SUBMOTIF does not keep your e-mail; the client ID and secret go to your keychain.</p>
+        </details>}
+      </section>
       <table className="data" style={{ marginTop: 8 }}><thead><tr><th>Service</th><th>What this build can do</th><th>Outstanding</th></tr></thead><tbody>
         {st?.providers.map((p) => <tr key={p.id}><td>{p.name}</td>
           <td className="text2">{p.capabilities.map((c) => `${c.id.replace(/_/g, " ")}: ${STATUS[c.status]}`).join(" · ")}</td>
