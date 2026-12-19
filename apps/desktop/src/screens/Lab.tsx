@@ -83,7 +83,7 @@ export default function Lab() {
             <button className="btn small" onClick={() => compare("neither")}>Neither works</button></div>}
           <p className="muted" style={{ margin: "6px 0 0" }}>Your comparisons train a small preference model; it only re-ranks suggestions once it beats the built-in ranking on your recent choices.</p>
         </div>}
-        {pv && props && props[selected].junction.recipe === "bass_swap" && <KeepLanding master={master} resetKey={`${from}|${to}|${selected}`} run={(beats) => api.compareLanding(from, to, props[selected], beats).then((comparison) => ({ base_rev: null, comparison }))} />}
+        {pv && props && props[selected].junction.recipe !== "filter_out" && <KeepLanding master={master} resetKey={`${from}|${to}|${selected}`} run={(beats, mode) => api.compareLanding(from, to, props[selected], beats, mode).then((comparison) => ({ base_rev: null, comparison }))} />}
         {pv && props ? <PreviewPanel p={props[selected]} pv={pv} from={name(from)} to={name(to)} master={master} setMaster={setMaster} /> :
           <div className="empty">Propose transitions, then click one to render it.</div>}
       </aside>

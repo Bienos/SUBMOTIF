@@ -14,10 +14,59 @@ use crate::features::TrackModel;
 use crate::schedule::{self, Control, Schedule};
 use crate::transitions::{self, DbLoader, Metrics, Proposal, Recipe};
 
+/// Techniques whose handover is driven by an outgoing low-EQ ramp that can start earlier.
+pub const EDITABLE: [Recipe; 4] = [Recipe::BassSwap, Recipe::Blend, Recipe::PercussionFirst, Recipe::Breakdown];
+
 /// Maximum per-sample difference still treated as "the same audio" (about -80 dBFS).
 pub const SAME_TOLERANCE: f32 = 1e-4;
 /// The incoming low ramp and the filter state need a moment to settle after the outgoing ramp ends.
 const SETTLE_BEATS: i64 = 2;
+
+/// "context": both takes at one common gain (the shared arrival stays bit-identical).
+/// "level_matched": take B is gained to the RMS of take A for a fair preference listen; the arrival then differs by
+/// that gain, which is disclosed. Never committed to the schedule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode { #[default] Context, LevelMatched }
+
+/// RMS in dBFS of interleaved samples (nonfinite ignored). None when silent or too sparse to match.
+pub fn rms_db(x: &[f32]) -> Option<f64> {
+    let (mut e, mut n) = (0f64, 0usize);
+    for &v in x { if v.is_finite() { e += (v as f64) * (v as f64); n += 1; } }
+    if n == 0 { return None; }
+    let db = 10.0 * (e / n as f64 + 1e-20).log10();
+    (db > -60.0).then_some(db)
+}
+
+fn peak(x: &[f32]) -> f64 { x.iter().filter(|v| v.is_finite()).fold(0f32, |a, v| a.max(v.abs())) as f64 }
+
+/// Gains (dB) for takes A and B. Matching raises or lowers B toward A (at most ±6 dB) and lowers both together if
+/// either would exceed -1 dBFS. Returns the gains plus a disclosure when matching could not be applied.
+pub fn match_gains(xa: &[f32], xb: &[f32], mode: Mode) -> (f64, f64, Option<String>) {
+    if mode == Mode::Context { return (0.0, 0.0, None); }
+    let (Some(ra), Some(rb)) = (rms_db(xa), rms_db(xb)) else { return (0.0, 0.0, Some("Level matching was skipped because one take is too quiet to measure: the takes are unmatched.".into())) };
+    let want = (ra - rb).clamp(-6.0, 6.0);
+    let top = |p: f64, g: f64| 20.0 * (p.max(1e-9)).log10() + g;
+    let over = top(peak(xa), 0.0).max(top(peak(xb), want)) - (-1.0);
+    let cut = if over > 0.0 { -over } else { 0.0 };
+    let note = format!("Level-matched by RMS: take B {:+.1} dB relative to the scheduled take{}. The shared arrival now differs by that gain. This is RMS, not a BS.1770 loudness measurement.", want, if cut < 0.0 { format!(", both lowered {:.1} dB for headroom", -cut) } else { String::new() });
+    (cut, want + cut, Some(note))
+}
+
+/// Writes (or reuses) a gained copy of a render. Gain 0 returns the original file.
+fn gained(cache_dir: &Path, path: &str, key: &str, x: &[f32], rate: u32, gain_db: f64) -> Result<(String, String)> {
+    if gain_db.abs() < 1e-9 { return Ok((path.to_string(), key.to_string())); }
+    let k = crate::util::sha256_bytes(format!("{key}|gain|{gain_db:.3}").as_bytes());
+    let p = cache_dir.join(format!("{}.wav", &k[..24]));
+    if !p.exists() {
+        let g = 10f32.powf(gain_db as f32 / 20.0);
+        let y: Vec<f32> = x.iter().map(|v| v * g).collect();
+        let mut w = schedule::WavWriter::create(&p, rate)?;
+        w.write(&y)?;
+        w.finish()?;
+    }
+    Ok((p.to_string_lossy().into_owned(), k))
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Variant { pub variant_id: &'static str, pub path: String, pub cache_key: String, pub gain_db: f64, pub metrics: Metrics }
@@ -30,6 +79,7 @@ pub struct Comparison {
     pub landing_frame: i64,
     pub rate_hz: u32,
     pub advance_beats: u32,
+    pub mode: Mode,
     /// first output frame of the rendered window (the saved-set comparison renders a window, not the whole set)
     pub window_start_frame: i64,
     pub versions: [Variant; 2],
@@ -57,7 +107,7 @@ pub fn advance_outgoing_low(s: &mut Schedule, owner: &str, deck: u16, window: (i
 
 /// Builds the two schedules for one bass-exchange proposal. `advance_beats` is 4 or 8.
 pub fn variants(a: &TrackModel, b: &TrackModel, p: &Proposal, fs: u32, advance_beats: u32) -> Result<(Schedule, Schedule, (i64, i64), Vec<ChangedControl>, i64, i64)> {
-    if p.junction.recipe != Recipe::BassSwap { return Err(HostError::invalid("only a two-deck bass exchange can be compared in this version")); }
+    if !EDITABLE.contains(&p.junction.recipe) { return Err(HostError::invalid("this technique moves a shared filter, not the outgoing low EQ, so the earlier low exit does not apply")); }
     if !matches!(advance_beats, 4 | 8) { return Err(HostError::invalid("advance must be 4 or 8 beats")); }
     let (base, ov) = transitions::preview_schedule(a, b, p, fs, 8, 8)?;
     let beat = (ov.1 - ov.0) / (4 * p.junction.overlap_bars as i64);
@@ -99,7 +149,7 @@ pub fn same_from(x: &[f32], y: &[f32]) -> Option<i64> {
 
 /// Renders both approaches with the identical incoming cue, pre-roll and gain (no loudness matching, so the shared
 /// arrival is not altered) and reports what changed.
-pub fn compare(db: &Mutex<Db>, cache_dir: &Path, a: &TrackModel, b: &TrackModel, p: &Proposal, fs: u32, advance_beats: u32) -> Result<Comparison> {
+pub fn compare(db: &Mutex<Db>, cache_dir: &Path, a: &TrackModel, b: &TrackModel, p: &Proposal, fs: u32, advance_beats: u32, mode: Mode) -> Result<Comparison> {
     let (sa, sb, ov, changed, landing, beat) = variants(a, b, p, fs, advance_beats)?;
     let n = p.junction.overlap_bars;
     let (pa, ka, xa, ma) = render(db, cache_dir, a, b, &sa, ov, n, p.estimate.alignment_p95_ms)?;
@@ -113,11 +163,15 @@ pub fn compare(db: &Mutex<Db>, cache_dir: &Path, a: &TrackModel, b: &TrackModel,
             None => "The renders have different lengths; identity of the arrival could not be checked.".into(),
         });
     }
+    let (ga, gb, note) = match_gains(&xa, &xb, mode);
+    warnings.extend(note);
+    let (pa, ka) = gained(cache_dir, &pa, &ka, &xa, fs, ga)?;
+    let (pb, kb) = gained(cache_dir, &pb, &kb, &xb, fs, gb)?;
     Ok(Comparison {
-        landing_frame: landing, rate_hz: fs, advance_beats, window_start_frame: 0,
+        landing_frame: landing, rate_hz: fs, advance_beats, mode, window_start_frame: 0,
         versions: [
-            Variant { variant_id: "scheduled", path: pa, cache_key: ka, gain_db: 0.0, metrics: ma },
-            Variant { variant_id: "earlier_low_exit", path: pb, cache_key: kb, gain_db: 0.0, metrics: mb },
+            Variant { variant_id: "scheduled", path: pa, cache_key: ka, gain_db: ga, metrics: ma },
+            Variant { variant_id: "earlier_low_exit", path: pb, cache_key: kb, gain_db: gb, metrics: mb },
         ],
         changed_controls: changed, same_from_frame: sf, same_suffix, warnings,
     })
@@ -138,7 +192,10 @@ pub fn edit_saved(snap: &Snapshot, placement_id: &str, advance_beats: u32) -> Re
     let k = snap.placements.iter().position(|p| p.id == placement_id).ok_or_else(|| HostError::not_found("placement"))?;
     if k == 0 { return Err(HostError::invalid("the opening track has no incoming transition")); }
     let j = snap.placements[k].junction.ok_or_else(|| HostError::invalid("placement has no incoming transition"))?;
-    if j.recipe != Recipe::BassSwap { return Err(HostError::invalid("only a two-deck bass exchange can be edited in this version")); }
+    if !EDITABLE.contains(&j.recipe) { return Err(HostError::invalid("this technique moves a shared filter, not the outgoing low EQ, so the earlier low exit does not apply")); }
+    if snap.generator.get("landing_edits").and_then(|m| m.get(placement_id)).is_some() {
+        return Err(HostError::conflict("this transition already has an earlier low exit applied; undo it before choosing a different one"));
+    }
     let prev = &snap.placements[k - 1];
     for l in &snap.locks {
         if l.placement_ids.iter().any(|id| id == placement_id || *id == prev.id) {
@@ -157,6 +214,8 @@ pub fn edit_saved(snap: &Snapshot, placement_id: &str, advance_beats: u32) -> Re
     let mut out = snap.clone();
     let (b0, b1, n0, n1) = advance_outgoing_low(&mut out.schedule, &format!("t{k}"), outg.deck, ov, advance_beats as i64 * beat)?;
     out.render_status = "estimated".into();
+    if !out.generator.is_object() { out.generator = serde_json::json!({}); }
+    out.generator.as_object_mut().unwrap().entry("landing_edits").or_insert_with(|| serde_json::json!({})).as_object_mut().unwrap().insert(placement_id.into(), advance_beats.into());
     let changed = vec![ChangedControl { owner: format!("t{k}"), control: "eq_lo", deck: outg.deck, from_frame: n0, to_frame: n1, baseline_from_frame: b0, baseline_to_frame: b1 }];
     Ok(SavedEdit { snapshot: out, changed, landing_frame: b0, overlap: ov, bars: j.overlap_bars, beat })
 }
@@ -172,7 +231,7 @@ fn validate_snapshot(s: &Snapshot, models: &[TrackModel]) -> Result<()> {
 
 /// Renders the saved set and the edited set over the same window around the landing (with pre-roll so EQ and
 /// delay history match a full render) and reports what differs. Never stores anything.
-pub fn compare_saved(db: &Mutex<Db>, cache_dir: &Path, snap: &Snapshot, models: &[TrackModel], placement_id: &str, advance_beats: u32) -> Result<Comparison> {
+pub fn compare_saved(db: &Mutex<Db>, cache_dir: &Path, snap: &Snapshot, models: &[TrackModel], placement_id: &str, advance_beats: u32, mode: Mode) -> Result<Comparison> {
     let edit = edit_saved(snap, placement_id, advance_beats)?;
     validate_snapshot(&edit.snapshot, models)?;
     let fs = snap.schedule.rate_hz;
@@ -205,11 +264,15 @@ pub fn compare_saved(db: &Mutex<Db>, cache_dir: &Path, snap: &Snapshot, models: 
             None => "The renders have different lengths; identity of the arrival could not be checked.".into(),
         });
     }
+    let (ga, gb, note) = match_gains(&xa, &xb, mode);
+    warnings.extend(note);
+    let (pa, ka) = gained(cache_dir, &pa, &ka, &xa, fs, ga)?;
+    let (pb, kb) = gained(cache_dir, &pb, &kb, &xb, fs, gb)?;
     Ok(Comparison {
-        landing_frame: edit.landing_frame, rate_hz: fs, advance_beats, window_start_frame: w0,
+        landing_frame: edit.landing_frame, rate_hz: fs, advance_beats, mode, window_start_frame: w0,
         versions: [
-            Variant { variant_id: "scheduled", path: pa, cache_key: ka, gain_db: 0.0, metrics: ma },
-            Variant { variant_id: "earlier_low_exit", path: pb, cache_key: kb, gain_db: 0.0, metrics: mb },
+            Variant { variant_id: "scheduled", path: pa, cache_key: ka, gain_db: ga, metrics: ma },
+            Variant { variant_id: "earlier_low_exit", path: pb, cache_key: kb, gain_db: gb, metrics: mb },
         ],
         changed_controls: edit.changed, same_from_frame: sf, same_suffix, warnings,
     })
@@ -307,6 +370,26 @@ mod tests {
         // incoming ramp and unrelated controls untouched
         for e in before.iter().filter(|e| !moved(e)) { assert!(s.automation.contains(e)); }
         assert_eq!(s.automation.len(), before.len());
+    }
+
+    #[test]
+    fn level_matching_is_bounded_and_disclosed() {
+        let loud = vec![0.5f32; 2000];
+        let quiet = vec![0.25f32; 2000];
+        assert_eq!(match_gains(&loud, &quiet, Mode::Context), (0.0, 0.0, None));
+        let (ga, gb, note) = match_gains(&loud, &quiet, Mode::LevelMatched);
+        assert!((gb - ga - 6.0).abs() < 0.1 && note.unwrap().contains("RMS"));
+        // headroom: matched B would exceed -1 dBFS, so both come down together
+        let hot = vec![0.95f32; 2000];
+        let (ga, gb, _) = match_gains(&hot, &vec![0.5f32; 2000], Mode::LevelMatched);
+        assert!(ga < 0.0 && 20.0 * (0.95f64).log10() + ga <= -1.0 + 1e-6 && 20.0 * (0.5f64).log10() + gb <= -1.0 + 1e-6);
+        // too quiet to measure: unmatched and said so
+        let (a, b, n) = match_gains(&loud, &vec![0.0f32; 2000], Mode::LevelMatched);
+        assert_eq!((a, b), (0.0, 0.0));
+        assert!(n.unwrap().contains("unmatched"));
+        // bounded
+        let (_, gb, _) = match_gains(&vec![0.8f32; 100], &vec![0.01f32; 100], Mode::LevelMatched);
+        assert!(gb <= 6.0 + 1e-9);
     }
 
     #[test]

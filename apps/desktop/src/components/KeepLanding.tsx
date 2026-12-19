@@ -1,29 +1,31 @@
 import { useEffect, useState } from "react";
-import { errText, LandingComparison } from "../api";
+import { errText, LandingComparison, LandingMode } from "../api";
 import { useApp } from "../ctx";
 import { BlindPair } from "./BlindPair";
 
 /** Two approaches to the same bass-exchange arrival, compared blind. `keep` is only offered for a saved set:
  *  it sends the choice back to the host, which recomputes the edit itself and commits one revision (undoable). */
 export function KeepLanding({ run, keep, master, resetKey }: {
-  run: (beats: 4 | 8) => Promise<{ base_rev: string | null; comparison: LandingComparison }>;
+  run: (beats: 4 | 8, mode: LandingMode) => Promise<{ base_rev: string | null; comparison: LandingComparison }>;
   keep?: (beats: 4 | 8, baseRev: string) => Promise<void>; master: boolean; resetKey: string;
 }) {
   const { notify } = useApp();
   const [beats, setBeats] = useState<4 | 8>(4);
   const [r, setR] = useState<{ base_rev: string | null; comparison: LandingComparison } | null>(null);
+  const [mode, setMode] = useState<LandingMode>("context");
   const [busy, setBusy] = useState(false);
   const [kept, setKept] = useState(false);
-  useEffect(() => { setR(null); setKept(false); }, [resetKey, beats]);
-  const go = async () => { setBusy(true); setKept(false); try { setR(await run(beats)); } catch (e) { notify(errText(e), "err"); } setBusy(false); };
-  const names: Record<string, string> = { scheduled: "The scheduled exchange", earlier_low_exit: `Outgoing lows leave ${beats} beats earlier` };
+  useEffect(() => { setR(null); setKept(false); }, [resetKey, beats, mode]);
+  const go = async () => { setBusy(true); setKept(false); try { setR(await run(beats, mode)); } catch (e) { notify(errText(e), "err"); } setBusy(false); };
+  const names: Record<string, string> = { scheduled: "The scheduled handover", earlier_low_exit: `Outgoing lows leave ${beats} beats earlier` };
   const c = r?.comparison;
   return (
     <div className="panel" role="group" aria-label="Keep the landing" style={{ marginBottom: 8 }}>
       <b>Keep the landing</b>
-      <p className="muted" style={{ margin: "4px 0" }}>Same incoming cue, two approaches to the bass exchange. Only the outgoing low-EQ move differs.</p>
+      <p className="muted" style={{ margin: "4px 0" }}>Same incoming cue, two approaches to the handover. Only when the outgoing low EQ leaves differs.</p>
       <div className="row">
         <label className="field">Earlier by<select value={beats} onChange={(e) => setBeats(Number(e.target.value) as 4 | 8)}><option value={4}>4 beats (1 bar)</option><option value={8}>8 beats (2 bars)</option></select></label>
+        <label className="field">Levels<select value={mode} onChange={(e) => setMode(e.target.value as LandingMode)}><option value="context">Same gain (arrival identical)</option><option value="level_matched">Level-matched (fair preference)</option></select></label>
         <button className="btn primary" disabled={busy} onClick={go}>{busy ? "Rendering both…" : "Render both"}</button>
       </div>
       {c && r && <div style={{ marginTop: 8 }}>

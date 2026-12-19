@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, errText, LandingComparison, Lesson, LessonExample, Preview, RECIPE_NAMES, ReturnLessonManifest, TransferCandidate, TransferProgress } from "../api";
+import { api, errText, LandingComparison, Lesson, LessonExample, Preview, RECIPE_NAMES, LessonManifest, TransferCandidate, TransferProgress } from "../api";
 import { BlindPair } from "../components/BlindPair";
 import { KeepLanding } from "../components/KeepLanding";
 import { useApp } from "../ctx";
@@ -95,7 +95,7 @@ function TransferStep({ master }: { master: boolean }) {
               <button className="btn" onClick={() => go("lab", { from: c.from_id, to: c.to_id })}>Open in Transition lab</button>
             </div>
             {open === i && <div style={{ marginTop: 8 }}><KeepLanding master={master} resetKey={c.from_id + c.to_id}
-              run={(b) => { const bb = c.advance_beats.includes(b) ? b : beats; return api.compareLanding(c.from_id, c.to_id, c.proposal, bb as 4 | 8)
+              run={(b, m) => { const bb = c.advance_beats.includes(b) ? b : beats; return api.compareLanding(c.from_id, c.to_id, c.proposal, bb as 4 | 8, m)
                 .then((comparison) => { api.recordTransferTrial(c.from_id, c.to_id, bb, "exposure", null).catch(() => {}); return { base_rev: null, comparison }; }); }} /></div>}
           </div>
         );
@@ -150,40 +150,63 @@ function UnheardRepeat({ master }: { master: boolean }) {
   );
 }
 
-/** Controlled lesson on original synthetic audio: same arrival, two approaches. Needs no music library. */
-function ReturnLesson() {
-  const { notify } = useApp();
-  const [m, setM] = useState<ReturnLessonManifest | null>(null);
-  const [master, setMaster] = useState(false);
+const VOICE_NAMES: Record<string, string> = { kick: "Kick", bass: "Bass", clap: "Clap", hat: "Hats", perc: "Upper phrase", rim: "Rim" };
+
+/** One controlled lesson on original synthetic audio: hear, notice, choose, reveal. Needs no music library. */
+function ControlledLesson({ m, master }: { m: LessonManifest; master: boolean }) {
   const [skip, setSkip] = useState(false);
-  useEffect(() => { api.returnLesson().then(setM).catch((e) => notify(errText(e), "err")); }, []);
-  if (!m) return <p className="muted">Preparing the Return lesson…</p>;
-  const label: Record<string, string> = { kick_continues: "The kick keeps running", kick_removed_bars_3_4: "The kick drops out for bars 3 and 4" };
+  const label = (id: string) => m.versions.find((v) => v.id === id)?.label ?? id;
+  const [objOutcome, setObjOutcome] = useState<boolean | null | undefined>(undefined);
   return (
-    <section className="lesson" data-lesson="return" style={{ marginBottom: 16 }}>
-      <h3 style={{ marginBottom: 4 }}>Return: keep the landing</h3>
-      <p className="text2" style={{ marginTop: 0 }}>Two eight-bar takes at {m.bpm} BPM. They end with exactly the same audio; only the lead-up differs. Original synthetic examples, in a random order.</p>
-      <label className="text2" style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={master} onChange={(e) => setMaster(e.target.checked)} style={{ minHeight: 0, margin: 0 }} /><span>Play on master output (default: cue/headphones)</span></label>
-      <BlindPair items={[{ id: m.versions[0].id, cache_key: m.versions[0].cache_key }, { id: m.versions[1].id, cache_key: m.versions[1].cache_key }]} startS={0} master={master} question={m.question}
+    <section className="lesson" data-lesson={m.lesson_id} style={{ marginBottom: 16 }}>
+      <h3 style={{ marginBottom: 4 }}>{m.title}</h3>
+      <p className="text2" style={{ marginTop: 0 }}>Two eight-bar takes at {m.bpm} BPM, original synthetic examples in a random order. Only one thing differs between them.</p>
+      <BlindPair items={[{ id: m.versions[0].id, cache_key: m.versions[0].cache_key }, { id: m.versions[1].id, cache_key: m.versions[1].cache_key }]} startS={0} master={master}
+        question={m.question} objective={{ text: m.objective_question, answer: m.objective_answer }} onObjective={(_, c) => setObjOutcome(c)}
         reveal={(order, chosen, choice) => (
           <div className="panel">
-            <p style={{ marginTop: 0 }}>{choice === "unsure" ? "No problem. " : ""}{chosen ? `You picked: ${label[chosen]}. ` : choice === "both" ? "Both work for you. " : ""}Take 1 was “{label[order[0]]}”, take 2 was “{label[order[1]]}”.</p>
+            <p style={{ marginTop: 0 }}>{objOutcome === true ? "You identified the change. " : objOutcome === false ? "You picked the other take for the change. " : "You weren't sure which take had the change. "}
+              {chosen ? `You preferred: ${label(chosen)}. ` : choice === "both" ? "Both work for you. " : ""}
+              Take 1 was “{label(order[0])}”, take 2 was “{label(order[1])}”.</p>
             <p>{m.changed} {m.explanation}</p>
             {m.versions.map((v) => (
-              <div key={v.id} style={{ marginBottom: 4 }}>
-                <div className="text2">{label[v.id]} · kick on {v.kicks.length} of {m.bars * 4} beats</div>
-                <div role="img" aria-label={`${label[v.id]}: kick pattern per bar`} style={{ display: "grid", gridTemplateColumns: `repeat(${m.bars}, 1fr)`, gap: 3 }}>
-                  {Array.from({ length: m.bars }, (_, bar) => <span key={bar} style={{ fontFamily: "monospace", border: "1px solid var(--line)", textAlign: "center", opacity: bar >= 4 ? 1 : 0.9 }}
-                    title={`bar ${bar + 1}${bar >= 4 ? " (shared arrival)" : ""}`}>{[0, 1, 2, 3].map((b) => (v.kicks.some((k) => k.bar === bar && k.beat === b) ? "●" : "·")).join("")}</span>)}
-                </div>
+              <div key={v.id} style={{ marginBottom: 6 }}>
+                <div className="text2">{v.label}</div>
+                {v.lanes.map((ln) => {
+                  const other = m.versions.find((x) => x.id !== v.id)!.lanes.find((l) => l.voice === ln.voice)?.steps;
+                  return <div key={ln.voice} style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                    <span className="muted" style={{ width: 90, fontSize: 12, fontWeight: ln.voice === m.changed_voice ? 700 : 400 }}>{VOICE_NAMES[ln.voice]}</span>
+                    <div role="img" aria-label={`${VOICE_NAMES[ln.voice]} steps in ${v.label}`} style={{ display: "grid", gridTemplateColumns: `repeat(${m.bars}, 1fr)`, gap: 3, flex: 1 }}>
+                      {Array.from({ length: m.bars }, (_, bar) => <span key={bar} style={{ fontFamily: "monospace", fontSize: 10, border: "1px solid var(--line)", textAlign: "center" }}>
+                        {Array.from({ length: 16 }, (_, st) => { const on = ln.steps[bar * 16 + st]; const diff = other ? other[bar * 16 + st] !== on : false; return <span key={st} style={{ color: diff ? "var(--deck-b)" : undefined, fontWeight: diff ? 700 : 400 }}>{on ? "●" : "·"}</span>; })}
+                      </span>)}
+                    </div>
+                  </div>;
+                })}
               </div>
             ))}
-            <p className="muted">Bars 5–8 are identical in both takes. {m.limit}</p>
+            {m.shared_from_bar != null && <p className="muted">Bars {m.shared_from_bar + 1}–{m.bars} are identical in both takes.</p>}
+            <p className="muted">{m.level_policy} {m.limit}</p>
             <p><b>Try it:</b> {m.transfer}</p>
-            <TransferStep master={master} />
+            {m.has_transfer_step && <TransferStep master={master} />}
           </div>)} />
       <p className="muted" style={{ marginTop: 8 }}>{skip ? m.explanation : <button className="btn small" onClick={() => setSkip(true)}>Read the explanation instead</button>}</p>
     </section>
+  );
+}
+
+function ControlledLessons() {
+  const { notify } = useApp();
+  const [ms, setMs] = useState<LessonManifest[] | null>(null);
+  const [master, setMaster] = useState(false);
+  useEffect(() => { api.controlledLessons().then(setMs).catch((e) => notify(errText(e), "err")); }, []);
+  if (!ms) return <p className="muted">Preparing the listening exercises…</p>;
+  return (
+    <div>
+      <h2>Controlled exercises</h2>
+      <label className="text2" style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={master} onChange={(e) => setMaster(e.target.checked)} style={{ minHeight: 0, margin: 0 }} /><span>Play on master output (default: cue/headphones)</span></label>
+      {ms.map((m) => <ControlledLesson key={m.lesson_id} m={m} master={master} />)}
+    </div>
   );
 }
 
@@ -194,7 +217,7 @@ export default function Learn() {
     <div style={{ maxWidth: 860 }}>
       <h1>Learn</h1>
       <p className="text2">Short, practical lessons. Every technique here is what the Transition lab and Set Maker actually generate, so you can hear it on your own music.</p>
-      <ReturnLesson />
+      <ControlledLessons />
       <ListenAndCompare />
       <h2>1. Trust, then verify the beat grid</h2>
       <p>Mixing by beat only works if the grid sits on the kick. In Library, place a marker on a kick in the overview, look at the zoomed view: green lines are downbeats. If they sit early or late, nudge the grid by 1 or 10 ms; if the bar starts on the wrong beat, use “Downbeat at marker”. Confirming creates a verified revision that later analysis keeps.</p>

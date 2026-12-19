@@ -192,7 +192,7 @@ async fn audition(app: State<'_, App>, cache_key: String, to_master: bool, from_
 
 /// "Keep the landing": renders two approaches to the same bass-exchange arrival. Never commits anything.
 #[tauri::command(rename_all = "snake_case")]
-async fn compare_landing(app: State<'_, App>, from_id: String, to_id: String, proposal: serde_json::Value, advance_beats: u32) -> R<submotif_host::landing::Comparison> {
+async fn compare_landing(app: State<'_, App>, from_id: String, to_id: String, proposal: serde_json::Value, advance_beats: u32, mode: Option<submotif_host::landing::Mode>) -> R<submotif_host::landing::Comparison> {
     let db = app.db.clone();
     let dir = app.data_dir.join("renders");
     let c = blocking(move || {
@@ -204,7 +204,7 @@ async fn compare_landing(app: State<'_, App>, from_id: String, to_id: String, pr
         if submotif_host::schedule::has_errors(&issues) { return Err(HostError::invalid(issues[0].message.clone())); }
         let est = transitions::estimate(&a, &b, &j, ra, rb, 0.16);
         let p = Proposal { junction: j, rate_out: ra, rate_in: rb, estimate: est, issues };
-        submotif_host::landing::compare(&db, &dir, &a, &b, &p, 48000, advance_beats)
+        submotif_host::landing::compare(&db, &dir, &a, &b, &p, 48000, advance_beats, mode.unwrap_or_default())
     }).await?;
     let mut pv = app.previews.lock().unwrap();
     for v in &c.versions { pv.insert(v.cache_key.clone(), v.path.clone()); }
@@ -216,13 +216,13 @@ struct SetLanding { base_rev: String, comparison: submotif_host::landing::Compar
 
 /// "Keep the landing" against the saved set: renders a window of the head revision and of the edited schedule.
 #[tauri::command(rename_all = "snake_case")]
-async fn compare_landing_in_set(app: State<'_, App>, project_id: String, placement_id: String, advance_beats: u32) -> R<SetLanding> {
+async fn compare_landing_in_set(app: State<'_, App>, project_id: String, placement_id: String, advance_beats: u32, mode: Option<submotif_host::landing::Mode>) -> R<SetLanding> {
     let db = app.db.clone();
     let dir = app.data_dir.join("renders");
     let out = blocking(move || {
         let (rev, snap) = project::head(&db.lock().unwrap(), &project_id)?;
         let ms = models(&db)?;
-        let comparison = submotif_host::landing::compare_saved(&db, &dir, &snap, &ms, &placement_id, advance_beats)?;
+        let comparison = submotif_host::landing::compare_saved(&db, &dir, &snap, &ms, &placement_id, advance_beats, mode.unwrap_or_default())?;
         Ok(SetLanding { base_rev: rev, comparison })
     }).await?;
     let mut pv = app.previews.lock().unwrap();
@@ -266,14 +266,14 @@ async fn repeat_candidate(app: State<'_, App>) -> R<Option<submotif_host::landin
     blocking(move || { let ms = models(&db)?; submotif_host::transfer::repeat_candidate(&db.lock().unwrap(), &ms) }).await
 }
 
-/// The controlled Return lesson: original synthetic audio, needs no library.
+/// The five controlled listening lessons: original synthetic audio, needs no library.
 #[tauri::command]
-async fn return_lesson(app: State<'_, App>) -> R<submotif_host::return_lesson::Manifest> {
+async fn controlled_lessons(app: State<'_, App>) -> R<Vec<submotif_host::controlled_lessons::Manifest>> {
     let dir = app.data_dir.join("lessons");
-    let m = blocking(move || submotif_host::return_lesson::build(&dir)).await?;
+    let ms = blocking(move || submotif_host::controlled_lessons::build_all(&dir)).await?;
     let mut pv = app.previews.lock().unwrap();
-    for v in &m.versions { pv.insert(v.cache_key.clone(), v.path.clone()); }
-    Ok(m)
+    for m in &ms { for v in &m.versions { pv.insert(v.cache_key.clone(), v.path.clone()); } }
+    Ok(ms)
 }
 
 #[tauri::command]
@@ -775,7 +775,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, transfer_candidates, record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, return_lesson, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, transfer_candidates, record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, controlled_lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

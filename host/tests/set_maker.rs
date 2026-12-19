@@ -5,6 +5,7 @@ mod common;
 use common::fixture_tool;
 use std::path::Path;
 use std::sync::Mutex;
+use submotif_host::landing::Mode;
 use submotif_host::{analysis, db::Db, features::TrackModel, library, planner, project, retrieval, transitions};
 
 
@@ -106,16 +107,16 @@ fn set_maker_end_to_end() {
 
     // Keep the landing: two approaches to the same bass-exchange arrival
     if let Some(bs) = props.iter().find(|p| p.junction.recipe == transitions::Recipe::BassSwap) {
-        let c = submotif_host::landing::compare(&db, &cache, &a, &b, bs, 48000, 4).unwrap();
+        let c = submotif_host::landing::compare(&db, &cache, &a, &b, bs, 48000, 4, Mode::Context).unwrap();
         eprintln!("landing {} same_from {:?} same_suffix {} warnings {:?}", c.landing_frame, c.same_from_frame, c.same_suffix, c.warnings);
         assert_ne!(c.versions[0].cache_key, c.versions[1].cache_key);
         assert_eq!(c.changed_controls.len(), 1);
         assert!(c.changed_controls[0].from_frame < c.changed_controls[0].baseline_from_frame);
         assert!(c.same_from_frame.unwrap_or(i64::MAX) > 0, "the approaches must actually differ");
         assert!(c.versions.iter().all(|v| v.metrics.nonfinite_samples == 0 && Path::new(&v.path).exists()));
-        let again = submotif_host::landing::compare(&db, &cache, &a, &b, bs, 48000, 4).unwrap();
+        let again = submotif_host::landing::compare(&db, &cache, &a, &b, bs, 48000, 4, Mode::Context).unwrap();
         assert_eq!(again.versions[1].cache_key, c.versions[1].cache_key, "repeatable");
-        assert!(submotif_host::landing::compare(&db, &cache, &a, &b, bs, 48000, 3).is_err());
+        assert!(submotif_host::landing::compare(&db, &cache, &a, &b, bs, 48000, 3, Mode::Context).is_err());
 
         // Keep path on a saved two-track set built from this exact bass exchange
         let j = bs.junction;
@@ -133,11 +134,15 @@ fn set_maker_end_to_end() {
         ks.duration_frames = sched.total_frames; ks.schedule = sched.clone(); ks.master_bpm = a.bpm; ks.render_status = "estimated".into();
         let krev1 = project::commit(&d, &kpid, Some(&krev0), &ks, "user", "accept").unwrap();
         drop(d);
-        let cmp = submotif_host::landing::compare_saved(&db, &cache, &ks, &models, "p1", 4).unwrap();
+        let cmp = submotif_host::landing::compare_saved(&db, &cache, &ks, &models, "p1", 4, Mode::Context).unwrap();
         eprintln!("saved-set landing {} same_from {:?} same_suffix {} warnings {:?}", cmp.landing_frame, cmp.same_from_frame, cmp.same_suffix, cmp.warnings);
         assert!(cmp.same_from_frame.unwrap() > cmp.window_start_frame, "the approaches must differ in the window");
         assert!(cmp.versions.iter().all(|v| v.metrics.nonfinite_samples == 0));
         assert!(cmp.same_suffix, "{:?}", cmp.warnings);
+        let lm = submotif_host::landing::compare_saved(&db, &cache, &ks, &models, "p1", 4, Mode::LevelMatched).unwrap();
+        eprintln!("level matched gains {:?} {:?} warnings {:?}", lm.versions[0].gain_db, lm.versions[1].gain_db, lm.warnings);
+        assert!(lm.versions[1].gain_db.abs() <= 6.0 + 1e-9 && lm.versions.iter().all(|v| v.gain_db <= 0.0 + 6.0));
+        assert_eq!(cmp.versions[0].gain_db, 0.0);
         {
             let d = db.lock().unwrap();
             // stale base is rejected
@@ -150,6 +155,9 @@ fn set_maker_end_to_end() {
             assert!(!moved.is_empty() && moved.iter().all(|(x, y)| x.owner == "t1" && x.control == y.control && x.frame < y.frame), "only the outgoing low-EQ events of t1 moved, earlier");
             assert_eq!(after.schedule.segments, ks.schedule.segments);
             assert_eq!(after.placements.len(), ks.placements.len());
+            // a second Keep on the same transition is refused rather than shifting the exit again
+            assert!(submotif_host::landing::keep(&d, &models, &kpid, &krev2, "p1", 4).is_err());
+            assert!(submotif_host::landing::edit_saved(&project::head(&d, &kpid).unwrap().1, "p1", 8).is_err());
             // undo restores exactly the previous schedule
             assert_eq!(project::undo(&d, &kpid, &krev2).unwrap(), krev1);
             let (_, back) = project::head(&d, &kpid).unwrap();
