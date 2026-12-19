@@ -54,15 +54,15 @@
 <canvas id="fx"></canvas>
 <div class="flash" id="flash"></div>
 <main>
-  <header><h1>DJ <span>BOOTH</span></h1><div class="sub">live-synthesised sets · original tracks</div></header>
+  <header><h1>DJ <span>BOOTH</span></h1><div class="sub">real CC0 loops · beat-matched auto mix</div></header>
 
   <div class="decks">
     <section class="deck" data-d="A">
-      <div class="tag">DECK A</div><div class="title">Midnight Drive</div><div class="meta">Am · melodic house</div>
+      <div class="tag">DECK A</div><div class="title">…</div><div class="meta">&nbsp;</div>
       <div class="platter"></div><button class="play">▶ PLAY</button><div class="bar"><i></i></div>
     </section>
     <section class="deck" data-d="B">
-      <div class="tag">DECK B</div><div class="title">Glass Horizon</div><div class="meta">Em · progressive</div>
+      <div class="tag">DECK B</div><div class="title">…</div><div class="meta">&nbsp;</div>
       <div class="platter"></div><button class="play">▶ PLAY</button><div class="bar"><i></i></div>
     </section>
   </div>
@@ -72,167 +72,111 @@
     <div class="row"><button id="auto">AUTO&nbsp;MIX</button></div>
     <div class="row"><label>A</label><input id="xf" type="range" min="0" max="1" step="0.001" value="0.5"><label>B</label></div>
     <div class="row">
-      <label>BPM <span id="bpmv">124</span></label><input id="bpm" type="range" min="118" max="130" step="1" value="124">
+      <label>BPM <span id="bpmv">125</span></label><input id="bpm" type="range" min="120" max="130" step="1" value="125">
       <button id="stop">■ STOP</button>
     </div>
   </div>
-  <footer>Hit AUTO: the playing track builds up, the other deck rises in, then — drop. Press again to mix back.</footer>
+  <footer>Audio: CC0 loops from Freesound — AbduAbdi, Orboram, Detski, Disquantic (see audio/CREDITS.md). Hit AUTO: the playing track builds up, the other deck rises in, then — drop. Press again to mix back.</footer>
 </main>
 
 <script>
 "use strict";
-// ---------- audio graph ----------
-let AC, master, analyser, noiseBuf, delay, bpm = 124;
+// Real CC0 loops (see audio/CREDITS.md), beat-matched on one master clock. AUTO = build -> silent beat -> drop.
+const PLAYLIST = [
+  { file: "audio/70335.mp3",  title: "Detroit Deep Loop",   by: "AbduAbdi",  bpm: 125, bars: 16 },
+  { file: "audio/663949.mp3", title: "Smooth Piano Groove", by: "Orboram",   bpm: 123, bars: 16 },
+  { file: "audio/170601.mp3", title: "Wet Square Techno",   by: "Detski",    bpm: 127, bars: 16 },
+  { file: "audio/474322.mp3", title: "Regrooved Minimal",   by: "Disquantic", bpm: 124, bars: 16 },
+];
+let AC, master, analyser, noiseBuf, bpm = 125, loaded = null;
 const $ = s => document.querySelector(s);
-const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 const stepDur = () => 60 / bpm / 4;
 const barDur = () => stepDur() * 16;
 
 function initAudio() {
-  if (AC) { if (AC.state === "suspended") AC.resume(); return; }
+  if (AC) { if (AC.state === "suspended") AC.resume(); return loaded; }
   AC = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
   const comp = AC.createDynamicsCompressor();
-  comp.threshold.value = -10; comp.ratio.value = 4; comp.attack.value = .005; comp.release.value = .2;
-  master = AC.createGain(); master.gain.value = .85;
+  comp.threshold.value = -8; comp.ratio.value = 3; comp.attack.value = .005; comp.release.value = .2;
+  master = AC.createGain(); master.gain.value = .9;
   analyser = AC.createAnalyser(); analyser.fftSize = 256; analyser.smoothingTimeConstant = .8;
   master.connect(comp); comp.connect(analyser); analyser.connect(AC.destination);
-  // dotted-eighth echo
-  delay = AC.createDelay(2); const fb = AC.createGain(), wet = AC.createGain(), dlp = AC.createBiquadFilter();
-  fb.gain.value = .38; wet.gain.value = .5; dlp.type = "lowpass"; dlp.frequency.value = 3500;
-  delay.connect(dlp); dlp.connect(fb); fb.connect(delay); dlp.connect(wet); wet.connect(master);
-  setDelay();
   noiseBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  decks.A.build(); decks.B.build();
-  setXfade(+$("#xf").value);
+  decks.A.build(); decks.B.build(); setXfade(+$("#xf").value);
+  setStatus("LOADING", "decoding tracks…");
+  loaded = Promise.all(PLAYLIST.map(async t => {
+    const r = await fetch(t.file); t.buf = await AC.decodeAudioData(await r.arrayBuffer());
+  })).then(() => { decks.A.load(0); decks.B.load(1); cursor = 2; setStatus("READY", "press AUTO to start the set"); });
+  return loaded;
 }
-function setDelay() { if (delay) delay.delayTime.value = stepDur() * 3; }
 
-// ---------- voices ----------
+// ---------- FX (synth): riser, snare roll, impact ----------
 function noiseSrc(t, dur) { const s = AC.createBufferSource(); s.buffer = noiseBuf; s.loop = true; s.start(t, Math.random()); s.stop(t + dur); return s; }
-function env(g, t, a, peak, dec) { g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec); }
-
-function kick(D, t) {
-  const o = AC.createOscillator(), g = AC.createGain();
-  o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(44, t + .13);
-  g.gain.setValueAtTime(1, t); g.gain.exponentialRampToValueAtTime(.001, t + .42);
-  o.connect(g); g.connect(D.in); o.start(t); o.stop(t + .45);
-  // sidechain duck for pads / arp
-  D.pump.gain.cancelScheduledValues(t); D.pump.gain.setValueAtTime(.25, t); D.pump.gain.linearRampToValueAtTime(1, t + .22);
-}
-function hat(D, t, open, v) {
-  const n = noiseSrc(t, .3), f = AC.createBiquadFilter(), g = AC.createGain();
-  f.type = "highpass"; f.frequency.value = 7500;
-  env(g, t, .001, v, open ? .16 : .04);
-  n.connect(f); f.connect(g); g.connect(D.in);
-}
-function clap(D, t) {
-  const n = noiseSrc(t, .4), f = AC.createBiquadFilter(), g = AC.createGain();
-  f.type = "bandpass"; f.frequency.value = 1500; f.Q.value = .8;
-  g.gain.setValueAtTime(.0001, t);
-  [0, .011, .022].forEach(o => { g.gain.linearRampToValueAtTime(.55, t + o + .001); g.gain.exponentialRampToValueAtTime(.08, t + o + .01); });
-  g.gain.linearRampToValueAtTime(.45, t + .03); g.gain.exponentialRampToValueAtTime(.001, t + .22);
-  n.connect(f); f.connect(g); g.connect(D.in);
-}
 function snare(D, t, v) {
-  const n = noiseSrc(t, .3), f = AC.createBiquadFilter(), g = AC.createGain(), o = AC.createOscillator(), og = AC.createGain();
-  f.type = "highpass"; f.frequency.value = 1800; env(g, t, .001, v * .6, .13);
-  o.type = "triangle"; o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(130, t + .1); env(og, t, .001, v * .5, .1);
-  n.connect(f); f.connect(g); g.connect(D.in); o.connect(og); og.connect(D.in); o.start(t); o.stop(t + .2);
-}
-function bass(D, t, midi, dur) {
-  const o = AC.createOscillator(), s = AC.createOscillator(), f = AC.createBiquadFilter(), g = AC.createGain();
-  o.type = "sawtooth"; s.type = "sine"; o.frequency.value = mtof(midi); s.frequency.value = mtof(midi);
-  f.type = "lowpass"; f.Q.value = 6; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(140, t + dur);
-  g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(.55, t + .008); g.gain.exponentialRampToValueAtTime(.001, t + dur);
-  o.connect(f); f.connect(g); s.connect(g); g.connect(D.in); o.start(t); s.start(t); o.stop(t + dur + .05); s.stop(t + dur + .05);
-}
-function pad(D, t, notes, dur) {
-  const f = AC.createBiquadFilter(), g = AC.createGain();
-  f.type = "lowpass"; f.frequency.value = 2200; g.gain.setValueAtTime(.0001, t);
-  g.gain.linearRampToValueAtTime(.11, t + .35); g.gain.setValueAtTime(.11, t + dur - .3); g.gain.linearRampToValueAtTime(.0001, t + dur + .2);
-  notes.forEach(m => [-9, 9].forEach(c => { const o = AC.createOscillator(); o.type = "sawtooth"; o.frequency.value = mtof(m); o.detune.value = c; o.connect(f); o.start(t); o.stop(t + dur + .25); }));
-  f.connect(g); g.connect(D.pump);
-}
-function pluck(D, t, midi, v) {
-  const o = AC.createOscillator(), f = AC.createBiquadFilter(), g = AC.createGain(), s = AC.createGain();
-  o.type = D.trk.lead; o.frequency.value = mtof(midi);
-  f.type = "lowpass"; f.Q.value = 4; f.frequency.setValueAtTime(4500, t); f.frequency.exponentialRampToValueAtTime(500, t + .18);
-  env(g, t, .004, v, .2); s.gain.value = .35;
-  o.connect(f); f.connect(g); g.connect(D.pump); g.connect(s); s.connect(delay); o.start(t); o.stop(t + .26);
+  const n = noiseSrc(t, .3), f = AC.createBiquadFilter(), g = AC.createGain();
+  f.type = "highpass"; f.frequency.value = 1800;
+  g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v * .5, t + .002); g.gain.exponentialRampToValueAtTime(.001, t + .13);
+  n.connect(f); f.connect(g); g.connect(D.fx);
 }
 function riser(D, t, dur) {
   const n = noiseSrc(t, dur + .1), f = AC.createBiquadFilter(), g = AC.createGain();
   f.type = "bandpass"; f.Q.value = 1.4; f.frequency.setValueAtTime(250, t); f.frequency.exponentialRampToValueAtTime(9000, t + dur);
-  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.5, t + dur);
-  n.connect(f); f.connect(g); g.connect(D.in);
-  return { g, stop(at) { g.gain.cancelScheduledValues(at); g.gain.setTargetAtTime(0, at, .01); } };
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.4, t + dur);
+  n.connect(f); f.connect(g); g.connect(D.fx);
+  return { stop(at) { g.gain.cancelScheduledValues(at); g.gain.setTargetAtTime(0, at, .01); } };
 }
 function impact(D, t) {
   const o = AC.createOscillator(), g = AC.createGain();
   o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(28, t + 1.6);
-  g.gain.setValueAtTime(.9, t); g.gain.exponentialRampToValueAtTime(.001, t + 1.8); o.connect(g); g.connect(D.in); o.start(t); o.stop(t + 1.9);
+  g.gain.setValueAtTime(.8, t); g.gain.exponentialRampToValueAtTime(.001, t + 1.8); o.connect(g); g.connect(D.fx); o.start(t); o.stop(t + 1.9);
   const n = noiseSrc(t, 1.5), f = AC.createBiquadFilter(), ng = AC.createGain();
-  f.type = "highpass"; f.frequency.value = 4500; env(ng, t, .002, .7, 1.3); n.connect(f); f.connect(ng); ng.connect(D.in);
-}
-
-// ---------- tracks (original compositions) ----------
-const TRACKS = {
-  A: { roots: [57, 53, 60, 55], minor: [1, 0, 0, 0], lead: "sawtooth", arp: [0, 7, 12, 7, 15, 12, 7, 3], gate: [0, 3, 6, 8, 11, 14] },
-  B: { roots: [52, 48, 55, 50], minor: [1, 0, 0, 0], lead: "square",   arp: [0, 12, 7, 15, 12, 19, 7, 12], gate: [0, 2, 5, 8, 10, 13] },
-};
-function chordNotes(trk, bar) {
-  const i = bar % 4, r = trk.roots[i], third = trk.minor[i] ? 3 : 4;
-  return [r, r + third, r + 7, r + 12];
+  f.type = "highpass"; f.frequency.value = 4500; ng.gain.setValueAtTime(.6, t); ng.gain.exponentialRampToValueAtTime(.001, t + 1.3); n.connect(f); f.connect(ng); ng.connect(D.fx);
 }
 
 // ---------- deck ----------
 class Deck {
-  constructor(id) {
-    this.id = id; this.trk = TRACKS[id]; this.playing = false; this.startBar = 0; this.override = null;
-    this.el = document.querySelector(`.deck[data-d="${id}"]`);
-  }
+  constructor(id) { this.id = id; this.playing = false; this.startBar = 0; this.src = null; this.trk = null; this.t0 = 0;
+    this.el = document.querySelector(`.deck[data-d="${id}"]`); }
   build() {
-    this.in = AC.createGain();
-    this.pump = AC.createGain();
+    this.in = AC.createGain(); this.fx = AC.createGain();
     this.hp = AC.createBiquadFilter(); this.hp.type = "highpass"; this.hp.frequency.value = 20;
     this.lp = AC.createBiquadFilter(); this.lp.type = "lowpass"; this.lp.frequency.value = 20000;
     this.auto = AC.createGain(); this.xf = AC.createGain();
-    this.pump.connect(this.in);
     this.in.connect(this.hp); this.hp.connect(this.lp); this.lp.connect(this.auto); this.auto.connect(this.xf); this.xf.connect(master);
+    this.fx.connect(this.auto);
   }
+  load(i) {
+    this.trk = PLAYLIST[i];
+    this.el.querySelector(".title").textContent = this.trk.title;
+    this.el.querySelector(".meta").textContent = this.trk.by + " · " + this.trk.bpm + " BPM · CC0";
+  }
+  get rate() { return bpm / this.trk.bpm; }
   get bar() { return gBar - this.startBar; }
-  layers() {
-    if (this.override) return this.override;
-    const b = this.bar, p = b % 32, intro = b < 4;
-    if (b < 16) return { kick: true, hat: true, clap: b >= 8, bass: b >= 4, pad: b >= 8, arp: b >= 12 };
-    const brk = p >= 28;               // 4-bar breakdown, then back in
-    return { kick: !brk, hat: true, clap: !brk, bass: !brk, pad: true, arp: true };
+  startSrc(t) {
+    this.killSrc(t);
+    const s = AC.createBufferSource(); s.buffer = this.trk.buf; s.loop = true; s.loopStart = 0; s.loopEnd = this.trk.buf.duration;
+    s.playbackRate.value = this.rate; s.connect(this.in); s.start(t); this.src = s; this.t0 = t;
   }
+  killSrc(t) { if (this.src) { try { this.src.stop(t); } catch (e) {} this.src = null; } }
   play(startBar) {
-    initAudio();
-    this.playing = true; this.startBar = startBar; this.override = null;
+    this.playing = true; this.startBar = startBar; this.pending = true; this.snareRoll = null;
     const t = AC.currentTime;
-    this.hp.frequency.cancelScheduledValues(t); this.hp.frequency.value = 20;
-    this.lp.frequency.cancelScheduledValues(t); this.lp.frequency.value = 20000;
-    this.auto.gain.cancelScheduledValues(t); this.auto.gain.value = 1;
-    this.sync();
+    [this.hp, this.lp].forEach((f, i) => { f.frequency.cancelScheduledValues(t); f.frequency.value = i ? 20000 : 20; });
+    this.auto.gain.cancelScheduledValues(t); this.auto.gain.value = 1; this.sync();
   }
-  stop() { this.playing = false; this.override = null; this.sync(); }
+  stop(t) { this.playing = false; this.pending = false; this.killSrc(t || AC.currentTime); this.sync(); }
   sync() { this.el.classList.toggle("playing", this.playing); const b = this.el.querySelector(".play"); b.classList.toggle("on", this.playing); b.textContent = this.playing ? "■ STOP" : "▶ PLAY"; }
   step(s, t) {
-    if (!this.playing || this.bar < 0) return;
-    const L = this.layers(), ch = chordNotes(this.trk, this.bar), sd = stepDur();
-    if (L.kick && s % 4 === 0) kick(this, t);
-    if (L.hat) { if (s % 4 === 2) hat(this, t, true, .09); else if (this.bar >= 8 && s % 2 === 1) hat(this, t, false, .035); }
-    if (L.clap && (s === 4 || s === 12)) clap(this, t);
-    if (L.bass && s % 4 >= 2) bass(this, t, ch[0] - 24 + ((s === 7 || s === 15) ? 12 : s === 11 ? 7 : 0), sd * 1.7);
-    if (L.pad && s === 0) pad(this, t, ch.slice(0, 3).map(n => n), barDur());
-    if (L.arp && this.trk.gate.includes(s)) { const k = (this.bar * 6 + this.trk.gate.indexOf(s)) % this.trk.arp.length; pluck(this, t, ch[0] + 12 + this.trk.arp[k], .22); }
+    if (!this.playing) return;
+    if (this.pending && s === 0 && gBar >= this.startBar) { this.pending = false; this.startSrc(t); }
     if (this.snareRoll) this.snareRoll(s, t);
   }
+  progress() { if (!this.src) return 0; const len = this.trk.buf.duration / this.rate; return (((AC.currentTime - this.t0) % len) + len) % len / len; }
 }
 const decks = { A: new Deck("A"), B: new Deck("B") };
+let cursor = 2;
+function nextTrackFor(D) { D.load(cursor % PLAYLIST.length); cursor++; }
 
 // ---------- clock ----------
 let gStep = 0, gBar = 0, nextT = 0, timer = null;
@@ -251,14 +195,13 @@ function startClock() {
 }
 function stopClock() { clearInterval(timer); timer = null; }
 
-// ---------- auto-mix: build → break → drop ----------
+// ---------- auto-mix: build -> silent beat -> drop ----------
 const BUILD = 8;
-let AM = null;        // active automix
-let mainDeck = null;  // the deck currently "on top"
-function other(id) { return id === "A" ? "B" : "A"; }
+let AM = null, mainDeck = null;
+const other = id => id === "A" ? "B" : "A";
 
-function pressAuto() {
-  initAudio(); startClock();
+async function pressAuto() {
+  await initAudio(); startClock();
   if (AM) return;
   const nextBar = Math.floor(gStep / 16) + 1;
   let from;
@@ -267,40 +210,37 @@ function pressAuto() {
   $("#auto").classList.add("armed");
   setStatus(AM.start > nextBar ? "WARMING UP" : "ARMED", "mix starts on the next bar");
 }
-function autoTick(t) {                 // called at every bar start
+function autoTick(t) {
   if (!AM) return;
   const rel = gBar - AM.start, F = decks[AM.from], T = decks[AM.to];
-  if (rel === 0) {                     // bring the incoming deck in, filtered & quiet
-    T.play(gBar); T.override = { hat: true, pad: true };
-    T.lp.frequency.setValueAtTime(350, t); T.lp.frequency.exponentialRampToValueAtTime(16000, t + BUILD * barDur());
-    T.auto.gain.setValueAtTime(0, t); T.auto.gain.linearRampToValueAtTime(.8, t + 2 * barDur());
-    $("#xf").value = .5; setXfade(.5);
-    AM.phase = "build";
+  if (rel === 0) {
+    if (!T.playing) nextTrackFor(T);
+    T.play(gBar);
+    T.lp.frequency.setValueAtTime(300, t); T.lp.frequency.exponentialRampToValueAtTime(16000, t + BUILD * barDur());
+    T.auto.gain.setValueAtTime(0, t); T.auto.gain.linearRampToValueAtTime(.75, t + 2 * barDur());
+    $("#xf").value = .5; setXfade(.5); AM.phase = "build";
   }
   if (rel === 2) AM.riser = riser(T, t, (BUILD - 2) * barDur() - stepDur() * 4);
-  if (rel === 4) { T.override = { hat: true, pad: true, arp: true }; F.hp.frequency.setValueAtTime(20, t); F.hp.frequency.exponentialRampToValueAtTime(1100, t + 4 * barDur() - stepDur() * 4); }
+  if (rel === 4) { F.hp.frequency.setValueAtTime(20, t); F.hp.frequency.exponentialRampToValueAtTime(1200, t + 4 * barDur() - stepDur() * 4); }
   if (rel === BUILD - 2) T.snareRoll = (s, tt) => { if (s % 4 === 0 || s === 2 || s === 6 || s === 10 || s === 14) snare(T, tt, .35 + s / 40); };
   if (rel === BUILD - 1) T.snareRoll = (s, tt) => { if (s < 12) snare(T, tt, .45 + s / 24); };
-  if (rel === BUILD) {                 // DROP
+  if (rel === BUILD) {                                   // DROP: incoming track restarts on the one, fully open
     T.snareRoll = null;
     T.lp.frequency.cancelScheduledValues(t); T.lp.frequency.setValueAtTime(20000, t);
     T.auto.gain.cancelScheduledValues(t); T.auto.gain.setValueAtTime(1, t);
-    T.startBar = gBar - 16;            // jump straight to the full arrangement
-    T.override = { kick: true, hat: true, clap: true, bass: true, pad: true, arp: true };
+    T.startSrc(t); T.startBar = gBar;
     impact(T, t);
-    F.stop(); F.hp.frequency.cancelScheduledValues(t); F.hp.frequency.value = 20; F.auto.gain.value = 1;
-    mainDeck = AM.to; AM.phase = "drop"; setStatus("DROP", decks[AM.to].el.querySelector(".title").textContent);
+    F.stop(t); F.hp.frequency.cancelScheduledValues(t); F.hp.frequency.value = 20; F.auto.gain.cancelScheduledValues(t); F.auto.gain.value = 1;
+    mainDeck = AM.to; AM.phase = "drop"; setStatus("DROP", T.trk.title + " — " + T.trk.by);
     flash(); tweenXfade(AM.to === "B" ? 1 : 0, 3000);
-    setTimeout(() => { if (decks[mainDeck]) decks[mainDeck].override = null; }, barDur() * 1000 * 2);
   }
-  if (rel === BUILD + 4) { AM = null; $("#auto").classList.remove("armed"); setStatus("LIVE", decks[mainDeck].el.querySelector(".title").textContent + " · press AUTO to mix back"); }
-  if (AM && rel >= 0 && rel < BUILD) setStatus("BUILD " + (rel + 1) + " / " + BUILD, "tension rising…");
+  if (rel === BUILD + 4) { AM = null; $("#auto").classList.remove("armed"); setStatus("LIVE", decks[mainDeck].trk.title + " · press AUTO to mix the next track in"); }
+  if (AM && rel >= 0 && rel < BUILD) setStatus("BUILD " + (rel + 1) + " / " + BUILD, "next: " + T.trk.title);
 }
-function autoStep(s, t) {              // the gap: last beat of the build is silence
+function autoStep(s, t) {                                // last beat of the build: silence
   if (!AM || gBar - AM.start !== BUILD - 1 || s !== 12) return;
   const F = decks[AM.from], T = decks[AM.to];
-  F.auto.gain.cancelScheduledValues(t); F.auto.gain.setTargetAtTime(0, t, .008);
-  T.auto.gain.cancelScheduledValues(t); T.auto.gain.setTargetAtTime(0, t, .008);
+  [F, T].forEach(D => { D.auto.gain.cancelScheduledValues(t); D.auto.gain.setTargetAtTime(0, t, .008); });
   if (AM.riser) AM.riser.stop(t);
 }
 
@@ -308,8 +248,7 @@ function autoStep(s, t) {              // the gap: last beat of the build is sil
 function setStatus(a, b) { $("#status").innerHTML = "<b>" + a + "</b>" + (b || ""); }
 function flash() { const f = $("#flash"); f.classList.remove("go"); void f.offsetWidth; f.classList.add("go"); }
 function setXfade(x) {
-  if (!AC) return;
-  const t = AC.currentTime;
+  if (!AC) return; const t = AC.currentTime;
   decks.A.xf.gain.setTargetAtTime(Math.min(1, 2 * (1 - x)), t, .02);
   decks.B.xf.gain.setTargetAtTime(Math.min(1, 2 * x), t, .02);
 }
@@ -320,16 +259,19 @@ function tweenXfade(to, ms) {
 }
 $("#xf").addEventListener("input", e => { cancelAnimationFrame(xfTween); setXfade(+e.target.value); });
 $("#auto").addEventListener("click", pressAuto);
-$("#bpm").addEventListener("input", e => { bpm = +e.target.value; $("#bpmv").textContent = bpm; setDelay(); });
+$("#bpm").addEventListener("input", e => {
+  bpm = +e.target.value; $("#bpmv").textContent = bpm;
+  Object.values(decks).forEach(d => { if (d.src) d.src.playbackRate.value = d.rate; });
+});
 $("#stop").addEventListener("click", () => {
   AM = null; $("#auto").classList.remove("armed"); mainDeck = null;
   Object.values(decks).forEach(d => d.playing && d.stop()); stopClock(); setStatus("STOPPED", "press AUTO to start the set");
 });
-document.querySelectorAll(".deck .play").forEach(b => b.addEventListener("click", () => {
-  initAudio(); startClock();
+document.querySelectorAll(".deck .play").forEach(b => b.addEventListener("click", async () => {
+  await initAudio(); startClock();
   const d = decks[b.closest(".deck").dataset.d];
   if (d.playing) { d.stop(); return; }
-  d.play(Math.floor(gStep / 16) + 1); if (!mainDeck) mainDeck = d.id; setStatus("PLAYING", d.el.querySelector(".title").textContent);
+  d.play(Math.floor(gStep / 16) + 1); if (!mainDeck) mainDeck = d.id; setStatus("PLAYING", d.trk.title);
 }));
 document.addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); pressAuto(); } });
 
@@ -346,9 +288,8 @@ function resize() { cv.width = innerWidth; cv.height = innerHeight; } resize(); 
     for (let i = 0; i < n; i++) { const h = d[i] / 255 * cv.height * .5; cx.fillRect(i * w + 1, cv.height - h, w - 2, h); }
   }
   ["A", "B"].forEach(id => {
-    const d = decks[id]; d.el.classList.toggle("live", d.playing && (mainDeck === id));
-    const f = d.el.querySelector(".bar i");
-    if (d.playing && AC) { const into = ((gStep % 16) / 16 + Math.max(0, d.bar % 4)) / 4; f.style.width = (into * 100).toFixed(1) + "%"; } else f.style.width = "0";
+    const d = decks[id]; d.el.classList.toggle("live", d.playing && mainDeck === id);
+    d.el.querySelector(".bar i").style.width = d.playing && AC ? (d.progress() * 100).toFixed(1) + "%" : "0";
   });
 })();
 </script>
