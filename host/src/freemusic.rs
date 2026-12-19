@@ -2,7 +2,8 @@
 //! Commons or public-domain licence), Wikimedia Commons, Audius (Creative Commons tracks the artist released
 //! for free download), Freesound (the user's API key, from the system keychain; ADR-110), Openverse (the
 //! user's registered client, from the keychain), Europeana (the user's API key, from the keychain; ADR-111),
-//! ccMixter (search only) and Jamendo (the user's client ID). Search, then download
+//! Funkwhale (a pod the user chooses, anonymous access; ADR-112), ccMixter (search only) and Jamendo (the
+//! user's client ID). Search, then download
 //! one permitted file into the app's data folder and import it as an ordinary local asset, so it plays,
 //! analyses and mixes through the same engine as every other track. The source, licence and attribution
 //! are recorded as confirmed provenance in `external_metadata`.
@@ -23,7 +24,7 @@ use std::time::Duration;
 
 /// Client identity: generic, no personal data (a contact is configured before release; see providers.rs).
 pub const USER_AGENT: &str = "SUBMOTIF/0.1.0 ( development build; contact not configured )";
-pub const PROVIDERS: &[&str] = &["internet_archive", "wikimedia_commons", "audius", "freesound", "europeana", "jamendo", "openverse", "ccmixter"];
+pub const PROVIDERS: &[&str] = &["internet_archive", "wikimedia_commons", "audius", "freesound", "europeana", "funkwhale", "jamendo", "openverse", "ccmixter"];
 /// Audius asks API clients to identify themselves with an app name (no personal data).
 const AUDIUS_APP: &str = "SUBMOTIF";
 /// Upper bound for one downloaded file (a long lossless track is well below this).
@@ -377,6 +378,48 @@ pub fn parse_europeana(v: &Value) -> SearchResults {
     out
 }
 
+/// Funkwhale licence codes ("cc-by-4.0", "cc-by-nc-sa-3.0", "cc-by-2.5-ar", "cc0-1.0") → licence URL. Other
+/// free licences Funkwhale knows (e.g. Licence Art Libre) are not recognised here → abstain.
+pub fn funkwhale_licence_url(code: &str) -> Option<String> {
+    let c = code.trim().to_ascii_lowercase();
+    if let Some(v) = c.strip_prefix("cc0-") { return v.chars().all(|x| x.is_ascii_digit() || x == '.').then(|| "https://creativecommons.org/publicdomain/zero/1.0/".to_string()); }
+    let rest = c.strip_prefix("cc-")?;
+    let parts: Vec<&str> = rest.split('-').collect();
+    let vi = parts.iter().position(|p| !p.is_empty() && p.chars().all(|x| x.is_ascii_digit() || x == '.'))?;
+    let kind = parts[..vi].join("-");
+    let juris = parts[vi + 1..].join("-");
+    if !juris.chars().all(|x| x.is_ascii_lowercase()) { return None; }
+    Some(format!("https://creativecommons.org/licenses/{kind}/{}/{}", parts[vi], if juris.is_empty() { String::new() } else { format!("{juris}/") }))
+}
+
+/// A Funkwhale pod address the user typed: a public host name only.
+pub fn valid_pod(h: &str) -> bool { h.len() <= 253 && public_dns(h) }
+
+/// Funkwhale `/api/v2/tracks/` on the user's pod. Files the decoder reads (mp3/flac/wav) are fetched as they are;
+/// others (Opus, Ogg, M4A) are requested transcoded to MP3 (`to=mp3`), which pods may or may not offer — the
+/// file signature decides. Only tracks with a recognised open licence.
+pub fn parse_funkwhale(pod: &str, v: &Value) -> SearchResults {
+    let mut out = SearchResults::default();
+    for t in v["results"].as_array().into_iter().flatten() {
+        let Some(id) = t["id"].as_u64() else { continue };
+        let Some(licence) = s(&t["license"]).and_then(|c| funkwhale_licence_url(&c)).and_then(|u| classify_licence(&u)) else { out.skipped_unlicensed += 1; continue };
+        let up = t["uploads"].as_array().and_then(|a| a.first());
+        let Some(listen) = up.and_then(|u| s(&u["listen_url"])).or_else(|| s(&t["listen_url"])).filter(|l| l.starts_with("/api/v2/listen/") || l.starts_with("/api/v1/listen/")) else { continue };
+        let ext = up.and_then(|u| s(&u["extension"])).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
+        let native = crate::library::SUPPORTED.contains(&ext.as_str());
+        let sep = if listen.contains('?') { '&' } else { '?' };
+        out.tracks.push(FreeTrack {
+            provider: "funkwhale".into(), external_id: format!("{pod}/{id}"), title: s(&t["title"]).unwrap_or_else(|| format!("Track {id}")),
+            artist: t["artist_credit"].as_array().map(|a| a.iter().filter_map(|c| s(&c["credit"]).or_else(|| s(&c["artist"]["name"]))).collect::<Vec<_>>().join(", ")).unwrap_or_default(),
+            duration_s: up.and_then(|u| u["duration"].as_f64()).filter(|d| *d > 0.0), licence, page_url: format!("https://{pod}/library/tracks/{id}"),
+            download_url: if native { format!("https://{pod}{listen}") } else { format!("https://{pod}{listen}{sep}to=mp3") },
+            format: if native { ext } else { "mp3".into() }, bytes: if native { up.and_then(|u| u["size"].as_u64()) } else { None }, link_only: t["is_playable"].as_bool() == Some(false),
+        });
+    }
+    out.tracks.sort_by_key(|t| t.link_only);
+    out
+}
+
 // ---------------------------------------------------------------- network
 
 fn host_allowed(provider: &str, host: &str) -> bool {
@@ -394,7 +437,8 @@ fn host_allowed(provider: &str, host: &str) -> bool {
 /// hosted by the contributing archives. For these two any public DNS name is accepted (no IP literals, no
 /// local names). Everyone else: their own domains only.
 fn final_host_allowed(provider: &str, host: &str) -> bool {
-    if provider != "audius" && provider != "europeana" { return host_allowed(provider, host); }
+    // Funkwhale pods often redirect to their object storage (observed: S3 on wasabisys.com)
+    if provider != "audius" && provider != "europeana" && provider != "funkwhale" { return host_allowed(provider, host); }
     public_dns(host)
 }
 
@@ -506,6 +550,12 @@ Ok(parse_freesound(&get_json_auth(&format!("https://freesound.org/apiv2/search/?
             let key = client_id.filter(|k| valid_token(k)).ok_or_else(|| HostError::invalid("Europeana needs your API key (Settings → Online services)"))?;
             Ok(parse_europeana(&get_json_with(&format!("https://api.europeana.eu/record/v2/search.json?query={}&qf=TYPE:SOUND&reusability=open&rows={MAX_RESULTS}&profile=rich", enc_q(&q)), &[("X-Api-Key", key)])?))
         }
+        "funkwhale" => {
+            let pod = client_id.filter(|p| valid_pod(p)).ok_or_else(|| HostError::invalid("choose a Funkwhale pod (Settings → Online services)"))?;
+            let v = get_json(&format!("https://{pod}/api/v2/tracks/?q={}&playable=true&page_size={MAX_RESULTS}", enc_q(&q)))
+                .map_err(|e| if e.message.contains("refused your key") { HostError::invalid(format!("{pod} does not allow listening without an account")) } else { e })?;
+            Ok(parse_funkwhale(pod, &v))
+        }
         "openverse" => {
             let tok = client_id.filter(|k| valid_token(k)).ok_or_else(|| HostError::invalid("Openverse needs your registered client (Settings → Online services)"))?;
             Ok(parse_openverse(&get_json_auth(&format!("https://api.openverse.org/v1/audio/?q={}&page_size=20", enc_q(&q)), Some(&format!("Bearer {tok}")))?))
@@ -594,6 +644,16 @@ pub fn validate(t: &FreeTrack) -> Result<FreeTrack> {
     if t.provider == "openverse" && !t.download_url.starts_with("https://upload.wikimedia.org/") { return Err(HostError::invalid("from Openverse only Wikimedia files are added; open the page for the others")); }
     if t.provider == "audius" && !t.download_url.starts_with("https://api.audius.co/v1/tracks/") { return Err(HostError::invalid("Audius downloads go through api.audius.co")); }
     let mut v = t.clone();
+    if t.provider == "funkwhale" {
+        let pod = t.external_id.split('/').next().unwrap_or("");
+        let want = format!("https://{pod}/api/");
+        if !valid_pod(pod) || !(t.download_url.starts_with(&format!("{want}v2/listen/")) || t.download_url.starts_with(&format!("{want}v1/listen/"))) || !t.page_url.starts_with(&format!("https://{pod}/")) {
+            return Err(HostError::invalid("Funkwhale downloads go through the pod's own listen address"));
+        }
+        let mut v = t.clone();
+        v.licence = licence;
+        return Ok(v);
+    }
     v.download_url = if t.provider == "europeana" { checked_url_by(&t.download_url, public_dns, "the archive")? } else { checked_url(&t.provider, &t.download_url)? };
     v.page_url = checked_url(&t.provider, &t.page_url)?;
     v.licence = licence;
@@ -683,7 +743,7 @@ pub fn source(db: &Db, asset_id: &str) -> Result<Option<FreeTrack>> {
 
 pub fn provider_name(p: &str) -> &'static str {
     match p { "internet_archive" => "Internet Archive", "wikimedia_commons" => "Wikimedia Commons", "audius" => "Audius", "freesound" => "Freesound",
-              "openverse" => "Openverse", "europeana" => "Europeana", "ccmixter" => "ccMixter", "jamendo" => "Jamendo", _ => "?" }
+              "openverse" => "Openverse", "europeana" => "Europeana", "funkwhale" => "Funkwhale", "ccmixter" => "ccMixter", "jamendo" => "Jamendo", _ => "?" }
 }
 
 /// Credits and licence conditions for the given assets (cue sheets, set exports). Empty if none came
@@ -867,6 +927,31 @@ mod tests {
         assert!(r.tracks[1].link_only && validate(&r.tracks[1]).is_err(), "viewer pages are not downloaded");
         let mut bad = t.clone();
         for u in ["https://10.0.0.5/x.mp3", "https://localhost/x.mp3", "https://nas.local/x.mp3"] { bad.download_url = u.into(); assert!(validate(&bad).is_err(), "{u}"); }
+    }
+
+    #[test]
+    fn funkwhale_results() {
+        assert_eq!(funkwhale_licence_url("cc-by-nc-sa-4.0").as_deref(), Some("https://creativecommons.org/licenses/by-nc-sa/4.0/"));
+        assert_eq!(funkwhale_licence_url("cc-by-2.5-ar").as_deref(), Some("https://creativecommons.org/licenses/by/2.5/ar/"));
+        assert_eq!(funkwhale_licence_url("cc0-1.0").as_deref(), Some("https://creativecommons.org/publicdomain/zero/1.0/"));
+        assert!(funkwhale_licence_url("LAL-1.3").is_none() && funkwhale_licence_url("").is_none());
+        assert_eq!(classify_licence(&funkwhale_licence_url("cc-by-2.5-ar").unwrap()).unwrap().name, "CC BY 2.5");
+        // shape of a real /api/v2/tracks/ answer (open.audio, music.humanoids.be, 19 Dec 2026)
+        let v: Value = serde_json::from_str(r#"{"count":3,"results":[
+          {"id":7,"title":"Holy Sword","license":"cc-by-3.0","is_playable":true,"artist_credit":[{"credit":"Some Band","artist":{"name":"Some Band"}}],
+           "listen_url":"/api/v2/listen/fddcc308/","uploads":[{"uuid":"u1","listen_url":"/api/v2/listen/fddcc308/?upload=8280","extension":"opus","duration":160,"size":2630391}]},
+          {"id":8,"title":"Plain","license":"cc0-1.0","is_playable":true,"listen_url":"/api/v2/listen/aa/","uploads":[{"listen_url":"/api/v2/listen/aa/?upload=1","extension":"mp3","duration":200,"size":5000000}]},
+          {"id":9,"title":"No licence","license":null,"listen_url":"/api/v2/listen/bb/","uploads":[{"extension":"mp3"}]}]}"#).unwrap();
+        let r = parse_funkwhale("open.audio", &v);
+        assert_eq!((r.tracks.len(), r.skipped_unlicensed), (2, 1));
+        assert_eq!(r.tracks[0].download_url, "https://open.audio/api/v2/listen/fddcc308/?upload=8280&to=mp3", "Opus requested as MP3");
+        assert_eq!((r.tracks[0].artist.as_str(), r.tracks[0].format.as_str()), ("Some Band", "mp3"));
+        assert_eq!(r.tracks[1].download_url, "https://open.audio/api/v2/listen/aa/?upload=1");
+        assert!(validate(&r.tracks[0]).is_ok());
+        let mut bad = r.tracks[1].clone();
+        bad.download_url = "https://evil.example/api/v2/listen/aa/".into();
+        assert!(validate(&bad).is_err(), "only the pod's own listen address");
+        assert!(valid_pod("open.audio") && !valid_pod("127.0.0.1") && !valid_pod("pod.local") && !valid_pod("a b"));
     }
 
     #[test]

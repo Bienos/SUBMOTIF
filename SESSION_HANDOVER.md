@@ -2,6 +2,13 @@
 Branch `claude/lucid-wright-pldyhj`. Environment: fresh Linux x86_64 container (installed here: libasound2-dev,
 WebKitGTK/GTK dev packages, webkit2gtk-driver, tauri-driver), null audio device, network to the music libraries.
 
+## 19 Dec 2026 (later) — Funkwhale (ADR-112)
+- Funkwhale 2.x pods (user chooses one in Settings; suggestions open.audio, music.humanoids.be, tanukitunes.com):
+  anonymous `/api/v2/tracks/` search, licence codes → CC URLs, listen address on the chosen pod, Opus/Ogg requested
+  as MP3 (`to=mp3`). Pod login not built.
+- Verified: unit, live on open.audio (MP3 + transcoded Opus), real app 25 pass + 1 skip (Wikimedia rate limit).
+  Openverse's token rejection path also observed in that run.
+
 ## 19 Dec 2026 (later) — Europeana (ADR-111)
 - Europeana added (user's free API key in the keychain, `X-Api-Key` header; open-licence sound items; archive files
   play, viewer-only items open their page; archive hosts: public-DNS rule). Reviewed and not added: Incompetech (no

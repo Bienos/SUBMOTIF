@@ -184,3 +184,43 @@ fn live_europeana() {
     assert_eq!(s.status, "ready");
     assert!(Pcm::decode(&library::verified_path(&d, &added.asset_id).unwrap().to_string_lossy(), 0.0).expect("decode").frames() > 44_100 * 10);
 }
+
+/// Funkwhale on a public pod (anonymous). FUNKWHALE_POD defaults to open.audio.
+///   cargo test --release --test freemusic_live -- --ignored --nocapture funkwhale
+#[test]
+#[ignore]
+fn live_funkwhale() {
+    let pod = std::env::var("FUNKWHALE_POD").unwrap_or_else(|_| "open.audio".into());
+    let r = freemusic::search("funkwhale", "ambient", Some(&pod)).unwrap_or_else(|e| panic!("Funkwhale search: {} ({})", e.message, e.code));
+    let mut playable: Vec<_> = r.tracks.iter().filter(|t| !t.link_only && t.duration_s.is_some_and(|d| d >= 20.0)).collect();
+    eprintln!("Funkwhale {pod} 'ambient': {} tracks ({} playable ≥ 20 s), {} skipped (no recognised licence)", r.tracks.len(), playable.len(), r.skipped_unlicensed);
+    eprintln!("licences: {:?}", r.tracks.iter().map(|t| t.licence.name.as_str()).collect::<std::collections::BTreeSet<_>>());
+    playable.sort_by(|a, b| a.duration_s.partial_cmp(&b.duration_s).unwrap());
+    let dir = std::env::temp_dir().join(format!("submotif-funkwhale-{}", submotif_host::util::new_id()));
+    let db = Db::open(&dir.join("data")).unwrap();
+    let (t, file) = playable.iter().take(4).find_map(|t| {
+        let t = freemusic::validate(t).ok()?;
+        match freemusic::download(&t, &dir.join("free_music")) { Ok(f) => Some((t, f)), Err(e) => { eprintln!("  skipped {}: {}", t.title, e.message); None } }
+    }).expect("one track downloads");
+    eprintln!("downloaded {} ({}, {}) {} bytes as {} from {}", t.title, t.artist, t.licence.name, std::fs::metadata(&file).unwrap().len(), file.extension().unwrap().to_string_lossy(), t.download_url);
+    let added = freemusic::import_downloaded(&db, &t, &file).expect("import");
+    let db = Mutex::new(db);
+    analysis::analyze_asset(&db, &added.asset_id, None).expect("analysis");
+    let d = db.lock().unwrap();
+    let s = library::track_summary(&d, &added.asset_id).unwrap();
+    eprintln!("analysed: status {} · {:?} BPM · {:?} s", s.status, s.bpm, s.duration_s);
+    assert_eq!(s.status, "ready");
+    assert!(Pcm::decode(&library::verified_path(&d, &added.asset_id).unwrap().to_string_lossy(), 0.0).expect("decode").frames() > 44_100 * 10);
+    // an Opus/Ogg upload requested as MP3 (the pod transcodes, or the file signature refuses it)
+    let opus = r.tracks.iter().chain(freemusic::search("funkwhale", "remix", Some(&pod)).unwrap().tracks.iter())
+        .find(|t| !t.link_only && t.download_url.contains("to=mp3")).cloned();
+    match opus {
+        Some(t) => {
+            let t = freemusic::validate(&t).unwrap();
+            let f = freemusic::download(&t, &dir.join("free_music")).expect("transcoded download");
+            eprintln!("transcoded: {} → {} bytes as {}", t.title, std::fs::metadata(&f).unwrap().len(), f.extension().unwrap().to_string_lossy());
+            assert_eq!(f.extension().unwrap(), "mp3");
+        }
+        None => eprintln!("no Opus/Ogg upload among the results: transcoding not exercised"),
+    }
+}

@@ -18,7 +18,7 @@ export default function IdentityPanel({ id }: { id: string }) {
     <div aria-label="Catalogue identity">
       <h3>Identity</h3>
       {src && <div className="row" aria-label="Source and licence" style={{ marginBottom: 4 }}>
-        <span className="text2">From {({ internet_archive: "Internet Archive", wikimedia_commons: "Wikimedia Commons", audius: "Audius", freesound: "Freesound", europeana: "Europeana", openverse: "Openverse", ccmixter: "ccMixter", jamendo: "Jamendo" } as Record<string, string>)[src.provider] ?? src.provider}: “{src.title}” by {src.artist || "unknown artist"}</span>
+        <span className="text2">From {({ internet_archive: "Internet Archive", wikimedia_commons: "Wikimedia Commons", audius: "Audius", freesound: "Freesound", europeana: "Europeana", funkwhale: "Funkwhale", openverse: "Openverse", ccmixter: "ccMixter", jamendo: "Jamendo" } as Record<string, string>)[src.provider] ?? src.provider}: “{src.title}” by {src.artist || "unknown artist"}</span>
         <LicenceBadge l={src.licence} /><span className="muted">{conditions(src.licence).join(" · ")}</span>
         <button className="btn small" onClick={() => openUrl(src.page_url).catch((e) => notify(errText(e), "err"))}>Source</button>
         <button className="btn small" onClick={() => openUrl(src.licence.url).catch((e) => notify(errText(e), "err"))}>Licence</button>

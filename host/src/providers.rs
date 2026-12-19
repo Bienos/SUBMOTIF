@@ -58,6 +58,9 @@ pub fn registry() -> Vec<Provider> {
         Provider { id: "europeana", name: "Europeana", outstanding: "your own free API key (pro.europeana.eu/page/get-api), kept in the system keychain; audio is hosted by the contributing archives under each item's licence",
             capabilities: vec![c("catalogue_search", NeedsUserCredential, "openly licensed sound recordings from European archives and broadcasters"),
                                c("download", NeedsUserCredential, "items whose archive offers a direct MP3/FLAC/WAV file; the others open their Europeana page")] },
+        Provider { id: "funkwhale", name: "Funkwhale (a pod you choose)", outstanding: "each pod has its own terms and decides whether anonymous listening is allowed; only tracks with an open licence code are offered",
+            capabilities: vec![c("catalogue_search", NeedsUserCredential, "openly licensed tracks on the Funkwhale pod you choose (no account)"),
+                               c("download", NeedsUserCredential, "through the pod's listen address; Opus/Ogg requested as MP3 where the pod transcodes")] },
         Provider { id: "incompetech", name: "Incompetech (Kevin MacLeod)", outstanding: "its catalogue file has no per-track licence and some tracks are now under filmmusic.io's own licence instead of CC BY: not offered until each track's licence can be read",
             capabilities: vec![c("catalogue_search", NotBuilt, "no machine-readable licence per track")] },
         Provider { id: "openverse", name: "Openverse", outstanding: "your own registered client (ID + secret, kept in the system keychain); until its e-mail is verified, anonymous limits apply (10 searches a day)",
@@ -133,6 +136,7 @@ mod tests {
         assert!(allowed_with_credential("freesound", "download", true, true) && !allowed_with_credential("freesound", "download", true, false), "needs the user's key");
         assert!(allowed_with_credential("openverse", "catalogue_search", true, true) && !allowed("openverse", "catalogue_search", true));
         assert!(allowed_with_credential("europeana", "download", true, true) && !allowed_with_credential("europeana", "download", true, false));
+        assert!(allowed_with_credential("funkwhale", "download", true, true) && !allowed_with_credential("funkwhale", "download", true, false), "needs a chosen pod");
         assert!(!allowed_with_credential("jamendo", "download", true, false), "needs the user's client ID");
         assert!(!allowed_with_credential("jamendo", "download", false, true), "and online use");
         assert!(allowed_with_credential("jamendo", "download", true, true));

@@ -13,6 +13,7 @@ export default function OnlinePanel() {
   const [st, setSt] = useState<{ online: boolean; providers: Provider[] } | null>(null);
   const [free, setFree] = useState<FreeMusicView | null>(null);
   const [jid, setJid] = useState("");
+  const [pod, setPod] = useState("");
   const [sec, setSec] = useState<SecretsView | null>(null);
   const [vals, setVals] = useState<Record<string, string>>({});
   const [reg, setReg] = useState({ name: "SUBMOTIF (personal)", description: "Personal desktop DJ app: search Creative Commons audio and play it locally with its licence and credit.", email: "" });
@@ -35,12 +36,18 @@ export default function OnlinePanel() {
         Allow metadata lookups (MusicBrainz: track identity, ISRC, releases). Sends only artist and title of the track you identify.</label>
       <label className="text2" style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <input type="checkbox" checked={!!free?.enabled} onChange={(e) => api.setFreeMusic(e.target.checked).then(setFree).catch((x) => notify(errText(x), "err"))} />
-        Allow free music libraries (Internet Archive, Wikimedia Commons, Audius, Freesound, Europeana, Jamendo, Openverse, ccMixter): search sends your search words; adding a track downloads that one openly licensed file.</label>
+        Allow free music libraries (Internet Archive, Wikimedia Commons, Audius, Freesound, Europeana, Funkwhale, Jamendo, Openverse, ccMixter): search sends your search words; adding a track downloads that one openly licensed file.</label>
       <div className="row" style={{ marginTop: 4 }}>
         <label className="field">Jamendo client ID{free?.jamendo_client_id_set ? " (saved)" : ""}<input value={jid} maxLength={64} placeholder={free?.jamendo_client_id_set ? "••••••" : "from devportal.jamendo.com"} onChange={(e) => setJid(e.target.value)} /></label>
         <button className="btn small" disabled={!jid.trim()} onClick={() => api.setFreeMusic(!!free?.enabled, jid).then((v) => { setFree(v); setJid(""); notify("Jamendo client ID saved"); }).catch((x) => notify(errText(x), "err"))}>Save</button>
         {free?.jamendo_client_id_set && <button className="btn small" onClick={() => api.setFreeMusic(!!free?.enabled, "").then(setFree).catch((x) => notify(errText(x), "err"))}>Remove</button>}
         <span className="muted">Jamendo's API is free for non-commercial use with your own client ID (no secret is needed or stored).</span>
+      </div>
+      <div className="row" style={{ marginTop: 4 }} aria-label="Funkwhale pod">
+        <label className="field">Funkwhale pod{free?.funkwhale_pod ? ` (now: ${free.funkwhale_pod})` : ""}<input value={pod} maxLength={253} placeholder="e.g. open.audio" onChange={(e) => setPod(e.target.value)} aria-label="Funkwhale pod address" /></label>
+        <button className="btn small" disabled={!pod.trim()} onClick={() => api.setFunkwhalePod(pod).then((v) => { setFree(v); setPod(""); notify("Funkwhale pod saved"); }).catch((x) => notify(errText(x), "err"))}>Save</button>
+        {["open.audio", "music.humanoids.be", "tanukitunes.com"].map((p) => <button key={p} className="btn small" onClick={() => api.setFunkwhalePod(p).then(setFree).catch((x) => notify(errText(x), "err"))}>{p}</button>)}
+        <span className="muted">Funkwhale is run by independent servers ("pods"); each has its own terms. No account needed where the pod allows listening without one.</span>
       </div>
       <section aria-label="Keys in your system keychain" style={{ marginTop: 10 }}>
         <h3 style={{ margin: "6px 0" }}>Keys (kept in your system keychain)</h3>
