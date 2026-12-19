@@ -1,7 +1,7 @@
-# Status — 13 December 2026
+# Status — 19 December 2026
 
 ## Current state
-Production build in progress on branch `claude/serene-wright-27agbu`. Verified on Linux x86_64 VM (no audio hardware, no Mac).
+Production build in progress; latest work on branch `claude/laughing-keller-lmwzkm` (includes `claude/laughing-bell-nwewoy`). Verified on Linux x86_64 VM (no audio hardware, no Mac).
 
 | Phase | State | Evidence |
 |---|---|---|
@@ -15,6 +15,7 @@ Production build in progress on branch `claude/serene-wright-27agbu`. Verified o
 | 08 Professional | DONE (slices; hardware items BLOCKED): set/preview gain staging DONE; deck keylock DONE (time-stretch, latency-compensated, ≤0.02 cents, onsets ≤0.5 ms vs varispeed, RT-allocation-free); MIDI input + learn DONE (logic tested; no ports in VM); 4-deck Booth DONE; portable project export/import DONE (bit-identical re-render); verified backup + guarded restore DONE (DB03 slice); 2 h soak DONE (render 99× realtime, 0 clipped, 525 MB peak RSS); explicit taste profile DONE (no learning); hardware qualification BLOCKED | `VALIDATION/RESULTS/PHASE08.md`, ADR-045 §8–11, ADR-046, ADR-047, ADR-048, ADR-049 |
 | 09 Release | QUALIFIED LOCAL BETA (Linux): SBOM + licence review (0 blocked, 5 MPL review), audits clean, SEC01/02/05 tests, 3 security defects fixed, .deb built/installed/smoke 31/31/uninstalled; macOS signing, hardware, legal, WCAG BLOCKED | `VALIDATION/RESULTS/PHASE09.md`, `COMMERCIAL/RELEASE_READINESS.md`, ADR-050 |
 | 10 Advanced | IMPLEMENTED A1–A10 (owner instruction; verification gaps listed per item): A1 analysis v2 DONE, A2 musical models DONE, A3 multideck layering + bridge transitions DONE (implemented, listening not verified); A4 generic EQ profiles DONE; hardware-style Booth with selectable equipment models (CDJ-class player, turntable; Xone-class, DJM-class, rotary mixers), jog scratch, REVERSE, SLIP, sound-colour FX, fader curves, crunch DONE; licensed replica skins — 38 units (8 players, 19 mixers, 11 controllers; COMMERCIAL/LICENSED_SKINS.md) built behind a flag — NOT LICENSED, excluded from release builds; every enabled control verified wired in the real app (VALIDATION/RESULTS/skins/realapp_sweep.md: 2985 controls, 344/349 targeted checks, 0 dead); A5 learned preferences DONE (gated, not user-evaluated); A6 discovery modes + provider registry + MusicBrainz identity DONE; A7 research-only source separation DONE (separate tool + stems as derived layer assets in research builds, excluded from release, fixture-verified; real-music quality unverified); A8 A/B listening lessons DONE (not user-tested); A9 explanations + onboarding DONE (not user-tested); A10 Windows cross-build verified + manual-dispatch CI green on Linux, macOS and Windows (run 49147329690: build + engine/analyser/host tests); audio/MIDI hardware on Windows/macOS unverified | ROADMAP.md, ADR-051…ADR-064 |
+| 10 Advanced · A11 Talk | IMPLEMENTED, not fully verified (ADR-068): typed EN/PL requests understood locally; push-to-talk → own-key Gemini (tool call validated by the host); Lyria 4 takes behind quote, explicit approval and session budget; private inbox, cue audition, Save to crate. No real Google call made here; no microphone in the VM | `VALIDATION/RESULTS/ADR068_TALK.md`, E2E smoke 52/52 |
 
 Engine fix this session: denormal flush-to-zero guard in `Engine::process` (offline set render 66 s → 6 s for 8.4 min; also protects live callback from CPU spikes).
 
@@ -22,6 +23,8 @@ Engine fix this session: denormal flush-to-zero guard in `Engine::process` (offl
 Real audio device routing/latency/hotplug and MIDI ports (no hardware), macOS build/sign (no Mac), listening tests (SM16, MA07 DJ ratings), authorised music corpus, legal/licence approval, held-out analysis accuracy.
 
 ## Known issues
+- Talk/generated takes (ADR-068): never exercised against Google (no key; paid) or a real microphone. Tool-call accuracy, latency and Polish speech recognition are unmeasured; the Lyria response parser follows Google's documented shape, not an observed response. On Linux the key needs a running Secret Service (GNOME Keyring/KWallet); without one, Settings says so and spoken requests/new music stay off.
+- A take's preview uses the cue route: on a 2-output device in auto/master mode it is silent (engine plays master only); the take inbox says so and points to Output mode Cue/Split or a 4-output interface.
 - Set gain staging is loudness/true-peak trim plus analysed overlap headroom (ADR-045 §8–9), no limiter; clipping remains possible with unusual material and is reported (time + track) by the render gate.
 - Single WAV export is limited to ≈6 h 12 min (RIFF 4 GiB); refused up front.
 - Transition estimates rarely separate recipes (identical scores for bass swap/blend/filter at the same junction); the rendered, measured preview is the discriminator.

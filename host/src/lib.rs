@@ -7,6 +7,7 @@ pub mod education;
 pub mod engine;
 pub mod error;
 pub mod features;
+pub mod google;
 mod ffi;
 pub mod landing;
 pub mod layering;
@@ -15,6 +16,7 @@ pub mod library;
 pub mod live;
 pub mod midi;
 pub mod models;
+pub mod music;
 pub mod musicbrainz;
 pub mod planner;
 pub mod profile;
@@ -22,9 +24,12 @@ pub mod project;
 pub mod providers;
 pub mod retrieval;
 pub mod schedule;
+pub mod secrets;
+pub mod talk;
 pub mod transfer;
 pub mod transitions;
 pub mod util;
+pub mod voice;
 
 pub use error::{HostError, Result};
 

@@ -35,6 +35,13 @@ pub struct App {
     previews: Mutex<HashMap<String, String>>,
     render_cancel: Arc<AtomicBool>,
     rendering: Arc<std::sync::atomic::AtomicUsize>,
+    /// Talk turn counter: only the latest turn may produce a command (ADR-068).
+    talk_turn: std::sync::atomic::AtomicU64,
+    /// Open microphone while the Talk button is held (closed on release, cancel or error).
+    capture: Mutex<Option<(engine::Capture, submotif_host::talk::Pin)>>,
+    secrets: Arc<dyn submotif_host::secrets::SecretStore>,
+    quotes: Mutex<HashMap<String, submotif_host::music::Quote>>,
+    session_start: String,
 }
 
 type R<T> = std::result::Result<T, HostError>;
@@ -372,6 +379,247 @@ fn accept_candidate(app: State<'_, App>, token: String, candidate_id: String) ->
     let _ = profile::observe(&d, "set_accept", serde_json::json!({ "project_id": p.project_id, "token": token, "shown": order }), serde_json::json!({ "chosen": candidate_id, "revision": rev }));
     let _ = learning::retrain(&d, learning::Kind::Set);
     Ok(rev)
+}
+
+// ------------------------------------------------------------------ talk (ADR-068)
+
+/// Starts a new talk turn (button/shortcut press or text submit). Any earlier turn still in flight is superseded.
+#[tauri::command]
+fn talk_begin(app: State<'_, App>) -> u64 { app.talk_turn.fetch_add(1, Ordering::SeqCst) + 1 }
+
+/// Escape / Stop: supersedes the current turn locally (an in-flight cloud answer is then discarded).
+#[tauri::command]
+fn talk_cancel(app: State<'_, App>) -> R<()> {
+    app.talk_turn.fetch_add(1, Ordering::SeqCst);
+    app.capture.lock().unwrap().take(); // closes the microphone
+    app.live.lock().unwrap().preview_stop()
+}
+
+fn current_turn(app: &App, turn: u64) -> Result<()> {
+    if app.talk_turn.load(Ordering::SeqCst) != turn { return Err(HostError::conflict("This request was replaced by a newer one or cancelled.")); }
+    Ok(())
+}
+
+/// Typed request, parsed locally (no network). Returns what was understood; never changes the project.
+#[tauri::command(rename_all = "snake_case")]
+async fn talk_text(app: State<'_, App>, pin: submotif_host::talk::Pin, text: String) -> R<submotif_host::talk::Understood> {
+    use submotif_host::talk;
+    if text.chars().count() > talk::MAX_TEXT { return Err(HostError::invalid("request too long")); }
+    current_turn(&app, pin.turn)?;
+    let (bpm, cmd) = {
+        let d = app.db.lock().unwrap();
+        let bpm = talk::check_pin(&d, &pin)?.master_bpm;
+        (bpm, talk::parse_local(&text, bpm))
+    };
+    // not understood locally: ask Google only when spoken requests are switched on (same capability, text only)
+    let (cmd, source) = if talk::is_unrecognised(&cmd) && google_allowed(&app, "voice_command") {
+        let key = google_key(&app)?;
+        let ctx = submotif_host::google::ScreenContext { project_bpm: bpm, transition_selected: pin.placement_id.is_some() };
+        let t = text.clone();
+        let (c, _) = blocking(move || submotif_host::google::understand(&submotif_host::google::Https, &key, &ctx, None, Some(&t))).await?;
+        (c, submotif_host::google::UNDERSTAND_MODEL)
+    } else { (cmd, "typed") };
+    current_turn(&app, pin.turn)?;
+    talk::resolve(&app.db.lock().unwrap(), pin, cmd, source, &text)
+}
+
+const GOOGLE_CAPS_KEY: &str = "google_capabilities";
+const TALK_INPUT_KEY: &str = "talk_input_device";
+const MUSIC_BUDGET_KEY: &str = "music_session_budget_usd";
+
+fn google_caps(d: &Db) -> serde_json::Value { d.setting(GOOGLE_CAPS_KEY).unwrap_or_else(|| serde_json::json!({})) }
+fn has_google_key(app: &App) -> bool { matches!(app.secrets.get(submotif_host::secrets::GOOGLE_KEY), Ok(Some(_))) }
+fn google_allowed(app: &App, cap: &str) -> bool {
+    let (on, enabled) = { let d = app.db.lock().unwrap(); (online(&d), google_caps(&d)[cap].as_bool().unwrap_or(false)) };
+    submotif_host::providers::credential_allowed("google", cap, on, has_google_key(app), enabled)
+}
+fn google_key(app: &App) -> Result<String> {
+    app.secrets.get(submotif_host::secrets::GOOGLE_KEY)?.ok_or_else(|| HostError::new("auth", "No Google API key is saved. Add one in Settings → Online."))
+}
+fn music_budget(d: &Db) -> f64 { d.setting(MUSIC_BUDGET_KEY).and_then(|v| v.as_f64()).unwrap_or(submotif_host::music::DEFAULT_SESSION_BUDGET_USD) }
+
+#[derive(Serialize)]
+struct GoogleStatus {
+    online: bool, has_key: bool, voice_enabled: bool, music_enabled: bool, voice_allowed: bool, music_allowed: bool,
+    understand_model: &'static str, music_model: &'static str, music_price_usd: f64, budget_usd: f64, session_spent_usd: f64,
+    inputs: Vec<engine::DeviceInfo>, input_index: i32, keychain_error: Option<String>,
+}
+
+fn google_status_of(app: &App) -> R<GoogleStatus> {
+    let key = app.secrets.get(submotif_host::secrets::GOOGLE_KEY);
+    let d = app.db.lock().unwrap();
+    let caps = google_caps(&d);
+    let (on, has_key) = (online(&d), matches!(key, Ok(Some(_))));
+    let en = |c: &str| caps[c].as_bool().unwrap_or(false);
+    Ok(GoogleStatus {
+        online: on, has_key, voice_enabled: en("voice_command"), music_enabled: en("music_generation"),
+        voice_allowed: submotif_host::providers::credential_allowed("google", "voice_command", on, has_key, en("voice_command")),
+        music_allowed: submotif_host::providers::credential_allowed("google", "music_generation", on, has_key, en("music_generation")),
+        understand_model: submotif_host::google::UNDERSTAND_MODEL, music_model: submotif_host::google::MUSIC_MODEL, music_price_usd: submotif_host::google::MUSIC_PRICE_USD,
+        budget_usd: music_budget(&d), session_spent_usd: submotif_host::music::session_spent(&d, &app.session_start)?,
+        inputs: engine::list_inputs(false), input_index: d.setting(TALK_INPUT_KEY).and_then(|v| v.as_i64()).unwrap_or(-1) as i32,
+        keychain_error: key.err().map(|e| e.message),
+    })
+}
+
+#[tauri::command]
+fn google_status(app: State<'_, App>) -> R<GoogleStatus> { google_status_of(&app) }
+
+/// Saves the user's own key in the OS keychain. The key is never returned to the UI.
+#[tauri::command(rename_all = "snake_case")]
+fn google_set_key(app: State<'_, App>, key: String) -> R<GoogleStatus> {
+    let k = submotif_host::secrets::check_api_key(&key)?;
+    app.secrets.set(submotif_host::secrets::GOOGLE_KEY, k)?;
+    google_status_of(&app)
+}
+
+#[tauri::command]
+fn google_forget_key(app: State<'_, App>) -> R<GoogleStatus> {
+    app.secrets.delete(submotif_host::secrets::GOOGLE_KEY)?;
+    google_status_of(&app)
+}
+
+/// Switches one Google capability on or off; each is separate.
+#[tauri::command(rename_all = "snake_case")]
+fn google_set_capability(app: State<'_, App>, capability: String, enabled: bool) -> R<GoogleStatus> {
+    if !["voice_command", "music_generation"].contains(&capability.as_str()) { return Err(HostError::invalid("unknown capability")); }
+    {
+        let d = app.db.lock().unwrap();
+        let mut caps = google_caps(&d);
+        caps[capability.as_str()] = serde_json::json!(enabled);
+        d.set_setting(GOOGLE_CAPS_KEY, &caps)?;
+    }
+    google_status_of(&app)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn music_set_budget(app: State<'_, App>, usd: f64) -> R<GoogleStatus> {
+    if !(usd.is_finite() && (0.0..=20.0).contains(&usd)) { return Err(HostError::invalid("budget must be between $0 and $20 per session")); }
+    app.db.lock().unwrap().set_setting(MUSIC_BUDGET_KEY, &serde_json::json!(usd))?;
+    google_status_of(&app)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn talk_set_input(app: State<'_, App>, index: i32) -> R<GoogleStatus> {
+    if index < -1 || index >= 64 { return Err(HostError::invalid("input device")); }
+    app.db.lock().unwrap().set_setting(TALK_INPUT_KEY, &serde_json::json!(index))?;
+    google_status_of(&app)
+}
+
+/// Push-to-talk pressed: opens the chosen input device and starts capturing (at most 20 s, memory only).
+#[tauri::command(rename_all = "snake_case")]
+fn talk_listen_start(app: State<'_, App>, pin: submotif_host::talk::Pin) -> R<String> {
+    current_turn(&app, pin.turn)?;
+    if !google_allowed(&app, "voice_command") {
+        return Err(HostError::new("not_enabled", "Spoken requests are off. In Settings → Online, add your Google API key and switch on spoken requests, or type the request."));
+    }
+    submotif_host::talk::check_pin(&app.db.lock().unwrap(), &pin)?;
+    let index = app.db.lock().unwrap().setting(TALK_INPUT_KEY).and_then(|v| v.as_i64()).unwrap_or(-1) as i32;
+    let cap = engine::Capture::open(index, submotif_host::voice::MAX_SECONDS, false).map_err(HostError::unavailable)?;
+    cap.start().map_err(HostError::unavailable)?;
+    let name = cap.info.name.clone();
+    *app.capture.lock().unwrap() = Some((cap, pin));
+    Ok(name)
+}
+
+/// Push-to-talk released: closes the microphone, sends the recording once, and returns what was understood.
+#[tauri::command(rename_all = "snake_case")]
+async fn talk_listen_stop(app: State<'_, App>, turn: u64) -> R<submotif_host::talk::Understood> {
+    use submotif_host::{google, talk, voice};
+    let (cap, pin) = app.capture.lock().unwrap().take().ok_or_else(|| HostError::invalid("not listening"))?;
+    let (samples, dropped) = cap.finish();
+    let rate = cap.rate();
+    drop(cap);
+    current_turn(&app, turn)?;
+    if pin.turn != turn { return Err(HostError::conflict("This request was replaced by a newer one.")); }
+    let bpm = talk::check_pin(&app.db.lock().unwrap(), &pin)?.master_bpm;
+    let key = google_key(&app)?;
+    let ctx = google::ScreenContext { project_bpm: bpm, transition_selected: pin.placement_id.is_some() };
+    let (cmd, heard) = blocking(move || {
+        let u = voice::prepare(&samples, rate, dropped)?;
+        google::understand(&google::Https, &key, &ctx, Some(&u.wav), None)
+    }).await?;
+    current_turn(&app, turn)?; // released, then cancelled or superseded while waiting: drop the answer
+    talk::resolve(&app.db.lock().unwrap(), pin, cmd, google::UNDERSTAND_MODEL, &heard)
+}
+
+// ------------------------------------------------------------------ generated takes (ADR-068)
+
+/// Free: the exact prompt, model, price and what leaves the computer. Nothing is sent.
+#[tauri::command(rename_all = "snake_case")]
+fn music_quote(app: State<'_, App>, brief: submotif_host::talk::MusicBrief) -> R<submotif_host::music::Quote> {
+    let q = submotif_host::music::quote(&brief)?;
+    let mut qs = app.quotes.lock().unwrap();
+    qs.retain(|_, v| v.expires_unix > q.expires_unix.saturating_sub(submotif_host::music::QUOTE_SECONDS));
+    qs.insert(q.quote_id.clone(), q.clone());
+    Ok(q)
+}
+
+/// Explicit, paid: one request for this quote. `request_id` is generated once per approval click.
+#[tauri::command(rename_all = "snake_case")]
+fn music_generate(app: State<'_, App>, window: tauri::Window, quote_id: String, request_id: String, project_id: Option<String>) -> R<submotif_host::music::Job> {
+    if !google_allowed(&app, "music_generation") {
+        return Err(HostError::new("not_enabled", "Music generation is off. In Settings → Online, add your Google API key and switch on music generation."));
+    }
+    let q = app.quotes.lock().unwrap().get(&quote_id).cloned().ok_or_else(|| HostError::conflict("The price quote expired. Ask again to get a fresh one."))?;
+    let key = google_key(&app)?;
+    let job = {
+        let d = app.db.lock().unwrap();
+        let budget = music_budget(&d);
+        submotif_host::music::authorise(&d, &q, &request_id, project_id.as_deref(), &app.session_start, budget)?
+    };
+    if job.status == "queued" {
+        let (db, dir, id) = (app.db.clone(), app.data_dir.join("generated"), job.id.clone());
+        std::thread::Builder::new().name("music-job".into()).spawn(move || {
+            let r = submotif_host::music::run(&db, &submotif_host::google::Https, &key, &id, &dir);
+            let j = r.and_then(|_| submotif_host::music::get(&db.lock().unwrap(), &id));
+            match j { Ok(j) => { let _ = window.emit("music-job", j); } Err(e) => { let _ = window.emit("music-job-error", e); } }
+        }).map_err(|e| HostError::new("internal", e.to_string()))?;
+    }
+    Ok(job)
+}
+
+#[tauri::command]
+fn music_jobs(app: State<'_, App>) -> R<Vec<submotif_host::music::Job>> { submotif_host::music::list(&app.db.lock().unwrap(), 50) }
+
+#[tauri::command(rename_all = "snake_case")]
+fn music_discard(app: State<'_, App>, id: String) -> R<()> {
+    app.live.lock().unwrap().preview_stop()?;
+    submotif_host::music::discard(&app.db.lock().unwrap(), &app.data_dir.join("generated"), &id)
+}
+
+/// Headphone audition of a take (the preview player on the cue route; never the master).
+#[tauri::command(rename_all = "snake_case")]
+async fn music_audition(app: State<'_, App>, id: String, from_s: f64) -> R<()> {
+    let path = submotif_host::music::verified_take(&app.db.lock().unwrap(), &app.data_dir.join("generated"), &id)?;
+    let pcm = blocking(move || Pcm::decode(&path.to_string_lossy(), 0.0).map_err(|e| HostError::new("decode", e))).await?;
+    let mut l = app.live.lock().unwrap();
+    l.preview_load(pcm, false)?;
+    l.preview_play(from_s)
+}
+
+#[derive(Serialize)]
+struct SavedTake { asset_id: String, added: bool, crate_id: String }
+
+const TAKES_CRATE: &str = "Generated takes";
+
+/// "Save to crate": imports exactly this validated take, queues its analysis, and adds it to the "Generated takes" crate.
+#[tauri::command(rename_all = "snake_case")]
+async fn music_import(app: State<'_, App>, id: String) -> R<SavedTake> {
+    let (db, takes, lib) = (app.db.clone(), app.data_dir.join("generated"), app.data_dir.join("Generated takes"));
+    let out = blocking(move || {
+        let d = db.lock().unwrap();
+        let (asset_id, added) = submotif_host::music::import_take(&d, &takes, &lib, &id)?;
+        let crates = library::list_crates(&d)?;
+        let (crate_id, mut members) = match crates.into_iter().find(|c| c.name == TAKES_CRATE) {
+            Some(c) => (c.id, c.members),
+            None => (library::create_crate(&d, TAKES_CRATE)?, vec![]),
+        };
+        if !members.contains(&asset_id) { members.push(asset_id.clone()); library::set_crate_members(&d, &crate_id, &members)?; }
+        Ok(SavedTake { asset_id, added, crate_id })
+    }).await?;
+    if out.added { app.queue.enqueue(&out.asset_id); }
+    Ok(out)
 }
 
 // ------------------------------------------------------------------ discovery and catalogue (ADR-055)
@@ -719,6 +967,10 @@ fn spawn_midi_dispatcher(rx: std::sync::mpsc::Receiver<(String, MidiEvent)>, liv
             };
             let mut error = None;
             for a in &actions {
+                if let midi::Action::Talk { pressed } = a {
+                    let _ = handle.emit("talk-ptt", *pressed);
+                    continue;
+                }
                 if let midi::Action::Learned(_) = a {
                     let b = mapper.lock().unwrap().bindings.clone();
                     if let Err(e) = save_bindings(&db, &b) { error = Some(e.message); }
@@ -750,6 +1002,7 @@ pub fn run() {
             // tracks analysed by an older analyser get the new features in the background
             let mut pending = pending;
             pending.extend(analysis::outdated_analyses(&db).unwrap_or_default());
+            let _ = submotif_host::music::recover(&db);
             let db = Arc::new(Mutex::new(db));
             let handle = tapp.handle().clone();
             let workers = std::thread::available_parallelism().map(|n| (n.get() / 2).clamp(1, 4)).unwrap_or(1);
@@ -765,7 +1018,8 @@ pub fn run() {
             tapp.manage(App {
                 db, data_dir, queue, live, midi: mapper, midi_inputs: Mutex::new(None), midi_error: Mutex::new(None), midi_tx: Mutex::new(tx),
                 live_warning: Mutex::new(warn), plans: Mutex::new(HashMap::new()),
-                previews: Mutex::new(HashMap::new()), render_cancel: Arc::new(AtomicBool::new(false)), rendering: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                previews: Mutex::new(HashMap::new()), render_cancel: Arc::new(AtomicBool::new(false)), rendering: Arc::new(std::sync::atomic::AtomicUsize::new(0)), talk_turn: std::sync::atomic::AtomicU64::new(0),
+                capture: Mutex::new(None), secrets: Arc::new(submotif_host::secrets::OsKeychain), quotes: Mutex::new(HashMap::new()), session_start: submotif_host::util::now_utc(),
             });
             rescan_midi(&tapp.state::<App>());
             Ok(())
@@ -775,7 +1029,10 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, transfer_candidates, record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, controlled_lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, transfer_candidates, record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, controlled_lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding,
+            talk_begin, talk_cancel, talk_text, talk_listen_start, talk_listen_stop, talk_set_input,
+            google_status, google_set_key, google_forget_key, google_set_capability, music_set_budget,
+            music_quote, music_generate, music_jobs, music_discard, music_audition, music_import
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

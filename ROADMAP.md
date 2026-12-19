@@ -34,5 +34,10 @@ all feasible advanced functionality sequentially; external verification gaps are
 10. **A10 Cross-platform** — DONE as far as practical here: Windows (GNU) cross-build of engine, host, tests and
     desktop crate; manual-dispatch CI matrix (ADR-059). Pending: first CI dispatch, macOS/Windows runtime.
 
+11. **A11 Talk and generated takes** — IMPLEMENTED (ADR-068, 19 Dec 2026): typed/spoken requests bound to the
+    selected transition, own-key Gemini understanding, Lyria 4 takes with quote/approval/budget, private inbox,
+    Save to crate. Next: live test with the owner's key (`host/tests/google_live.rs`), then usable-span extraction,
+    editable cloud takes, layer placement, Gemini Live, MRT3 play-along (Mac).
+
 Commercial release gates (signing, hardware, legal, WCAG) stay in COMMERCIAL/RELEASE_READINESS.md and do not
 block this work.

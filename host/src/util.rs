@@ -139,3 +139,56 @@ mod path_tests {
         std::fs::remove_dir_all(&base).ok();
     }
 }
+
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Standard base64 with padding (provider payloads; no extra dependency).
+pub fn b64_encode(b: &[u8]) -> String {
+    let mut s = String::with_capacity(b.len().div_ceil(3) * 4);
+    for c in b.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            if i <= c.len() { s.push(B64[(n >> (18 - 6 * i) & 63) as usize] as char); } else { s.push('='); }
+        }
+    }
+    s
+}
+
+/// Decodes standard (or URL-safe) base64; whitespace is ignored, anything else is an error. `max` bounds the output.
+pub fn b64_decode(s: &str, max: usize) -> crate::Result<Vec<u8>> {
+    let mut out = Vec::with_capacity((s.len() / 4 * 3).min(max));
+    let (mut acc, mut bits, mut pad) = (0u32, 0u32, 0usize);
+    for ch in s.bytes() {
+        let v = match ch {
+            b'A'..=b'Z' => ch - b'A', b'a'..=b'z' => ch - b'a' + 26, b'0'..=b'9' => ch - b'0' + 52,
+            b'+' | b'-' => 62, b'/' | b'_' => 63,
+            b'=' => { pad += 1; continue; }
+            b' ' | b'\n' | b'\r' | b'\t' => continue,
+            _ => return Err(crate::HostError::invalid("malformed base64")),
+        };
+        if pad > 0 { return Err(crate::HostError::invalid("malformed base64")); }
+        acc = (acc << 6) | v as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            if out.len() > max { return Err(crate::HostError::invalid("payload too large")); }
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod b64_tests {
+    use super::*;
+    #[test]
+    fn base64_round_trip() {
+        for s in ["", "f", "fo", "foo", "foob", "fooba", "foobar"] { assert_eq!(b64_decode(&b64_encode(s.as_bytes()), 100).unwrap(), s.as_bytes()); }
+        assert_eq!(b64_encode(b"foobar"), "Zm9vYmFy");
+        assert_eq!(b64_encode(b"fo"), "Zm8=");
+        let bytes: Vec<u8> = (0..=255).collect();
+        assert_eq!(b64_decode(&b64_encode(&bytes), 300).unwrap(), bytes);
+        assert!(b64_decode("Zm9v!", 100).is_err());
+        assert!(b64_decode("Zm9vYmFy", 3).is_err(), "bounded");
+    }
+}

@@ -1,4 +1,28 @@
-# Session handover — 14 Dec 2026
+# Session handover — 19 Dec 2026
+Branch `claude/laughing-keller-lmwzkm` (fast-forwarded to `claude/laughing-bell-nwewoy` 271fd18, then ADR-068).
+Environment: Linux x86_64 container, no audio/MIDI hardware, no microphone, no Google key.
+
+## 19 Dec 2026 — Talk and generated takes (ADR-068)
+- Owner asked for Google voice control and "songs by talking"; plan approved: own key in the OS keychain, one HTTPS
+  request per push-to-talk (not Gemini Live), keyring dependency.
+- Built: `host/src/talk.rs` (EN/PL local grammar, strict tool-call validator, screen pin), `voice.rs` (16 kHz WAV),
+  `google.rs` (Interactions API adapter, failure classes), `music.rs` (quote → approval → one job → validated WAV →
+  Save to crate; migration 7), `secrets.rs` (keyring), `engine/src/capture.cpp` (separate input device),
+  MIDI `Target::Talk`; UI: Talk panel + draft card + take inbox on the Set screen, Google panel in Settings.
+- Verified: engine 39/39, host lib 60 (+1 ignored keychain test, passes with GNOME Keyring), integration suites,
+  E2E smoke 52/52 incl. 6 Talk/Google checks. Details: `VALIDATION/RESULTS/ADR068_TALK.md`.
+- Not verified: anything against Google or a real microphone/controller.
+
+## Next exact actions (Talk)
+1. Owner: in Settings → Talk and generated music, paste a paid-tier Gemini key, switch on spoken requests; try
+   "bass out one bar earlier" by holding Talk. Or from a terminal:
+   `GEMINI_API_KEY=… cargo test --release --test google_live -- --ignored --nocapture understand`
+2. Owner, paid (US$0.10): switch on new music and generate one take, or run the `lyria` live test with
+   `SUBMOTIF_ALLOW_PAID=1`. Report whether the take parses, its tempo and how many usable bars the grid finds.
+3. Then: usable 16/32-bar span extraction inside a take, editable cloud takes (`store: true`), placing a take as a
+   layer, Gemini Live, MRT3 play-along on a supported Mac.
+
+## Earlier: session handover — 14 Dec 2026
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
 no Windows host (Wine broken here).
 

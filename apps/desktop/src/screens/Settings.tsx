@@ -5,6 +5,7 @@ import { useApp, useTelemetry } from "../ctx";
 import MidiPanel from "../components/MidiPanel";
 import TastePanel from "../components/TastePanel";
 import OnlinePanel from "../components/OnlinePanel";
+import GooglePanel from "../components/GooglePanel";
 
 export default function Settings() {
   const { info, notify } = useApp();
@@ -37,6 +38,7 @@ export default function Settings() {
       </section>
       <TastePanel />
       <OnlinePanel />
+      <GooglePanel />
       <MidiPanel />
       <section className="panel">
         <h2 style={{ marginTop: 0 }}>Data</h2>

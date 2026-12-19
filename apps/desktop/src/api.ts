@@ -102,7 +102,7 @@ export type TransportCmd =
 
 export type DeckAction = { action: "play_pause" } | { action: "cue" } | { action: "sync" } | { action: "keylock" } | { action: "master" }
   | { action: "loop"; beats: number } | { action: "loop_exit" } | { action: "beat_jump"; beats: number };
-export type MidiTarget = { type: "control"; id: string; target: number } | ({ type: "deck"; deck: number } & DeckAction);
+export type MidiTarget = { type: "control"; id: string; target: number } | ({ type: "deck"; deck: number } & DeckAction) | { type: "talk" };
 export interface MidiBinding { source: { kind: "cc" | "note"; channel: number; number: number }; target: MidiTarget; mode: "absolute" | "relative" }
 export interface MidiStatus { available: boolean; error: string | null; ports: string[]; bindings: MidiBinding[]; learning: MidiTarget | null }
 export interface MidiActivity { port: string; event: { kind: "cc" | "note"; channel: number; number: number; value: number }; applied: number; error: string | null }
@@ -112,6 +112,26 @@ export interface Provider { id: string; name: string; capabilities: ProviderCap[
 export interface ExternalMatch { id: string; provider: string; external_id: string; status: "hypothesis" | "confirmed" | "rejected"; confidence: number; licence: string; fetched_at: string;
   data: { title: string; artist: string; length_s: number | null; isrcs: string[]; releases: [string, string][]; disambiguation: string | null } }
 export interface Discovery { id: string; title: string; artist: string | null; score: number; similarity: number; rate: number; key_relation: string; reasons: string[] }
+
+export type MusicPart = "kick" | "bass" | "vocals" | "snare" | "hats" | "pads" | "melody";
+export interface MusicBrief { kind: "instrumental" | "song"; bpm: number; bars: number; style: string; exclude: MusicPart[] }
+export type TalkCommand = { action: "preview_low_exit"; advance_beats: 4 | 8 } | { action: "draft_music"; brief: MusicBrief } | { action: "clarify"; question: string } | { action: "stop" };
+export interface TalkPin { project_id: string; revision_id: string; placement_id: string | null; turn: number }
+export interface Understood { turn: number; pin: TalkPin; command: TalkCommand; summary: string; source: string; heard: string }
+
+export interface GoogleStatus {
+  online: boolean; has_key: boolean; voice_enabled: boolean; music_enabled: boolean; voice_allowed: boolean; music_allowed: boolean;
+  understand_model: string; music_model: string; music_price_usd: number; budget_usd: number; session_spent_usd: number;
+  inputs: DeviceInfo[]; input_index: number; keychain_error: string | null;
+}
+export interface MusicQuote { quote_id: string; brief: MusicBrief; model: string; prompt: string; price_usd: number; seconds: number; digest: string; sends: string; expires_unix: number }
+export interface WavInfo { rate: number; channels: number; bits: number; frames: number; seconds: number; peak_dbfs: number; clipped_samples: number }
+export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "blocked" | "unknown_submission" | "discarded";
+export interface MusicJob {
+  id: string; request_id: string; model: string; brief: MusicBrief; prompt: string; price_usd: number; status: JobStatus; billed: "no" | "yes" | "unknown";
+  error: string | null; provider_id: string | null; plan_text: string | null; wav: WavInfo | null; asset_id: string | null; project_id: string | null;
+  created_at: string; finished_at: string | null; bars_at_brief_tempo: number | null;
+}
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
@@ -137,6 +157,23 @@ export const api = {
   auditionStop: () => invoke<void>("audition_stop"),
   compareLanding: (from_id: string, to_id: string, proposal: Proposal, advance_beats: 4 | 8, mode: LandingMode = "context") => invoke<LandingComparison>("compare_landing", { from_id, to_id, proposal, advance_beats, mode }),
   compareLandingInSet: (project_id: string, placement_id: string, advance_beats: 4 | 8, mode: LandingMode = "context") => invoke<{ base_rev: string; comparison: LandingComparison }>("compare_landing_in_set", { project_id, placement_id, advance_beats, mode }),
+  talkBegin: () => invoke<number>("talk_begin"),
+  talkCancel: () => invoke<void>("talk_cancel"),
+  talkText: (pin: TalkPin, text: string) => invoke<Understood>("talk_text", { pin, text }),
+  talkListenStart: (pin: TalkPin) => invoke<string>("talk_listen_start", { pin }),
+  talkListenStop: (turn: number) => invoke<Understood>("talk_listen_stop", { turn }),
+  talkSetInput: (index: number) => invoke<GoogleStatus>("talk_set_input", { index }),
+  googleStatus: () => invoke<GoogleStatus>("google_status"),
+  googleSetKey: (key: string) => invoke<GoogleStatus>("google_set_key", { key }),
+  googleForgetKey: () => invoke<GoogleStatus>("google_forget_key"),
+  googleSetCapability: (capability: "voice_command" | "music_generation", enabled: boolean) => invoke<GoogleStatus>("google_set_capability", { capability, enabled }),
+  musicSetBudget: (usd: number) => invoke<GoogleStatus>("music_set_budget", { usd }),
+  musicQuote: (brief: MusicBrief) => invoke<MusicQuote>("music_quote", { brief }),
+  musicGenerate: (quote_id: string, request_id: string, project_id: string | null) => invoke<MusicJob>("music_generate", { quote_id, request_id, project_id }),
+  musicJobs: () => invoke<MusicJob[]>("music_jobs"),
+  musicDiscard: (id: string) => invoke<void>("music_discard", { id }),
+  musicAudition: (id: string, from_s: number) => invoke<void>("music_audition", { id, from_s }),
+  musicImport: (id: string) => invoke<{ asset_id: string; added: boolean; crate_id: string }>("music_import", { id }),
   keepLanding: (project_id: string, base_rev: string, placement_id: string, advance_beats: 4 | 8) => invoke<string>("keep_landing", { project_id, base_rev, placement_id, advance_beats }),
   transferCandidates: () => invoke<TransferCandidate[]>("transfer_candidates"),
   recordTransferTrial: (from_id: string, to_id: string, advance_beats: number, kind: "exposure" | "repeat", answer: string | null) => invoke<TransferProgress>("record_transfer_trial", { from_id, to_id, advance_beats, kind, answer }),

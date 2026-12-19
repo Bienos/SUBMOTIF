@@ -5,9 +5,11 @@ import { BlindPair } from "./BlindPair";
 
 /** Two approaches to the same bass-exchange arrival, compared blind. `keep` is only offered for a saved set:
  *  it sends the choice back to the host, which recomputes the edit itself and commits one revision (undoable). */
-export function KeepLanding({ run, keep, master, resetKey }: {
+export function KeepLanding({ run, keep, master, resetKey, request }: {
   run: (beats: 4 | 8, mode: LandingMode) => Promise<{ base_rev: string | null; comparison: LandingComparison }>;
   keep?: (beats: 4 | 8, baseRev: string) => Promise<void>; master: boolean; resetKey: string;
+  /** A spoken/typed request (Talk) that selects the advance and renders both; Keep stays a separate press. */
+  request?: { beats: 4 | 8; nonce: number } | null;
 }) {
   const { notify } = useApp();
   const [beats, setBeats] = useState<4 | 8>(4);
@@ -16,7 +18,11 @@ export function KeepLanding({ run, keep, master, resetKey }: {
   const [busy, setBusy] = useState(false);
   const [kept, setKept] = useState(false);
   useEffect(() => { setR(null); setKept(false); }, [resetKey, beats, mode]);
-  const go = async () => { setBusy(true); setKept(false); try { setR(await run(beats, mode)); } catch (e) { notify(errText(e), "err"); } setBusy(false); };
+  const go = async (b: 4 | 8 = beats) => { setBusy(true); setKept(false); try { setR(await run(b, mode)); } catch (e) { notify(errText(e), "err"); } setBusy(false); };
+  const [pending, setPending] = useState<4 | 8 | null>(null);
+  useEffect(() => { if (request) { setBeats(request.beats); setPending(request.beats); } }, [request?.nonce]);
+  // run after the reset effect for the new advance has cleared the previous result
+  useEffect(() => { if (pending != null && pending === beats) { setPending(null); go(pending); } }, [pending, beats]);
   const names: Record<string, string> = { scheduled: "The scheduled handover", earlier_low_exit: `Outgoing lows leave ${beats} beats earlier` };
   const c = r?.comparison;
   return (
@@ -26,7 +32,7 @@ export function KeepLanding({ run, keep, master, resetKey }: {
       <div className="row">
         <label className="field">Earlier by<select value={beats} onChange={(e) => setBeats(Number(e.target.value) as 4 | 8)}><option value={4}>4 beats (1 bar)</option><option value={8}>8 beats (2 bars)</option></select></label>
         <label className="field">Levels<select value={mode} onChange={(e) => setMode(e.target.value as LandingMode)}><option value="context">Same gain (arrival identical)</option><option value="level_matched">Level-matched (fair preference)</option></select></label>
-        <button className="btn primary" disabled={busy} onClick={go}>{busy ? "Rendering both…" : "Render both"}</button>
+        <button className="btn primary" disabled={busy} onClick={() => go()}>{busy ? "Rendering both…" : "Render both"}</button>
       </div>
       {c && r && <div style={{ marginTop: 8 }}>
         {c.warnings.map((w, i) => <div key={i} className="notice warn">{w}</div>)}

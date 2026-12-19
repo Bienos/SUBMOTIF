@@ -167,6 +167,28 @@ CREATE TABLE transfer_trials(
   correct INTEGER CHECK(correct IN (0,1)),
   created_at TEXT NOT NULL
 );
+"#), (7, r#"
+CREATE TABLE music_jobs(
+  id TEXT PRIMARY KEY,
+  request_id TEXT NOT NULL UNIQUE,
+  model TEXT NOT NULL,
+  brief_json TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  price_usd REAL NOT NULL CHECK(price_usd >= 0),
+  status TEXT NOT NULL CHECK(status IN ('queued','running','succeeded','failed','blocked','unknown_submission','discarded')),
+  billed TEXT NOT NULL CHECK(billed IN ('no','yes','unknown')),
+  error TEXT,
+  provider_id TEXT,
+  plan_text TEXT,
+  wav_sha256 TEXT,
+  wav_info_json TEXT,
+  asset_id TEXT REFERENCES assets(id) ON DELETE SET NULL,
+  project_id TEXT,
+  created_at TEXT NOT NULL,
+  finished_at TEXT
+);
+CREATE INDEX music_jobs_created ON music_jobs(created_at);
 "#)];
 
 pub struct Db {

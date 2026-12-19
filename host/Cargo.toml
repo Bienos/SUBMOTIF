@@ -18,6 +18,9 @@ uuid = { version = "1", features = ["v4"] }
 midir = "=0.11.2"
 # HTTPS for permitted metadata providers (MIT OR Apache-2.0); OS trust store via platform verifier. ADR-055.
 ureq = { version = "=3.6.0", default-features = false, features = ["rustls", "platform-verifier", "json"] }
+# OS credential store for the user's own provider keys (MIT OR Apache-2.0): macOS Keychain, Windows Credential
+# Manager, Secret Service on Linux (pure-Rust zbus). ADR-068.
+keyring = "=4.2.0"
 
 [features]
 # Research-only: import source-separation stems as derived assets (ADR-056/060). Never in release builds.

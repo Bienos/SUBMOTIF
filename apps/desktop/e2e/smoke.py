@@ -161,6 +161,48 @@ try:
     check("accepted set shows its development and explains each transition", ok_why and why["development"] and all(x["notes"] for x in why["steps"][1:]),
           " | ".join("; ".join(x["notes"][:2]) for x in why["steps"][1:3]))
     shot("06-set-accepted")
+
+    # ---- Talk (ADR-068): typed requests are understood locally; nothing is saved or bought from here
+    find("//*[@aria-label='Talk']", 20)
+    pl = proj["snapshot"]["placements"]
+    k = next(i for i in range(1, len(pl)) if pl[i]["junction"] and pl[i]["junction"]["recipe"] != "filter_out")
+    click(f"//table[.//th[normalize-space()='Transition in']]/tbody/tr[{k + 1}]/td[4]")
+    find("//*[@aria-label='Keep the landing']", 20)
+    def ask(text):
+        set_value("//*[@aria-label='Talk']//input[@aria-label='Request']", text)
+        click("//*[@aria-label='Talk']//button[normalize-space()='Ask']")
+    ask("Same entry, take the bass out one bar earlier.")
+    heard = find("//*[@aria-label='Talk']//p[contains(.,'4 beats') and contains(.,'nothing is saved')]", 20)
+    pair = find("//*[@aria-label='Keep the landing']//p[normalize-space()='Which approach suits this part of the set?']", 120)
+    revs = len(invoke("get_project", {"project_id": pid})["revisions"])
+    check("Talk: 'bass out one bar earlier' renders the 4-beat comparison and commits nothing", heard and pair and revs == 2, f"{revs} revisions")
+    shot("06b-talk-compare")
+    ask("zdejmij dół dwa takty wcześniej")
+    check("Talk: Polish 'dwa takty' is 8 beats", find("//*[@aria-label='Talk']//p[contains(.,'8 beats')]", 20))
+    ask("bass out two beats earlier")
+    check("Talk: 'two beats' is not mistaken for two bars", find("//*[@aria-label='Talk']//p[contains(@class,'warn') and contains(.,'2 beats')]", 20))
+    ask("make 32 bars of dry metallic percussion at 140, no kick, no bass")
+    draft = find("//*[@aria-label='New take draft']//dd[contains(.,'No kick drum, bass or vocals')]", 20)
+    off = find("//*[@aria-label='New take draft']//div[contains(.,'New music is off')]", 5)
+    check("Talk: a music request becomes a priced draft; nothing is sent while generation is off",
+          draft and off and not invoke("music_jobs") and invoke("music_quote", {"brief": {"kind": "instrumental", "bpm": 140, "bars": 32, "style": "x", "exclude": []}})["price_usd"] == 0.1)
+    shot("06c-talk-draft")
+    turn = invoke("talk_begin")
+    try:
+        invoke("talk_text", {"pin": {"project_id": pid, "revision_id": "stale", "placement_id": None, "turn": turn}, "text": "stop"})
+        stale = False
+    except RuntimeError as e:
+        stale = "changed while you were talking" in str(e)
+    try:
+        invoke("talk_listen_start", {"pin": {"project_id": pid, "revision_id": proj["revision_id"], "placement_id": None, "turn": invoke("talk_begin")}})
+        mic_off = False
+    except RuntimeError as e:
+        mic_off = "Spoken requests are off" in str(e)
+    hold = js("const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('Hold to talk')); return b && b.disabled")
+    check("Talk: stale revision refused; microphone stays closed until spoken requests are set up", stale and mic_off and hold)
+    gs = invoke("google_status")
+    check("Google: off by default, no key, typed requests need nothing", not gs["voice_allowed"] and not gs["music_allowed"] and not gs["voice_enabled"] and gs["music_price_usd"] == 0.1,
+          f"key saved: {gs['has_key']}, keychain: {gs['keychain_error'] or 'ok'}, inputs: {len(gs['inputs'])}")
     for i in (1, 2):
         click(f"(//input[starts-with(@aria-label,'Select ') and contains(@aria-label,'to lock')])[{i}]")
     click("//button[normalize-space()='Lock selected']")
