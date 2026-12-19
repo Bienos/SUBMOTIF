@@ -11,7 +11,7 @@ Decisions that need the owner are listed in §7 and recorded as proposed in `DEC
 | 1 Download | Download page | One clear file, what it is, what to do next. You can download before buying. |
 | 2 Install | DMG preview, macOS first-open check | Drag to Applications. Nothing else runs. macOS asks once; that is normal. |
 | 3 Welcome | First launch: the app opens locked and a **pop-up** asks you to sign in | Log in right there with the account that has your license. Links to create an account, buy a license on the website, and a short "why an account". |
-| 4 Sign in | The same pop-up: sign in, create account, verify email, recover password | Email and password, or a passkey. Recovery never touches your license. |
+| 4 Sign in | The same pop-up: sign in, create account, verify email, recover password | Email and password with a show/hide button and "keep me signed in on this Mac", or a Touch ID / passkey button. Recovery never touches your license. |
 | 5 License | Pop-ups for no license, activating, active, limit reached, offline; **website checkout** and order confirmation | Every state says what happened, that files are safe, and what to do next. Buying happens on the website, then the customer signs in to the app. |
 | 6 Account | Dashboard (web) | See your Macs, deactivate any of them, add a replacement, download, get help, upgrade. |
 | 7 Open | Open SUBMOTIF | A licensed app that keeps working offline. |
@@ -139,7 +139,10 @@ support-led.
 
 ## 6. Where the prototype is deliberately imperfect
 
-* The pop-ups are drawn over a dimmed mock of the app's tab bar; the real app has no lock screen or sign-in dialog yet.
+* The pop-ups are drawn over a dimmed mock of the app's tab bar and a decorative step-sequencer grid (CSS only, no audio; it
+  stops under "reduce motion"); the real app has no lock screen or sign-in dialog yet. The Touch ID / passkey button opens a
+  drawn "simulated macOS sheet" and then continues as if signed in; a real one needs the system passkey sheet (WebAuthn or
+  `ASAuthorization`), which this page cannot call.
 * The checkout is a drawing with prefilled sample values. Nothing typed is read, and no payment exists.
 * "Open SUBMOTIF" is simulated. A browser cannot start an installed app by itself; it needs a registered URL scheme and the
   browser's own permission prompt. `apps/desktop` has no deep-link plugin yet, so this is design only.

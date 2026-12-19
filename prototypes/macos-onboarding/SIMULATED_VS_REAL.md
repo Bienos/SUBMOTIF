@@ -11,7 +11,7 @@ each screen has a review strip with three notes: what it does, what is simulated
 | Download | Fake progress bar for `SUBMOTIF_0.1.0_aarch64.dmg`; **no file is downloaded** | Hosting + CDN, versioned URLs, checksums, release notes, a real signed and notarised DMG |
 | Installer | A drawn DMG window; dragging onto "Applications" is a pointer demo | `hdiutil`/create-dmg build with background art, code-signed app, **notarisation**, stapling; clean-Mac install test |
 | macOS first-open dialog | A drawn dialog showing the *signed and notarised* experience | Apple Developer ID and notarisation. Current CI builds are unsigned and would show a stronger warning |
-| Sign in / create account | A **pop-up over a dimmed, locked app mock** with email and password fields, a passkey button and create-account tab; forms accept anything; inputs are **never read or sent** | An in-app dialog that sends credentials to a first-party account service over TLS (handled by the Rust host, never logged), passkeys, TOTP, breached-password check, rate limits, abuse monitoring, a lock screen in `apps/desktop`, tokens in the Keychain |
+| Sign in / create account | A **pop-up over a dimmed, locked app mock** (glowing logo, animated sequencer backdrop) with email and password fields, a show/hide password button, a "keep me signed in" tick box, a "Signing in…" state, a Touch ID / passkey button and a create-account tab; forms accept anything; the tick box does nothing; inputs are **never read or sent** | An in-app dialog that sends credentials to a first-party account service over TLS (handled by the Rust host, never logged), passkeys, TOTP, breached-password check, rate limits, abuse monitoring, a lock screen in `apps/desktop`, tokens in the Keychain |
 | Email verification | Accepts only the visible sample code `123456` (6 digits, 5 tries) | Single-use, short-lived codes or links sent by email; server-side attempt counting |
 | Password recovery | Four-step walk-through | Reset tokens, session invalidation, owner notification, support path for lost email access |
 | License states | Scenario picker: active, none, limit reached, connection problem | Server-side entitlement per account, written from a verified payment event |
@@ -38,7 +38,7 @@ Checked here (ad-hoc scripts run in a scratch folder, **not committed**):
   first-open dialog → welcome pop-up (sign-in fields inside it, app locked behind it) → activating → active → dashboard
   (deactivate, replacement, checkout entry and Back) → open → running; states reached by the "Jump to" menu; wrong and right
   verification code; limit-reached flow; offline flow. 26 checks, **no request left the prototype folder**, no problems.
-* A separate run of the buy flow, 31 checks: welcome and no-license pop-ups open the checkout and Back returns; sample values are
+* A separate run of the buy flow, 32 checks (including that the sign-in pop-up shows the logo and the "simulated" label): welcome and no-license pop-ups open the checkout and Back returns; sample values are
   prefilled; a declined payment shows a message, keeps the form and moves focus to it; a successful payment shows the
   confirmation and receipt; "Sign in" then activates a brand-new license with no previously activated Mac; no overflow at
   390 px; no console problems; no outside requests.

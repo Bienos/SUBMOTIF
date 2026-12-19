@@ -490,10 +490,10 @@ algorithm connect tracks on 2/3/4 decks, research and apply.
 
 ## 19 Dec 2026 — macOS onboarding prototype (ADR-121, proposed), branch `claude/focused-keller-lvnru0`
 - Added `prototypes/macos-onboarding/` (static HTML/CSS/JS, strict CSP, no network): 18 routes covering download, DMG preview,
-  first-open dialog, **pop-up sign-in over a locked app** (welcome, sign in/create/verify/recover, no license, activating, active,
+  first-open dialog, **pop-up sign-in over a locked app** (animated sequencer backdrop, glowing logo, show/hide password, keep-signed-in, simulated Touch ID/passkey sheet; welcome, sign in/create/verify/recover, no license, activating, active,
   limit reached, offline), **website checkout and order confirmation** (sample price, declined-payment path), license dashboard, open. Entry: `cd prototypes/macos-onboarding && python3 -m http.server 8000`. Docs: `README.md`, `DESIGN_NOTE.md`,
   `SIMULATED_VS_REAL.md`. Logo: unmodified `site/assets/logo.svg` from `claude/magical-euler-ogpuc6` (landing page on Render).
-- Verified here: walkthrough in headless Chromium (26 checks) and buy-flow run (31 checks), no external request; axe-core 0 violations (18 routes, 2 modals),
+- Verified here: walkthrough in headless Chromium (26 checks) and buy-flow run (32 checks), no external request; axe-core 0 violations (18 routes, 2 modals),
   no overflow at 390 px, keyboard install, `file://` load. Scripts were ad hoc and are not in the repo.
 - Not verified: Safari/Firefox, real Mac, screen readers, user testing. Not built: everything behind the mock.
 - Research gap: only the NI Native Access FAQ was readable. Ableton and Serato pages returned 403 and were not worked around;

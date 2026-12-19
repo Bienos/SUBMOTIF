@@ -20,7 +20,7 @@ Then open http://127.0.0.1:8000/. Opening `index.html` straight from disk also w
 * Click through the flow, or use the **Jump to a screen or state** menu in the bar to reach any screen (sign-in pop-up, create account,
   verify email, recover, no license, **buy a license (checkout)**, order confirmed, activation limit, offline, dashboard, open).
 * The numbered ruler shows the seven steps; **Reset** returns to the start; **About** explains what is simulated.
-* In the app, sign-in is a **pop-up over a dimmed, locked app**. The checkout is a website page; on it, "Simulate: next payment is declined" shows the failure path.
+* In the app, sign-in is a **pop-up over a dimmed, locked app** (a blurred tab bar and a slowly pulsing step-sequencer grid, no audio). It has a glowing logo, a show/hide password button, "Keep me signed in on this Mac", a "Sign in with Touch ID or a passkey" button and a "Signing in…" state. The checkout is a website page; on it, "Simulate: next payment is declined" shows the failure path.
 * Sample verification code: `123456`. Sign-in accepts anything. Please do not type real card numbers or passwords: nothing is read or sent, but the page is only a drawing.
 * In the installer, drag the SUBMOTIF icon onto Applications (or focus it and press Enter).
 * Each screen ends with a strip: what it does, what is simulated here, what a real version needs.

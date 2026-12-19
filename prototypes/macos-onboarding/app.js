@@ -97,9 +97,14 @@ const browser = (url, inner, extra = "") => `<section class="win ${extra}" aria-
 const appWin = (inner, { title = "SUBMOTIF", cls = "narrow" } = {}) => `<section class="win ${cls}" aria-label="SUBMOTIF app window (simulated)"><div class="win-bar">${lights}<span class="win-title">${esc(title)}</span></div><div class="win-body">${inner}</div></section>`;
 const desk = (inner) => `<section class="win narrow" aria-label="macOS desktop (simulated)"><div class="desk"><div class="menubar" aria-hidden="true"><b>SUBMOTIF</b><span>File</span><span>Edit</span><span>View</span><span class="sp"></span><span>Fri 19 Dec</span></div>${inner}</div></section>`;
 const APP_TABS = ["Library", "Discover", "Set", "Lab", "Booth", "Learn", "Settings"];
-const lockedBg = () => `<div class="appmock locked" aria-hidden="true" inert><div class="top"><span class="word">SUBMOTIF</span><span class="tabs">${APP_TABS.map((t, i) => `<span${i === 0 ? ' class="on"' : ""}>${t}</span>`).join("")}</span><span class="chip warn stat">${ic("lock")} Locked</span></div><div class="skel"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>`;
+const lockedBg = () => {
+  const cells = Array.from({ length: 112 }, (_, i) => `<i class="sc${1 + ((i * 5) % 4)} sd${1 + ((i * 3) % 8)}${(i * 37) % 5 < 2 ? " on" : ""}"></i>`).join("");
+  return `<div class="appmock locked" aria-hidden="true" inert><div class="top"><span class="word">SUBMOTIF</span><span class="tabs">${APP_TABS.map((t, i) => `<span${i === 0 ? ' class="on"' : ""}>${t}</span>`).join("")}</span><span class="chip warn stat">${ic("lock")} Locked</span></div><div class="seq">${cells}</div></div>`;
+};
 /* A pop-up dialog from the app: the app window sits dimmed and locked behind it. */
-const gate = (inner, { center = false, wide = false } = {}) => appWin(`<div class="gate">${lockedBg()}<section class="popup${wide ? " wide" : ""}" role="dialog" aria-modal="false" aria-label="SUBMOTIF dialog (simulated pop-up from the app)"><div class="pop-brand">${mark()}<span class="word">SUBMOTIF</span>${tag("Simulated pop-up")}</div><div class="pane${center ? " center" : ""}">${inner}</div></section></div>`);
+const gate = (inner, { center = false, wide = false, hero = false } = {}) => appWin(`<div class="gate">${lockedBg()}<section class="popup${wide ? " wide" : ""}${hero ? " splash" : ""}" role="dialog" aria-modal="false" aria-label="SUBMOTIF dialog (simulated pop-up from the app)">${hero
+  ? `<span class="pop-tag">${tag("Simulated pop-up")}</span><div class="pop-hero"><span class="logo-glow">${mark()}</span><span class="word">SUBMOTIF</span></div>`
+  : `<div class="pop-brand">${mark()}<span class="word">SUBMOTIF</span>${tag("Simulated pop-up")}</div>`}<div class="pane${center ? " center" : ""}">${inner}</div>${hero ? `<p class="pop-foot">Version 0.1.0 · Provisional name</p>` : ""}</section></div>`);
 const pnote = (t) => `<p class="pnote"><b>Prototype</b>${t}</p>`;
 
 /* ---------------------------------------------------------------- reviewer captions */
@@ -209,12 +214,12 @@ const authTabs = (on) => `<div class="seg" role="group" aria-label="Sign in or c
 
 const signForm = () => `<form data-form="signin" novalidate>
     <div class="field"><label for="si-email">Email</label><input id="si-email" type="email" value="${EMAIL}" autocomplete="off" spellcheck="false" aria-describedby="si-note"></div>
-    <div class="field"><label for="si-pw">Password</label><input id="si-pw" type="password" value="sample-password" autocomplete="off" aria-describedby="si-note"></div>
-    <div class="rowend"><span></span><button class="linkbtn" type="button" data-act="go" data-arg="recover" data-k="forgot">Forgot password?</button></div>
-    <button class="btn primary block" type="submit" data-k="submit">Sign in</button>
+    <div class="field"><label for="si-pw">Password</label><div class="pw"><input id="si-pw" type="password" value="sample-password" autocomplete="off" aria-describedby="si-note"><button class="eye" type="button" data-act="pw-toggle" aria-pressed="false" aria-label="Show password" data-k="eye">${ic("eye")}</button></div></div>
+    <div class="rowend"><label class="check inline"><input type="checkbox" checked> <span>Keep me signed in on this Mac</span></label><button class="linkbtn" type="button" data-act="go" data-arg="recover" data-k="forgot">Forgot password?</button></div>
+    <button class="btn primary block lg" type="submit" data-k="submit">Sign in</button>
   </form>
   <div class="divider">or</div>
-  <button class="btn block" type="button" data-act="passkey" data-arg="signin" data-k="pk">${ic("key")} Continue with a passkey</button>
+  <button class="btn block" type="button" data-act="passkey" data-arg="signin" data-k="pk"><svg class="ic" aria-hidden="true" focusable="false" viewBox="0 0 48 48"><use href="#i-fp"/></svg> Sign in with Touch ID or a passkey</button>
   <p class="muted fine" id="si-note">Sample values. This prototype ignores whatever you type; please do not enter a real password.</p>`;
 SCREENS.welcome = () => gate(`
   <div class="miniflow" aria-label="Three short steps"><span class="on">1 Account</span><i></i><span>2 License</span><i></i><span>3 Open</span></div>
@@ -225,13 +230,13 @@ SCREENS.welcome = () => gate(`
   <details class="why"><summary>Why do I need an account?</summary><ul>
     <li>${ic("check")}<span><b>Your license, not your files.</b> Your music, library and projects never leave this Mac. The account only holds your email, your license and which Macs use it.</span></li>
     <li>${ic("check")}<span><b>Moving Macs is easy.</b> Deactivate the old one from any browser and activate the new one in a minute.</span></li>
-    <li>${ic("check")}<span><b>It works offline.</b> After you activate, SUBMOTIF keeps working without internet for a while and quietly re-checks when you are back online.</span></li></ul></details>`) + sampleChooser();
+    <li>${ic("check")}<span><b>It works offline.</b> After you activate, SUBMOTIF keeps working without internet for a while and quietly re-checks when you are back online.</span></li></ul></details>`, { hero: true }) + sampleChooser();
 
 
 
 SCREENS.signin = () => gate(`${authTabs("signin")}
   <h1 tabindex="-1">Sign in</h1><p class="lead">Use the account that has your license. Your files are never uploaded.</p>
-  ${signForm()}`) + sampleChooser();
+  ${signForm()}`, { hero: true }) + sampleChooser();
 
 SCREENS.create = () => gate(`${authTabs("create")}
   <h1 tabindex="-1">Create your account</h1><p class="lead">The account only stores your email, your license and the Macs using it. You will confirm your email next.</p>
@@ -241,7 +246,7 @@ SCREENS.create = () => gate(`${authTabs("create")}
     <label class="check"><input type="checkbox" checked> <span>I agree to the Terms and Privacy Policy ${tag("Placeholder")}</span></label>
     <button class="btn primary block" type="submit" data-k="submit">Create account</button>
   </form>
-  <p class="muted fine" id="ca-note">No account is created. Sample values only; please do not enter a real password.</p>`) + sampleChooser();
+  <p class="muted fine" id="ca-note">No account is created. Sample values only; please do not enter a real password.</p>`, { hero: true }) + sampleChooser();
 
 SCREENS.verify = () => gate(`
     <h1 tabindex="-1">Check your email</h1>
@@ -253,7 +258,7 @@ SCREENS.verify = () => gate(`
     </form>
     <p class="text2 t14"><button class="linkbtn" type="button" id="resend" data-act="resend" data-k="resend"${S.resendIn > 0 ? " disabled" : ""}>${S.resendIn > 0 ? `Send a new code in ${S.resendIn}s` : "Send a new code"}</button> · <button class="linkbtn" type="button" data-act="go" data-arg="create" data-k="wrong">Wrong email?</button></p>
     ${pnote("Production would also allow a magic link. Codes expire quickly and tries are limited, which is what the counter above shows.")}
-  `);
+  `, { hero: true });
 
 SCREENS.recover = () => {
   const st = S.recover;
@@ -266,7 +271,7 @@ SCREENS.recover = () => {
     <form data-form="recover2" novalidate><div class="field"><label for="rc-pw">New password</label><input id="rc-pw" type="password" value="sample-new-passphrase" autocomplete="off"></div><button class="btn primary block" type="submit" data-k="submit">Save password</button></form>`;
   else body = `<div class="bigstate ok">${ic("check")}</div><h1 tabindex="-1">Password updated</h1><p class="lead">You’re all set. We signed you out of other sessions for safety. Your license and activated Macs are exactly as you left them.</p>
     <div class="actions"><button class="btn primary" type="button" data-act="go" data-arg="signin" data-k="back">Sign in</button></div>`;
-  return gate(`${body}<p class="mt"><button class="linkbtn" type="button" data-act="go" data-arg="signin" data-k="tosign">Back to sign in</button></p>`);
+  return gate(`${body}<p class="mt"><button class="linkbtn" type="button" data-act="go" data-arg="signin" data-k="tosign">Back to sign in</button></p>`, { hero: true });
 };
 
 SCREENS.nolicense = () => gate(`
@@ -622,6 +627,7 @@ function act(name, arg, el) {
     case "purchase": toast("Purchase simulated. Your account now has a license."); S.justBought = true; S.scenario = "active"; S.devices = seedDevices("active"); go("activating"); break;
     case "linkbuy": openModal(`<p class="eyebrow">Link a purchase ${tag("Mock")}</p><h2 id="mt">Bought with a different email?</h2><p>In production you would enter your order number and confirm by email, and the purchase would move to this account. Here we just pretend it was found.</p><div class="btns"><button class="btn ghost" type="button" data-act="close" data-autofocus>Cancel</button><button class="btn primary" type="button" data-act="purchase-found">Simulate: purchase found</button></div>`); break;
     case "purchase-found": closeModal(); act("purchase"); break;
+    case "pw-toggle": { const f = $("#si-pw"); if (!f) break; const show = f.type === "password"; f.type = show ? "text" : "password"; el.setAttribute("aria-pressed", String(show)); el.setAttribute("aria-label", show ? "Hide password" : "Show password"); el.innerHTML = ic(show ? "eye-off" : "eye"); break; }
     case "signout": S.signedIn = false; S.activated = false; S.devices = []; toast("Signed out (simulated)."); go("welcome"); break;
     case "open-app": S.openFrom = "app"; go("open"); break;
     case "open-web": if (el.getAttribute("aria-disabled") === "true") { toast("Activate this Mac first.", "warn"); break; } S.openFrom = "web"; go("open"); break;
@@ -667,7 +673,12 @@ document.addEventListener("submit", (e) => {
   e.preventDefault();
   const f = e.target.closest("[data-form]"); if (!f) return;
   switch (f.dataset.form) {
-    case "signin": afterAuth(); break;
+    case "signin": {
+      const btn = $("[data-k=submit]", stage); if (!btn || btn.disabled) break;
+      btn.disabled = true; btn.classList.add("spin"); btn.innerHTML = `${ic("spin")} Signing in…`;
+      $("#live").textContent = "Signing in (simulated)";
+      later(afterAuth, 900);
+      break; }
     case "create": S.verifyFrom = "create"; go("verify"); break;
     case "verify": {
       const code = $$(".codes input").map((b) => b.value).join("");
