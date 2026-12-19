@@ -9,7 +9,7 @@
 //  - rumble: the kick fed into a long dark mono reverb, low-passed, saturated, pumped by the kick; lane steps add bass notes
 //    (rolling saw, dub sub or a distorted off-beat "tok", depending on the style).
 //  - hats: a 6-bit metallic source (the 909's cymbals are 6-bit samples), closed 16ths with a groove, open hats choked by the
-//    next closed hat, ride when driving, crash on phrase turns. Hardgroove swings only hats and percussion. Detroit swings the whole grid.
+//    next closed hat, ride when driving, crash on phrase turns. Presets can use distinct swing timing.
 //  - clap/snare and perc go through a bit crusher whose depth depends on the style (none, 12-bit-like grit, 6-bit dub).
 //  - acid: one persistent TB-303-like voice (saw, two resonant low-passes, accent, real glides, overdrive).
 //  - synth lane: the voice depends on the style: band-passed dub chord into a long tape-style echo, a cold mono riff, an FM bell
@@ -869,5 +869,5 @@
     }
     window.__jam = { S, setVibe, G: () => G, render: async (vibe, bars, withDrop, only) => { const b = await renderOffline(vibe, bars, withDrop, only); return { metrics: await measure(b), wav: wav(b) }; } };
   }
-  setVibe("hardgroove"); buildGrid(); drawGrid(); render(); requestAnimationFrame(frame);
+  setVibe("warehouse"); buildGrid(); drawGrid(); render(); requestAnimationFrame(frame);
 })();
