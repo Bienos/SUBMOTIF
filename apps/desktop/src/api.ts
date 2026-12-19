@@ -102,6 +102,11 @@ export interface ProviderCap { id: string; status: "available" | "opt_in" | "nee
 export interface Provider { id: string; name: string; capabilities: ProviderCap[]; outstanding: string }
 export interface ExternalMatch { id: string; provider: string; external_id: string; status: "hypothesis" | "confirmed" | "rejected"; confidence: number; licence: string; fetched_at: string;
   data: { title: string; artist: string; length_s: number | null; isrcs: string[]; releases: [string, string][]; disambiguation: string | null } }
+export interface Licence { url: string; name: string; attribution: boolean; commercial: boolean; adaptations: boolean; share_alike: boolean }
+export interface FreeTrack { provider: string; external_id: string; title: string; artist: string; duration_s: number | null; licence: Licence; page_url: string; download_url: string; format: string; bytes: number | null }
+export interface FreeRelease { provider: string; id: string; title: string; artist: string; year: string | null; licence: Licence; page_url: string }
+export interface FreeLibrary { id: string; name: string; ready: boolean; needs: string | null; downloads: boolean }
+export interface FreeMusicView { enabled: boolean; jamendo_client_id_set: boolean; libraries: FreeLibrary[] }
 export interface Discovery { id: string; title: string; artist: string | null; score: number; similarity: number; rate: number; key_relation: string; reasons: string[] }
 
 export const api = {
@@ -158,6 +163,12 @@ export const api = {
   externalMetadata: (id: string) => invoke<ExternalMatch[]>("external_metadata", { id }),
   decideMatch: (match_id: string, confirm: boolean) => invoke<void>("decide_match", { match_id, confirm }),
   storeLinks: (id: string) => invoke<[string, string][]>("store_links", { id }),
+  freeMusicStatus: () => invoke<FreeMusicView>("free_music_status"),
+  setFreeMusic: (enabled: boolean, jamendo_client_id?: string) => invoke<FreeMusicView>("set_free_music", { enabled, jamendo_client_id: jamendo_client_id ?? null }),
+  freeSearch: (provider: string, query: string) => invoke<{ releases: FreeRelease[]; tracks: FreeTrack[]; skipped_unlicensed: number }>("free_search", { provider, query }),
+  freeReleaseTracks: (provider: string, id: string) => invoke<FreeTrack[]>("free_release_tracks", { provider, id }),
+  freeAdd: (track: FreeTrack) => invoke<{ asset_id: string; title: string; already_in_library: boolean }>("free_add", { track }),
+  freeSource: (id: string) => invoke<FreeTrack | null>("free_source", { id }),
   discoverMode: (seed_id: string, mode: "familiar" | "complement" | "fresh", max_rate_change: number) => invoke<Discovery[]>("discover_mode", { seed_id, mode, max_rate_change }),
   saveProfile: (base_version: number, profile: Profile) => invoke<ProfileView>("save_profile", { base_version, profile }),
   tasteExport: (dest: string) => invoke<void>("taste_export", { dest }),

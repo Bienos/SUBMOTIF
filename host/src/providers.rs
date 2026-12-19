@@ -43,6 +43,17 @@ pub fn registry() -> Vec<Provider> {
         Provider { id: "discogs", name: "Discogs", outstanding: "user personal access token; attribution; cache/use restrictions in the API terms",
             capabilities: vec![c("metadata_display", NeedsUserCredential, "release/label data with attribution"),
                                c("ai_processing", NotPermitted, "restricted data must not feed models")] },
+        Provider { id: "internet_archive", name: "Internet Archive (openly licensed audio)", outstanding: "none for Creative Commons / public-domain items; each item's licence is declared by its uploader and shown with the track",
+            capabilities: vec![c("catalogue_search", OptIn, "audio items that declare a Creative Commons or public-domain licence; sends only your search words"),
+                               c("download", OptIn, "one file into your library with its licence and credit recorded; items without a recognised licence are not offered")] },
+        Provider { id: "ccmixter", name: "ccMixter", outstanding: "direct download by the app: ccMixter's file server refuses requests that do not come from its own pages (hotlink protection) — needs ccMixter's agreement; until then you download from the track page and import the file",
+            capabilities: vec![c("catalogue_search", OptIn, "remixes and originals under Creative Commons; sends only your search words (retired Sampling+ uploads are not offered)"),
+                               c("download", NeedsAgreement, "not done by the app: the file server blocks downloads from outside ccMixter's pages; the track page opens in your browser")] },
+        Provider { id: "jamendo", name: "Jamendo", outstanding: "your own client ID (free at devportal.jamendo.com); the API terms are non-commercial — commercial distribution of SUBMOTIF with Jamendo needs a Jamendo agreement",
+            capabilities: vec![c("catalogue_search", NeedsUserCredential, "Creative Commons catalogue with your client ID"),
+                               c("download", NeedsUserCredential, "only tracks whose artist allows downloads; licence and credit recorded")] },
+        Provider { id: "free_music_archive", name: "Free Music Archive", outstanding: "no public API since 2019; nothing can be built without one",
+            capabilities: vec![c("catalogue_search", NotBuilt, "no API available")] },
         Provider { id: "subsonic", name: "Your own Subsonic-compatible server", outstanding: "none for servers you own; third-party hosted services per their terms",
             capabilities: vec![c("library_browse", NotBuilt, "browse/search your own server"), c("stream_download", NotBuilt, "fetch your own files for local analysis")] },
         Provider { id: "bandcamp", name: "Bandcamp", outstanding: "confirm whether automated analysis/processing of purchased-collection audio is permitted (written confirmation)",
@@ -72,6 +83,14 @@ pub fn allowed(provider: &str, capability: &str, online_enabled: bool) -> bool {
     })
 }
 
+/// Like `allowed`, for capabilities that use the user's own key/token: permitted once online use is on
+/// and the user has supplied the credential.
+pub fn allowed_with_credential(provider: &str, capability: &str, online_enabled: bool, has_credential: bool) -> bool {
+    allowed(provider, capability, online_enabled) || registry().iter().find(|p| p.id == provider)
+        .and_then(|p| p.capabilities.iter().find(|c| c.id == capability))
+        .is_some_and(|c| c.status == Status::NeedsUserCredential && online_enabled && has_credential)
+}
+
 /// Store search links (opened by the user; no request is made by the app).
 pub fn store_links(artist: Option<&str>, title: &str) -> Vec<(&'static str, String)> {
     let q: String = format!("{} {}", artist.unwrap_or(""), title).trim().chars()
@@ -91,6 +110,12 @@ mod tests {
         assert!(!allowed("spotify", "audio_processing", true));
         assert!(!allowed("beatport", "metadata", true), "needs agreement");
         assert!(!allowed("unknown", "anything", true));
+        assert!(!allowed("internet_archive", "download", false) && allowed("internet_archive", "download", true));
+        assert!(allowed("ccmixter", "catalogue_search", true) && !allowed_with_credential("ccmixter", "download", true, true), "hotlink-protected: no app downloads");
+        assert!(!allowed_with_credential("jamendo", "download", true, false), "needs the user's client ID");
+        assert!(!allowed_with_credential("jamendo", "download", false, true), "and online use");
+        assert!(allowed_with_credential("jamendo", "download", true, true));
+        assert!(!allowed_with_credential("spotify", "audio_processing", true, true), "a credential never unlocks a not-permitted use");
         assert!(!allowed("musicbrainz", "unknown_capability", true));
         assert!(store_links(Some("A & B"), "Track 1")[0].1.contains("A+%26+B+Track+1"));
     }

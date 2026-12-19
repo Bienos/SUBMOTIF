@@ -337,6 +337,88 @@ fn store_links(app: State<'_, App>, id: String) -> R<Vec<(String, String)>> {
     Ok(submotif_host::providers::store_links(t.artist.as_deref(), &t.title).into_iter().map(|(n, u)| (n.to_string(), u)).collect())
 }
 
+// ------------------------------------------------------------------ free music libraries (ADR-068)
+
+use submotif_host::freemusic::{self, FreeTrack};
+const FREE_KEY: &str = "online_free_music";
+const JAMENDO_KEY: &str = "jamendo_client_id";
+
+#[derive(Serialize)]
+struct FreeLibrary { id: &'static str, name: &'static str, ready: bool, needs: Option<&'static str>, downloads: bool }
+#[derive(Serialize)]
+struct FreeMusicView { enabled: bool, jamendo_client_id_set: bool, libraries: Vec<FreeLibrary> }
+
+fn free_grant(d: &Db, provider: &str, capability: &str) -> Result<Option<String>> {
+    let enabled = d.setting(FREE_KEY).and_then(|v| v.as_bool()).unwrap_or(false);
+    let client_id = d.setting(JAMENDO_KEY).and_then(|v| v.as_str().map(String::from)).filter(|c| freemusic::valid_client_id(c));
+    if !freemusic::PROVIDERS.contains(&provider) { return Err(HostError::invalid("unknown music library")); }
+    if !enabled { return Err(HostError::invalid("free music libraries are off (turn them on in Discover or Settings → Online services)")); }
+    if !submotif_host::providers::allowed_with_credential(provider, capability, enabled, client_id.is_some()) {
+        let needs_credential = submotif_host::providers::registry().iter().find(|p| p.id == provider)
+            .and_then(|p| p.capabilities.iter().find(|c| c.id == capability)).is_some_and(|c| c.status == submotif_host::providers::Status::NeedsUserCredential);
+        return Err(HostError::invalid(if needs_credential { format!("{} needs your client ID (Settings → Online services)", freemusic::provider_name(provider)) }
+            else { format!("{} does not allow the app to {}; open the track page instead", freemusic::provider_name(provider), capability.replace('_', " ")) }));
+    }
+    Ok(client_id)
+}
+
+fn free_view(d: &Db) -> FreeMusicView {
+    let enabled = d.setting(FREE_KEY).and_then(|v| v.as_bool()).unwrap_or(false);
+    let jamendo = d.setting(JAMENDO_KEY).and_then(|v| v.as_str().map(String::from)).is_some_and(|c| freemusic::valid_client_id(&c));
+    FreeMusicView { enabled, jamendo_client_id_set: jamendo, libraries: freemusic::PROVIDERS.iter().map(|p| FreeLibrary {
+        id: p, name: freemusic::provider_name(p), ready: enabled && (*p != "jamendo" || jamendo),
+        needs: if !enabled { Some("turn on free music libraries") } else if *p == "jamendo" && !jamendo { Some("your Jamendo client ID") } else { None },
+        downloads: submotif_host::providers::allowed_with_credential(p, "download", true, true) }).collect() }
+}
+
+#[tauri::command]
+fn free_music_status(app: State<'_, App>) -> FreeMusicView { free_view(&app.db.lock().unwrap()) }
+
+/// `jamendo_client_id`: None keeps the stored ID, "" removes it. The client ID is a public application
+/// identifier (no client secret is requested or stored).
+#[tauri::command(rename_all = "snake_case")]
+fn set_free_music(app: State<'_, App>, enabled: bool, jamendo_client_id: Option<String>) -> R<FreeMusicView> {
+    let d = app.db.lock().unwrap();
+    if let Some(c) = jamendo_client_id.map(|c| c.trim().to_string()) {
+        if c.is_empty() { d.set_setting(JAMENDO_KEY, &serde_json::Value::Null)?; }
+        else if freemusic::valid_client_id(&c) { d.set_setting(JAMENDO_KEY, &serde_json::json!(c))?; }
+        else { return Err(HostError::invalid("a Jamendo client ID is letters and digits only")); }
+    }
+    d.set_setting(FREE_KEY, &serde_json::json!(enabled))?;
+    Ok(free_view(&d))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn free_search(app: State<'_, App>, provider: String, query: String) -> R<freemusic::SearchResults> {
+    let client_id = free_grant(&app.db.lock().unwrap(), &provider, "catalogue_search")?;
+    blocking(move || freemusic::search(&provider, &query, client_id.as_deref())).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn free_release_tracks(app: State<'_, App>, provider: String, id: String) -> R<Vec<FreeTrack>> {
+    free_grant(&app.db.lock().unwrap(), &provider, "catalogue_search")?;
+    blocking(move || freemusic::release_tracks(&provider, &id)).await
+}
+
+/// Downloads one openly licensed track into the app's data folder, imports it and queues its analysis.
+#[tauri::command(rename_all = "snake_case")]
+async fn free_add(app: State<'_, App>, track: FreeTrack) -> R<freemusic::Added> {
+    let t = freemusic::validate(&track)?;
+    free_grant(&app.db.lock().unwrap(), &t.provider, "download")?;
+    let dir = app.data_dir.join("free_music").join(&t.provider);
+    let db = app.db.clone();
+    let added = blocking(move || {
+        let file = freemusic::download(&t, &dir)?;
+        let d = db.lock().unwrap();
+        freemusic::import_downloaded(&d, &t, &file)
+    }).await?;
+    app.queue.enqueue(&added.asset_id);
+    Ok(added)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn free_source(app: State<'_, App>, id: String) -> R<Option<FreeTrack>> { freemusic::source(&app.db.lock().unwrap(), &id) }
+
 #[tauri::command(rename_all = "snake_case")]
 async fn discover_mode(app: State<'_, App>, seed_id: String, mode: retrieval::Mode, max_rate_change: f64) -> R<Vec<retrieval::Discovery>> {
     if !(0.0..=0.16).contains(&max_rate_change) { return Err(HostError::invalid("tempo range")); }
@@ -459,7 +541,10 @@ fn export_text(app: State<'_, App>, project_id: String, kind: String, dest: Stri
     let d = app.db.lock().unwrap();
     let (_, snap) = project::head(&d, &project_id)?;
     let (text, exts): (String, &[&str]) = match kind.as_str() {
-        "cue_sheet" => (project::cue_sheet(&snap), &["txt"]),
+        "cue_sheet" => {
+            let ids: Vec<&str> = snap.placements.iter().map(|p| p.asset_id.as_str()).chain(snap.layers.iter().map(|l| l.asset_id.as_str())).collect();
+            (project::cue_sheet(&snap) + &freemusic::credits(&d, &ids)?, &["txt"])
+        }
         "m3u" => (project::m3u(&d, &snap)?, &["m3u", "m3u8"]),
         "project" => (project::export_portable(&d, &project_id)?, &["submotif"]),
         _ => return Err(HostError::invalid("export kind")),
@@ -689,7 +774,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, free_music_status, set_free_music, free_search, free_release_tracks, free_add, free_source, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

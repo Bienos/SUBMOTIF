@@ -1,3 +1,23 @@
+# Session handover — 19 Dec 2026
+Branch `claude/lucid-wright-pldyhj`. Environment: fresh Linux x86_64 container (installed here: libasound2-dev,
+WebKitGTK/GTK dev packages, webkit2gtk-driver, tauri-driver), null audio device, network to the music libraries.
+
+## 19 Dec 2026 — free music libraries (ADR-068)
+- New `host/src/freemusic.rs`: Internet Archive (CC/public-domain audio items), ccMixter, Jamendo (user's client ID);
+  licence recognised from the URL or the result is dropped; download → normal library import → analysis → deck.
+  Provenance + licence in `external_metadata` (confirmed); cue sheets append credits. Registry entries in
+  `providers.rs` (+ `allowed_with_credential`). Desktop: Discover → "Free music libraries" panel (search, filters
+  no-ND/no-NC, Play on deck 1, Add to library, Source); Settings → Online services toggle + Jamendo client ID;
+  Library inspector shows source and licence.
+- ccMixter: server 403s downloads without a Referer from its own pages → not circumvented; rows open the track page.
+  Its API 502s on `sort=rank`, pages > 8, and pages containing certain uploads → pages of 8 with bisection.
+- Verified: unit (freemusic 5 incl. duplicate download + registry), live opt-in test (search both, IA download/import/analyse/decode),
+  real app `e2e/free_music.py` 10/10, host lib 29 + 5 integration suites, frontend tsc + build, SBOM unchanged.
+- Not verified: Jamendo live (no client ID); big FLAC downloads; audible output; cue-sheet credits through the
+  export dialog; full 46-step smoke not re-run (fixture set not recorded; changed screens' selectors unaffected).
+- Next: owner — Jamendo client ID to test live (and agreement before commercial release); decide whether to ask
+  ccMixter for app downloads; contact string in the client identity before release.
+
 # Session handover — 14 Dec 2026
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
 no Windows host (Wine broken here).
