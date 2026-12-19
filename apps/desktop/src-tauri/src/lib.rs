@@ -424,7 +424,7 @@ async fn soundcloud_import(app: State<'_, App>, client_id: String, client_secret
     blocking(move || { let w = submotif_host::playlists::soundcloud_playlist(client_id.trim(), client_secret.trim(), url.trim())?; match_rows(&db, w) }).await
 }
 
-// ------------------------------------------------------------------ free music search (Jamendo, ADR-069)
+// ------------------------------------------------------------------ free music search (Jamendo, ADR-094)
 
 fn jamendo_client(d: &Db) -> Result<String> {
     d.setting("jamendo_client_id").and_then(|v| v.as_str().map(String::from)).filter(|c| submotif_host::jamendo::valid_client_id(c))
