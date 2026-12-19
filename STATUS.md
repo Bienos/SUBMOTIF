@@ -25,6 +25,7 @@ Engine fix this session: denormal flush-to-zero guard in `Engine::process` (offl
 Real audio device routing/latency/hotplug and MIDI ports (no hardware), macOS build/sign (no Mac), listening tests (SM16, MA07 DJ ratings), authorised music corpus, legal/licence approval, held-out analysis accuracy.
 
 ## Known issues
+- macOS: Talk's microphone needs `NSMicrophoneUsageDescription` (now in `apps/desktop/src-tauri/Info.plist`, merged by Tauri) and, for signed/notarised builds, the `com.apple.security.device.audio-input` entitlement (`Entitlements.plist`). Not yet built into a .dmg or tested on a Mac. The beta .dmg pipeline lives on branch `claude/peaceful-ritchie-o9o40b`, which does not contain the Talk work (ADR-068…070).
 - Talk/generated takes (ADR-068): never exercised against Google (no key; paid) or a real microphone. Tool-call accuracy, latency and Polish speech recognition are unmeasured; the Lyria response parser follows Google's documented shape, not an observed response. On Linux the key needs a running Secret Service (GNOME Keyring/KWallet); without one, Settings says so and spoken requests/new music stay off.
 - A take's preview uses the cue route: on a 2-output device in auto/master mode it is silent (engine plays master only); the take inbox says so and points to Output mode Cue/Split or a 4-output interface.
 - Set gain staging is loudness/true-peak trim plus analysed overlap headroom (ADR-045 §8–9), no limiter; clipping remains possible with unusual material and is reported (time + track) by the render gate.
