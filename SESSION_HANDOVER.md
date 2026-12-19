@@ -1,6 +1,18 @@
 # Session handover — 19 Dec 2026
 Branch `claude/dreamy-tesla-ukxwq2`.
 
+## 19 Dec 2026 (evening) — macOS DMG rebuilt from the newest integration line
+Branch `claude/fervent-allen-irzbm1` merged `claude/dreamy-tesla-ukxwq2` (ef9aebe) and built the DMG with `cross-platform`
+(run 50533230134, commit 8626e3e, `bundle=true tests=false only=macos-latest`). Verified here: artifact SHA-256 equals CI's
+`SHA256SUMS.txt` (2c2c444a...661a, 7,224,102 bytes); the image is HFS with an arm64 `SUBMOTIF.app` holding `submotif-desktop`,
+`submotif-analyze` and `_CodeSignature/CodeResources`; neither binary contains `SUBMOTIF_LICENSED_SKINS` or `research-stems`; the CI step
+that mounts the DMG and checks the seal passed. Published with `tools/make_download_manifest.py <dmg> --built 2026-12-19`
+(`--check` agrees). **Not verified:** launching the app on a Mac. The build is ad-hoc signed and not notarised: no Apple secrets were
+set, so the Developer ID path (signing, notarisation, stapling, `spctl`) in `cross-platform.yml` has never run. The Windows `.exe` on the
+page is still from the earlier build (cb42a7a). Known, already on main: `tools/landing_graphics.py --check` fails (expects five
+transition recipes, the app has six).
+
+
 
 ## 19 Dec 2026 (evening) — every branch merged into `claude/dreamy-tesla-ukxwq2`; duplicates consolidated (ADR-119)
 **State:** all 28 `claude/*` branches as of 19:10 UTC are ancestors of this branch, including the parallel
