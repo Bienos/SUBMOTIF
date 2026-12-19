@@ -6,7 +6,7 @@ Requires: tauri-driver on PATH (port 4444), WebKitWebDriver, an X display.
 Native file dialogs cannot be driven; import/render destinations are passed
 through the same IPC commands the dialogs feed.
 """
-import base64, json, os, sys, time, urllib.error, urllib.request
+import base64, json, os, re, subprocess, sys, time, urllib.error, urllib.request
 
 APP, FIX, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 BASE = "http://127.0.0.1:4444"
@@ -315,6 +315,58 @@ try:
     click("//button[normalize-space()='Discard proposals']")
     shot("06b-set-anticipation")
     shot("06-set-accepted")
+
+    # ---- Talk (ADR-098): typed requests are understood locally; nothing is saved or bought from here
+    find("//*[@aria-label='Talk']", 20)
+    pl = proj["snapshot"]["placements"]
+    k = next(i for i in range(1, len(pl)) if pl[i]["junction"] and pl[i]["junction"]["recipe"] != "filter_out")
+    click(f"//table[.//th[normalize-space()='Transition in']]/tbody/tr[{k + 1}]/td[4]")
+    find("//*[@aria-label='Keep the landing']", 20)
+    def ask(text):
+        set_value("//*[@aria-label='Talk']//input[@aria-label='Request']", text)
+        click("//*[@aria-label='Talk']//button[normalize-space()='Ask']")
+    ask("Same entry, take the bass out one bar earlier.")
+    heard = find("//*[@aria-label='Talk']//p[contains(.,'4 beats') and contains(.,'nothing is saved')]", 20)
+    pair = find("//*[@aria-label='Keep the landing']//p[normalize-space()='Which approach suits this part of the set?']", 120)
+    revs = len(invoke("get_project", {"project_id": pid})["revisions"])
+    check("Talk: 'bass out one bar earlier' renders the 4-beat comparison and commits nothing", heard and pair and revs == 2, f"{revs} revisions")
+    shot("06b-talk-compare")
+    ask("zdejmij dół dwa takty wcześniej")
+    check("Talk: Polish 'dwa takty' is 8 beats", find("//*[@aria-label='Talk']//p[contains(.,'8 beats')]", 20))
+    ask("bass out two beats earlier")
+    check("Talk: 'two beats' is not mistaken for two bars", find("//*[@aria-label='Talk']//p[contains(@class,'warn') and contains(.,'2 beats')]", 20))
+    ask("make 32 bars of dry metallic percussion at 140, no kick, no bass")
+    draft = find("//*[@aria-label='New take draft']//dd[contains(.,'No kick drum, bass or vocals')]", 20)
+    off = find("//*[@aria-label='New take draft']//div[contains(.,'New music is off')]", 5)
+    check("Talk: a music request becomes a priced draft; nothing is sent while generation is off",
+          draft and off and not invoke("music_jobs") and invoke("music_quote", {"brief": {"kind": "instrumental", "bpm": 140, "bars": 32, "style": "x", "exclude": []}, "editable": False})["price_usd"] == 0.1)
+    shot("06c-talk-draft")
+    ask("Make it darker.")
+    click("//*[@aria-label='Talk']//button[normalize-space()='Darker in this mix (compare)']", 20)
+    tone_txt = find("//*[@aria-label='Tone comparison']//p[contains(.,'Measured high-frequency level')]", 120) and \
+        js("return document.querySelector('[aria-label=\"Tone comparison\"]').innerText")
+    m = re.search(r"Measured high-frequency level: ([+-]?[0-9.]+) dB", tone_txt or "")
+    revs = len(invoke("get_project", {"project_id": pid})["revisions"])
+    check("Talk: 'make it darker' offers a local change; the comparison measures less high end and commits nothing",
+          m and float(m.group(1)) < -1.0 and revs == 2, m and f"{m.group(1)} dB, {revs} revisions")
+    shot("06d-talk-tone")
+    click("//*[@aria-label='Tone comparison']//button[normalize-space()='Close']")
+    turn = invoke("talk_begin")
+    try:
+        invoke("talk_text", {"pin": {"project_id": pid, "revision_id": "stale", "placement_id": None, "turn": turn}, "text": "stop"})
+        stale = False
+    except RuntimeError as e:
+        stale = "changed while you were talking" in str(e)
+    try:
+        invoke("talk_listen_start", {"pin": {"project_id": pid, "revision_id": proj["revision_id"], "placement_id": None, "turn": invoke("talk_begin")}})
+        mic_off = False
+    except RuntimeError as e:
+        mic_off = "Spoken requests are off" in str(e)
+    hold = js("const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('Hold to talk')); return b && b.disabled")
+    check("Talk: stale revision refused; microphone stays closed until spoken requests are set up", stale and mic_off and hold)
+    gs = invoke("google_status")
+    check("Google: off by default, no key, typed requests need nothing", not gs["voice_allowed"] and not gs["music_allowed"] and not gs["voice_enabled"] and gs["music_price_usd"] == 0.1,
+          f"key saved: {gs['has_key']}, keychain: {gs['keychain_error'] or 'ok'}, inputs: {len(gs['inputs'])}")
     for i in (1, 2):
         click(f"(//input[starts-with(@aria-label,'Select ') and contains(@aria-label,'to lock')])[{i}]")
     click("//button[normalize-space()='Lock selected']")
@@ -582,6 +634,58 @@ try:
           f"{r['assets']} tracks, {r['projects']} projects, safety {os.path.basename(r['safety_backup'])}")
     gone = wait(lambda: js("return [...document.querySelectorAll('.notice')].every(n => !n.textContent.includes('Loaded on deck'))"), 12, 0.5)
     check("notifications expire on their own", gone)
+    # ---- ADR-100: a take as a layer over a track of the set (compare -> keep -> undo), take edits need an editable take
+    tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "engine", "build", "sm_fixture")
+    tdir = os.path.join(OUT, "take"); os.makedirs(tdir, exist_ok=True)
+    subprocess.run([tool, os.path.join(tdir, "SUBMOTIF Lyria - 126 BPM dry percussion.wav"), "--bpm", "126", "--style", "perc", "--seed", "9",
+                    "--layout", "intro:4,groove:40,outro:4"], check=True, stdout=subprocess.DEVNULL)
+    take_id = invoke("import_folder", {"path": tdir})["added"][0]
+    wait(lambda: any(t["id"] == take_id and t["status"] == "ready" for t in invoke("list_tracks", {"search": "dry percussion"})), 120, 1)
+    pid = invoke("list_projects")[0]["id"]
+    proj = invoke("get_project", {"project_id": pid})
+    cmp, why = None, []
+    for p in proj["snapshot"]["placements"]:
+        try:
+            cmp = invoke("compare_take_layer", {"project_id": pid, "placement_id": p["id"], "take_asset_id": take_id}); placement = p["id"]; break
+        except RuntimeError as e:
+            why.append(f"{p['title']}: {e}")
+    same = cmp and len(invoke("get_project", {"project_id": pid})["revisions"]) == len(proj["revisions"])
+    check("take as a layer: usable span found, both versions rendered, nothing committed", same and cmp["comparison"]["plan"]["span"]["bars"] in (8, 16, 32),
+          cmp and f"{cmp['comparison']['plan']['layer']['bars']} bars on deck {cmp['comparison']['plan']['layer']['deck'] + 1}; warnings {cmp['comparison']['plan']['warnings']}" or "; ".join(why))
+    if cmp:
+        invoke("audition", {"cache_key": cmp["comparison"]["versions"][1]["cache_key"], "to_master": False, "from_s": 0})
+        rev = invoke("keep_take_layer", {"project_id": pid, "base_rev": cmp["base_rev"], "placement_id": placement, "take_asset_id": take_id})
+        try:
+            invoke("keep_take_layer", {"project_id": pid, "base_rev": cmp["base_rev"], "placement_id": placement, "take_asset_id": take_id}); stale = False
+        except RuntimeError as e:
+            stale = "changed since" in str(e)
+        kept = any(l["asset_id"] == take_id and l["kind"] == "take" for l in invoke("get_project", {"project_id": pid})["snapshot"]["layers"])
+        h = invoke("get_project", {"project_id": pid})
+        back = invoke("talk_text", {"pin": {"project_id": pid, "revision_id": h["revision_id"], "placement_id": None, "turn": invoke("talk_begin")},
+                                    "text": "I like that pattern. Bring it back near the end."})
+        c = back["command"]
+        check("Talk: 'bring it back near the end' reuses the take in the set over a later track (or says why not)",
+              (c["action"] == "preview_take_layer" and c["near_end"] and c["take_asset_id"] == take_id and c["placement_id"] not in (None, placement))
+              or (c["action"] == "clarify" and "near the end" in c["question"]), back["summary"])
+        invoke("undo", {"project_id": pid, "base_rev": rev})
+        gone = all(l["asset_id"] != take_id for l in invoke("get_project", {"project_id": pid})["snapshot"]["layers"])
+        invoke("audition_stop")
+        check("take layer: Keep adds one revision, a stale Keep is refused, Undo removes it", kept and stale and gone)
+    turn = invoke("talk_begin")
+    head = invoke("get_project", {"project_id": pid})
+    pin = {"project_id": pid, "revision_id": head["revision_id"], "placement_id": head["snapshot"]["placements"][1]["id"], "turn": turn}
+    lay = invoke("talk_text", {"pin": pin, "text": "nałóż wygenerowany numer pod ten"})
+    pin["turn"] = invoke("talk_begin")
+    ed = invoke("talk_text", {"pin": pin, "text": "At 0:32 replace the ride with a closed hat until 0:48"})
+    q = invoke("music_quote", {"brief": {"kind": "instrumental", "bpm": 126, "bars": 16, "style": "dry percussion", "exclude": ["kick"]}, "editable": True})
+    pin["turn"] = invoke("talk_begin")
+    lesson = invoke("talk_text", {"pin": pin, "text": "Show me what that means"})
+    sim = invoke("music_similar", {"brief": {"kind": "instrumental", "bpm": 126, "bars": 16, "style": "dry percussion", "exclude": ["kick"]}})
+    check("Talk: 'show me what that means' opens the Return lesson; no similar takes without generated ones", lesson["command"] == {"action": "show_lesson", "lesson": "return"} and sim == [])
+    gs = invoke("google_status")
+    check("Talk: layer/edit requests need a saved/editable take; editable quotes say Google keeps them 55 days; edits off by default",
+          lay["command"]["action"] == "clarify" and "saved take" in lay["command"]["question"] and ed["command"]["action"] == "clarify" and "editable" in ed["command"]["question"]
+          and "55 days" in q["sends"] and q["editable"] and not gs["edit_allowed"], f"{lay['summary']} | {ed['summary']}")
     errs = js("return window.__errs")
     check("no uncaught UI errors", not errs, "; ".join(errs or []))
 except Exception as e:

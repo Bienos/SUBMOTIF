@@ -98,6 +98,11 @@ pub fn registry() -> Vec<Provider> {
                                c("audio_processing", NotPermitted, "30-s extracts in Deezer's widget only")] },
         Provider { id: "playlist_text", name: "Playlist lists and exports (any service)", outstanding: "none — text you paste or a file you choose",
             capabilities: vec![c("import", Available, "“Artist - Title” lines, CSV exports, M3U; matched against your library locally")] },
+        Provider { id: "google", name: "Google Gemini API (your own key)", outstanding: "your own paid-tier Gemini API key (required for EEA/UK/Swiss users); users must be 18+; you clear rights for how you use generated music",
+            capabilities: vec![c("voice_command", NeedsUserCredential, "one push-to-talk recording (16 kHz mono, at most 20 s) or one typed request → gemini-3.5-flash-lite proposes a command; store=false; the recording is never kept"),
+                               c("music_generation", NeedsUserCredential, "an approved text brief → lyria-4, US$0.10 per successful request, billed to your Google account; store=false; WAV kept on this computer"),
+                               c("music_edit_stored", NeedsUserCredential, "editable takes: Google stores the take (store=true) for up to 55 days so later edits can refer to it (previous_interaction_id); each edit is a new paid request and a new local version"),
+                               c("reference_upload", NotBuilt, "one instrumental reference you have the rights to; never a microphone recording")] },
         Provider { id: "mixcloud", name: "Mixcloud", outstanding: "publishing integration not built; you clear rights for what you publish",
             capabilities: vec![c("publish_mix", NotBuilt, "upload a user-cleared mix")] },
     ]
@@ -115,9 +120,14 @@ pub fn allowed(provider: &str, capability: &str, online_enabled: bool) -> bool {
 /// Like `allowed`, for capabilities that use the user's own key/token: permitted once online use is on
 /// and the user has supplied the credential.
 pub fn allowed_with_credential(provider: &str, capability: &str, online_enabled: bool, has_credential: bool) -> bool {
-    allowed(provider, capability, online_enabled) || registry().iter().find(|p| p.id == provider)
-        .and_then(|p| p.capabilities.iter().find(|c| c.id == capability))
-        .is_some_and(|c| c.status == Status::NeedsUserCredential && online_enabled && has_credential)
+    allowed(provider, capability, online_enabled) || credential_allowed(provider, capability, online_enabled, has_credential, true)
+}
+
+/// Check for capabilities that run on the user's own credential: online must be on, a credential stored, and the
+/// user must have switched on this one capability (each is separate; one switch never enables another).
+pub fn credential_allowed(provider: &str, capability: &str, online_enabled: bool, has_credential: bool, capability_enabled: bool) -> bool {
+    registry().iter().find(|p| p.id == provider).and_then(|p| p.capabilities.iter().find(|c| c.id == capability))
+        .is_some_and(|c| c.status == Status::NeedsUserCredential && online_enabled && has_credential && capability_enabled)
 }
 
 /// Store search links (opened by the user; no request is made by the app).
@@ -152,6 +162,13 @@ mod tests {
         assert!(allowed_with_credential("jamendo", "download", true, true));
         assert!(!allowed_with_credential("spotify", "audio_processing", true, true), "a credential never unlocks a not-permitted use");
         assert!(!allowed("musicbrainz", "unknown_capability", true));
+        assert!(credential_allowed("google", "voice_command", true, true, true));
+        assert!(!credential_allowed("google", "voice_command", false, true, true), "online off");
+        assert!(!credential_allowed("google", "music_generation", true, false, true), "no key");
+        assert!(!credential_allowed("google", "music_generation", true, true, false), "capability not switched on");
+        assert!(credential_allowed("google", "music_edit_stored", true, true, true));
+        assert!(!credential_allowed("google", "reference_upload", true, true, true), "not built");
+        assert!(!allowed("google", "voice_command", true), "never allowed through the plain check");
         assert!(store_links(Some("A & B"), "Track 1")[0].1.contains("A+%26+B+Track+1"));
     }
 }

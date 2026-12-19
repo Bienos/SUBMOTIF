@@ -111,6 +111,45 @@ usable decks and a more creative design.
 # Session handover — 14 Dec 2026
 Branch `claude/beat-fx-types-32-plus-0pbw02` (the session is configured to push only there). The branch named in the task, `claude/serene-wright-27agbu`, exists on the remote at `6a980de` ("Results and handover after ADR-067"); this branch contains that commit and is 16 commits ahead of it (no divergence), so `serene-wright` can be fast-forwarded to this branch's head whenever the owner wants — it was not pushed to without permission. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
 # Session handover — 15 Dec 2026
+Branch `claude/laughing-keller-lmwzkm` (fast-forwarded to `claude/laughing-bell-nwewoy` 271fd18, then ADR-068, now ADR-098).
+Environment: Linux x86_64 container, no audio/MIDI hardware, no microphone, no Google key.
+
+## 19 Dec 2026 — Talk and generated takes (ADR-098)
+- Owner asked for Google voice control and "songs by talking"; plan approved: own key in the OS keychain, one HTTPS
+  request per push-to-talk (not Gemini Live), keyring dependency.
+- Built: `host/src/talk.rs` (EN/PL local grammar, strict tool-call validator, screen pin), `voice.rs` (16 kHz WAV),
+  `google.rs` (Interactions API adapter, failure classes), `music.rs` (quote → approval → one job → validated WAV →
+  Save to crate; migration 7), `secrets.rs` (keyring), `engine/src/capture.cpp` (separate input device),
+  MIDI `Target::Talk`; UI: Talk panel + draft card + take inbox on the Set screen, Google panel in Settings.
+- Verified: engine 39/39, host lib 60 (+1 ignored keychain test, passes with GNOME Keyring), integration suites,
+  E2E smoke 52/52 incl. 6 Talk/Google checks. Details: `VALIDATION/RESULTS/ADR068_TALK.md`.
+- Not verified: anything against Google or a real microphone/controller.
+
+## 19 Dec 2026 (later) — takes in use (ADR-100)
+- Usable span in a saved take (+ saved loop), a take as a layer over a chosen track (compare → Keep → Undo, Talk
+  "put the take under this track"), editable takes ("Keep editable": Google stores 55 days) with priced edits as new
+  versions (Talk "at 0:32 replace the ride …"). Migration 8.
+- Fixed three real defects in the shared offline renderer / layering (see ADR-100): command-queue overflow and an
+  empty-deck pause on windows deep into long sets (also hit Keep-the-landing on late transitions), and lock hashes
+  broken by re-sorting automation.
+- Verified: host lib 64, all integration suites incl. new `takes.rs`, E2E smoke 55/55. Not verified: Google edits.
+
+## 19 Dec 2026 (latest) — Talk follow-ups (ADR-101)
+- Reuse before buying (similar takes on the draft), local darker/brighter with measured change and Keep/Undo,
+  "bring it back near the end", "Show me what that means" → Return lesson, EN/PL evaluation corpus + live runner.
+- Verified: host lib 66, talk_eval 33/33 local and 0 unasked paid actions, takes.rs tone −5.7 dB, smoke 58/58.
+
+## Next exact actions (Talk)
+1. Owner: in Settings → Talk and generated music, paste a paid-tier Gemini key, switch on spoken requests; try
+   "bass out one bar earlier" by holding Talk. Or from a terminal:
+   `GEMINI_API_KEY=… cargo test --release --test google_live -- --ignored --nocapture understand`
+   and the whole corpus: `GEMINI_API_KEY=… cargo test --release --test talk_eval -- --ignored --nocapture`
+2. Owner, paid (US$0.10): switch on new music and generate one take, or run the `lyria` live test with
+   `SUBMOTIF_ALLOW_PAID=1`. Report whether the take parses, its tempo and how many usable bars the grid finds.
+3. Owner, paid: tick "Keep editable" on one take and price an edit from the inbox; report whether the edited version
+   keeps tempo and length. Then: Gemini Live conversation, MRT3 play-along on a supported Mac.
+
+## Earlier: session handover — 15 Dec 2026 (merged from `claude/peaceful-ritchie-o9o40b`: beta installers, landing page, ADR-077…086)
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
 no Windows host (Wine broken here).
 Branch `claude/serene-wright-27agbu` (earlier sessions); this session `claude/adoring-ritchie-g91c1g`. Environment:
@@ -494,6 +533,7 @@ Layout fixes found by the smoke: primary actions moved above long lists; toasts 
 motion off under WebDriver. Not verified: usability with DJs, macOS/Windows WebViews, audible A/B.
 ### 19 Dec 2026 — Set Maker research-spec build (branch `claude/laughing-bell-nwewoy`)
 Implemented (see FEATURE_STATUS F19–F25, ADR-097): Keep the landing (all four editable techniques, level-matched mode, repeat guard), transfer step + unheard-pair repeat, five controlled lessons, upper-accent repeat descriptor, chapters + planner re-rank, bounded repair, drum marks + "Why this moment?", personalisation hold-out fixes, validation tooling, gated generation architecture.
+Implemented (see FEATURE_STATUS F19–F25, ADR-097, was ADR-070 on that branch): Keep the landing (all four editable techniques, level-matched mode, repeat guard), transfer step + unheard-pair repeat, five controlled lessons, upper-accent repeat descriptor, chapters + planner re-rank, bounded repair, drum marks + "Why this moment?", personalisation hold-out fixes, validation tooling, gated generation architecture.
 Verified: `cargo test --lib` 51 passed; `set_maker` end-to-end passed (~104 s; needs `engine/build` fixtures built with cmake); `tsc` and `npm run build` pass; Tauri `cargo check` passes.
 Not verified: nothing was run in the live app, no listening, no human study, no real provider. Since built: chapter editor, repair panel with steering, marks panel, learning versioning/shadow/events. Not built: real generation provider.
 No PR was opened.

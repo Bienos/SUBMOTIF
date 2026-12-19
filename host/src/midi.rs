@@ -54,6 +54,8 @@ pub enum Target {
     /// A registry control (same ids the on-screen mixer uses).
     Control { id: String, target: u16 },
     Deck { deck: u16, #[serde(flatten)] action: DeckAction },
+    /// Push-to-talk (ADR-098): press starts listening, release sends the request.
+    Talk,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -77,6 +79,8 @@ pub enum Action {
     ToggleSync { deck: u16 },
     ToggleKeylock { deck: u16 },
     Learned(Binding),
+    /// Push-to-talk edge; handled by the app shell (the engine is not involved).
+    Talk { pressed: bool },
 }
 
 const DISCRETE: &[&str] = &["cue", "filter_assign", "xf_assign", "xf_curve", "output_mode"];
@@ -112,6 +116,7 @@ impl Mapper {
                 let lim = crate::live::scope_limit(def.scope);
                 if *target >= lim { return Err(HostError::invalid("control target out of range")); }
             }
+            Target::Talk => {}
             Target::Deck { deck, action } => {
                 if *deck >= 4 { return Err(HostError::invalid("deck")); }
                 if let DeckAction::Loop { beats } | DeckAction::BeatJump { beats } = action {
@@ -179,6 +184,7 @@ impl Mapper {
                     };
                     out.push(a);
                 }
+                Target::Talk => out.push(Action::Talk { pressed }),
             }
         }
         out
@@ -203,7 +209,7 @@ pub fn dispatch(live: &mut crate::live::Live, a: &Action) -> Result<()> {
             let on = deck_state(live, *deck).map(|d| d.keylock).unwrap_or(false);
             live.transport(*deck, Transport::Keylock { on: !on })
         }
-        Action::Learned(_) => Ok(()),
+        Action::Learned(_) | Action::Talk { .. } => Ok(()),
     }
 }
 
@@ -295,6 +301,16 @@ mod tests {
         m.handle(&parse(&[0xB0, 21, 1]).unwrap(), |_, _| None);
         assert_eq!(m.bindings.len(), 1);
         assert_eq!(m.handle(&parse(&[0xB0, 21, 64]).unwrap(), |_, _| None), vec![Action::Control { id: "eq_hi".into(), target: 1, value: 0.0 }]);
+    }
+
+    #[test]
+    fn talk_button_is_momentary() {
+        let mut m = Mapper::default();
+        m.arm_learn(Target::Talk, Mode::Absolute).unwrap();
+        m.handle(&parse(&[0x90, 36, 100]).unwrap(), |_, _| None);
+        assert_eq!(m.handle(&parse(&[0x90, 36, 90]).unwrap(), |_, _| None), vec![Action::Talk { pressed: true }]);
+        assert_eq!(m.handle(&parse(&[0x80, 36, 0]).unwrap(), |_, _| None), vec![Action::Talk { pressed: false }]);
+        assert_eq!(serde_json::to_value(Target::Talk).unwrap(), serde_json::json!({ "type": "talk" }));
     }
 
     #[test]

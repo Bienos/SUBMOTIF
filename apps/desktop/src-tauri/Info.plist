@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Merged into the app bundle's Info.plist by Tauri. Required before the app may open a microphone (ADR-098 Talk). -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>SUBMOTIF records your voice only while you hold Talk, to understand one spoken request. The recording is never saved.</string>
+</dict>
+</plist>

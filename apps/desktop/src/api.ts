@@ -132,7 +132,7 @@ export type TransportCmd =
 
 export type DeckAction = { action: "play_pause" } | { action: "cue" } | { action: "sync" } | { action: "keylock" } | { action: "master" }
   | { action: "loop"; beats: number } | { action: "loop_exit" } | { action: "beat_jump"; beats: number };
-export type MidiTarget = { type: "control"; id: string; target: number } | ({ type: "deck"; deck: number } & DeckAction);
+export type MidiTarget = { type: "control"; id: string; target: number } | ({ type: "deck"; deck: number } & DeckAction) | { type: "talk" };
 export interface MidiBinding { source: { kind: "cc" | "note"; channel: number; number: number }; target: MidiTarget; mode: "absolute" | "relative" }
 export interface MidiStatus { available: boolean; error: string | null; ports: string[]; bindings: MidiBinding[]; learning: MidiTarget | null }
 export interface MidiActivity { port: string; event: { kind: "cc" | "note"; channel: number; number: number; value: number }; applied: number; error: string | null }
@@ -197,6 +197,36 @@ export interface PlLine { entry: PlEntry; status: "have" | "other_version" | "mi
 export interface PlReport { id: string; name: string; source: string; link: string | null; have: number; other_version: number; missing: number; lines: PlLine[] }
 export interface PlSummary { id: string; name: string; source: string; entries: number; imported_at: string }
 export interface SpotifyPlaylist { id: string; name: string; owner: string; total: number | null; link: string | null }
+export type MusicPart = "kick" | "bass" | "vocals" | "snare" | "hats" | "pads" | "melody";
+export interface MusicBrief { kind: "instrumental" | "song"; bpm: number; bars: number; style: string; exclude: MusicPart[] }
+export type TalkCommand = { action: "preview_low_exit"; advance_beats: 4 | 8 } | { action: "draft_music"; brief: MusicBrief } | { action: "clarify"; question: string } | { action: "stop" } | { action: "preview_take_layer"; take_asset_id: string | null; near_end: boolean; placement_id: string | null } | { action: "show_lesson"; lesson: string } | { action: "edit_take"; instruction: string; take_id: string | null }
+  | { action: "preview_tone"; delta_db: number } | { action: "choose"; question: string; options: TalkCommand[] };
+export interface TalkPin { project_id: string; revision_id: string; placement_id: string | null; turn: number }
+export interface Understood { turn: number; pin: TalkPin; command: TalkCommand; summary: string; source: string; heard: string }
+
+export interface GoogleStatus {
+  online: boolean; has_key: boolean; voice_enabled: boolean; music_enabled: boolean; voice_allowed: boolean; music_allowed: boolean; edit_enabled: boolean; edit_allowed: boolean;
+  understand_model: string; music_model: string; music_price_usd: number; budget_usd: number; session_spent_usd: number; daily_cap_usd: number; today_committed_usd: number;
+  inputs: DeviceInfo[]; input_index: number; keychain_error: string | null;
+}
+export interface MusicQuote { quote_id: string; brief: MusicBrief; model: string; prompt: string; price_usd: number; seconds: number; digest: string; sends: string; expires_unix: number; editable: boolean; parent_id: string | null; instruction: string | null }
+export interface WavInfo { rate: number; channels: number; bits: number; frames: number; seconds: number; peak_dbfs: number; clipped_samples: number }
+export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "blocked" | "unknown_submission" | "discarded";
+export interface MusicJob {
+  id: string; request_id: string; model: string; brief: MusicBrief; prompt: string; price_usd: number; status: JobStatus; billed: "no" | "yes" | "unknown";
+  error: string | null; provider_id: string | null; plan_text: string | null; wav: WavInfo | null; asset_id: string | null; project_id: string | null;
+  created_at: string; finished_at: string | null; bars_at_brief_tempo: number | null;
+  editable: boolean; parent_id: string | null; instruction: string | null; editable_until: string | null;
+}
+
+export interface TakeSpan { start_bar: number; bars: number; start_frame: number; end_frame: number; start_s: number; end_s: number; bpm: number; max_bar_deviation_pct: number; run_bars: number; starts_on_section: boolean }
+export type SpanResult = { result: "found"; span: TakeSpan } | { result: "abstain"; reason: string };
+export interface TakeLayerInfo { segment_id: string; deck: number; asset_id: string; title: string; over_asset_id: string; source_bar: number; bars: number; out_start: number; out_end: number; gain_db: number; mid_cut_db: number; complement: number; risk: number; reasons: string[]; kind: string }
+export interface TakeComparison { plan: { layer: TakeLayerInfo; span: TakeSpan; rate: number; warnings: string[] }; window_start_frame: number; rate_hz: number;
+  versions: [{ variant_id: "without_take"; path: string; cache_key: string; metrics: Metrics }, { variant_id: "with_take"; path: string; cache_key: string; metrics: Metrics }] }
+
+export interface ToneComparison { plan: { delta_db: number; deck: number; from_frame: number; to_frame: number; replaces_earlier: boolean }; window_start_frame: number; rate_hz: number;
+  versions: [{ variant_id: string; cache_key: string; metrics: Metrics }, { variant_id: string; cache_key: string; metrics: Metrics }]; measured_high_change_db: number }
 
 export const api = {
   shapePreset: (name: string, current: ExpectationTarget | null) => invoke<ExpectationTarget>("shape_preset", { name, current }),
@@ -233,6 +263,33 @@ export const api = {
   auditionStop: () => invoke<void>("audition_stop"),
   compareLanding: (from_id: string, to_id: string, proposal: Proposal, advance_beats: 4 | 8, mode: LandingMode = "context") => invoke<LandingComparison>("compare_landing", { from_id, to_id, proposal, advance_beats, mode }),
   compareLandingInSet: (project_id: string, placement_id: string, advance_beats: 4 | 8, mode: LandingMode = "context") => invoke<{ base_rev: string; comparison: LandingComparison }>("compare_landing_in_set", { project_id, placement_id, advance_beats, mode }),
+  talkBegin: () => invoke<number>("talk_begin"),
+  talkCancel: () => invoke<void>("talk_cancel"),
+  talkText: (pin: TalkPin, text: string) => invoke<Understood>("talk_text", { pin, text }),
+  talkChoose: (pin: TalkPin, command: TalkCommand) => invoke<Understood>("talk_choose", { pin, command }),
+  compareTone: (project_id: string, placement_id: string, delta_db: number) => invoke<{ base_rev: string; comparison: ToneComparison }>("compare_tone", { project_id, placement_id, delta_db }),
+  keepTone: (project_id: string, base_rev: string, placement_id: string, delta_db: number) => invoke<string>("keep_tone", { project_id, base_rev, placement_id, delta_db }),
+  talkListenStart: (pin: TalkPin) => invoke<string>("talk_listen_start", { pin }),
+  talkListenStop: (turn: number) => invoke<Understood>("talk_listen_stop", { turn }),
+  talkSetInput: (index: number) => invoke<GoogleStatus>("talk_set_input", { index }),
+  googleStatus: () => invoke<GoogleStatus>("google_status"),
+  googleSetKey: (key: string) => invoke<GoogleStatus>("google_set_key", { key }),
+  googleForgetKey: () => invoke<GoogleStatus>("google_forget_key"),
+  googleSetCapability: (capability: "voice_command" | "music_generation" | "music_edit_stored", enabled: boolean) => invoke<GoogleStatus>("google_set_capability", { capability, enabled }),
+  musicSetBudget: (usd: number) => invoke<GoogleStatus>("music_set_budget", { usd }),
+  musicSetDailyCap: (usd: number) => invoke<GoogleStatus>("music_set_daily_cap", { usd }),
+  musicQuote: (brief: MusicBrief, editable: boolean) => invoke<MusicQuote>("music_quote", { brief, editable }),
+  musicSimilar: (brief: MusicBrief) => invoke<{ job: MusicJob; score: number; reasons: string[] }[]>("music_similar", { brief }),
+  musicQuoteEdit: (id: string, instruction: string) => invoke<MusicQuote>("music_quote_edit", { id, instruction }),
+  musicGenerate: (quote_id: string, request_id: string, project_id: string | null) => invoke<MusicJob>("music_generate", { quote_id, request_id, project_id }),
+  musicJobs: () => invoke<MusicJob[]>("music_jobs"),
+  musicDiscard: (id: string) => invoke<void>("music_discard", { id }),
+  musicAudition: (id: string, from_s: number) => invoke<void>("music_audition", { id, from_s }),
+  musicSpan: (id: string) => invoke<SpanResult>("music_span", { id }),
+  musicMarkSpan: (id: string) => invoke<unknown>("music_mark_span", { id }),
+  compareTakeLayer: (project_id: string, placement_id: string, take_asset_id: string) => invoke<{ base_rev: string; comparison: TakeComparison }>("compare_take_layer", { project_id, placement_id, take_asset_id }),
+  keepTakeLayer: (project_id: string, base_rev: string, placement_id: string, take_asset_id: string) => invoke<string>("keep_take_layer", { project_id, base_rev, placement_id, take_asset_id }),
+  musicImport: (id: string) => invoke<{ asset_id: string; added: boolean; crate_id: string }>("music_import", { id }),
   keepLanding: (project_id: string, base_rev: string, placement_id: string, advance_beats: 4 | 8) => invoke<string>("keep_landing", { project_id, base_rev, placement_id, advance_beats }),
   repairOptions: (project_id: string, from: number, to: number, spec?: RepairSpec) => invoke<[string, { id: string; titles: string[]; mean_estimate: number; duration_delta_s: number }[]]>("repair_options", { project_id, from, to, spec }),
   applyRepair: (project_id: string, base_rev: string, from: number, to: number, option_id: string, spec?: RepairSpec) => invoke<string>("apply_repair", { project_id, base_rev, from, to, option_id, spec }),

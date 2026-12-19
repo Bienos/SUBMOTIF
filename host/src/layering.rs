@@ -112,9 +112,9 @@ pub struct LayerOptions {
     pub loops: bool,
 }
 
-const LAYER_GAIN_DB: f64 = -6.0;
+pub(crate) const LAYER_GAIN_DB: f64 = -6.0;
 const FADE_BARS: i64 = 4;
-const MARGIN_BARS: i64 = 8;
+pub(crate) const MARGIN_BARS: i64 = 8;
 /// Loop lengths offered (bars). A loop of one beat is a stutter, not a layer; 8 bars is the longest a practitioner loops.
 const LOOP_BARS: [i64; 4] = [1, 2, 4, 8];
 /// A loop must beat the best played-through passage by this much value (complement − risk): it repeats, a passage develops.
@@ -126,7 +126,7 @@ const VOCAL_MIN_SHARE: f64 = 0.35;
 /// Texture and vocal layers are tonal: the key position on the overlapping bars (0 = best of the 12 alignments) must be at most this.
 const TONAL_ROLE_MAX_RISK: f64 = 0.35;
 
-fn out_frame(g: &DeckSegment, src: f64, fs: f64) -> f64 {
+pub(crate) fn out_frame(g: &DeckSegment, src: f64, fs: f64) -> f64 {
     // a tempo-ride segment (ADR-071) has a piecewise clock; everything else keeps the constant-rate expression
     if g.rate_steps.is_empty() { g.out_start as f64 + (src - g.source_start) * fs / g.source_rate / g.rate } else { g.out_of(src, fs) }
 }
@@ -164,13 +164,13 @@ fn lead_clash_looped(base: &TrackModel, bb: (i64, i64), lay: &TrackModel, sb: i6
 }
 
 /// What a candidate layer adds and risks over `base_bars` of the base track.
-struct Assessment {
-    complement: f64, risk: f64, col: f64, why: Vec<String>,
+pub(crate) struct Assessment {
+    pub complement: f64, pub risk: f64, pub col: f64, pub why: Vec<String>,
     /// key position on the overlapping bars (0 = best alignment) when it could be judged; None = abstained (weak or missing pitch evidence)
-    tonal: Option<f64>,
+    pub tonal: Option<f64>,
 }
 
-fn assess(base: &TrackModel, bb: (i64, i64), lay: &TrackModel, lb: (i64, i64), rate_base: f64, rate_lay: f64) -> Option<Assessment> {
+pub(crate) fn assess(base: &TrackModel, bb: (i64, i64), lay: &TrackModel, lb: (i64, i64), rate_base: f64, rate_lay: f64) -> Option<Assessment> {
     let bh = mean_rows(&base.bars.accent_high, bb.0, bb.1)?;
     let lh = mean_rows(&lay.bars.accent_high, lb.0, lb.1)?;
     let bs = mean_bark_db(base, bb.0, bb.1)?;
@@ -486,7 +486,7 @@ fn bridges(models: &[TrackModel], main: &[DeckSegment], taken: &[String], o: Lay
     out
 }
 
-fn apply_automation(auto: &mut Vec<Automation>, l: &Layer, lay: &TrackModel, fs: f64) {
+pub(crate) fn apply_automation(auto: &mut Vec<Automation>, l: &Layer, lay: &TrackModel, fs: f64) {
     let owner = l.segment_id.as_str();
     let d = l.deck;
     let bar = (l.out_end - l.out_start) as f64 / l.bars as f64;

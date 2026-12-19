@@ -12,7 +12,7 @@ option(SUBMOTIF_BUILD_ANALYZER "Build the submotif-analyze worker" ON)
 set(TP ${CMAKE_CURRENT_SOURCE_DIR}/../third_party)
 
 add_library(submotif_engine STATIC
-  src/engine.cpp src/decode.cpp src/device.cpp src/capi.cpp src/miniaudio_impl.c)
+  src/engine.cpp src/decode.cpp src/device.cpp src/capture.cpp src/capi.cpp src/miniaudio_impl.c)
 target_include_directories(submotif_engine PUBLIC include PRIVATE src ${TP}/miniaudio ${TP}/signalsmith-stretch)
 if(MSVC)
   target_compile_options(submotif_engine PRIVATE /W3)

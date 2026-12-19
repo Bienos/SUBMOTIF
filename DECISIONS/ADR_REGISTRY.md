@@ -41,7 +41,7 @@ ADR-001 … ADR-064: unchanged, common to all branches.
 | ADR-094 | Free music search and download (Jamendo) | sharp-cannon-o3gkec | ADR-069 on sharp-cannon-o3gkec |
 | ADR-095 | Getting music, one-click sets, Booth browser and a friendlier shell | brave-shannon-9s7rvj | ADR-068 on brave-shannon-9s7rvj |
 | ADR-096 | More free sources, track designer, playlist shopping list, animated landing | brave-shannon-9s7rvj | ADR-069 on brave-shannon-9s7rvj |
-| ADR-097 | Set Maker research-spec implementation decisions | laughing-bell-nwewoy | ADR-070 on laughing-bell-nwewoy |
+| ADR-097 | Set Maker research-spec implementation decisions | laughing-bell-nwewoy, laughing-keller-lmwzkm (merged 91b5d7c4) | ADR-070 on laughing-bell-nwewoy |
 | ADR-098 | Talk: spoken and typed requests, generated takes with the user's own Google key | laughing-keller-lmwzkm | ADR-068 on laughing-keller-lmwzkm |
 | ADR-099 | Expectation Engine: a listener-expectation model over the rendered mix | dreamy-tesla-ukxwq2 | ADR-068 on dreamy-tesla-ukxwq2 |
 | ADR-100 | Usable span in a take, a take as a layer, editable takes | laughing-keller-lmwzkm | ADR-069 on laughing-keller-lmwzkm |

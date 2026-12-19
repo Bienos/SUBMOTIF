@@ -424,3 +424,38 @@ impl Drop for Device {
         unsafe { sm_device_close(self.raw.as_ptr()) }
     }
 }
+
+// ------------------------------------------------------------------ microphone capture (ADR-098)
+
+/// Input devices (microphones / interface inputs). Loopback or master is never substituted for a microphone.
+pub fn list_inputs(null_backend: bool) -> Vec<DeviceInfo> {
+    let mut buf: Vec<sm_device_info> = vec![unsafe { std::mem::zeroed() }; 64];
+    let n = unsafe { sm_capture_list(buf.as_mut_ptr(), 64, null_backend as i32) };
+    if n <= 0 { return vec![]; }
+    buf[..n as usize].iter().map(info_from).collect()
+}
+
+/// One open input device. Opened on the Talk press and closed on release, so the microphone is held only while talking.
+pub struct Capture { raw: NonNull<sm_capture>, pub info: DeviceInfo }
+unsafe impl Send for Capture {}
+impl Capture {
+    pub fn open(index: i32, max_seconds: u32, null_backend: bool) -> Result<Capture, String> {
+        let mut opened: sm_device_info = unsafe { std::mem::zeroed() };
+        let mut err = [0 as c_char; 256];
+        let p = unsafe { sm_capture_open(index, max_seconds, null_backend as i32, &mut opened, err.as_mut_ptr(), err.len()) };
+        NonNull::new(p).map(|raw| Capture { raw, info: info_from(&opened) }).ok_or_else(|| err_string(&err))
+    }
+    pub fn start(&self) -> Result<(), String> {
+        if unsafe { sm_capture_start(self.raw.as_ptr()) } == 0 { Ok(()) } else { Err("input device start failed".into()) }
+    }
+    /// Stops the device and returns everything captured (mono, `rate()` Hz) plus the number of dropped samples.
+    pub fn finish(&self) -> (Vec<f32>, u64) {
+        unsafe { sm_capture_stop(self.raw.as_ptr()) };
+        let mut out = vec![0f32; self.rate() as usize * 64];
+        let n = unsafe { sm_capture_read(self.raw.as_ptr(), out.as_mut_ptr(), out.len()) };
+        out.truncate(n);
+        (out, unsafe { sm_capture_dropped(self.raw.as_ptr()) })
+    }
+    pub fn rate(&self) -> u32 { unsafe { sm_capture_rate(self.raw.as_ptr()) } }
+}
+impl Drop for Capture { fn drop(&mut self) { unsafe { sm_capture_close(self.raw.as_ptr()) } } }

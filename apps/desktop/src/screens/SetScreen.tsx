@@ -19,6 +19,10 @@ import { TempoHistogram } from "./Home";
 const RIDES: [number, string][] = [[0, "Constant (default)"], [0.5, "Gentle rise (+0.5 BPM per transition)"], [1, "Rise (+1 BPM per transition)"], [-1, "Fall (−1 BPM per transition)"]];
 const PACES: [string, number | null, string][] = [["club", 112, "Club (~112 bars, ≈17 tracks/h at 128)"], ["long", 160, "Long blends (~160 bars, ≈12/h)"], ["quick", 48, "Quick mix (~48 bars)"], ["auto", null, "No preference"]];
 import { KeepLanding } from "../components/KeepLanding";
+import { Talk } from "../components/Talk";
+import { TakeInbox } from "../components/TakeInbox";
+import { TakeLayer } from "../components/TakeLayer";
+import { ToneCompare } from "../components/ToneCompare";
 import { ChaptersPanel } from "../components/ChaptersPanel";
 import { ChapterEditor } from "../components/ChapterEditor";
 import { RepairPanel } from "../components/RepairPanel";
@@ -162,8 +166,17 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
   const [here, setHere] = useState<{ want: number; list: Discovery[] } | null>(null);
   useEffect(() => setHere(null), [sel]);
   const [gaps, setGaps] = useState<Gap[] | null>(null);
+  const [landReq, setLandReq] = useState<{ beats: 4 | 8; nonce: number } | null>(null);
+  const [takes, setTakes] = useState(0);
+  const [takeReq, setTakeReq] = useState<{ asset_id: string; placement_id: string; nonce: number } | null>(null);
+  const [toneReq, setToneReq] = useState<{ delta_db: number; placement_id: string; nonce: number } | null>(null);
+  // a request belongs to the track and revision it was made for: another selection or revision closes it
+  useEffect(() => { setToneReq((r) => r && r.placement_id === sel ? r : null); setTakeReq((r) => r && r.placement_id === sel ? r : null); }, [sel]);
+  useEffect(() => { setToneReq(null); setTakeReq(null); }, [pv?.revision_id]);
 
   const load = () => api.getProject(id).then(setPv).catch((e) => notify(errText(e), "err"));
+  // leaving the project must stop native playback too (clearing React state alone cannot)
+  useEffect(() => () => { api.auditionStop().catch(() => {}); }, [id]);
   useEffect(() => { load(); api.listTracks("").then((t) => setTracks(t.filter((x) => x.status === "ready"))); api.listCrates().then(setCrates); }, [id]);
   useEffect(() => { const un = listen<number>("render-progress", (e) => setProgress(e.payload)); return () => { un.then((f) => f()); }; }, []);
   useEffect(() => { if (pv?.snapshot.brief) setBrief(pv.snapshot.brief); }, [pv?.snapshot.brief]);
@@ -443,6 +456,16 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
           </div>
         </div>
         <aside>
+          <Talk projectId={id} revisionId={pv.revision_id} placementId={selP?.id ?? null} onPreview={(beats) => setLandReq({ beats, nonce: Date.now() })} onJob={() => setTakes((n) => n + 1)}
+            onTakeLayer={(asset_id, placement_id) => { setSel(placement_id); setTakeReq({ asset_id, placement_id, nonce: Date.now() }); }}
+            onTone={(delta_db) => selP && setToneReq({ delta_db, placement_id: selP.id, nonce: Date.now() })}
+            onLesson={(lesson) => go("learn", { lesson })} />
+          {toneReq && selP?.id === toneReq.placement_id && <ToneCompare projectId={id} placementId={selP.id} title={selP.title} request={toneReq}
+            onKept={() => { setToneReq(null); load(); }} onClose={() => setToneReq(null)} />}
+          {takeReq && selP?.id === takeReq.placement_id && <TakeLayer projectId={id} placementId={selP.id} overTitle={selP.title} request={takeReq}
+            onKept={() => { setTakeReq(null); load(); }} onClose={() => setTakeReq(null)} />}
+          <TakeInbox refresh={takes} projectBpm={snap.master_bpm ?? null} maxRateChange={snap.brief?.max_rate_change ?? 0.06}
+            canLayer={!!selP} onTryLayer={(asset_id) => selP && setTakeReq({ asset_id, placement_id: selP.id, nonce: Date.now() })} />
           <ChapterEditor brief={brief} setBrief={setBrief} rate={brief.project_rate} />
           {snap && <RepairPanel projectId={id} titles={snap.placements.map((p) => p.title)} tracks={tracks} usedIds={snap.placements.map((p) => p.asset_id)} locked={new Set(snap.placements.map((p, i) => (locked.has(p.id) ? i : -1)).filter((i) => i >= 0))}
             onApplied={() => { load(); notify("Repaired as a new revision"); }} onError={(e) => notify(errText(e), "err")} />}
@@ -451,7 +474,7 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
           {selP?.junction && selIdx > 0 && <WhyPanel projectId={id} idx={selIdx} revision={pv.revision_id} outgoingAssetId={snap.placements[selIdx - 1].asset_id} exitBar={selP.junction.exit_bar} overlapBars={selP.junction.overlap_bars} />}
           {selP?.junction && selP.junction.recipe !== "filter_out" && selIdx > 0 && !locked.has(selP.id) && !locked.has(snap.placements[selIdx - 1].id) &&
             <KeepLanding master={master} resetKey={`${pv.revision_id}|${selP.id}`} run={(b, m) => api.compareLandingInSet(id, selP.id, b, m)}
-              keep={(b, base) => api.keepLanding(id, base, selP.id, b).then(() => { load(); notify("Kept as a new revision"); })} />}
+              keep={(b, base) => api.keepLanding(id, base, selP.id, b).then(() => { load(); notify("Kept as a new revision"); })} request={landReq} onExplain={() => go("learn", { lesson: "return" })} />}
           {preview ? <PreviewPanel p={preview.p} pv={preview.pv} from={preview.from} to={preview.to} master={master} setMaster={setMaster} /> :
             selP ? <div className="panel"><div style={{ fontWeight: 600 }}>{selP.title}</div><dl className="kv">
               <dt>Starts</dt><dd className="num">{fmtTime(selP.start_s)}</dd><dt>Entry bar</dt><dd className="num">{selP.entry_bar + 1}</dd>

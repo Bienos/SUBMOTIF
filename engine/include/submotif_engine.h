@@ -18,6 +18,7 @@ typedef struct sm_engine sm_engine;
 typedef struct sm_pcm sm_pcm;
 typedef struct sm_grid sm_grid;
 typedef struct sm_device sm_device;
+typedef struct sm_capture sm_capture;
 
 enum sm_cmd_type {
   SM_CMD_NOP = 0, SM_CMD_LOAD, SM_CMD_UNLOAD, SM_CMD_SET_GRID, SM_CMD_PLAY, SM_CMD_PAUSE, SM_CMD_TOGGLE_PLAY,
@@ -207,6 +208,18 @@ int sm_device_start(sm_device* d, sm_engine* e);
 void sm_device_stop(sm_device* d);
 void sm_device_close(sm_device* d);
 void sm_device_stats_get(sm_device* d, sm_device_stats* out);
+
+/* Microphone capture for Talk (ADR-098): a separate input device, mono float at the device's native rate.
+ * The callback only fills a preallocated ring of max_seconds; read/stop/close are host-thread calls. */
+int sm_capture_list(sm_device_info* out, int max, int use_null_backend);
+sm_capture* sm_capture_open(int index, uint32_t max_seconds, int use_null_backend, sm_device_info* opened, char* err, size_t err_len);
+int sm_capture_start(sm_capture* c);
+void sm_capture_stop(sm_capture* c);
+size_t sm_capture_read(sm_capture* c, float* out, size_t max);
+uint32_t sm_capture_rate(sm_capture* c);
+uint64_t sm_capture_dropped(sm_capture* c);
+uint64_t sm_capture_captured(sm_capture* c);
+void sm_capture_close(sm_capture* c);
 
 #ifdef __cplusplus
 }

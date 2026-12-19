@@ -144,17 +144,27 @@ fn sec05_newer_library_is_refused_and_upgrades_keep_a_copy() {
     { let db = Db::open(&dir).unwrap(); db.conn.execute("INSERT INTO schema_migrations(version, applied_at, migration_hash) VALUES (99, 'x', 'x')", []).unwrap(); }
     let e = Db::open(&dir).err().expect("older app must refuse a newer library");
     assert_eq!(e.code, "unsupported");
-    // an older library (schema 1) is copied before migrations 2-6 are applied
+    // an older library (schema 1) is copied before migrations 2-10 are applied
     let dir2 = std::env::temp_dir().join(format!("submotif-sec-m2-{}", submotif_host::util::new_id()));
     { let db = Db::open(&dir2).unwrap();
-      db.conn.execute_batch("DROP TABLE asset_licences; DROP TABLE derived_assets; DROP TABLE external_metadata; ALTER TABLE cues DROP COLUMN active; ALTER TABLE cues DROP COLUMN loop_end_frame; DELETE FROM schema_migrations WHERE version >= 2;").unwrap(); }
+      db.conn.execute_batch("DROP TABLE asset_licences; DROP TABLE music_jobs; DROP TABLE transfer_trials; DROP TABLE drum_marks; DROP TABLE derived_assets; DROP TABLE external_metadata; ALTER TABLE cues DROP COLUMN active; ALTER TABLE cues DROP COLUMN loop_end_frame; DELETE FROM schema_migrations WHERE version >= 2;").unwrap(); }
     let db2 = Db::open(&dir2).unwrap();
     let copies: Vec<_> = std::fs::read_dir(dir2.join("backups")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
     assert!(copies.iter().any(|n| n.starts_with("pre-migrate-v1-")), "{copies:?}");
     assert!(db2.conn.query_row("SELECT COUNT(*) FROM external_metadata", [], |r| r.get::<_, i64>(0)).is_ok());
     assert!(db2.conn.query_row("SELECT COUNT(*) FROM derived_assets", [], |r| r.get::<_, i64>(0)).is_ok(), "migration 3 applied");
     assert!(db2.conn.query_row("SELECT COUNT(loop_end_frame) FROM cues", [], |r| r.get::<_, i64>(0)).is_ok(), "migration 4 applied");
-    assert!(db2.conn.query_row("SELECT COUNT(*) FROM asset_licences", [], |r| r.get::<_, i64>(0)).is_ok(), "migration 6 applied");
+    for t in ["asset_licences", "transfer_trials", "drum_marks", "music_jobs"] {
+        assert!(db2.conn.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get::<_, i64>(0)).is_ok(), "{t} created by the migrations");
+    }
+    // a Talk-line beta library at schema 7 (music_jobs before its columns, no licences or drum marks) converges too
+    let dir3 = std::env::temp_dir().join(format!("submotif-sec-m3-{}", submotif_host::util::new_id()));
+    { let db = Db::open(&dir3).unwrap();
+      db.conn.execute_batch("DROP TABLE asset_licences; DROP TABLE drum_marks; ALTER TABLE music_jobs DROP COLUMN instruction; ALTER TABLE music_jobs DROP COLUMN editable; DELETE FROM schema_migrations WHERE version >= 8;").unwrap(); }
+    let db3 = Db::open(&dir3).unwrap();
+    for t in ["asset_licences", "drum_marks"] { assert!(db3.conn.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get::<_, i64>(0)).is_ok(), "{t}"); }
+    assert!(db3.conn.prepare("SELECT editable, parent_id, instruction FROM music_jobs").is_ok(), "music_jobs columns restored");
+    std::fs::remove_dir_all(&dir3).ok();
     std::fs::remove_dir_all(&dir2).ok();
     std::fs::remove_dir_all(&dir).ok();
 }

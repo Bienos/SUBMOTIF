@@ -7,6 +7,8 @@
 #include <functional>
 #include <new>
 #include <string>
+#include <chrono>
+#include <thread>
 #include <vector>
 
 #include "engine.h"
@@ -1545,4 +1547,27 @@ TEST(eq_profile_classic_shelving) {
   CHECK(lo < -20 && lo > -27, "low shelf depth %.1f", lo);
   CHECK(md < -22 && md > -27, "mid peak depth %.1f", md);
   CHECK(hi > 4.5 && hi < 6.5, "high shelf boost %.1f", hi);
+}
+
+TEST(capture_device_is_separate_and_bounded) {
+  // Null backend: a real capture device path without hardware. Silence arrives at the native rate,
+  // the ring never grows past max_seconds, and stop leaves nothing armed.
+  sm_device_info info{};
+  char err[256] = {0};
+  sm_capture* c = sm_capture_open(-1, 1, 1, &info, err, sizeof err);
+  CHECK(c != nullptr, "null capture open failed: %s", err);
+  if (!c) return;
+  CHECK(sm_capture_rate(c) > 0, "rate");
+  CHECK(sm_capture_start(c) == 0, "start");
+  std::this_thread::sleep_for(std::chrono::milliseconds(1500));  // longer than the 1 s ring
+  sm_capture_stop(c);
+  std::vector<float> buf(sm_capture_rate(c) * 4);
+  const size_t n = sm_capture_read(c, buf.data(), buf.size());
+  std::printf("    null capture: %zu samples at %u Hz, dropped %llu\n", n, sm_capture_rate(c), (unsigned long long)sm_capture_dropped(c));
+  CHECK(n > 0, "captured nothing");
+  CHECK(n <= 2 * size_t(sm_capture_rate(c)), "ring is bounded (pow2 rounding at most doubles it)");
+  CHECK(sm_capture_dropped(c) > 0, "overflow beyond the ring is counted, not grown");
+  CHECK(sm_capture_read(c, buf.data(), buf.size()) == 0, "drained");
+  sm_capture_close(c);
+  CHECK(sm_capture_open(-1, 0, 1, nullptr, err, sizeof err) == nullptr, "0 s refused");
 }
