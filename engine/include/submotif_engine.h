@@ -200,7 +200,7 @@ void sm_device_stop(sm_device* d);
 void sm_device_close(sm_device* d);
 void sm_device_stats_get(sm_device* d, sm_device_stats* out);
 
-/* Microphone capture for Talk (ADR-068): a separate input device, mono float at the device's native rate.
+/* Microphone capture for Talk (ADR-098): a separate input device, mono float at the device's native rate.
  * The callback only fills a preallocated ring of max_seconds; read/stop/close are host-thread calls. */
 int sm_capture_list(sm_device_info* out, int max, int use_null_backend);
 sm_capture* sm_capture_open(int index, uint32_t max_seconds, int use_null_backend, sm_device_info* opened, char* err, size_t err_len);

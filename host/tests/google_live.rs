@@ -1,4 +1,4 @@
-//! Live checks against Google with the owner's own key (ADR-068). Ignored by default; nothing here runs in CI.
+//! Live checks against Google with the owner's own key (ADR-098). Ignored by default; nothing here runs in CI.
 //!
 //! Understanding (fractions of a cent):
 //!   GEMINI_API_KEY=… cargo test --release --test google_live -- --ignored --nocapture understand

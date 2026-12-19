@@ -1,4 +1,4 @@
-# ADR-068 results — Talk and generated takes (19 Dec 2026)
+# ADR-098 results — Talk and generated takes (19 Dec 2026)
 
 Environment: Linux x86_64 cloud VM, Xvfb, webkit2gtk 4.1, no audio or MIDI hardware (miniaudio null backend), no
 microphone, **no Google API key**. No request to Google was made (free or paid). Fixtures: synthetic `sm_fixture`

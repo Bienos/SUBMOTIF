@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, errText, GoogleStatus } from "../api";
 import { useApp } from "../ctx";
 
-/** Your own Google Gemini API key (ADR-068). Off by default; each use is a separate switch. The key is kept in the
+/** Your own Google Gemini API key (ADR-098). Off by default; each use is a separate switch. The key is kept in the
  *  operating system's keychain and is never shown again. Costs are billed to your Google account. */
 export default function GooglePanel() {
   const { notify } = useApp();

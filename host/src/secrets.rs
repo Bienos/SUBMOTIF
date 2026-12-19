@@ -1,4 +1,4 @@
-//! The user's own provider keys, kept in the operating system's credential store (ADR-068).
+//! The user's own provider keys, kept in the operating system's credential store (ADR-098).
 //! Keys never go to the database, logs, the UI or error messages; the UI only learns whether one is stored.
 use crate::error::{HostError, Result};
 

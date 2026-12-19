@@ -1,4 +1,4 @@
-//! Talk evaluation on `VALIDATION/TALK_PHRASES.json` (ADR-070).
+//! Talk evaluation on `VALIDATION/TALK_PHRASES.json` (ADR-101).
 //! Offline (always): the on-device grammar must get every `local` phrase right and must never propose a paid action
 //! (new music or an edit) that a phrase does not ask for.
 //! Live (ignored; the owner's key, fractions of a cent): the same phrases as typed text through Gemini:

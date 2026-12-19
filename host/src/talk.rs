@@ -1,4 +1,4 @@
-//! Talk: spoken or typed requests become *proposed* commands (ADR-068).
+//! Talk: spoken or typed requests become *proposed* commands (ADR-098).
 //!
 //! Nothing here changes a project or spends money. A request is parsed (locally, or by a cloud model whose
 //! tool call is validated by `from_tool_call`), bound to the project revision and transition that were on

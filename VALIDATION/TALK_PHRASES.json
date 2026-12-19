@@ -1,5 +1,5 @@
 {
-  "about": "Talk evaluation corpus (ADR-070). Each request has the action it should produce and the slots that must match. local=true: the on-device grammar must get it right; local=false: phrasing left to the cloud model (the local grammar must then at least never propose a paid action). Expected actions are written from the request's meaning, not from the parser.",
+  "about": "Talk evaluation corpus (ADR-101). Each request has the action it should produce and the slots that must match. local=true: the on-device grammar must get it right; local=false: phrasing left to the cloud model (the local grammar must then at least never propose a paid action). Expected actions are written from the request's meaning, not from the parser.",
   "phrases": [
     { "text": "Same entry, take the bass out one bar earlier.", "lang": "en", "local": true, "expect": { "action": "preview_low_exit", "advance_beats": 4 } },
     { "text": "bass out 2 bars earlier", "lang": "en", "local": true, "expect": { "action": "preview_low_exit", "advance_beats": 8 } },

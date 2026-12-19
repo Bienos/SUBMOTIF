@@ -1,4 +1,4 @@
-// Microphone capture for Talk (ADR-068). A separate miniaudio *capture* device: it never touches the
+// Microphone capture for Talk (ADR-098). A separate miniaudio *capture* device: it never touches the
 // playback engine, master or cue. The callback only copies mono float samples into a preallocated
 // lock-free ring (no allocation, locks, I/O or logging); the host drains the ring on its own thread.
 #include <miniaudio.h>

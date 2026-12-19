@@ -35,7 +35,7 @@ pub struct App {
     previews: Mutex<HashMap<String, String>>,
     render_cancel: Arc<AtomicBool>,
     rendering: Arc<std::sync::atomic::AtomicUsize>,
-    /// Talk turn counter: only the latest turn may produce a command (ADR-068).
+    /// Talk turn counter: only the latest turn may produce a command (ADR-098).
     talk_turn: std::sync::atomic::AtomicU64,
     /// Open microphone while the Talk button is held (closed on release, cancel or error).
     capture: Mutex<Option<(engine::Capture, submotif_host::talk::Pin)>>,
@@ -381,7 +381,7 @@ fn accept_candidate(app: State<'_, App>, token: String, candidate_id: String) ->
     Ok(rev)
 }
 
-// ------------------------------------------------------------------ talk (ADR-068)
+// ------------------------------------------------------------------ talk (ADR-098)
 
 /// Starts a new talk turn (button/shortcut press or text submit). Any earlier turn still in flight is superseded.
 #[tauri::command]
@@ -576,7 +576,7 @@ async fn talk_listen_stop(app: State<'_, App>, turn: u64) -> R<submotif_host::ta
     talk::resolve(&app.db.lock().unwrap(), pin, cmd, google::UNDERSTAND_MODEL, &heard)
 }
 
-// ------------------------------------------------------------------ generated takes (ADR-068)
+// ------------------------------------------------------------------ generated takes (ADR-098)
 
 /// Free: the exact prompt, model, price and what leaves the computer. Nothing is sent.
 #[tauri::command(rename_all = "snake_case")]

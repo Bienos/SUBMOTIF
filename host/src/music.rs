@@ -1,4 +1,4 @@
-//! Generated takes (ADR-068): quote → explicit authorisation → one background request → validated WAV in a private
+//! Generated takes (ADR-098): quote → explicit authorisation → one background request → validated WAV in a private
 //! inbox → optional import into the library. Generated audio never reaches a deck, the master or a project by itself.
 use crate::db::Db;
 use crate::error::{HostError, Result};

@@ -418,7 +418,7 @@ impl Drop for Device {
     }
 }
 
-// ------------------------------------------------------------------ microphone capture (ADR-068)
+// ------------------------------------------------------------------ microphone capture (ADR-098)
 
 /// Input devices (microphones / interface inputs). Loopback or master is never substituted for a microphone.
 pub fn list_inputs(null_backend: bool) -> Vec<DeviceInfo> {

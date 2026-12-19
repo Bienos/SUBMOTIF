@@ -7,7 +7,7 @@ import { QuoteCard } from "./QuoteCard";
 const MAX_LISTEN_MS = 20_000;
 type Listening = { turn: number; started: boolean; released: boolean; timer?: number };
 
-/** Talk (ADR-068): say or type what the mix should do. The host returns what it understood, bound to the
+/** Talk (ADR-098): say or type what the mix should do. The host returns what it understood, bound to the
  *  revision and transition on screen when you started; nothing is saved or bought from here. */
 export function Talk({ projectId, revisionId, placementId, onPreview, onJob, onTakeLayer, onTone, onLesson }: {
   projectId: string; revisionId: string; placementId: string | null;
