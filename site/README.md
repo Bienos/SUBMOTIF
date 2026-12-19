@@ -97,16 +97,3 @@ python3 -I tools/landing_legal.py            # terms, privacy, security, licence
 python3 -I tools/landing_legal.py --check    # exits 1 if a page is out of date
 ```
 Edit the texts in the tool, not in the HTML. Re-run it after `tools/sbom.py` changes the SBOM.
-
-## "Coming in the next beta" section (`#new`)
-The animated club booth in this section (`booth-scene/`) is a build of the desktop app's own landing booth (two
-CDJ-3000X, a DJM-900NXS2 and the live DJ laptop), shown in a same-origin iframe so the app's styles never touch this
-page (the page CSP allows `frame-src 'self'` for it). It makes no network request: the units' waveforms come from a
-bundled analysis of two SUBMOTIF starter-pack tracks, which the app generates itself. Rebuild it from the app branch
-(`claude/brave-shannon-9s7rvj`, PR #2):
-
-    cd apps/desktop && npx vite build --config vite.embed.config.ts --outDir <this>/site/booth-scene --emptyOutDir
-
-The Pioneer DJ units are replicas shown by owner decision without a licence (ADR-096 addenda 2–5 on the app branch);
-the section carries a non-affiliation credit. Remove the section or swap the embed for the generic units if Pioneer
-DJ / AlphaTheta object.
