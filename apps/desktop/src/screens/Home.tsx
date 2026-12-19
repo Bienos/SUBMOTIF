@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, errText, TrackSummary } from "../api";
+import { api, errText, GoogleStatus, TrackSummary } from "../api";
 import { useApp } from "../ctx";
 import { Icon } from "../components/Icon";
 
@@ -13,6 +13,8 @@ export default function Home() {
   const [projects, setProjects] = useState(0);
   const [installing, setInstalling] = useState(false);
   const [w, setW] = useState(0);
+  const [google, setGoogle] = useState<GoogleStatus | null>(null);
+  useEffect(() => { api.googleStatus().then(setGoogle).catch(() => setGoogle(null)); }, []);
   useEffect(() => { api.listTracks("").then(setTracks).catch(() => setTracks([])); api.listProjects().then((p) => setProjects(p.length)).catch(() => {}); }, [libraryVersion]);
   useEffect(() => { const id = setInterval(() => setW((x) => (x + 1) % WORDS.length), 2200); return () => clearInterval(id); }, []);
   const ready = useMemo(() => (tracks ?? []).filter((t) => t.status === "ready" && !t.stem_of), [tracks]);
@@ -63,6 +65,30 @@ export default function Home() {
         </div>
       </section>
 
+      <section aria-label="Connections" className="how">
+        <h2 className="section-title">Connections</h2>
+        <div className="path">
+          <section className="card step" aria-label="Google voice and music">
+            <div className="row"><Icon name="spark" /><span className={`badge ${google?.has_key && google.online && google.voice_enabled ? "ok" : ""}`}>{google == null ? "Unavailable" : google.has_key ? (google.online && google.voice_enabled ? "On" : "Key saved, off") : "Off"}</span></div>
+            <h2>Google: talk and new music</h2>
+            <p className="text2">Ask for changes by typing or speaking, and generate new music takes with your own Google key. Off until you add a key; every spend needs your approval.</p>
+            <button className="btn" onClick={() => go("settings")}>{google?.has_key ? "Manage in Settings" : "Add your key"} →</button>
+          </section>
+          <section className="card step" aria-label="Free music">
+            <div className="row"><Icon name="download" /><span className="badge">Creative Commons</span></div>
+            <h2>Free music libraries</h2>
+            <p className="text2">Internet Archive, Jamendo, Funkwhale, Europeana, Audius and more. Licence shown and stored with every track.</p>
+            <button className="btn" onClick={() => go("get")}>Find music →</button>
+          </section>
+          <section className="card step" aria-label="Playlists">
+            <div className="row"><Icon name="library" /><span className="badge">Optional</span></div>
+            <h2>Bring a playlist</h2>
+            <p className="text2">Turn a pasted list, CSV or M3U (or a Spotify playlist with your own app) into a shopping list that seeds the Set maker.</p>
+            <button className="btn" onClick={() => go("get")}>Import a playlist →</button>
+          </section>
+        </div>
+      </section>
+
       <section aria-label="What it understands" className="skills">
         <h2 className="section-title">What it hears in your music</h2>
         <div className="skill-grid">
@@ -78,7 +104,7 @@ export default function Home() {
         <div className="glance"><TempoHistogram bpms={bpms} /><KeyWheel tracks={ready} /></div>
         <p className="muted">Each bar is a 2-BPM range. Tracks within about 6 % of each other mix without audible pitch change; gaps in the chart are where new music helps the Set maker most.</p>
       </section>}
-      <p className="muted footnote">Everything runs on this computer. No account, no cloud, no AI service — the models here are measurable music heuristics.</p>
+      <p className="muted footnote">Your music and projects stay on this computer. Nothing goes online unless you switch a service on — the music models here are measurable heuristics, not medical claims.</p>
     </div>
   );
 }

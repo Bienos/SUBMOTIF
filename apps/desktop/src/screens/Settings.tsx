@@ -1,3 +1,4 @@
+import { GATE_KEY, GATE_EVENT } from "../components/LicenseGate";
 import { useEffect, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, DeviceInfo, errText } from "../api";
@@ -21,6 +22,12 @@ export default function Settings() {
     <div style={{ maxWidth: 900, display: "flex", flexDirection: "column", gap: 12 }}>
       <h1>Settings</h1>
       <GooglePanel />
+      <section className="panel" aria-label="Account and licence (mock-up)">
+        <h2 style={{ marginTop: 0 }}>Account and licence <span className="gate-tag" style={{ marginLeft: 8 }}>Mock-up</span></h2>
+        <p className="text2" style={{ marginTop: 0 }}>The sign-in and licence screen is a preview of the proposal in ADR-121. No account service exists yet; nothing is sent or checked. Free local use always works.</p>
+        <div className="row"><span className="badge">{({ active: "Sample licence active", none: "No licence (free local use)", limit: "Licence limit reached (sample)" } as Record<string, string>)[localStorage.getItem(GATE_KEY) ?? ""] ?? "Not signed in"}</span>
+          <button className="btn" onClick={() => { localStorage.removeItem(GATE_KEY); window.dispatchEvent(new Event(GATE_EVENT)); }}>Show the sign-in screen</button></div>
+      </section>
       <section className="panel">
         <h2 style={{ marginTop: 0 }}>Audio output</h2>
         <p className="text2">Current: {t?.device_is_null ? "no hardware (silent null output)" : t?.device?.name ?? "–"} · {t?.sample_rate ?? "–"} Hz · {t?.output_channels ?? "–"} channels · {t?.callbacks ?? 0} callbacks, {t?.over_deadline ?? 0} over deadline</p>

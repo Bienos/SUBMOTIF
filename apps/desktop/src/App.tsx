@@ -14,6 +14,7 @@ import GetMusic from "./screens/GetMusic";
 import Home from "./screens/Home";
 import Designer from "./screens/Designer";
 import { Icon } from "./components/Icon";
+import { LicenseGate, GATE_KEY, GATE_EVENT, GateResult } from "./components/LicenseGate";
 
 const NAV: { group: string; items: [Screen, string, string][] }[] = [
   { group: "", items: [["home", "Home", "home"]] },
@@ -30,6 +31,10 @@ export default function App() {
   const [notices, setNotices] = useState<{ id: number; msg: string; kind: string }[]>([]);
   const [libraryVersion, setLibraryVersion] = useState(0);
   const t = useTelemetry(10);
+  // Sign-in / licence MOCK-UP (ADR-123): shown on launch until you sign in or skip; never shown to automated tests.
+  const [gate, setGate] = useState(() => !navigator.webdriver && !localStorage.getItem(GATE_KEY) && !sessionStorage.getItem("submotif.mock.skip"));
+  const closeGate = useCallback((r: GateResult) => { if (r === "skipped") sessionStorage.setItem("submotif.mock.skip", "1"); else localStorage.setItem(GATE_KEY, r); setGate(false); }, []);
+  useEffect(() => { const on = () => setGate(true); window.addEventListener(GATE_EVENT, on); return () => window.removeEventListener(GATE_EVENT, on); }, []);
 
   const notify = useCallback((msg: string, kind: "err" | "warn" | "ok" = "ok") => {
     const id = Date.now() + Math.random();
@@ -84,6 +89,7 @@ export default function App() {
         {notices.map((n) => <div key={n.id} className={`notice toast ${n.kind === "ok" ? "" : n.kind}`} role={n.kind === "err" ? "alert" : "status"}>
           <span className="grow">{n.msg}</span><button className="toast-x" aria-label="Dismiss notification" onClick={() => setNotices((x) => x.filter((y) => y.id !== n.id))}>×</button></div>)}
       </div>
+      {gate && <LicenseGate onClose={closeGate} />}
       <main>
         {screen === "home" && <Home />}
         {screen === "get" && <GetMusic />}
