@@ -111,6 +111,13 @@ fn samples(t: &TrackModel, lane: &str, sg: &crate::schedule::DeckSegment, fs: f6
 
 /// Evaluates every chapter lane on the output clock. `placements` maps placement segment ids ("p0", …) to tracks.
 /// Where two decks overlap, both contribute in proportion to their time (an approximation, disclosed to the user).
+/// Target-vs-achieved for a saved snapshot, using its own brief's chapters (relative, approximate measures).
+pub fn evaluate_snapshot(snap: &crate::project::Snapshot, models: &[TrackModel]) -> Vec<LaneResult> {
+    let Some(b) = &snap.brief else { return vec![] };
+    let pl: Vec<(String, &TrackModel)> = snap.placements.iter().filter_map(|p| models.iter().find(|m| m.id == p.asset_id).map(|m| (p.id.clone(), m))).collect();
+    evaluate(&b.chapters, &snap.schedule, &pl)
+}
+
 pub fn evaluate(chapters: &[Chapter], sched: &Schedule, placements: &[(String, &TrackModel)]) -> Vec<LaneResult> {
     let fs = sched.rate_hz as f64;
     let mut out = Vec::new();

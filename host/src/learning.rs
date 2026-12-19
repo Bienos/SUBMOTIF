@@ -83,6 +83,9 @@ impl Model {
 
 fn sigmoid(z: f64) -> f64 { 1.0 / (1.0 + (-z).exp()) }
 
+/// Decided (non-tie) hold-out comparisons required before a model may influence rankings.
+pub const MIN_HOLDOUT: usize = 20;
+
 /// Fits the model with a chronological hold-out; returns it whether or not it qualifies to be active.
 pub fn fit(kind: Kind, pairs: &[Pair]) -> Model {
     let dim = pairs.first().map(|p| p.a.len()).unwrap_or(0);
@@ -114,17 +117,22 @@ pub fn fit(kind: Kind, pairs: &[Pair]) -> Model {
     m.weights = w;
     let decided: Vec<&&Pair> = test.iter().filter(|p| p.y != 0.5).collect();
     m.holdout_pairs = decided.len();
-    if decided.len() >= 3 {
-        let acc = |f: &dyn Fn(&Pair) -> f64| decided.iter().filter(|p| (f(p) > 0.0) == (p.y > 0.5)).count() as f64 / decided.len() as f64;
-        let learned = acc(&|p: &Pair| m.utility(&p.a) - m.utility(&p.b));
+    if decided.len() >= MIN_HOLDOUT {
+        // Half credit for a tie (a model that cannot separate the pair is not right half the time by luck of ordering).
+        let acc = |f: &dyn Fn(&Pair) -> f64| decided.iter().map(|p| { let d = f(p); if d.abs() < 1e-12 { 0.5 } else if (d > 0.0) == (p.y > 0.5) { 1.0 } else { 0.0 } }).sum::<f64>() / decided.len() as f64;
+        // The learned side is scored exactly as deployed: baseline score plus the bounded adjustment, per side.
+        let deployed = |x: &[f64], base: f64| base + LEARNED_WEIGHT * m.utility(x).tanh();
+        let learned = acc(&|p: &Pair| deployed(&p.a, p.base_a) - deployed(&p.b, p.base_b));
         let baseline = acc(&|p: &Pair| p.base_a - p.base_b);
         m.holdout_accuracy = Some(learned);
         m.baseline_accuracy = Some(baseline);
-        m.active = learned >= baseline + 0.05;
+        // Must beat the built-in ranking, clear a floor, and beat chance by a one-sided ~95% margin.
+        let chance_margin = 1.645 * (0.25 / decided.len() as f64).sqrt();
+        m.active = learned >= baseline + 0.05 && learned >= 0.6 && learned > 0.5 + chance_margin;
         m.reason = if m.active { format!("hold-out accuracy {:.0}% vs {:.0}% for the built-in ranking", learned * 100.0, baseline * 100.0) }
                    else { format!("not better than the built-in ranking on recent choices ({:.0}% vs {:.0}%)", learned * 100.0, baseline * 100.0) };
     } else {
-        m.reason = "too few recent decided comparisons to evaluate".into();
+        m.reason = format!("needs at least {MIN_HOLDOUT} decided recent comparisons to evaluate (have {})", decided.len());
     }
     m
 }
@@ -193,13 +201,13 @@ mod tests {
 
     fn noise(i: u64) -> f64 { let mut x = i.wrapping_mul(0x9E3779B97F4A7C15) ^ 0xD1B54A32D192ED03; x ^= x >> 29; (x % 1000) as f64 / 1000.0 }
 
-    /// a user who prefers low masking risk (feature 6) regardless of the baseline score
+    /// a user who prefers low masking risk (feature 6); baseline gaps are small (close calls), since the deployed adjustment is bounded
     fn synthetic(n: usize, consistent: bool) -> Vec<Pair> {
         (0..n).map(|i| {
             let a: Vec<f64> = (0..15).map(|k| noise((i * 31 + k) as u64)).collect();
             let b: Vec<f64> = (0..15).map(|k| noise((i * 31 + k + 900) as u64)).collect();
             let y = if consistent { if a[6] < b[6] { 1.0 } else { 0.0 } } else if noise(i as u64 * 7 + 3) > 0.5 { 1.0 } else { 0.0 };
-            Pair { base_a: noise(i as u64 * 13), base_b: noise(i as u64 * 17), a, b, y }
+            Pair { base_a: 0.03 * noise(i as u64 * 13), base_b: 0.03 * noise(i as u64 * 17), a, b, y }
         }).collect()
     }
 
@@ -212,6 +220,26 @@ mod tests {
         let lo = vec![0.5; 15]; let mut hi = lo.clone(); hi[6] = 0.9;
         assert!(m.adjustment(&lo) > m.adjustment(&hi));
         assert!(m.adjustment(&lo).abs() <= LEARNED_WEIGHT);
+    }
+
+    #[test]
+    fn fit_is_invariant_to_which_side_is_called_a() {
+        let pairs = synthetic(120, true);
+        let swapped: Vec<Pair> = pairs.iter().map(|p| Pair { a: p.b.clone(), b: p.a.clone(), y: 1.0 - p.y, base_a: p.base_b, base_b: p.base_a }).collect();
+        let (m1, m2) = (fit(Kind::Transition, &pairs), fit(Kind::Transition, &swapped));
+        assert_eq!(m1.active, m2.active);
+        assert!(m1.weights.iter().zip(&m2.weights).all(|(a, b)| (a - b).abs() < 1e-9), "weights equal under label swap");
+        assert_eq!(m1.holdout_accuracy, m2.holdout_accuracy);
+    }
+
+    #[test]
+    fn all_ties_and_small_holdouts_never_activate() {
+        let ties: Vec<Pair> = synthetic(100, true).into_iter().map(|p| Pair { y: 0.5, ..p }).collect();
+        let m = fit(Kind::Transition, &ties);
+        assert!(!m.active && m.holdout_accuracy.is_none(), "{}", m.reason);
+        // a 12-decided-pair hold-out is too small even when the toy rule is perfect
+        let m = fit(Kind::Transition, &synthetic(64, true));
+        assert!(m.holdout_pairs < MIN_HOLDOUT && !m.active, "{} {}", m.holdout_pairs, m.reason);
     }
 
     #[test]

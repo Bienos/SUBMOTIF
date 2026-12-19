@@ -270,6 +270,7 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
     let mut diag = Vec::new();
     if !(brief.duration_s >= 60.0 && brief.duration_s <= 6.0 * 3600.0) { return Err(HostError::invalid("duration must be 1 min to 6 h")); }
     if !(0.0..=0.16).contains(&brief.max_rate_change) { return Err(HostError::invalid("max rate change must be 0..16%")); }
+    crate::chapters::validate(&brief.chapters, ((brief.duration_s + brief.tolerance_s) * brief.project_rate as f64) as i64)?;
     let pool: Vec<usize> = (0..models.len()).filter(|&i| {
         let t = &models[i];
         let in_pool = brief.pool.as_ref().is_none_or(|p| p.contains(&t.id)) || brief.start.as_deref() == Some(&t.id) || brief.end.as_deref() == Some(&t.id)

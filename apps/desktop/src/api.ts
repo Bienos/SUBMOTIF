@@ -143,6 +143,11 @@ export const api = {
   keepLanding: (project_id: string, base_rev: string, placement_id: string, advance_beats: 4 | 8) => invoke<string>("keep_landing", { project_id, base_rev, placement_id, advance_beats }),
   repairOptions: (project_id: string, from: number, to: number) => invoke<[string, { id: string; titles: string[]; mean_estimate: number; duration_delta_s: number }[]]>("repair_options", { project_id, from, to }),
   applyRepair: (project_id: string, base_rev: string, from: number, to: number, option_id: string) => invoke<string>("apply_repair", { project_id, base_rev, from, to, option_id }),
+  evaluateChapters: (project_id: string) => invoke<LaneResult[]>("evaluate_chapters", { project_id }),
+  whyThisMoment: (project_id: string, idx: number) => invoke<WhyClaim[]>("why_this_moment", { project_id, idx }),
+  addDrumMark: (asset_id: string, start_frame: number, end_frame: number, label: "kick" | "no_kick" | "clap" | "hat" | "bass_only") => invoke<{ id: string }>("add_drum_mark", { asset_id, start_frame, end_frame, label }),
+  addDrumMarkBars: (asset_id: string, from_bar: number, to_bar: number, label: "kick" | "no_kick" | "clap" | "hat" | "bass_only") => invoke<{ id: string }>("add_drum_mark_bars", { asset_id, from_bar, to_bar, label }),
+  deleteDrumMark: (id: string) => invoke<void>("delete_drum_mark", { id }),
   transferCandidates: () => invoke<TransferCandidate[]>("transfer_candidates"),
   recordTransferTrial: (from_id: string, to_id: string, advance_beats: number, kind: "exposure" | "repeat", answer: string | null) => invoke<TransferProgress>("record_transfer_trial", { from_id, to_id, advance_beats, kind, answer }),
   transferProgress: () => invoke<TransferProgress>("transfer_progress"),
@@ -204,3 +209,5 @@ export const FAMILY_NAMES: Record<string, string> = {
   structure: "Section fit", masking: "Masking / frequency clash", groove: "Groove fit", anticipation: "Phrase expectation",
 };
 export const RECIPE_NAMES: Record<Recipe, string> = { blend: "Extended blend", bass_swap: "Bass exchange", percussion_first: "Percussion first", filter_out: "Filter-assisted", breakdown: "Breakdown handover" };
+
+export interface WhyClaim { key: string; source_kind: "programmed" | "manual" | "analysed" | "rendered" | "listener"; span_bars: [number, number] | null; value: number | null; unit: string | null; estimated: boolean; missing: string | null; text_en: string; text_pl: string }

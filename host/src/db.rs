@@ -167,6 +167,17 @@ CREATE TABLE transfer_trials(
   correct INTEGER CHECK(correct IN (0,1)),
   created_at TEXT NOT NULL
 );
+"#), (7, r#"
+CREATE TABLE drum_marks(
+  id TEXT PRIMARY KEY,
+  asset_sha256 TEXT NOT NULL,
+  grid_id TEXT NOT NULL,
+  start_frame INTEGER NOT NULL,
+  end_frame INTEGER NOT NULL CHECK(end_frame > start_frame),
+  label TEXT NOT NULL CHECK(label IN ('kick','no_kick','clap','hat','bass_only')),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX drum_marks_asset ON drum_marks(asset_sha256, grid_id);
 "#)];
 
 pub struct Db {

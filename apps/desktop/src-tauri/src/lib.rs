@@ -262,6 +262,58 @@ async fn apply_repair(app: State<'_, App>, project_id: String, base_rev: String,
     }).await
 }
 
+/// Target-vs-achieved for the chapters of a saved set (computational, relative, approximate).
+#[tauri::command(rename_all = "snake_case")]
+async fn evaluate_chapters(app: State<'_, App>, project_id: String) -> R<Vec<submotif_host::chapters::LaneResult>> {
+    let db = app.db.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        let (_, snap) = submotif_host::project::head(&db.lock().unwrap(), &project_id)?;
+        Ok(submotif_host::chapters::evaluate_snapshot(&snap, &ms))
+    }).await
+}
+
+/// Typed, sourced claims about the transition into placement `idx`.
+#[tauri::command(rename_all = "snake_case")]
+async fn why_this_moment(app: State<'_, App>, project_id: String, idx: usize) -> R<Vec<submotif_host::why::Claim>> {
+    let db = app.db.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        let g = db.lock().unwrap();
+        let (_, snap) = submotif_host::project::head(&g, &project_id)?;
+        let chapters = snap.brief.as_ref().map(|b| b.chapters.clone()).unwrap_or_default();
+        Ok(submotif_host::why::explain(&snap, &ms, &|t| submotif_host::evidence::marks_for(&g, t).unwrap_or_default(), &chapters, idx))
+    }).await
+}
+
+/// A person's mark of what they hear in a source span (bars of the track's own grid are converted to frames by the UI).
+#[tauri::command(rename_all = "snake_case")]
+async fn add_drum_mark(app: State<'_, App>, asset_id: String, start_frame: i64, end_frame: i64, label: String) -> R<submotif_host::evidence::DrumMark> {
+    let db = app.db.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        let m = ms.iter().find(|t| t.id == asset_id).ok_or_else(|| submotif_host::error::HostError::invalid("unknown track"))?;
+        submotif_host::evidence::add_mark(&db.lock().unwrap(), m, start_frame, end_frame, &label)
+    }).await
+}
+
+/// Same, addressed in bars of the track's own grid (the host converts to source frames).
+#[tauri::command(rename_all = "snake_case")]
+async fn add_drum_mark_bars(app: State<'_, App>, asset_id: String, from_bar: usize, to_bar: usize, label: String) -> R<submotif_host::evidence::DrumMark> {
+    let db = app.db.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        let m = ms.iter().find(|t| t.id == asset_id).ok_or_else(|| submotif_host::error::HostError::invalid("unknown track"))?;
+        let st = &m.bars.start_frame;
+        if from_bar >= to_bar || to_bar > st.len() { return Err(submotif_host::error::HostError::invalid("bar range")); }
+        let end = if to_bar < st.len() { st[to_bar] } else { st[to_bar - 1] + 4.0 * m.frames_per_beat.unwrap_or(0.0) };
+        submotif_host::evidence::add_mark(&db.lock().unwrap(), m, st[from_bar] as i64, end as i64, &label)
+    }).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn delete_drum_mark(app: State<'_, App>, id: String) -> R<()> { submotif_host::evidence::delete_mark(&app.db.lock().unwrap(), &id) }
+
 /// Real transitions in the library where the Return lesson's idea can be tried.
 #[tauri::command]
 async fn transfer_candidates(app: State<'_, App>) -> R<Vec<submotif_host::landing::TransferCandidate>> {
@@ -797,7 +849,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, repair_options, apply_repair, transfer_candidates, record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, controlled_lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, repair_options, apply_repair, evaluate_chapters, why_this_moment, add_drum_mark, add_drum_mark_bars, delete_drum_mark, transfer_candidates, record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, controlled_lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");
