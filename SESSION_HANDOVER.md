@@ -33,8 +33,11 @@ Branch `claude/dreamy-tesla-ukxwq2`.
   checks). Its ADR-068 is ADR-074 here (ADR-068 = Expectation Engine). Anticipation panels use the new panel style.
   App smoke 62/62 on the merged app. Other branches reuse ADR numbers too (e.g. ADR-070 on `claude/laughing-bell-nwewoy`;
   ADR-077–089 on the landing/legal branches): reconcile numbering when integrating.
-- Next: harden the app smoke (timing flakes in Booth, Transition lab, taste profile; logs `a11_smoke_flakes_v2a.txt`),
-  then calibration with real music and listeners when available.
+- Smoke hardened (VALIDATION/RESULTS/smoke_hardening.md): causes were layout shifts (inspector loading, the
+  Anticipation hover line and Booth panel resizing under the pointer: app fixed with fixed-height lines), data loading
+  after navigation and toasts. `click` now waits for an uncovered, settled target and fails clearly on a misdirected
+  press. 5 consecutive runs 62/62 with no notes.
+- Next: calibration with real music and listeners when available; reconcile ADR numbering across branches.
 
 # Earlier handover — 14 Dec 2026
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,

@@ -37,7 +37,52 @@ def find(xpath, timeout=30):
             time.sleep(0.25)
     raise RuntimeError(f"not found: {xpath}")
 def eid(e): return list(e.values())[0]
-def click(xpath, timeout=30): req("POST", S + f"/element/{eid(find(xpath, timeout))}/click", {})
+def click(xpath, timeout=30, tries=8):
+    """Native WebDriver click (real pointer events: some hardware buttons act on pointer down/up), made reliable:
+    the target is scrolled into view and must be the topmost element at its centre (a notification toast or overlay
+    can cover it; then wait and retry). After the click, the element that received the pointer press is checked;
+    a press that landed elsewhere is reported as a note (it would otherwise surface later as a confusing failure)."""
+    e = find(xpath, timeout)
+    for k in range(tries):
+        try:
+            cover = js("""const el = arguments[0]; el.scrollIntoView({block: 'nearest', inline: 'nearest'});
+          if (window.__hitL) { document.removeEventListener('pointerdown', window.__hitL, true); document.removeEventListener('click', window.__clkL, true); }
+          window.__hit = null; window.__clk = null; window.__hitL = (ev) => { window.__hit = ev.target; }; window.__clkL = (ev) => { window.__clk = ev.target; };
+          document.addEventListener('pointerdown', window.__hitL, true); document.addEventListener('click', window.__clkL, true);
+          const r = el.getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          if (r.width === 0 || r.height === 0) return 'zero-size';
+          return t && (t === el || el.contains(t)) ? null : (t ? (t.getAttribute('aria-label') || String(t.className) || t.tagName) : 'nothing');""", e)
+        except urllib.error.HTTPError:
+            e = find(xpath, timeout); continue  # re-rendered before the click: find it again
+        if cover:
+            if k == 0 or k == tries - 1: print(f"note: click target covered by {cover!r}, waiting: {xpath}", flush=True)
+            time.sleep(0.6); continue
+        # the layout must have settled: content loading next to the target (e.g. the inspector after selecting a
+        # track) moves it between WebDriver measuring it and pressing (seen: a 'Load deck' press landing on a table cell)
+        rect = "const r = arguments[0].getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(',');"
+        try:
+            r1 = js(rect, e); time.sleep(0.15); r2 = js(rect, e)
+        except urllib.error.HTTPError:
+            e = find(xpath, timeout); continue
+        if r1 != r2:
+            time.sleep(0.3); continue
+        try:
+            req("POST", S + f"/element/{eid(e)}/click", {})
+        except urllib.error.HTTPError as ex:
+            print(f"note: click refused ({ex.code}), retrying: {xpath}", flush=True); time.sleep(0.6)
+            if ex.code == 404: e = find(xpath, timeout)
+            continue
+        try:
+            hit, clk = js("""const el = arguments[0], d = (h) => h === null ? null : (h === el || el.contains(h)) ? 'ok' : (h.getAttribute && (h.getAttribute('aria-label') || String(h.className)) || h.tagName);
+              return [d(window.__hit) ?? 'no pointerdown seen', d(window.__clk) ?? 'no click event', el.isConnected];""", e)[:2]
+        except urllib.error.HTTPError:
+            return  # the click changed the page and the element is gone: it was handled
+        if hit not in ("ok", "no pointerdown seen"):
+            raise RuntimeError(f"press on {xpath} landed on {hit!r} instead")
+        if hit != "ok": print(f"note: no pointer press observed for {xpath}", flush=True)
+        if clk != "ok": print(f"note: press reached {xpath} but its click event went to {clk!r}", flush=True)
+        return
+    raise RuntimeError(f"click target stayed covered: {xpath}")
 def shot(name):
     png = base64.b64decode(req("GET", S + "/screenshot"))
     open(os.path.join(OUT, name + ".png"), "wb").write(png)

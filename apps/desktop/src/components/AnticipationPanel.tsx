@@ -27,8 +27,9 @@ export function AnticipationPanel({ a, on, setOn, intent, setIntent, reset, colo
       </div>
       {on && <>
         <p className="muted" style={{ fontSize: 12, margin: "4px 0" }}>Model estimates of musical expectation from the analysed audio. Not measurements of listeners. Advisory only.</p>
-        {a?.note && <div className="notice">{a.note}</div>}
-        {a?.now && <div className="row ant-now">
+        {/* one fixed-height status line (no layout shift under the pointer: the rig below must not move while playing) */}
+        {!a?.now && <div className="row ant-now muted" title={a?.note ?? undefined}>{a?.note ?? "Waiting for a playing deck…"}</div>}
+        {a?.now && <div className="row ant-now" title={a.note ?? undefined}>
           <span>Surprise <b className="num">{pct(a.now.surprise)}</b></span>
           <span>Uncertainty <b className="num">{pct(a.now.uncertainty)}</b></span>
           <span>This groove has run <b className="num">{a.now.groove_bars}</b> bars</span>
@@ -37,7 +38,7 @@ export function AnticipationPanel({ a, on, setOn, intent, setIntent, reset, colo
         </div>}
         {a?.entry.map((e) => {
           const m = e.suggestion != null ? e.moments[e.suggestion] : null;
-          return <div key={e.deck} className="row ant-entry" style={{ borderLeft: `3px solid ${colors[e.deck]}` }}>
+          return <div key={e.deck} className="row ant-entry" style={{ borderLeft: `3px solid ${colors[e.deck]}` }} title={e.reason}>
             <b>Deck {e.deck + 1}</b>
             {m ? <><span className="ant-count num">enter in {countdown(m.beats_until)}</span>
               <span className="muted">bar {m.exit_bar + 1} of deck {e.outgoing_deck + 1}</span>

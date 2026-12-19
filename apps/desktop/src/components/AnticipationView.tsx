@@ -150,7 +150,7 @@ export function AnticipationView({ projectId, revisionId, handovers, master, not
         </>}
       </div>
       {editing && <p className="muted" style={{ fontSize: 12, margin: "2px 0" }}>Drag a point (or focus it and use ↑/↓). Click empty space to add a point; Delete removes one. Double-click or press P to pin a range: presets and drawing leave pinned parts unchanged. Dotted line = wanted uncertainty from the preset.</p>}
-      <div className="ant-hover" aria-live="off">{hover
+      <div className="ant-hover" aria-live="off" title={hover ? `${fmtTime(hover.time_s)} · ${hover.tracks.join(" + ")} · surprise ${pct(hover.surprise)} (${why(hover)}) · ${hover.streams.map((st, i) => `${STREAMS[i]} ${pct(st.surprise)}`).join(", ")}` : undefined}>{hover
         ? <><b className="num">{fmtTime(hover.time_s)}</b> bar {hover.bar + 1} · {hover.tracks.join(" + ") || "silence"} · surprise <b>{pct(hover.surprise)}</b> ({why(hover)}) ·
           uncertainty {pct(hover.uncertainty)} · groove {hover.groove_bars} bars{hover.tension != null && <> · tension {pct(hover.tension)}</>}
           <span className="muted"> · per stream: {hover.streams.map((s, i) => `${STREAMS[i]} ${pct(s.surprise)}`).join(", ")}</span></>

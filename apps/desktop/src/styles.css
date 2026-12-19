@@ -342,15 +342,17 @@ label.hit { display: inline-flex; align-items: center; justify-content: center; 
 
 /* Anticipation (ADR-068) */
 .ant-panel { margin: 0 0 var(--s3); padding: var(--s3) var(--s4); border: 1px solid var(--line2); border-radius: var(--r-lg); background: var(--panel); }
-.ant-now { gap: 14px; font-size: 13px; margin: 4px 0; }
-.ant-entry { gap: 10px; padding: 4px 8px; margin: 4px 0; flex-wrap: wrap; }
+.ant-now { gap: 14px; font-size: 13px; margin: 4px 0; height: 20px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-wrap: nowrap; }
+.ant-entry { gap: 10px; padding: 0 8px; margin: 4px 0; height: 24px; line-height: 24px; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* fixed-height live lines: the Booth rig sits below this panel and must not move while it updates */
 .ant-count { font-size: 15px; font-weight: 600; }
 .ant-next { margin-top: 12px; }
 .ant-next ol { margin: 0; padding-left: 20px; }
 .ant-next li { gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); }
 .ant-lane { display: block; margin-top: 2px; }
 .ant-view { margin: var(--s3) 0; padding: var(--s3) var(--s4); border: 1px solid var(--line2); border-radius: var(--r-lg); background: var(--panel); }
-.ant-hover { font-size: 12px; min-height: 18px; margin-top: 4px; }
+.ant-hover { font-size: 12px; height: 18px; line-height: 18px; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* fixed height: the hover explanation must not move the controls below it (a click could land elsewhere) */
 .ant-moments { margin: 2px 0 0; padding-left: 0; list-style: none; font-size: 12px; }
 .ant-moments li { padding: 2px 0; }
 .ant-shape { gap: 6px; flex-wrap: wrap; margin-top: 6px; font-size: 12px; }
