@@ -38,8 +38,8 @@ export function DevelopmentChart({ dev, titles, schedule }: { dev: Development; 
       <details>
         <summary className="muted" style={{ fontSize: 12 }}>Numbers</summary>
         <table style={{ fontSize: 12 }}>
-          <thead><tr><th>#</th><th>Track</th><th>Tension</th><th>Novelty</th><th>Familiarity</th></tr></thead>
-          <tbody>{dev.tension.map((_, i) => <tr key={i}><td>{i + 1}</td><td>{titles[i] ?? ""}</td><td>{fmt(dev.tension[i])}</td><td>{fmt(dev.novelty[i])}</td><td>{fmt(dev.familiarity[i])}</td></tr>)}</tbody>
+          <thead><tr><th>#</th><th>Track</th><th>Tension</th><th>Novelty</th><th>Familiarity</th><th title="Cosine of the upper-accent pattern 1, 2 and 4 bars apart; order-sensitive">Upper repeat 1/2/4 bars</th></tr></thead>
+          <tbody>{dev.tension.map((_, i) => <tr key={i}><td>{i + 1}</td><td>{titles[i] ?? ""}</td><td>{fmt(dev.tension[i])}</td><td>{fmt(dev.novelty[i])}</td><td>{fmt(dev.familiarity[i])}</td><td>{[dev.repeat_1, dev.repeat_2, dev.repeat_4].map((r) => fmt(r?.[i])).join(" / ")}</td></tr>)}</tbody>
         </table>
       </details>
     </figure>

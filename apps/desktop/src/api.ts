@@ -39,7 +39,7 @@ export interface Estimate { families: [string, number][]; missing: string[]; key
   masking: { mutual_masking: number; collision: number; outgoing_presence: number; risk: number } | null;
   groove: { pulse_agreement: number; high_collision: number; combined_density: number; risk: number } | null;
   anticipation: { phrase_fit: number; build_release: boolean; risk: number } | null }
-export interface Development { novelty: (number | null)[]; familiarity: (number | null)[]; tension: (number | null)[]; notes: string[] }
+export interface Development { novelty: (number | null)[]; familiarity: (number | null)[]; tension: (number | null)[]; repeat_1?: (number | null)[]; repeat_2?: (number | null)[]; repeat_4?: (number | null)[]; notes: string[] }
 export interface Proposal { junction: Junction; rate_out: number; rate_in: number; estimate: Estimate; issues: Issue[] }
 export interface StepInsight { placement_id: string; score: number | null; notes: string[] }
 export interface Insight { development: Development | null; steps: StepInsight[] }
