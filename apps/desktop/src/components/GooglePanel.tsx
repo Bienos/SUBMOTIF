@@ -43,6 +43,10 @@ export default function GooglePanel() {
         <input type="checkbox" checked={st.music_enabled} onChange={(e) => apply(api.googleSetCapability("music_generation", e.target.checked))} />
         New music: an approved text brief is sent to {st.music_model} (US${st.music_price_usd.toFixed(2)} per successful request). You confirm the price every time.
       </label>
+      <label className="text2" style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8 }}>
+        <input type="checkbox" checked={st.edit_enabled} onChange={(e) => apply(api.googleSetCapability("music_edit_stored", e.target.checked))} />
+        Editable takes: when you choose it for a take, Google keeps that take for up to 55 days so you can edit it (“replace the ride between 0:32 and 0:48”). Each edit is a new US${st.music_price_usd.toFixed(2)} request and a new version.
+      </label>
       <div className="row end" style={{ marginLeft: 24 }}>
         <label className="field">Music budget per session (US$)
           <input type="number" min={0} max={20} step={0.1} value={budget} onChange={(e) => setBudget(e.target.value)} style={{ width: 90 }} /></label>
@@ -50,7 +54,7 @@ export default function GooglePanel() {
         <span className="muted">Committed this session: US${st.session_spent_usd.toFixed(2)}</span>
       </div>
       <p className="muted">
-        Status: spoken requests {st.voice_allowed ? "ready" : "off"} · new music {st.music_allowed ? "ready" : "off"}.
+        Status: spoken requests {st.voice_allowed ? "ready" : "off"} · new music {st.music_allowed ? "ready" : "off"} · editable takes {st.edit_allowed ? "ready" : "off"}.
         Generated music is yours to use under Google's terms, but that doesn't clear third-party rights or public performance. Results carry Google's SynthID watermark.
       </p>
     </section>

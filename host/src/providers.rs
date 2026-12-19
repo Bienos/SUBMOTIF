@@ -61,7 +61,7 @@ pub fn registry() -> Vec<Provider> {
         Provider { id: "google", name: "Google Gemini API (your own key)", outstanding: "your own paid-tier Gemini API key (required for EEA/UK/Swiss users); users must be 18+; you clear rights for how you use generated music",
             capabilities: vec![c("voice_command", NeedsUserCredential, "one push-to-talk recording (16 kHz mono, at most 20 s) or one typed request → gemini-3.5-flash-lite proposes a command; store=false; the recording is never kept"),
                                c("music_generation", NeedsUserCredential, "an approved text brief → lyria-4, US$0.10 per successful request, billed to your Google account; store=false; WAV kept on this computer"),
-                               c("music_edit_stored", NotBuilt, "editable cloud takes (store=true, previous_interaction_id); Google keeps them 55 days"),
+                               c("music_edit_stored", NeedsUserCredential, "editable takes: Google stores the take (store=true) for up to 55 days so later edits can refer to it (previous_interaction_id); each edit is a new paid request and a new local version"),
                                c("reference_upload", NotBuilt, "one instrumental reference you have the rights to; never a microphone recording")] },
         Provider { id: "mixcloud", name: "Mixcloud", outstanding: "publishing integration not built; you clear rights for what you publish",
             capabilities: vec![c("publish_mix", NotBuilt, "upload a user-cleared mix")] },
@@ -108,7 +108,8 @@ mod tests {
         assert!(!credential_allowed("google", "voice_command", false, true, true), "online off");
         assert!(!credential_allowed("google", "music_generation", true, false, true), "no key");
         assert!(!credential_allowed("google", "music_generation", true, true, false), "capability not switched on");
-        assert!(!credential_allowed("google", "music_edit_stored", true, true, true), "not built");
+        assert!(credential_allowed("google", "music_edit_stored", true, true, true));
+        assert!(!credential_allowed("google", "reference_upload", true, true, true), "not built");
         assert!(!allowed("google", "voice_command", true), "never allowed through the plain check");
         assert!(store_links(Some("A & B"), "Track 1")[0].1.contains("A+%26+B+Track+1"));
     }

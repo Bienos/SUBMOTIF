@@ -220,7 +220,7 @@ pub fn edit_saved(snap: &Snapshot, placement_id: &str, advance_beats: u32) -> Re
     Ok(SavedEdit { snapshot: out, changed, landing_frame: b0, overlap: ov, bars: j.overlap_bars, beat })
 }
 
-fn validate_snapshot(s: &Snapshot, models: &[TrackModel]) -> Result<()> {
+pub(crate) fn validate_snapshot(s: &Snapshot, models: &[TrackModel]) -> Result<()> {
     let frames: HashMap<String, f64> = models.iter().map(|t| (t.id.clone(), t.frames)).collect();
     let max_rate = s.brief.as_ref().map(|b| b.max_rate_change).unwrap_or(0.08);
     let decks = s.schedule.segments.iter().map(|g| g.deck as usize + 1).max().unwrap_or(2).clamp(2, 4);

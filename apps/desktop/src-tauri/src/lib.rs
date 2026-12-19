@@ -440,7 +440,7 @@ fn music_budget(d: &Db) -> f64 { d.setting(MUSIC_BUDGET_KEY).and_then(|v| v.as_f
 
 #[derive(Serialize)]
 struct GoogleStatus {
-    online: bool, has_key: bool, voice_enabled: bool, music_enabled: bool, voice_allowed: bool, music_allowed: bool,
+    online: bool, has_key: bool, voice_enabled: bool, music_enabled: bool, voice_allowed: bool, music_allowed: bool, edit_enabled: bool, edit_allowed: bool,
     understand_model: &'static str, music_model: &'static str, music_price_usd: f64, budget_usd: f64, session_spent_usd: f64,
     inputs: Vec<engine::DeviceInfo>, input_index: i32, keychain_error: Option<String>,
 }
@@ -455,6 +455,8 @@ fn google_status_of(app: &App) -> R<GoogleStatus> {
         online: on, has_key, voice_enabled: en("voice_command"), music_enabled: en("music_generation"),
         voice_allowed: submotif_host::providers::credential_allowed("google", "voice_command", on, has_key, en("voice_command")),
         music_allowed: submotif_host::providers::credential_allowed("google", "music_generation", on, has_key, en("music_generation")),
+        edit_enabled: en("music_edit_stored"),
+        edit_allowed: submotif_host::providers::credential_allowed("google", "music_edit_stored", on, has_key, en("music_edit_stored")),
         understand_model: submotif_host::google::UNDERSTAND_MODEL, music_model: submotif_host::google::MUSIC_MODEL, music_price_usd: submotif_host::google::MUSIC_PRICE_USD,
         budget_usd: music_budget(&d), session_spent_usd: submotif_host::music::session_spent(&d, &app.session_start)?,
         inputs: engine::list_inputs(false), input_index: d.setting(TALK_INPUT_KEY).and_then(|v| v.as_i64()).unwrap_or(-1) as i32,
@@ -482,7 +484,7 @@ fn google_forget_key(app: State<'_, App>) -> R<GoogleStatus> {
 /// Switches one Google capability on or off; each is separate.
 #[tauri::command(rename_all = "snake_case")]
 fn google_set_capability(app: State<'_, App>, capability: String, enabled: bool) -> R<GoogleStatus> {
-    if !["voice_command", "music_generation"].contains(&capability.as_str()) { return Err(HostError::invalid("unknown capability")); }
+    if !["voice_command", "music_generation", "music_edit_stored"].contains(&capability.as_str()) { return Err(HostError::invalid("unknown capability")); }
     {
         let d = app.db.lock().unwrap();
         let mut caps = google_caps(&d);
@@ -547,8 +549,19 @@ async fn talk_listen_stop(app: State<'_, App>, turn: u64) -> R<submotif_host::ta
 
 /// Free: the exact prompt, model, price and what leaves the computer. Nothing is sent.
 #[tauri::command(rename_all = "snake_case")]
-fn music_quote(app: State<'_, App>, brief: submotif_host::talk::MusicBrief) -> R<submotif_host::music::Quote> {
-    let q = submotif_host::music::quote(&brief)?;
+fn music_quote(app: State<'_, App>, brief: submotif_host::talk::MusicBrief, editable: bool) -> R<submotif_host::music::Quote> {
+    let q = submotif_host::music::quote(&brief, editable)?;
+    remember_quote(&app, q)
+}
+
+/// Free quote for an edit of an editable take (new version; the original stays). Nothing is sent.
+#[tauri::command(rename_all = "snake_case")]
+fn music_quote_edit(app: State<'_, App>, id: String, instruction: String) -> R<submotif_host::music::Quote> {
+    let q = submotif_host::music::quote_edit(&app.db.lock().unwrap(), &id, &instruction)?;
+    remember_quote(&app, q)
+}
+
+fn remember_quote(app: &App, q: submotif_host::music::Quote) -> R<submotif_host::music::Quote> {
     let mut qs = app.quotes.lock().unwrap();
     qs.retain(|_, v| v.expires_unix > q.expires_unix.saturating_sub(submotif_host::music::QUOTE_SECONDS));
     qs.insert(q.quote_id.clone(), q.clone());
@@ -562,6 +575,9 @@ fn music_generate(app: State<'_, App>, window: tauri::Window, quote_id: String, 
         return Err(HostError::new("not_enabled", "Music generation is off. In Settings → Online, add your Google API key and switch on music generation."));
     }
     let q = app.quotes.lock().unwrap().get(&quote_id).cloned().ok_or_else(|| HostError::conflict("The price quote expired. Ask again to get a fresh one."))?;
+    if q.editable && !google_allowed(&app, "music_edit_stored") {
+        return Err(HostError::new("not_enabled", "Editable takes are off. In Settings → Talk and generated music, switch on editable takes (Google keeps them 55 days)."));
+    }
     let key = google_key(&app)?;
     let job = {
         let d = app.db.lock().unwrap();
@@ -596,6 +612,62 @@ async fn music_audition(app: State<'_, App>, id: String, from_s: f64) -> R<()> {
     let mut l = app.live.lock().unwrap();
     l.preview_load(pcm, false)?;
     l.preview_play(from_s)
+}
+
+fn take_asset(app: &App, id: &str) -> Result<String> {
+    submotif_host::music::get(&app.db.lock().unwrap(), id)?.asset_id.ok_or_else(|| HostError::invalid("Save the take to a crate first; its analysis then finds the usable bars."))
+}
+
+/// Longest steady, audible 32/16/8-bar stretch of a saved take (from the library analysis), or why there is none.
+#[tauri::command(rename_all = "snake_case")]
+fn music_span(app: State<'_, App>, id: String) -> R<submotif_host::music::SpanResult> {
+    let asset = take_asset(&app, &id)?;
+    let d = app.db.lock().unwrap();
+    match TrackModel::load(&d, &asset) {
+        Ok(m) => Ok(submotif_host::music::usable_span(&m)),
+        Err(_) => Ok(submotif_host::music::SpanResult::Abstain { reason: "Analysis is still running.".into() }),
+    }
+}
+
+/// Stores the usable span as a saved loop (memory loop) on the take, for the decks and the library.
+#[tauri::command(rename_all = "snake_case")]
+fn music_mark_span(app: State<'_, App>, id: String) -> R<analysis::CueInfo> {
+    let asset = take_asset(&app, &id)?;
+    let d = app.db.lock().unwrap();
+    let m = TrackModel::load(&d, &asset)?;
+    match submotif_host::music::usable_span(&m) {
+        submotif_host::music::SpanResult::Found { span } => analysis::add_memory_cue(&d, &asset, span.start_frame, Some(span.end_frame)),
+        submotif_host::music::SpanResult::Abstain { reason } => Err(HostError::invalid(reason)),
+    }
+}
+
+#[derive(Serialize)]
+struct SetTakeLayer { base_rev: String, comparison: submotif_host::take_layer::TakeComparison }
+
+/// A saved take as a layer over one track of the saved set: renders the window without and with it. Never commits.
+#[tauri::command(rename_all = "snake_case")]
+async fn compare_take_layer(app: State<'_, App>, project_id: String, placement_id: String, take_asset_id: String) -> R<SetTakeLayer> {
+    let db = app.db.clone();
+    let dir = app.data_dir.join("renders");
+    let out = blocking(move || {
+        let (rev, snap) = project::head(&db.lock().unwrap(), &project_id)?;
+        let ms = models(&db)?;
+        let comparison = submotif_host::take_layer::compare(&db, &dir, &snap, &ms, &placement_id, &take_asset_id)?;
+        Ok(SetTakeLayer { base_rev: rev, comparison })
+    }).await?;
+    let mut pv = app.previews.lock().unwrap();
+    for v in &out.comparison.versions { pv.insert(v.cache_key.clone(), v.path.clone()); }
+    Ok(out)
+}
+
+/// Commits the layer as one new revision (CAS against `base_rev`; Undo removes it).
+#[tauri::command(rename_all = "snake_case")]
+async fn keep_take_layer(app: State<'_, App>, project_id: String, base_rev: String, placement_id: String, take_asset_id: String) -> R<String> {
+    let db = app.db.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        submotif_host::take_layer::keep(&db.lock().unwrap(), &ms, &project_id, &base_rev, &placement_id, &take_asset_id)
+    }).await
 }
 
 #[derive(Serialize)]
@@ -1032,7 +1104,7 @@ pub fn run() {
             import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, transfer_candidates, record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, controlled_lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding,
             talk_begin, talk_cancel, talk_text, talk_listen_start, talk_listen_stop, talk_set_input,
             google_status, google_set_key, google_forget_key, google_set_capability, music_set_budget,
-            music_quote, music_generate, music_jobs, music_discard, music_audition, music_import
+            music_quote, music_quote_edit, music_generate, music_jobs, music_discard, music_audition, music_import, music_span, music_mark_span, compare_take_layer, keep_take_layer
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

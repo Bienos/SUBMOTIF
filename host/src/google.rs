@@ -147,9 +147,16 @@ pub fn understand(t: &dyn Transport, key: &str, ctx: &ScreenContext, audio_wav: 
 
 // ------------------------------------------------------------------ music
 
-pub fn music_request(prompt: &str) -> Value {
-    json!({ "model": MUSIC_MODEL, "store": false, "input": prompt, "response_format": { "type": "audio", "mime_type": "audio/wav" } })
+/// One Lyria request. `store` keeps the interaction at Google (needed to edit it later); `previous` is the stored
+/// interaction an edit refers to.
+pub fn music_request(prompt: &str, store: bool, previous: Option<&str>) -> Value {
+    let mut v = json!({ "model": MUSIC_MODEL, "store": store, "input": prompt, "response_format": { "type": "audio", "mime_type": "audio/wav" } });
+    if let Some(p) = previous { v["previous_interaction_id"] = json!(p); }
+    v
 }
+
+/// Google keeps stored interactions this long on the paid tier.
+pub const STORED_DAYS: i64 = 55;
 
 #[derive(Debug, Clone)]
 pub struct MusicResult { pub provider_id: Option<String>, pub wav: Vec<u8>, pub plan: String }
@@ -240,8 +247,11 @@ pub mod tests {
 
     #[test]
     fn music_request_and_parse() {
-        let body = music_request("Create an original instrumental DJ tool");
+        let body = music_request("Create an original instrumental DJ tool", false, None);
         assert_eq!((body["model"].as_str(), body["store"].as_bool()), (Some("lyria-4"), Some(false)));
+        assert!(body.get("previous_interaction_id").is_none());
+        let edit = music_request("Between 0:14 and 0:27, replace the ride with a closed hi-hat.", true, Some("int_9"));
+        assert_eq!((edit["store"].as_bool(), edit["previous_interaction_id"].as_str()), (Some(true), Some("int_9")));
         assert_eq!(body["response_format"]["mime_type"], "audio/wav");
         let r = parse_music(&wav_answer(1, "audio/wav")).unwrap();
         assert_eq!((&r.wav[..4], r.provider_id.as_deref()), (&b"RIFF"[..], Some("int_9")));

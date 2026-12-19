@@ -195,12 +195,27 @@ pub fn render_stream(s: &Schedule, loader: &mut dyn Loader, start: i64, end: i64
     let mut cache: HashMap<String, (Pcm, Option<Grid>)> = HashMap::new();
     let mut last_use: HashMap<&str, usize> = HashMap::new();
     for (i, c) in cmds.iter().enumerate() { if let Some(a) = &c.2 { last_use.insert(a.as_str(), i); } }
+    // State before `begin` is replayed in one block; parameter commands only set values, so the last one per
+    // (target, parameter) reproduces the state exactly and keeps the replay within the engine's bounded queue
+    // (a window deep into a long set has thousands of earlier automation steps).
+    let mut last_param: HashMap<(u16, u16), usize> = HashMap::new();
+    for (i, (f, c, _)) in cmds.iter().enumerate() { if *f < begin && c.kind == cmd::PARAM { last_param.insert((c.target, c.param), i); } }
+    let replay: std::collections::HashSet<usize> = last_param.into_values().collect();
+    let mut sent: HashMap<u64, (u16, u16, i64)> = HashMap::new();
+    let mut loaded = [false; DECKS as usize];
     while done < end {
         if cancel() { return Err(HostError::new("cancelled", "render cancelled")); }
         let nb = block.min(end - done);
         while idx < cmds.len() && cmds[idx].0 < done + nb {
             let (f, c, asset) = &cmds[idx];
             if *f < begin && c.kind != cmd::PARAM && c.kind != cmd::SET_SYNC { idx += 1; continue; }
+            if *f < begin && c.kind == cmd::PARAM && !replay.contains(&idx) { idx += 1; continue; }
+            // a segment that started before `begin` (its load skipped) ends before the audible window: its pause
+            // would address an empty deck, so it is skipped too
+            if c.kind == cmd::PAUSE && !loaded.get(c.target as usize).copied().unwrap_or(false) { idx += 1; continue; }
+            if let Some(l) = loaded.get_mut(c.target as usize) {
+                if c.kind == cmd::LOAD { *l = true; } else if c.kind == cmd::PAUSE { *l = false; }
+            }
             let mut c = c.clone();
             c = c.at((*f).max(done) - begin);
             if let Some(a) = asset {
@@ -209,12 +224,17 @@ pub fn render_stream(s: &Schedule, loader: &mut dyn Loader, start: i64, end: i64
                 c.pcm = Some(p.clone());
                 c.grid = g.clone();
             }
-            engine.send(c).map_err(|e| HostError::new("render", e))?;
+            let (kind, target) = (c.kind, c.target);
+            let id = engine.send(c).map_err(|e| HostError::new("render", e))?;
+            sent.insert(id, (kind, target, *f));
             idx += 1;
         }
         engine.process(&mut buf[..nb as usize * 2]);
         for a in engine.acks() {
-            if a.status == 1 { return Err(HostError::new("render", format!("engine rejected command {} (reason {})", a.id, a.reason))); }
+            if a.status == 1 {
+                let (k, t, f) = sent.get(&a.id).copied().unwrap_or((0, 0, -1));
+                return Err(HostError::new("render", format!("engine rejected command kind {k} on deck/target {t} scheduled at frame {f} (reason {})", a.reason)));
+            }
         }
         // Drop decoded audio no longer needed by any later segment.
         cache.retain(|k, _| last_use.get(k.as_str()).is_some_and(|&l| l >= idx));
@@ -260,5 +280,43 @@ impl WavWriter {
         drop(self.f);
         std::fs::rename(&self.tmp, &self.dest)?;
         Ok(self.frames)
+    }
+}
+
+#[cfg(test)]
+mod replay_tests {
+    use super::*;
+    struct Tone;
+    impl Loader for Tone {
+        fn load(&mut self, _: &str) -> Result<(Pcm, Option<Grid>)> {
+            let n = 48_000 * 60;
+            let lr: Vec<f32> = (0..n).flat_map(|i| { let v = 0.25 * (i as f32 * 0.05).sin(); [v, v] }).collect();
+            Ok((Pcm::from_interleaved(&lr, 48_000), None))
+        }
+    }
+    fn render(final_fader: f64) -> Vec<f32> {
+        let mut s = Schedule { rate_hz: 48_000, total_frames: 48_000 * 60, ..Default::default() };
+        // track A plays 0-30 s with a long automation history; track B starts at 40 s on deck 2 and is heard in the window
+        s.segments.push(DeckSegment { id: "p0".into(), deck: 0, asset_id: "a".into(), source_start: 0.0, source_end: 48_000.0 * 30.0, source_rate: 48_000.0, out_start: 0, out_end: 48_000 * 30, rate: 1.0 });
+        s.segments.push(DeckSegment { id: "p1".into(), deck: 1, asset_id: "a".into(), source_start: 0.0, source_end: 48_000.0 * 20.0, source_rate: 48_000.0, out_start: 48_000 * 40, out_end: 48_000 * 60, rate: 1.0 });
+        // a deck-1 track started before B and ends after B starts but before the window (its pause lies after `begin`)
+        s.segments[0].out_end = 48_000 * 50;
+        s.segments[0].source_end = 48_000.0 * 50.0;
+        // 3000 fader steps on both decks before B starts (more than the engine queue holds), deck 2 ending at `final_fader`
+        for k in 0..3000 {
+            set(&mut s.automation, "p0", 0, Control::Fader, k * 400, (k % 2) as f64);
+            set(&mut s.automation, "p1", 1, Control::Fader, k * 400 + 200, if k == 2999 { final_fader } else { (k % 2) as f64 });
+        }
+        let mut out = Vec::new();
+        render_stream(&s, &mut Tone, 48_000 * 55, 48_000 * 56, 0, &mut |x: &[f32]| { out.extend_from_slice(x); Ok(()) }, &|| false).unwrap();
+        out
+    }
+    #[test]
+    fn late_window_replays_only_the_last_value_per_control() {
+        let peak = |x: &[f32]| x.iter().fold(0f32, |m, v| m.max(v.abs()));
+        let open = render(1.0);
+        let shut = render(0.0);
+        assert_eq!(open.len(), 2 * 48_000);
+        assert!(peak(&open) > 0.1 && peak(&shut) < 1e-6, "open {} shut {}", peak(&open), peak(&shut));
     }
 }

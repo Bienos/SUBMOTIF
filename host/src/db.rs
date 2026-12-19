@@ -189,6 +189,10 @@ CREATE TABLE music_jobs(
   finished_at TEXT
 );
 CREATE INDEX music_jobs_created ON music_jobs(created_at);
+"#), (8, r#"
+ALTER TABLE music_jobs ADD COLUMN editable INTEGER NOT NULL DEFAULT 0 CHECK(editable IN (0,1));
+ALTER TABLE music_jobs ADD COLUMN parent_id TEXT REFERENCES music_jobs(id);
+ALTER TABLE music_jobs ADD COLUMN instruction TEXT;
 "#)];
 
 pub struct Db {

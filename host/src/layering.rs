@@ -44,11 +44,11 @@ fn solo_kind() -> String { "solo".into() }
 #[derive(Debug, Clone, Copy)]
 pub struct LayerOptions { pub max_decks: u16, pub max_layers: usize, pub max_rate_change: f64, pub master_bpm: f64 }
 
-const LAYER_GAIN_DB: f64 = -6.0;
+pub(crate) const LAYER_GAIN_DB: f64 = -6.0;
 const FADE_BARS: i64 = 4;
-const MARGIN_BARS: i64 = 8;
+pub(crate) const MARGIN_BARS: i64 = 8;
 
-fn out_frame(g: &DeckSegment, src: f64, fs: f64) -> f64 { g.out_start as f64 + (src - g.source_start) * fs / g.source_rate / g.rate }
+pub(crate) fn out_frame(g: &DeckSegment, src: f64, fs: f64) -> f64 { g.out_start as f64 + (src - g.source_start) * fs / g.source_rate / g.rate }
 
 fn mean_rows<const N: usize>(rows: &[[f32; N]], a: i64, b: i64) -> Option<[f64; N]> {
     let (a, b) = (a.max(0) as usize, (b.max(0) as usize).min(rows.len()));
@@ -67,7 +67,7 @@ fn mean_bark_db(t: &TrackModel, a: i64, b: i64) -> Option<[f64; BANDS]> {
 }
 
 /// What a candidate layer adds and risks over `base_bars` of the base track.
-fn assess(base: &TrackModel, bb: (i64, i64), lay: &TrackModel, lb: (i64, i64), rate_base: f64, rate_lay: f64) -> Option<(f64, f64, f64, Vec<String>)> {
+pub(crate) fn assess(base: &TrackModel, bb: (i64, i64), lay: &TrackModel, lb: (i64, i64), rate_base: f64, rate_lay: f64) -> Option<(f64, f64, f64, Vec<String>)> {
     let bh = mean_rows(&base.bars.accent_high, bb.0, bb.1)?;
     let lh = mean_rows(&lay.bars.accent_high, lb.0, lb.1)?;
     let bs = mean_bark_db(base, bb.0, bb.1)?;
@@ -252,7 +252,7 @@ fn bridges(models: &[TrackModel], main: &[DeckSegment], taken: &[String], o: Lay
     out
 }
 
-fn apply_automation(auto: &mut Vec<Automation>, l: &Layer, lay: &TrackModel, fs: f64) {
+pub(crate) fn apply_automation(auto: &mut Vec<Automation>, l: &Layer, lay: &TrackModel, fs: f64) {
     let owner = l.segment_id.as_str();
     let d = l.deck;
     let bar = (l.out_end - l.out_start) as f64 / l.bars as f64;

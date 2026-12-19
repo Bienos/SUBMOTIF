@@ -13,14 +13,23 @@ Environment: Linux x86_64 container, no audio/MIDI hardware, no microphone, no G
   E2E smoke 52/52 incl. 6 Talk/Google checks. Details: `VALIDATION/RESULTS/ADR068_TALK.md`.
 - Not verified: anything against Google or a real microphone/controller.
 
+## 19 Dec 2026 (later) — takes in use (ADR-069)
+- Usable span in a saved take (+ saved loop), a take as a layer over a chosen track (compare → Keep → Undo, Talk
+  "put the take under this track"), editable takes ("Keep editable": Google stores 55 days) with priced edits as new
+  versions (Talk "at 0:32 replace the ride …"). Migration 8.
+- Fixed three real defects in the shared offline renderer / layering (see ADR-069): command-queue overflow and an
+  empty-deck pause on windows deep into long sets (also hit Keep-the-landing on late transitions), and lock hashes
+  broken by re-sorting automation.
+- Verified: host lib 64, all integration suites incl. new `takes.rs`, E2E smoke 55/55. Not verified: Google edits.
+
 ## Next exact actions (Talk)
 1. Owner: in Settings → Talk and generated music, paste a paid-tier Gemini key, switch on spoken requests; try
    "bass out one bar earlier" by holding Talk. Or from a terminal:
    `GEMINI_API_KEY=… cargo test --release --test google_live -- --ignored --nocapture understand`
 2. Owner, paid (US$0.10): switch on new music and generate one take, or run the `lyria` live test with
    `SUBMOTIF_ALLOW_PAID=1`. Report whether the take parses, its tempo and how many usable bars the grid finds.
-3. Then: usable 16/32-bar span extraction inside a take, editable cloud takes (`store: true`), placing a take as a
-   layer, Gemini Live, MRT3 play-along on a supported Mac.
+3. Owner, paid: tick "Keep editable" on one take and price an edit from the inbox; report whether the edited version
+   keeps tempo and length. Then: Gemini Live conversation, MRT3 play-along on a supported Mac.
 
 ## Earlier: session handover — 14 Dec 2026
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,

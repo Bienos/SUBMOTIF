@@ -9,6 +9,7 @@ import { PreviewPanel } from "./Lab";
 import { KeepLanding } from "../components/KeepLanding";
 import { Talk } from "../components/Talk";
 import { TakeInbox } from "../components/TakeInbox";
+import { TakeLayer } from "../components/TakeLayer";
 
 const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["open", "Open (no energy goal)"]];
 
@@ -68,6 +69,7 @@ function Project({ id }: { id: string }) {
   const [insight, setInsight] = useState<Insight | null>(null);
   const [landReq, setLandReq] = useState<{ beats: 4 | 8; nonce: number } | null>(null);
   const [takes, setTakes] = useState(0);
+  const [takeReq, setTakeReq] = useState<{ asset_id: string; nonce: number } | null>(null);
 
   const load = () => api.getProject(id).then(setPv).catch((e) => notify(errText(e), "err"));
   useEffect(() => { load(); api.listTracks("").then((t) => setTracks(t.filter((x) => x.status === "ready"))); api.listCrates().then(setCrates); }, [id]);
@@ -221,8 +223,12 @@ function Project({ id }: { id: string }) {
           </div>
         </div>
         <aside>
-          <Talk projectId={id} revisionId={pv.revision_id} placementId={selP?.id ?? null} onPreview={(beats) => setLandReq({ beats, nonce: Date.now() })} onJob={() => setTakes((n) => n + 1)} />
-          <TakeInbox refresh={takes} projectBpm={snap.master_bpm ?? null} maxRateChange={snap.brief?.max_rate_change ?? 0.06} />
+          <Talk projectId={id} revisionId={pv.revision_id} placementId={selP?.id ?? null} onPreview={(beats) => setLandReq({ beats, nonce: Date.now() })} onJob={() => setTakes((n) => n + 1)}
+            onTakeLayer={(asset_id) => setTakeReq({ asset_id, nonce: Date.now() })} />
+          {takeReq && selP && <TakeLayer projectId={id} placementId={selP.id} overTitle={selP.title} request={takeReq}
+            onKept={() => { setTakeReq(null); load(); }} onClose={() => setTakeReq(null)} />}
+          <TakeInbox refresh={takes} projectBpm={snap.master_bpm ?? null} maxRateChange={snap.brief?.max_rate_change ?? 0.06}
+            canLayer={!!selP} onTryLayer={(asset_id) => setTakeReq({ asset_id, nonce: Date.now() })} />
           {selP?.junction && selP.junction.recipe !== "filter_out" && selIdx > 0 && !locked.has(selP.id) && !locked.has(snap.placements[selIdx - 1].id) &&
             <KeepLanding master={master} resetKey={`${pv.revision_id}|${selP.id}`} run={(b, m) => api.compareLandingInSet(id, selP.id, b, m)}
               keep={(b, base) => api.keepLanding(id, base, selP.id, b).then(() => { load(); notify("Kept as a new revision"); })} request={landReq} />}

@@ -77,6 +77,12 @@ pub enum Command {
     DraftMusic { brief: MusicBrief },
     /// Ask the DJ for the missing detail.
     Clarify { question: String },
+    /// Audition a saved generated take as a layer over the selected track (with vs without). Keep is a separate press.
+    /// `take_asset_id` is filled by the host (the most recent saved take) when the request names none.
+    PreviewTakeLayer { take_asset_id: Option<String> },
+    /// Draft a paid edit of an editable take (a new version; the original stays). `take_id` (a music job) is filled
+    /// by the host with the most recent editable take when the request names none.
+    EditTake { instruction: String, take_id: Option<String> },
     /// Stop the audition and drop the draft. Never changes the project.
     Stop,
 }
@@ -226,6 +232,21 @@ pub fn parse_local(text: &str, project_bpm: Option<f64>) -> Command {
         };
     }
 
+    let layer_word = has_prefix(&t, &["layer", "warstw", "nałóż", "naloz", "nałoż"]);
+    let under = has_any(&t, &["under", "beneath", "pod", "underneath"]);
+    let take_word = has_prefix(&t, &["take", "generat", "wygenerowan", "nagrani"]) || has_any(&t, &["it", "this", "to", "go", "ją", "ja"]);
+    // "give/daj" also means "put": only clear creation verbs turn a layering request into new music
+    let create = make && !t.iter().all(|w| !MAKE.contains(&w.as_str()) || ["give", "daj"].contains(&w.as_str()));
+    if !create && (layer_word || (under && take_word)) {
+        return Command::PreviewTakeLayer { take_asset_id: None };
+    }
+    // edits of a generated take: an edit verb plus a time window ("0:32") or an explicit mention of the take
+    let edit_verb = has_prefix(&t, &["replace", "swap", "remove", "add", "extend", "prepend", "change", "mute", "zamie", "usu", "dodaj", "przedłuż", "przedluz", "wydłuż", "wydluz", "zmie", "wycisz"]);
+    let names_take = has_prefix(&t, &["take", "nagrani", "wygenerowan"]) || has_timestamp(text);
+    if !create && edit_verb && names_take {
+        return Command::EditTake { instruction: clean_style(text), take_id: None };
+    }
+
     let numbers: Vec<(usize, f64)> = (0..t.len()).filter_map(|i| number_at(&t, i).map(|(n, _)| (i, n))).collect();
     let bpm_explicit = numbers.iter().find(|(i, _)| t.get(i + 1).is_some_and(|w| w == "bpm") || (*i > 0 && t[i - 1] == "bpm"))
         .or_else(|| numbers.iter().find(|(i, n)| *n >= BPM_RANGE.0 && *n <= BPM_RANGE.1 && !t.get(i + 1).is_some_and(|w| unit(w).is_some())))
@@ -272,6 +293,11 @@ const UNRECOGNISED: &str = "I can compare an earlier bass exit on the selected t
 /// True when the local grammar found no request at all (a cloud model may then be asked, if the user allows it).
 pub fn is_unrecognised(c: &Command) -> bool { matches!(c, Command::Clarify { question } if question == UNRECOGNISED) }
 
+fn has_timestamp(text: &str) -> bool {
+    let b = text.as_bytes();
+    (1..b.len().saturating_sub(2)).any(|i| b[i] == b':' && b[i - 1].is_ascii_digit() && b[i + 1].is_ascii_digit() && b[i + 2].is_ascii_digit())
+}
+
 /// Keeps the DJ's description readable for a music model: one line, no control characters, bounded.
 pub fn clean_style(text: &str) -> String {
     let one_line: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
@@ -316,7 +342,7 @@ fn join_or(v: &[&str]) -> String {
 // ------------------------------------------------------------------ cloud tool calls
 
 /// Tool names a cloud language model may propose. Anything else is rejected.
-pub const TOOLS: [&str; 4] = ["preview_low_exit", "draft_music", "ask_dj", "stop"];
+pub const TOOLS: [&str; 6] = ["preview_low_exit", "draft_music", "ask_dj", "stop", "preview_take_layer", "edit_take"];
 
 fn only_keys(args: &serde_json::Value, allowed: &[&str]) -> Result<serde_json::Map<String, serde_json::Value>> {
     let o = match args { serde_json::Value::Null => serde_json::Map::new(), serde_json::Value::Object(o) => o.clone(), _ => return Err(HostError::invalid("tool arguments must be an object")) };
@@ -354,6 +380,12 @@ pub fn from_tool_call(name: &str, args: &serde_json::Value, project_bpm: Option<
             Ok(Command::Clarify { question: q })
         }
         "stop" => { only_keys(args, &[])?; Ok(Command::Stop) }
+        "preview_take_layer" => { only_keys(args, &[])?; Ok(Command::PreviewTakeLayer { take_asset_id: None }) }
+        "edit_take" => {
+            let o = only_keys(args, &["instruction"])?;
+            let i = o.get("instruction").and_then(|v| v.as_str()).map(clean_style).filter(|q| !q.is_empty()).ok_or_else(|| HostError::invalid("instruction must be text"))?;
+            Ok(Command::EditTake { instruction: i, take_id: None })
+        }
         _ => Err(HostError::invalid(format!("unsupported operation '{}'", name.chars().take(40).collect::<String>()))),
     }
 }
@@ -374,7 +406,11 @@ pub fn tool_declarations() -> serde_json::Value {
               "exclude": { "type": "array", "items": { "type": "string", "enum": parts } } }, "required": ["style"] } },
         { "name": "ask_dj", "description": "Ask one short question when the request is ambiguous (for example 'make it darker': change this mix or generate a new take?).",
           "parameters": { "type": "object", "properties": { "question": { "type": "string" } }, "required": ["question"] } },
-        { "name": "stop", "description": "The DJ says stop, cancel or keep the original.", "parameters": { "type": "object", "properties": {} } }
+        { "name": "stop", "description": "The DJ says stop, cancel or keep the original.", "parameters": { "type": "object", "properties": {} } },
+        { "name": "preview_take_layer", "description": "Audition the most recent generated take the DJ saved, as an extra layer over the selected track. Only when the DJ asks to put/layer an existing take under a track, not to make new music.",
+          "parameters": { "type": "object", "properties": {} } },
+        { "name": "edit_take", "description": "Change part of the DJ's latest generated take (replace, remove or add one instrument in a time window, extend or prepend a section). Only for an existing take, never for the set's mix.",
+          "parameters": { "type": "object", "properties": { "instruction": { "type": "string", "description": "The edit in the DJ's words, with any times as M:SS, max 300 characters" } }, "required": ["instruction"] } }
     ]);
     // every call also carries what the model heard; the host removes it before validating the arguments
     for t in d.as_array_mut().unwrap() {
@@ -408,14 +444,37 @@ pub fn resolve(db: &Db, pin: Pin, command: Command, source: &str, heard: &str) -
                 Err(e) => Command::Clarify { question: format!("That comparison isn't possible on this transition: {}", e.message) },
             },
         },
+        Command::PreviewTakeLayer { take_asset_id } => match (&pin.placement_id, take_asset_id.or_else(|| latest_saved_take(db))) {
+            (None, _) => Command::Clarify { question: "Select the track the take should play over, then ask again.".into() },
+            (_, None) => Command::Clarify { question: "There is no saved take yet. Generate one and press Save to crate, then ask again.".into() },
+            (Some(_), Some(id)) => Command::PreviewTakeLayer { take_asset_id: Some(id) },
+        },
+        Command::EditTake { instruction, take_id } => match take_id.or_else(|| latest_editable_take(db)) {
+            None => Command::Clarify { question: "There is no editable take. When you generate one, tick “Keep editable” first.".into() },
+            Some(id) => Command::EditTake { instruction, take_id: Some(id) },
+        },
         c => c,
     };
     let summary = describe(&command);
     Ok(Understood { turn: pin.turn, pin, command, summary, source: source.into(), heard: heard.chars().take(MAX_TEXT).collect() })
 }
 
+/// Most recent generated take that was saved to the library and has finished analysis.
+pub fn latest_saved_take(db: &Db) -> Option<String> {
+    db.conn.query_row("SELECT j.asset_id FROM music_jobs j JOIN assets a ON a.id = j.asset_id WHERE a.status='ready' ORDER BY j.created_at DESC LIMIT 1", [], |r| r.get(0)).ok()
+}
+
+/// Most recent editable take that Google should still keep.
+pub fn latest_editable_take(db: &Db) -> Option<String> {
+    let cutoff = crate::util::now_utc();
+    db.conn.query_row("SELECT id, created_at FROM music_jobs WHERE status='succeeded' AND editable=1 AND provider_id IS NOT NULL ORDER BY created_at DESC LIMIT 1", [], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .ok().filter(|(id, _)| crate::music::get(db, id).ok().and_then(|j| j.editable_until).is_some_and(|u| u > cutoff)).map(|(id, _)| id)
+}
+
 pub fn describe(c: &Command) -> String {
     match c {
+        Command::EditTake { instruction, .. } => format!("Edit your latest editable take: “{instruction}”. A new version is made only after you approve the price; the original stays."),
+        Command::PreviewTakeLayer { .. } => "Compare this part of the set with and without your latest saved take layered over the selected track. Nothing is saved until you press Keep.".into(),
         Command::PreviewLowExit { advance_beats } => format!("Compare the selected transition with the outgoing lows leaving {} bar{} ({advance_beats} beats) earlier. Same incoming cue; nothing is saved until you press Keep.", advance_beats / 4, if *advance_beats == 4 { "" } else { "s" }),
         Command::DraftMusic { brief } => {
             let what = match brief.kind { Kind::Instrumental => "instrumental", Kind::Song => "song with vocals" };
@@ -475,6 +534,14 @@ mod tests {
         assert_eq!(low("anuluj"), Command::Stop);
         assert!(matches!(low("Make it darker."), Command::Clarify { question } if question.contains("locally")));
         assert!(matches!(low("do not generate anything"), Command::Clarify { .. }));
+        for t in ["put the take under this track", "layer it over the next one", "nałóż wygenerowany numer pod ten", "daj to pod drugi numer"] {
+            assert_eq!(low(t), Command::PreviewTakeLayer { take_asset_id: None }, "{t}");
+        }
+        assert!(matches!(low("make a percussion layer at 140 bpm"), Command::DraftMusic { .. }), "making new music is not placing a take");
+        for t in ["At 0:32 replace the ride with a closed hat until 0:48", "remove the shaker from the take", "zamień talerz na hi-hat od 0:32 do 0:48"] {
+            assert!(matches!(low(t), Command::EditTake { ref instruction, take_id: None } if instruction == t), "{t}");
+        }
+        assert_eq!(low("take the bass out one bar earlier"), Command::PreviewLowExit { advance_beats: 4 }, "not an edit");
     }
 
     #[test]
@@ -515,6 +582,7 @@ mod tests {
         let u = resolve(&db, pin.clone(), Command::PreviewLowExit { advance_beats: 4 }, "typed", "x").unwrap();
         assert!(matches!(u.command, Command::Clarify { .. }), "no transition selected");
         assert_eq!(resolve(&db, Pin { revision_id: "old".into(), ..pin.clone() }, Command::Stop, "typed", "").unwrap_err().code, "conflict");
+        assert!(matches!(resolve(&db, pin.clone(), Command::PreviewTakeLayer { take_asset_id: None }, "typed", "").unwrap().command, Command::Clarify { .. }), "no selection, no take");
         assert_eq!(resolve(&db, Pin { placement_id: Some("gone".into()), ..pin }, Command::Stop, "typed", "").unwrap_err().code, "conflict");
         let _ = std::fs::remove_dir_all(dir);
     }

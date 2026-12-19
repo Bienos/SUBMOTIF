@@ -24,6 +24,7 @@ pub mod project;
 pub mod providers;
 pub mod retrieval;
 pub mod schedule;
+pub mod take_layer;
 pub mod secrets;
 pub mod talk;
 pub mod transfer;

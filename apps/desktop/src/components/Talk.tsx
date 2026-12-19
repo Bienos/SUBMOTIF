@@ -2,16 +2,18 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
 import { api, errText, GoogleStatus, MusicQuote, TalkPin, Understood } from "../api";
 import { useApp } from "../ctx";
+import { QuoteCard } from "./QuoteCard";
 
 const MAX_LISTEN_MS = 20_000;
 type Listening = { turn: number; started: boolean; released: boolean; timer?: number };
 
 /** Talk (ADR-068): say or type what the mix should do. The host returns what it understood, bound to the
  *  revision and transition on screen when you started; nothing is saved or bought from here. */
-export function Talk({ projectId, revisionId, placementId, onPreview, onJob }: {
+export function Talk({ projectId, revisionId, placementId, onPreview, onJob, onTakeLayer }: {
   projectId: string; revisionId: string; placementId: string | null;
   onPreview: (beats: 4 | 8) => void;
   onJob: () => void;
+  onTakeLayer: (assetId: string) => void;
 }) {
   const { notify } = useApp();
   const [text, setText] = useState("");
@@ -32,6 +34,7 @@ export function Talk({ projectId, revisionId, placementId, onPreview, onJob }: {
     setU(r);
     if (r.command.action === "preview_low_exit") onPreview(r.command.advance_beats);
     if (r.command.action === "stop") api.talkCancel().catch(() => {});
+    if (r.command.action === "preview_take_layer" && r.command.take_asset_id) onTakeLayer(r.command.take_asset_id);
   };
   const submit = async () => {
     if (!text.trim() || busy) return;
@@ -107,43 +110,36 @@ export function Talk({ projectId, revisionId, placementId, onPreview, onJob }: {
         <p className={u.command.action === "clarify" ? "notice warn" : "notice"} style={{ margin: 0 }}>{u.summary}</p>
         {u.heard && <p className="muted" style={{ margin: "4px 0 0" }}>Heard: “{u.heard}” · {u.source === "typed" ? "understood on this computer" : `understood by ${u.source}`}</p>}
         {u.command.action === "draft_music" && <MusicDraft u={u} g={g} projectId={projectId} onJob={() => { setU(null); api.googleStatus().then(setG).catch(() => {}); onJob(); }} />}
+        {u.command.action === "edit_take" && <EditDraft u={u} g={g} projectId={projectId} onJob={() => { setU(null); api.googleStatus().then(setG).catch(() => {}); onJob(); }} />}
       </div>}
     </div>
   );
 }
 
-/** A priced draft. Generating needs an explicit press; the request id is made once per card, so a double click buys once. */
+/** A priced draft of a new take; "Keep editable" re-quotes with Google storage. */
 function MusicDraft({ u, g, projectId, onJob }: { u: Understood; g: GoogleStatus | null; projectId: string; onJob: () => void }) {
   const { notify } = useApp();
   const [q, setQ] = useState<MusicQuote | null>(null);
-  const [sending, setSending] = useState(false);
-  const requestId = useRef(crypto.randomUUID());
+  const [editable, setEditable] = useState(false);
   useEffect(() => {
     if (u.command.action !== "draft_music") return;
-    api.musicQuote(u.command.brief).then(setQ).catch((e) => notify(errText(e), "err"));
-  }, [u.turn]);
+    api.musicQuote(u.command.brief, editable).then(setQ).catch((e) => notify(errText(e), "err"));
+  }, [u.turn, editable]);
   if (!q) return null;
-  const left = g ? g.budget_usd - g.session_spent_usd : 0;
-  const go = async () => {
-    setSending(true);
-    try { await api.musicGenerate(q.quote_id, requestId.current, projectId); notify("Making the take in the background. It appears under Generated takes.", "ok"); onJob(); }
-    catch (e) { notify(errText(e), "err"); setSending(false); }
-  };
-  return (
-    <div className="panel" style={{ marginTop: 8 }} aria-label="New take draft">
-      <dl className="kv">
-        <dt>Model</dt><dd>{q.model}</dd>
-        <dt>Asks for</dt><dd>about {q.seconds.toFixed(0)} s ({q.brief.bars} usable bars + margin at {q.brief.bpm.toFixed(0)} BPM)</dd>
-        <dt>Exact text sent</dt><dd className="text2">{q.prompt}</dd>
-        <dt>What leaves this computer</dt><dd className="text2">{q.sends}</dd>
-        <dt>Price</dt><dd>US${q.price_usd.toFixed(2)} if a take is returned (blocked requests are not billed)</dd>
-      </dl>
-      {!g?.music_allowed
-        ? <div className="notice warn">New music is off. Set it up in Settings → Talk and generated music.</div>
-        : <div className="row" style={{ marginTop: 8 }}>
-            <button className="btn primary" disabled={sending || left < q.price_usd - 1e-9} onClick={go}>{sending ? "Sending…" : `Generate for US$${q.price_usd.toFixed(2)}`}</button>
-            <span className="muted">Budget left this session: US${Math.max(0, left).toFixed(2)}. The model's timing is a hint; the take is checked before you can use it.</span>
-          </div>}
-    </div>
-  );
+  return <QuoteCard key={q.quote_id} q={q} g={g} projectId={projectId} onJob={onJob}>
+    {g?.edit_allowed && <label className="text2" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+      <input type="checkbox" checked={editable} onChange={(e) => setEditable(e.target.checked)} />
+      Keep editable (Google keeps this take for up to 55 days so you can edit parts of it later)</label>}
+  </QuoteCard>;
+}
+
+/** A priced edit of the latest editable take. */
+function EditDraft({ u, g, projectId, onJob }: { u: Understood; g: GoogleStatus | null; projectId: string; onJob: () => void }) {
+  const { notify } = useApp();
+  const [q, setQ] = useState<MusicQuote | null>(null);
+  useEffect(() => {
+    if (u.command.action !== "edit_take" || !u.command.take_id) return;
+    api.musicQuoteEdit(u.command.take_id, u.command.instruction).then(setQ).catch((e) => notify(errText(e), "err"));
+  }, [u.turn]);
+  return q ? <QuoteCard key={q.quote_id} q={q} g={g} projectId={projectId} onJob={onJob} /> : null;
 }

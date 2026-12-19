@@ -30,16 +30,47 @@ pub struct Quote {
     /// What leaves this computer.
     pub sends: String,
     pub expires_unix: u64,
+    /// Google keeps the result (store=true) so it can be edited later.
+    pub editable: bool,
+    /// Edits only: the take being edited (its stored interaction id is sent, never its audio).
+    pub parent_id: Option<String>,
+    pub instruction: Option<String>,
 }
 
-pub fn quote(brief: &MusicBrief) -> Result<Quote> {
+fn digest(model: &str, prompt: &str, editable: bool, parent: Option<&str>) -> String {
+    sha256_bytes(format!("{model}\n{prompt}\n{editable}\n{}", parent.unwrap_or("")).as_bytes())
+}
+
+const SENDS_NEW: &str = "Only the text above, with your Google API key, to Google's Gemini API. No audio, track names or library data.";
+
+pub fn quote(brief: &MusicBrief, editable: bool) -> Result<Quote> {
     talk::check_brief(brief)?;
     let prompt = talk::music_prompt(brief);
     Ok(Quote {
-        quote_id: new_id(), brief: brief.clone(), model: google::MUSIC_MODEL, digest: sha256_bytes(format!("{}\n{}", google::MUSIC_MODEL, prompt).as_bytes()), prompt,
+        quote_id: new_id(), brief: brief.clone(), model: google::MUSIC_MODEL, digest: digest(google::MUSIC_MODEL, &prompt, editable, None), prompt,
         price_usd: google::MUSIC_PRICE_USD, seconds: talk::requested_seconds(brief),
-        sends: "Only the text above, with your Google API key, to Google's Gemini API. No audio, track names or library data.".into(),
-        expires_unix: unix_now() + QUOTE_SECONDS,
+        sends: if editable { format!("{SENDS_NEW} Google keeps the take for up to {} days so you can edit it.", google::STORED_DAYS) } else { SENDS_NEW.into() },
+        expires_unix: unix_now() + QUOTE_SECONDS, editable, parent_id: None, instruction: None,
+    })
+}
+
+/// Longest edit instruction accepted.
+pub const MAX_INSTRUCTION: usize = 300;
+
+/// A paid edit of an editable take: the instruction plus the take's stored interaction id. The result is a new
+/// version (new job); the original stays as it is, locally and at Google.
+pub fn quote_edit(db: &Db, parent_id: &str, instruction: &str) -> Result<Quote> {
+    let p = get(db, parent_id)?;
+    if p.status != "succeeded" || !p.editable || p.provider_id.is_none() { return Err(HostError::invalid("Only takes made as editable can be edited.")); }
+    if let Some(u) = &p.editable_until { if u.as_str() < now_utc().as_str() { return Err(HostError::conflict("Google no longer keeps this take (55 days passed); it can't be edited. Your local copy is unaffected.")); } }
+    let instruction = talk::clean_style(instruction);
+    if instruction.is_empty() || instruction.chars().count() > MAX_INSTRUCTION { return Err(HostError::invalid("Describe the edit in one sentence (at most 300 characters).")); }
+    let prompt = format!("{instruction} Keep everything else identical, the same tempo ({:.0} BPM) and the same length unless the instruction says otherwise.", p.brief.bpm);
+    Ok(Quote {
+        quote_id: new_id(), brief: p.brief.clone(), model: google::MUSIC_MODEL, digest: digest(google::MUSIC_MODEL, &prompt, true, Some(parent_id)), prompt,
+        price_usd: google::MUSIC_PRICE_USD, seconds: p.wav.as_ref().map(|w| w.seconds).unwrap_or(0.0),
+        sends: format!("Only the text above and the stored take's id, with your API key. Google keeps the edited version for up to {} days too; the original is not changed.", google::STORED_DAYS),
+        expires_unix: unix_now() + QUOTE_SECONDS, editable: true, parent_id: Some(parent_id.into()), instruction: Some(instruction),
     })
 }
 
@@ -53,9 +84,24 @@ pub struct Job {
     pub wav: Option<WavInfo>, pub asset_id: Option<String>, pub project_id: Option<String>, pub created_at: String, pub finished_at: Option<String>,
     /// Usable bars at the requested tempo (whole 4/4 bars in the returned audio).
     pub bars_at_brief_tempo: Option<u32>,
+    pub editable: bool, pub parent_id: Option<String>, pub instruction: Option<String>,
+    /// Editable takes: when Google's stored copy lapses (55 days after creation).
+    pub editable_until: Option<String>,
 }
 
-const COLS: &str = "id, request_id, model, brief_json, prompt, price_usd, status, billed, error, provider_id, plan_text, wav_info_json, asset_id, project_id, created_at, finished_at";
+const COLS: &str = "id, request_id, model, brief_json, prompt, price_usd, status, billed, error, provider_id, plan_text, wav_info_json, asset_id, project_id, created_at, finished_at, editable, parent_id, instruction";
+
+fn add_days(ts: &str, days: i64) -> Option<String> {
+    // timestamps are "YYYY-MM-DDTHH:MM:SSZ" (util::now_utc); civil-date arithmetic without a date dependency
+    let (y, m, d) = (ts.get(0..4)?.parse::<i64>().ok()?, ts.get(5..7)?.parse::<i64>().ok()?, ts.get(8..10)?.parse::<i64>().ok()?);
+    let days_from_civil = |y: i64, m: i64, d: i64| { let y = if m <= 2 { y - 1 } else { y }; let era = y.div_euclid(400); let yoe = y - era * 400;
+        let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1; let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy; era * 146097 + doe - 719468 };
+    let z = days_from_civil(y, m, d) + days + 719468;
+    let era = z.div_euclid(146097); let doe = z - era * 146097; let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); let mp = (5 * doy + 2) / 153; let dd = doy - (153 * mp + 2) / 5 + 1; let mm = if mp < 10 { mp + 3 } else { mp - 9 };
+    let yy = yoe + era * 400 + if mm <= 2 { 1 } else { 0 };
+    Some(format!("{yy:04}-{mm:02}-{dd:02}{}", ts.get(10..).unwrap_or("")))
+}
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Job> {
     let brief: MusicBrief = serde_json::from_str(&r.get::<_, String>(3)?).map_err(|e| rusqlite::Error::FromSqlConversionFailure(3, rusqlite::types::Type::Text, Box::new(e)))?;
@@ -65,7 +111,8 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Job> {
     let bars = wav.as_ref().map(|w| (w.seconds / talk::bar_seconds(brief.bpm)).floor() as u32);
     Ok(Job { id: r.get(0)?, request_id: r.get(1)?, model: r.get(2)?, brief, prompt: r.get(4)?, price_usd: r.get(5)?, status: r.get(6)?, billed: r.get(7)?,
              error: r.get(8)?, provider_id: r.get(9)?, plan_text: r.get(10)?, wav, asset_id: r.get(12)?, project_id: r.get(13)?, created_at: r.get(14)?,
-             finished_at: r.get(15)?, bars_at_brief_tempo: bars })
+             finished_at: r.get(15)?, bars_at_brief_tempo: bars, editable: r.get::<_, i64>(16)? == 1, parent_id: r.get(17)?, instruction: r.get(18)?,
+             editable_until: if r.get::<_, i64>(16)? == 1 { add_days(&r.get::<_, String>(14)?, google::STORED_DAYS) } else { None } })
 }
 
 pub fn get(db: &Db, id: &str) -> Result<Job> {
@@ -99,7 +146,12 @@ pub fn authorise(db: &Db, q: &Quote, request_id: &str, project_id: Option<&str>,
         return get(db, &id);
     }
     if unix_now() > q.expires_unix { return Err(HostError::conflict("The price quote expired. Ask again to get a fresh one.")); }
-    if sha256_bytes(format!("{}\n{}", q.model, q.prompt).as_bytes()) != q.digest || talk::music_prompt(&q.brief) != q.prompt {
+    let prompt_ok = match (&q.parent_id, &q.instruction) {
+        (None, None) => talk::music_prompt(&q.brief) == q.prompt,
+        (Some(_), Some(i)) => q.prompt.starts_with(i.as_str()),
+        _ => false,
+    };
+    if digest(q.model, &q.prompt, q.editable, q.parent_id.as_deref()) != q.digest || !prompt_ok {
         return Err(HostError::invalid("quote does not match its brief"));
     }
     let spent = session_spent(db, session_start)?;
@@ -107,8 +159,8 @@ pub fn authorise(db: &Db, q: &Quote, request_id: &str, project_id: Option<&str>,
         return Err(HostError::new("budget", format!("This session's music budget (US${budget_usd:.2}) would be exceeded: US${spent:.2} already committed. Raise it in Settings to continue.")));
     }
     let id = new_id();
-    db.conn.execute("INSERT INTO music_jobs(id, request_id, model, brief_json, prompt, digest, price_usd, status, billed, project_id, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,'queued','no',?8,?9)",
-                    params![id, request_id, q.model, serde_json::to_string(&q.brief)?, q.prompt, q.digest, q.price_usd, project_id, now_utc()])?;
+    db.conn.execute("INSERT INTO music_jobs(id, request_id, model, brief_json, prompt, digest, price_usd, status, billed, project_id, created_at, editable, parent_id, instruction) VALUES (?1,?2,?3,?4,?5,?6,?7,'queued','no',?8,?9,?10,?11,?12)",
+                    params![id, request_id, q.model, serde_json::to_string(&q.brief)?, q.prompt, q.digest, q.price_usd, project_id, now_utc(), q.editable as i64, q.parent_id, q.instruction])?;
     get(db, &id)
 }
 
@@ -128,11 +180,15 @@ pub fn run(db: &Mutex<Db>, t: &dyn Transport, key: &str, id: &str, dir: &Path) -
         if n == 0 { return Err(HostError::conflict("This take was already sent or cancelled.")); }
         get(&d, id)?
     };
-    let resp = t.post("interactions", key, &google::music_request(&job.prompt), google::MUSIC_TIMEOUT);
+    let previous = match &job.parent_id { Some(p) => Some(get(&db.lock().unwrap(), p)?.provider_id.ok_or_else(|| HostError::invalid("parent take has no stored id"))?), None => None };
+    let resp = t.post("interactions", key, &google::music_request(&job.prompt, job.editable, previous.as_deref()), google::MUSIC_TIMEOUT);
     let v = match resp {
         Ok(v) => v,
         Err(f) => {
-            let e = google::failure_message(&f);
+            let mut e = google::failure_message(&f);
+            if job.parent_id.is_some() && matches!(&f, Failure::Http { status: 404, .. } | Failure::Http { status: 400, .. }) && e.code != "blocked" {
+                e.message = format!("{} The stored take may have expired or been deleted at Google; the local copy is unaffected.", e.message);
+            }
             let (status, billed) = match &f {
                 Failure::NotSent(_) => ("failed", "no"),
                 Failure::Http { .. } if e.code == "blocked" => ("blocked", "no"),
@@ -313,22 +369,22 @@ mod tests {
         let (dir, db) = setup();
         let d = db.lock().unwrap();
         let start = now_utc();
-        let q = quote(&brief()).unwrap();
+        let q = quote(&brief(), false).unwrap();
         assert_eq!(q.price_usd, 0.10);
         assert!(q.prompt.contains("140 BPM") && q.seconds == 69.0);
         let a = authorise(&d, &q, "req-00000001", None, &start, 0.50).unwrap();
         let again = authorise(&d, &q, "req-00000001", None, &start, 0.50).unwrap();
         assert_eq!(a.id, again.id, "double click = same job");
-        let other = quote(&MusicBrief { bars: 16, ..brief() }).unwrap();
+        let other = quote(&MusicBrief { bars: 16, ..brief() }, false).unwrap();
         assert_eq!(authorise(&d, &other, "req-00000001", None, &start, 0.50).unwrap_err().code, "conflict");
-        let mut stale = quote(&brief()).unwrap();
+        let mut stale = quote(&brief(), false).unwrap();
         stale.expires_unix = 0;
         assert_eq!(authorise(&d, &stale, "req-00000002", None, &start, 0.50).unwrap_err().code, "conflict");
-        let mut forged = quote(&brief()).unwrap();
+        let mut forged = quote(&brief(), false).unwrap();
         forged.prompt.push_str(" and also something else");
         assert!(authorise(&d, &forged, "req-00000003", None, &start, 0.50).is_err());
-        for i in 4..8 { authorise(&d, &quote(&brief()).unwrap(), &format!("req-0000000{i}"), None, &start, 0.50).unwrap(); }
-        assert_eq!(authorise(&d, &quote(&brief()).unwrap(), "req-00000009", None, &start, 0.50).unwrap_err().code, "budget", "5 × $0.10 reached");
+        for i in 4..8 { authorise(&d, &quote(&brief(), false).unwrap(), &format!("req-0000000{i}"), None, &start, 0.50).unwrap(); }
+        assert_eq!(authorise(&d, &quote(&brief(), false).unwrap(), "req-00000009", None, &start, 0.50).unwrap_err().code, "budget", "5 × $0.10 reached");
         drop(d);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -338,7 +394,7 @@ mod tests {
         let (dir, db) = setup();
         let takes = dir.join("generated");
         let start = now_utc();
-        let job = authorise(&db.lock().unwrap(), &quote(&brief()).unwrap(), "req-run-0001", None, &start, 1.0).unwrap();
+        let job = authorise(&db.lock().unwrap(), &quote(&brief(), false).unwrap(), "req-run-0001", None, &start, 1.0).unwrap();
         let f = Fake::new(vec![Ok(answer(&stereo_wav(69.0, 48_000, 0.5)))]);
         let done = run(&db, &f, "k", &job.id, &takes).unwrap();
         assert_eq!((done.status.as_str(), done.billed.as_str(), done.provider_id.as_deref()), ("succeeded", "yes", Some("int_7")));
@@ -360,11 +416,52 @@ mod tests {
     }
 
     #[test]
+    fn editable_takes_and_versioned_edits() {
+        let (dir, db) = setup();
+        let takes = dir.join("generated");
+        let start = now_utc();
+        assert_eq!(add_days("2026-12-19T10:00:00Z", 55).as_deref(), Some("2027-02-12T10:00:00Z"));
+        assert_eq!(add_days("2024-02-28T00:00:00Z", 1).as_deref(), Some("2024-02-29T00:00:00Z"));
+        // a private take cannot be edited
+        let private = authorise(&db.lock().unwrap(), &quote(&brief(), false).unwrap(), "req-priv-0001", None, &start, 1.0).unwrap();
+        run(&db, &Fake::new(vec![Ok(answer(&stereo_wav(69.0, 48_000, 0.5)))]), "k", &private.id, &takes).unwrap();
+        assert!(quote_edit(&db.lock().unwrap(), &private.id, "remove the ride").is_err());
+        // an editable take is stored at Google and can be edited into a new version
+        let q = quote(&brief(), true).unwrap();
+        assert!(q.sends.contains("55 days"));
+        let job = authorise(&db.lock().unwrap(), &q, "req-edit-0001", None, &start, 1.0).unwrap();
+        let f = Fake::new(vec![Ok(answer(&stereo_wav(69.0, 48_000, 0.5)))]);
+        let parent = run(&db, &f, "k", &job.id, &takes).unwrap();
+        assert_eq!(f.sent.lock().unwrap()[0].1["store"], true);
+        assert!(parent.editable && parent.editable_until.is_some());
+        let eq = quote_edit(&db.lock().unwrap(), &parent.id, "Between 0:14 and 0:27, replace the ride with a closed hi-hat.").unwrap();
+        assert!(eq.prompt.starts_with("Between 0:14") && eq.prompt.contains("140 BPM"));
+        let mut forged = eq.clone();
+        forged.parent_id = Some(private.id.clone());
+        assert!(authorise(&db.lock().unwrap(), &forged, "req-edit-0002", None, &start, 1.0).is_err(), "digest binds the parent");
+        let ej = authorise(&db.lock().unwrap(), &eq, "req-edit-0003", None, &start, 1.0).unwrap();
+        let f2 = Fake::new(vec![Ok(answer(&stereo_wav(69.0, 48_000, 0.4)))]);
+        let v2 = run(&db, &f2, "k", &ej.id, &takes).unwrap();
+        let sent = f2.sent.lock().unwrap()[0].1.clone();
+        assert_eq!((sent["previous_interaction_id"].as_str(), sent["store"].as_bool()), (Some("int_7"), Some(true)), "refers to the stored parent, sends no audio");
+        assert!(sent.to_string().len() < 2000);
+        assert_eq!((v2.status.as_str(), v2.parent_id.as_deref()), ("succeeded", Some(parent.id.as_str())));
+        assert!(take_path(&takes, &parent.id).exists(), "the original version stays");
+        // an expired stored parent fails honestly, not billed
+        let q3 = quote_edit(&db.lock().unwrap(), &parent.id, "add a shaker").unwrap();
+        let ej3 = authorise(&db.lock().unwrap(), &q3, "req-edit-0004", None, &start, 1.0).unwrap();
+        let gone = run(&db, &Fake::new(vec![Err(Failure::Http { status: 404, code: Some("NOT_FOUND".into()), message: "interaction not found".into() })]), "k", &ej3.id, &takes).unwrap();
+        assert_eq!((gone.status.as_str(), gone.billed.as_str()), ("failed", "no"));
+        assert!(gone.error.unwrap().contains("expired"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn failures_are_recorded_honestly() {
         let (dir, db) = setup();
         let takes = dir.join("generated");
         let start = now_utc();
-        let mk = |r: &str| authorise(&db.lock().unwrap(), &quote(&brief()).unwrap(), r, None, &start, 10.0).unwrap().id;
+        let mk = |r: &str| authorise(&db.lock().unwrap(), &quote(&brief(), false).unwrap(), r, None, &start, 10.0).unwrap().id;
         let cases = [
             (Err(Failure::NotSent("dns".into())), "failed", "no"),
             (Err(Failure::Http { status: 400, code: Some("prohibited_content".into()), message: String::new() }), "blocked", "no"),
@@ -385,5 +482,118 @@ mod tests {
         assert_eq!(get(&db.lock().unwrap(), &id).unwrap().status, "unknown_submission");
         assert_eq!(get(&db.lock().unwrap(), &queued).unwrap().billed, "no");
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+// ------------------------------------------------------------------ usable span inside a take
+
+/// The longest stretch of a take that can be mixed as-is: whole bars on a steady analysed grid, all audible.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Span {
+    /// Index of the first bar in the analysis (0-based) and how many bars (32, 16 or 8).
+    pub start_bar: i64, pub bars: u32,
+    pub start_frame: f64, pub end_frame: f64, pub start_s: f64, pub end_s: f64,
+    /// Measured tempo over the span and the largest single-bar deviation from it (percent).
+    pub bpm: f64, pub max_bar_deviation_pct: f64,
+    /// Bars in the longest steady, audible run (the span is taken from it).
+    pub run_bars: u32,
+    pub starts_on_section: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "result", rename_all = "snake_case")]
+pub enum SpanResult { Found { span: Span }, Abstain { reason: String } }
+
+/// Bar lengths may wander this much from the run's median before a bar counts as off-grid.
+pub const SPAN_TEMPO_TOL: f64 = 0.02;
+/// A bar is "audible" when its RMS is within this many dB of the take's median bar level.
+pub const SPAN_LEVEL_RANGE_DB: f64 = 20.0;
+
+/// Pure finder over analysed bars. `bar_starts` are downbeat frames; `segment_starts` are section starts (bars).
+pub fn find_span(bar_starts: &[f64], rms_db: &[f64], total_frames: f64, rate: f64, grid_confidence: f64, grid_verified: bool, segment_starts: &[i64]) -> SpanResult {
+    let abstain = |r: &str| SpanResult::Abstain { reason: r.into() };
+    if !grid_verified && grid_confidence < 0.5 {
+        return abstain("The beat grid is uncertain (common for sparse percussion without a kick). Check or tap the grid in Library, then look again.");
+    }
+    let n = bar_starts.len();
+    if n < 8 || rms_db.len() < n || rate <= 0.0 { return abstain("Fewer than 8 analysed bars."); }
+    let len = |i: usize| if i + 1 < n { bar_starts[i + 1] - bar_starts[i] } else { total_frames - bar_starts[i] };
+    let mut lens: Vec<f64> = (0..n).map(len).collect();
+    let mut sorted = lens.clone();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let median = sorted[n / 2];
+    let mut lv: Vec<f64> = rms_db[..n].iter().copied().filter(|x| x.is_finite()).collect();
+    lv.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let level_floor = lv.get(lv.len() / 2).copied().unwrap_or(-200.0) - SPAN_LEVEL_RANGE_DB;
+    // the last bar is only usable when the file holds all of it
+    if let Some(l) = lens.last_mut() { if *l < median * (1.0 - SPAN_TEMPO_TOL) { *l = f64::NAN; } }
+    let good: Vec<bool> = (0..n).map(|i| lens[i].is_finite() && (lens[i] / median - 1.0).abs() <= SPAN_TEMPO_TOL && rms_db[i].is_finite() && rms_db[i] >= level_floor.max(-60.0)).collect();
+    let (mut best, mut i) = ((0usize, 0usize), 0usize);
+    while i < n {
+        if !good[i] { i += 1; continue; }
+        let s = i;
+        while i < n && good[i] { i += 1; }
+        if i - s > best.1 - best.0 { best = (s, i); }
+    }
+    let run = (best.1 - best.0) as u32;
+    let Some(&bars) = [32u32, 16, 8].iter().find(|b| **b <= run) else {
+        return abstain(&format!("No 8 consecutive steady, audible bars (longest run {run})."));
+    };
+    // prefer a section start inside the run where the span still fits; else the run's start
+    let fits = |b: usize| b >= best.0 && b + bars as usize <= best.1;
+    let sec = segment_starts.iter().filter_map(|&b| usize::try_from(b).ok()).filter(|&b| fits(b)).min();
+    let s = sec.unwrap_or(best.0);
+    let e = s + bars as usize;
+    let span_lens = &lens[s..e];
+    let mean = span_lens.iter().sum::<f64>() / bars as f64;
+    let dev = span_lens.iter().map(|l| (l / mean - 1.0).abs() * 100.0).fold(0.0, f64::max);
+    let end_frame = bar_starts[s] + span_lens.iter().sum::<f64>();
+    SpanResult::Found { span: Span {
+        start_bar: s as i64, bars, start_frame: bar_starts[s], end_frame, start_s: bar_starts[s] / rate, end_s: end_frame / rate,
+        bpm: 60.0 * rate / (mean / 4.0), max_bar_deviation_pct: dev, run_bars: run, starts_on_section: sec.is_some(),
+    } }
+}
+
+pub fn usable_span(m: &crate::features::TrackModel) -> SpanResult {
+    if m.bars.start_frame.is_empty() { return SpanResult::Abstain { reason: "The take has not been analysed yet.".into() }; }
+    let sections: Vec<i64> = m.segments.iter().map(|s| s.start_bar).collect();
+    find_span(&m.bars.start_frame, &m.bars.rms_db, m.frames, m.sample_rate, m.grid_confidence, m.grid_status == "user_verified", &sections)
+}
+
+#[cfg(test)]
+mod span_tests {
+    use super::*;
+    const FS: f64 = 48_000.0;
+    fn grid(bpm: f64, n: usize) -> Vec<f64> { (0..n).map(|i| i as f64 * 4.0 * 60.0 / bpm * FS).collect() }
+
+    #[test]
+    fn finds_longest_steady_audible_run() {
+        let starts = grid(140.0, 40);
+        let total = 40.0 * 4.0 * 60.0 / 140.0 * FS;
+        let mut rms = vec![-14.0; 40];
+        for r in &mut rms[..3] { *r = -70.0; }           // silent intro
+        let SpanResult::Found { span } = find_span(&starts, &rms, total, FS, 0.9, false, &[]) else { panic!() };
+        assert_eq!((span.start_bar, span.bars, span.run_bars), (3, 32, 37));
+        assert!((span.bpm - 140.0).abs() < 1e-6 && span.max_bar_deviation_pct < 1e-9);
+        assert!((span.end_s - span.start_s - 32.0 * 4.0 * 60.0 / 140.0).abs() < 1e-6);
+        // a section start inside the run is preferred when the span still fits
+        let SpanResult::Found { span } = find_span(&starts, &rms, total, FS, 0.9, false, &[0, 4, 20]).clone() else { panic!() };
+        assert_eq!((span.start_bar, span.starts_on_section), (4, true));
+    }
+
+    #[test]
+    fn drift_breaks_runs_and_uncertain_grids_abstain() {
+        let mut starts = grid(140.0, 40);
+        for s in &mut starts[20..] { *s += 0.1 * 4.0 * 60.0 / 140.0 * FS; } // bar 19 is 10% long
+        let total = *starts.last().unwrap() + 4.0 * 60.0 / 140.0 * FS;
+        let SpanResult::Found { span } = find_span(&starts, &vec![-14.0; 40], total, FS, 0.9, false, &[]) else { panic!() };
+        assert_eq!((span.start_bar, span.bars, span.run_bars), (20, 16, 20), "two runs of 19 and 20 bars: 16 from the longer");
+        assert!(matches!(find_span(&starts, &vec![-14.0; 40], total, FS, 0.3, false, &[]), SpanResult::Abstain { .. }));
+        assert!(matches!(find_span(&starts, &vec![-14.0; 40], total, FS, 0.3, true, &[]), SpanResult::Found { .. }), "a verified grid is trusted");
+        // a truncated last bar is not counted
+        let starts = grid(140.0, 9);
+        let total = starts[8] + 1000.0;
+        assert!(matches!(find_span(&starts, &vec![-14.0; 9], total, FS, 0.9, false, &[]), SpanResult::Found { span } if span.bars == 8 && span.start_bar == 0));
+        assert!(matches!(find_span(&grid(140.0, 6), &vec![-14.0; 6], 1e7, FS, 0.9, false, &[]), SpanResult::Abstain { .. }));
     }
 }

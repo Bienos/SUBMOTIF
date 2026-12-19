@@ -41,7 +41,7 @@ fn lyria_one_paid_take() {
     let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("lyria-{}", submotif_host::util::new_id()));
     let db = std::sync::Mutex::new(submotif_host::db::Db::open(&dir).unwrap());
     let brief = MusicBrief { kind: Kind::Instrumental, bpm: 140.0, bars: 32, style: "hypnotic techno tool, dry metallic percussion answering itself every four bars".into(), exclude: vec![Part::Kick, Part::Bass] };
-    let q = submotif_host::music::quote(&brief).unwrap();
+    let q = submotif_host::music::quote(&brief, false).unwrap();
     println!("prompt: {}", q.prompt);
     let start = submotif_host::util::now_utc();
     let job = submotif_host::music::authorise(&db.lock().unwrap(), &q, &format!("live-{}", &submotif_host::util::new_id()[..12]), None, &start, 0.10).unwrap();

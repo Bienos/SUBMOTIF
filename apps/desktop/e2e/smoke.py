@@ -6,7 +6,7 @@ Requires: tauri-driver on PATH (port 4444), WebKitWebDriver, an X display.
 Native file dialogs cannot be driven; import/render destinations are passed
 through the same IPC commands the dialogs feed.
 """
-import base64, json, os, sys, time, urllib.error, urllib.request
+import base64, json, os, subprocess, sys, time, urllib.error, urllib.request
 
 APP, FIX, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 BASE = "http://127.0.0.1:4444"
@@ -185,7 +185,7 @@ try:
     draft = find("//*[@aria-label='New take draft']//dd[contains(.,'No kick drum, bass or vocals')]", 20)
     off = find("//*[@aria-label='New take draft']//div[contains(.,'New music is off')]", 5)
     check("Talk: a music request becomes a priced draft; nothing is sent while generation is off",
-          draft and off and not invoke("music_jobs") and invoke("music_quote", {"brief": {"kind": "instrumental", "bpm": 140, "bars": 32, "style": "x", "exclude": []}})["price_usd"] == 0.1)
+          draft and off and not invoke("music_jobs") and invoke("music_quote", {"brief": {"kind": "instrumental", "bpm": 140, "bars": 32, "style": "x", "exclude": []}, "editable": False})["price_usd"] == 0.1)
     shot("06c-talk-draft")
     turn = invoke("talk_begin")
     try:
@@ -409,6 +409,47 @@ try:
           f"{r['assets']} tracks, {r['projects']} projects, safety {os.path.basename(r['safety_backup'])}")
     gone = wait(lambda: js("return [...document.querySelectorAll('.notice')].every(n => !n.textContent.includes('Loaded on deck'))"), 12, 0.5)
     check("notifications expire on their own", gone)
+    # ---- ADR-069: a take as a layer over a track of the set (compare -> keep -> undo), take edits need an editable take
+    tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "engine", "build", "sm_fixture")
+    tdir = os.path.join(OUT, "take"); os.makedirs(tdir, exist_ok=True)
+    subprocess.run([tool, os.path.join(tdir, "SUBMOTIF Lyria - 126 BPM dry percussion.wav"), "--bpm", "126", "--style", "perc", "--seed", "9",
+                    "--layout", "intro:4,groove:40,outro:4"], check=True, stdout=subprocess.DEVNULL)
+    take_id = invoke("import_folder", {"path": tdir})["added"][0]
+    wait(lambda: any(t["id"] == take_id and t["status"] == "ready" for t in invoke("list_tracks", {"search": "dry percussion"})), 120, 1)
+    pid = invoke("list_projects")[0]["id"]
+    proj = invoke("get_project", {"project_id": pid})
+    cmp, why = None, []
+    for p in proj["snapshot"]["placements"]:
+        try:
+            cmp = invoke("compare_take_layer", {"project_id": pid, "placement_id": p["id"], "take_asset_id": take_id}); placement = p["id"]; break
+        except RuntimeError as e:
+            why.append(f"{p['title']}: {e}")
+    same = cmp and len(invoke("get_project", {"project_id": pid})["revisions"]) == len(proj["revisions"])
+    check("take as a layer: usable span found, both versions rendered, nothing committed", same and cmp["comparison"]["plan"]["span"]["bars"] in (8, 16, 32),
+          cmp and f"{cmp['comparison']['plan']['layer']['bars']} bars on deck {cmp['comparison']['plan']['layer']['deck'] + 1}; warnings {cmp['comparison']['plan']['warnings']}" or "; ".join(why))
+    if cmp:
+        invoke("audition", {"cache_key": cmp["comparison"]["versions"][1]["cache_key"], "to_master": False, "from_s": 0})
+        rev = invoke("keep_take_layer", {"project_id": pid, "base_rev": cmp["base_rev"], "placement_id": placement, "take_asset_id": take_id})
+        try:
+            invoke("keep_take_layer", {"project_id": pid, "base_rev": cmp["base_rev"], "placement_id": placement, "take_asset_id": take_id}); stale = False
+        except RuntimeError as e:
+            stale = "changed since" in str(e)
+        kept = any(l["asset_id"] == take_id and l["kind"] == "take" for l in invoke("get_project", {"project_id": pid})["snapshot"]["layers"])
+        invoke("undo", {"project_id": pid, "base_rev": rev})
+        gone = all(l["asset_id"] != take_id for l in invoke("get_project", {"project_id": pid})["snapshot"]["layers"])
+        invoke("audition_stop")
+        check("take layer: Keep adds one revision, a stale Keep is refused, Undo removes it", kept and stale and gone)
+    turn = invoke("talk_begin")
+    head = invoke("get_project", {"project_id": pid})
+    pin = {"project_id": pid, "revision_id": head["revision_id"], "placement_id": head["snapshot"]["placements"][1]["id"], "turn": turn}
+    lay = invoke("talk_text", {"pin": pin, "text": "nałóż wygenerowany numer pod ten"})
+    pin["turn"] = invoke("talk_begin")
+    ed = invoke("talk_text", {"pin": pin, "text": "At 0:32 replace the ride with a closed hat until 0:48"})
+    q = invoke("music_quote", {"brief": {"kind": "instrumental", "bpm": 126, "bars": 16, "style": "dry percussion", "exclude": ["kick"]}, "editable": True})
+    gs = invoke("google_status")
+    check("Talk: layer/edit requests need a saved/editable take; editable quotes say Google keeps them 55 days; edits off by default",
+          lay["command"]["action"] == "clarify" and "saved take" in lay["command"]["question"] and ed["command"]["action"] == "clarify" and "editable" in ed["command"]["question"]
+          and "55 days" in q["sends"] and q["editable"] and not gs["edit_allowed"], f"{lay['summary']} | {ed['summary']}")
     errs = js("return window.__errs")
     check("no uncaught UI errors", not errs, "; ".join(errs or []))
 except Exception as e:
