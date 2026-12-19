@@ -352,22 +352,32 @@ pub fn download(t: &FreeTrack, dir: &Path) -> Result<PathBuf> {
         let final_host = resp.get_uri().host().unwrap_or("").to_string();
         if !host_allowed(&t.provider, &final_host) { return Err(HostError::invalid(format!("download redirected off {}'s servers ({final_host})", t.provider))); }
     }
-    let ctype = resp.headers().get("content-type").and_then(|h| h.to_str().ok()).unwrap_or("").to_ascii_lowercase();
-    if ctype.starts_with("text/") || ctype.contains("json") { return Err(HostError::unavailable("the library returned a web page instead of audio")); }
+    // Content-Type is not trusted (Jamendo labels its MP3s text/html): the file's own signature decides.
     let dest = dir.join(safe_name(t));
     let tmp = dest.with_extension("part");
     let r = (|| -> Result<u64> {
+        use std::io::Read;
         let mut reader = resp.body_mut().with_config().limit(MAX_DOWNLOAD_BYTES).reader();
+        let mut head = Vec::with_capacity(16);
+        (&mut reader).take(16).read_to_end(&mut head).map_err(|e| HostError::unavailable(format!("download interrupted: {e}")))?;
+        if !looks_like_audio(&head) { return Err(HostError::unavailable("the library returned something other than audio (a web page or an error)")); }
         let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(&head)?;
         let n = std::io::copy(&mut reader, &mut f).map_err(|e| HostError::unavailable(format!("download interrupted: {e}")))?;
         f.flush()?;
-        Ok(n)
+        Ok(n + head.len() as u64)
     })();
     match r {
         Ok(0) => { let _ = std::fs::remove_file(&tmp); Err(HostError::unavailable("empty download")) }
         Ok(_) => { std::fs::rename(&tmp, &dest)?; Ok(dest) }
         Err(e) => { let _ = std::fs::remove_file(&tmp); Err(e) }
     }
+}
+
+/// Magic bytes of the formats the library decodes: ID3-tagged or bare MPEG audio, FLAC, WAV, AIFF.
+pub fn looks_like_audio(h: &[u8]) -> bool {
+    h.starts_with(b"ID3") || h.starts_with(b"fLaC") || (h.len() >= 12 && ((&h[..4] == b"RIFF" && &h[8..12] == b"WAVE") || (&h[..4] == b"FORM" && (&h[8..12] == b"AIFF" || &h[8..12] == b"AIFC"))))
+        || (h.len() >= 2 && h[0] == 0xFF && h[1] & 0xE0 == 0xE0)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -482,6 +492,8 @@ mod tests {
         let r = parse_jamendo(&j).unwrap();
         assert_eq!(r.tracks.len(), 1, "downloads not allowed by the artist are not offered");
         let e: Value = serde_json::from_str(r#"{"headers":{"status":"failed","error_message":"Invalid Client Id"},"results":[]}"#).unwrap();
+        assert!(looks_like_audio(b"ID3\x04\x00") && looks_like_audio(&[0xFF, 0xFB, 0x90]) && looks_like_audio(b"fLaC\0\0\0\x22") && looks_like_audio(b"RIFF\0\0\0\0WAVEfmt "));
+        assert!(!looks_like_audio(b"<!DOCTYPE html>") && !looks_like_audio(b"{\"error\":1}") && !looks_like_audio(b""), "pages and errors refused whatever the content-type");
         assert!(parse_jamendo(&e).unwrap_err().message.contains("Invalid Client Id"));
     }
 

@@ -13,9 +13,11 @@ WebKitGTK/GTK dev packages, webkit2gtk-driver, tauri-driver), null audio device,
   Its API 502s on `sort=rank`, pages > 8, and pages containing certain uploads → pages of 8 with bisection.
 - Verified: unit (freemusic 5 incl. duplicate download + registry), live opt-in test (search both, IA download/import/analyse/decode),
   real app `e2e/free_music.py` 10/10, host lib 29 + 5 integration suites, frontend tsc + build, SBOM unchanged.
-- Not verified: Jamendo live (no client ID); big FLAC downloads; audible output; cue-sheet credits through the
+- Jamendo verified with the owner's client ID (env `JAMENDO_CLIENT_ID`, not stored): live test + real app 13/13.
+  Fix: Jamendo serves MP3s as `text/html`, so downloads are now checked by audio signature, not Content-Type.
+- Not verified: big FLAC downloads; audible output; cue-sheet credits through the
   export dialog; full 46-step smoke not re-run (fixture set not recorded; changed screens' selectors unaffected).
-- Next: owner — Jamendo client ID to test live (and agreement before commercial release); decide whether to ask
+- Next: owner — Jamendo agreement before commercial release; decide whether to ask
   ccMixter for app downloads; contact string in the client identity before release.
 
 # Session handover — 14 Dec 2026

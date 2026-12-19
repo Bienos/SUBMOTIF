@@ -44,3 +44,31 @@ fn live_search_download_import_play() {
     let pcm = Pcm::decode(&library::verified_path(&d, &added.asset_id).unwrap().to_string_lossy(), 0.0).expect("decode for a deck");
     assert!(pcm.frames() > 44_100 * 10);
 }
+
+/// Jamendo with the user's own client ID, passed only through the environment (never stored in the repo):
+///   JAMENDO_CLIENT_ID=<id> cargo test --release --test freemusic_live -- --ignored --nocapture jamendo
+#[test]
+#[ignore]
+fn live_jamendo_search_download_import_play() {
+    let Ok(id) = std::env::var("JAMENDO_CLIENT_ID") else { eprintln!("JAMENDO_CLIENT_ID not set: skipped"); return };
+    assert!(freemusic::search("jamendo", "techno", None).is_err(), "no client ID → refused");
+    let r = freemusic::search("jamendo", "techno", Some(&id)).expect("Jamendo search");
+    eprintln!("Jamendo: {} tracks, {} skipped (unrecognised licence)", r.tracks.len(), r.skipped_unlicensed);
+    let t = r.tracks.iter().min_by(|a, b| a.duration_s.partial_cmp(&b.duration_s).unwrap()).expect("a downloadable track").clone();
+    let t = freemusic::validate(&t).unwrap();
+    eprintln!("downloading {} by {} ({:?} s, {}) from {}", t.title, t.artist, t.duration_s, t.licence.name, t.download_url);
+    let dir = std::env::temp_dir().join(format!("submotif-jamendo-{}", submotif_host::util::new_id()));
+    let db = Db::open(&dir.join("data")).unwrap();
+    let file = freemusic::download(&t, &dir.join("free_music")).expect("download (redirects stay on jamendo.com)");
+    eprintln!("downloaded {} bytes", std::fs::metadata(&file).unwrap().len());
+    let added = freemusic::import_downloaded(&db, &t, &file).expect("import");
+    let db = Mutex::new(db);
+    analysis::analyze_asset(&db, &added.asset_id, None).expect("analysis");
+    let d = db.lock().unwrap();
+    let s = library::track_summary(&d, &added.asset_id).unwrap();
+    eprintln!("analysed: status {} · {:?} BPM · {:?} s", s.status, s.bpm, s.duration_s);
+    assert_eq!(s.status, "ready");
+    assert_eq!(freemusic::source(&d, &added.asset_id).unwrap().unwrap().provider, "jamendo");
+    let pcm = Pcm::decode(&library::verified_path(&d, &added.asset_id).unwrap().to_string_lossy(), 0.0).expect("decode for a deck");
+    assert!(pcm.frames() > 44_100 * 10);
+}

@@ -20,6 +20,7 @@ def req(method, path, body=None):
 
 sid = req("POST", "/session", {"capabilities": {"alwaysMatch": {"tauri:options": {"application": APP}}}})["sessionId"]
 S = f"/session/{sid}"
+req("POST", S + "/timeouts", {"script": 300000})  # network-backed commands (ccMixter can take a while)
 def js(script, *args): return req("POST", S + "/execute/sync", {"script": script, "args": list(args)})
 def ajs(script, *args): return req("POST", S + "/execute/async", {"script": script, "args": list(args)})
 def invoke(cmd, args=None):
@@ -110,6 +111,32 @@ try:
     click(f"//td[normalize-space()={json.dumps(title)}]") if '"' not in title else None
     check("Library inspector shows source and licence", '"' in title or find("//*[@aria-label='Source and licence']//span[contains(@class,'badge')]", 30))
     shot("free-04-library-source")
+
+    # Jamendo (only when JAMENDO_CLIENT_ID is set in the environment; the ID is typed into Settings like a user would)
+    jid = os.environ.get("JAMENDO_CLIENT_ID")
+    if jid:
+        nav("Settings")
+        set_value("//label[contains(., 'Jamendo client ID')]//input", jid)
+        click("//section[@aria-label='Online services']//button[normalize-space()='Save']")
+        check("Jamendo client ID saved in Settings", wait(lambda: invoke("free_music_status")["jamendo_client_id_set"], 10))
+        nav("Discover")
+        find(P + "//select/option[@value='jamendo' and not(contains(., 'needs'))]")  # panel status reloaded on remount
+        set_value(P + "//select", "jamendo")
+        set_value(P + "//input[@placeholder='artist, title, genre…']", "techno")
+        click(P + "//button[normalize-space()='Search']")
+        find(P + "//table//tr[1]//button[normalize-space()='Play on deck 1']", 90)
+        pick = js("""const rows = [...document.querySelectorAll("section[aria-label='Free music libraries'] tr")].filter(r => [...r.querySelectorAll('button')].some(b => b.textContent === 'Play on deck 1'));
+          const sec = r => { const m = /(\\d+):(\\d\\d)/.exec(r.querySelector('td.num').textContent); return m ? +m[1] * 60 + +m[2] : 1e9; };
+          rows.sort((a, b) => sec(a) - sec(b)); rows[0].setAttribute('data-pick', 'j'); return [rows[0].querySelector('td').firstChild.textContent, sec(rows[0])];""")
+        shot("free-05-jamendo-results")
+        t0 = time.time()
+        click(P + "//tr[@data-pick='j']//button[normalize-space()='Play on deck 1']")
+        playing = wait(lambda: (lambda t: t if t and t["decks"][0]["playing"] and t["decks"][0].get("title") == pick[0] else None)(invoke("telemetry")), 240, 1)
+        check("Jamendo: Play on deck 1 downloads, imports, analyses and plays the track", playing, f"{pick[1]} s track, {time.time() - t0:.1f}s, deck 1: {playing and playing['decks'][0].get('title')}")
+        tj = next((x for x in invoke("list_tracks", {"search": ""}) if x["title"] == pick[0]), None)
+        sj = invoke("free_source", {"id": tj["id"]}) if tj else None
+        check("Jamendo provenance and licence recorded", sj and sj["provider"] == "jamendo" and sj["licence"]["name"].startswith("CC"), sj and f"{sj['licence']['name']} · {sj['page_url']}")
+        invoke("transport", {"deck": 0, "command": {"action": "pause"}})
 
     errs = js("return window.__errs")
     check("no uncaught UI errors", not errs, "; ".join(errs or []))
