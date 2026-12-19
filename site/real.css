@@ -352,3 +352,51 @@
   .facts-row { gap: 0.35rem; margin-top: 1rem; }
   .facts-row li { font-size: 0.72rem; padding: 0.32rem 0.6rem; }
 }
+
+/* ---------------------------------------------------------------- wider layout, footer and download card (Dec 2026)
+   The page used to stop at 1280px, which left wide screens with large empty margins. */
+.wrap, .decks { max-width: 1520px; }
+
+/* footer: content no longer sits on the top line; the brand is sized to its column; the four columns have room */
+.foot-grid { grid-template-columns: minmax(0, 1.7fr) repeat(3, minmax(9rem, 1fr)); gap: 2.5rem clamp(2rem, 5vw, 5rem); align-items: start; padding-block: clamp(3rem, 7vh, 4.5rem) 3rem; }
+.foot-brand .brand { font-size: clamp(1.1rem, 1.5vw, 1.4rem); letter-spacing: 0.2em; }
+.foot-brand p { max-width: 30em; }
+.foot-brand .foot-ver { margin-top: 0.7rem; font: 600 0.78rem/1.5 var(--mono); letter-spacing: 0.02em; color: var(--muted); }
+.foot-col { gap: 0.7rem; }
+.foot .cols { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem clamp(2rem, 5vw, 5rem); padding-block: 2.2rem; }
+.foot .cols p { max-width: 34em; }
+.foot-base { padding-block: 1.4rem 2.6rem; }
+@media (min-width: 860px) { .foot-base p:last-child { text-align: right; max-width: 36em; } }
+@media (max-width: 860px) {
+  .foot-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .foot .cols { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) { .foot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* download card: the button and its status line (signed badge or warning) first, then the install steps in plain sight.
+   The two cards share one structure, so their buttons line up. Details (checksum, removal) stay folded. */
+.card .sub { margin-bottom: 0; }
+.card .dl-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.4rem 2.2rem; margin: 1.2rem 0 1.5rem; align-items: start; }
+.card .dl-act .btn { margin-top: 0; }
+.card .dl-act .trust, .card .dl-act .warn { margin: 0.9rem 0 0; padding: 0; border: 0; }
+.card .how h4 { margin: 0 0 0.9rem; font: 700 0.7rem/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.card .how ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.95rem; counter-reset: step; }
+.card .how li { position: relative; padding-left: 2.4rem; counter-increment: step; color: var(--ink-2); font-size: 0.97rem; line-height: 1.55; }
+.card .how li::before { content: counter(step); position: absolute; left: 0; top: 0.05rem; width: 1.6rem; height: 1.6rem; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 50%; font: 700 0.78rem/1 var(--mono); color: var(--go); }
+.card .how .step-sub { display: block; margin-top: 0.5rem; }
+.card .how .cmd { margin-top: 0.7rem; }
+@container (min-width: 44rem) { .card .dl-main { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 1.4rem 3rem; } }
+.cards.focus { width: min(100%, 66rem); }
+/* the slim row for the other platform keeps just its title and button */
+.card.other:not(.open) .dl-main, .card.other:not(.open) .dl-act { display: contents; }
+.card.other:not(.open) .how { display: none; }
+.others { display: block; }
+@media (min-width: 860px) {
+  .others { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 4rem; align-items: center; }
+  .others h3, .others ul { grid-column: 1; }
+  .others ul { grid-template-columns: minmax(0, 1fr); }
+  .others .fine { grid-column: 2; grid-row: 1 / span 2; margin: 0; }
+}
+.card .dl-act .spec { height: 8.5rem; }
+.card .dl-act .spec + .trust, .card .dl-act .spec + .warn { margin-top: -0.4rem; text-align: center; }
+@container (min-width: 44rem) { .card .dl-main { align-items: center; } }

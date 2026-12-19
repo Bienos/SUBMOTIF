@@ -292,10 +292,21 @@
         <div class="card" data-os="mac">
           <h3>SUBMOTIF 0.1.0 beta for macOS</h3>
           <p class="sub">For Macs with Apple silicon (M1 or newer).</p>
-          <p class="trust"><span>Signed and notarised</span></p>
+          <div class="dl-main">
+          <div class="dl-act">
           <a class="btn" href="downloads/SUBMOTIF_0.1.0_aarch64.dmg" download>Download the .dmg (7.2 MB)</a>
+          <p class="trust"><span>Signed and notarised</span></p>
+          </div>
+          <div class="how">
+          <h4>How to install</h4>
+          <ol>
+          <li>Open the .dmg and drag SUBMOTIF into Applications.</li>
+          <li>macOS asks once whether you want to open an app downloaded from the Internet. Choose Open.</li>
+          </ol>
+          </div>
+          </div>
           <details class="more">
-          <summary>Install steps and file details</summary>
+          <summary>Checksum, file details and removal</summary>
           <dl class="facts">
             <div><dt>File</dt><dd><code>SUBMOTIF_0.1.0_aarch64.dmg</code></dd></div>
             <div><dt>Version</dt><dd>0.1.0, built 19 December 2026</dd></div>
@@ -305,10 +316,6 @@
           <div class="cmds">
             <h4>Check the download</h4>
             <div class="cmd"><code id="c-sum-dmg">shasum -a 256 SUBMOTIF_0.1.0_aarch64.dmg</code><button class="copy" type="button" data-copy="c-sum-dmg" hidden>Copy</button></div>
-            <h4>Install</h4>
-            <p class="step-note">Open the .dmg and drag SUBMOTIF into Applications.</p>
-            <h4>First launch</h4>
-            <p class="step-note">macOS asks once whether you want to open an app downloaded from the Internet. Choose Open.</p>
             <h4>Remove</h4>
             <p class="step-note">Drag SUBMOTIF to the Bin. Your library stays in <code>~/Library/Application Support/app.submotif.desktop</code> until you delete that folder.</p>
           </div>
@@ -317,10 +324,21 @@
         <div class="card" data-os="win">
           <h3>SUBMOTIF 0.1.0 beta for Windows</h3>
           <p class="sub">For 64-bit Windows 10 and 11.</p>
+          <div class="dl-main">
+          <div class="dl-act">
           <a class="btn" href="downloads/SUBMOTIF_0.1.0_x64-setup.exe" download>Download the .exe (5.9 MB)</a>
-          <p class="warn">Not signed yet, so Windows may show a warning the first time. Steps are below.</p>
+          <p class="warn">Not signed yet, so Windows may show a warning the first time.</p>
+          </div>
+          <div class="how">
+          <h4>How to install</h4>
+          <ol>
+          <li>Open the installer you downloaded.</li>
+          <li>If Windows SmartScreen says &ldquo;Windows protected your PC&rdquo;, choose More info, then Run anyway. We have not run this build on Windows, so tell us if these steps differ.</li>
+          </ol>
+          </div>
+          </div>
           <details class="more">
-          <summary>Install steps and file details</summary>
+          <summary>Checksum, file details and removal</summary>
           <dl class="facts">
             <div><dt>File</dt><dd><code>SUBMOTIF_0.1.0_x64-setup.exe</code></dd></div>
             <div><dt>Version</dt><dd>0.1.0, built 19 December 2026</dd></div>
@@ -330,8 +348,6 @@
           <div class="cmds">
             <h4>Check the download</h4>
             <div class="cmd"><code id="c-sum-exe">Get-FileHash .\SUBMOTIF_0.1.0_x64-setup.exe</code><button class="copy" type="button" data-copy="c-sum-exe" hidden>Copy</button></div>
-            <h4>Install</h4>
-            <p class="step-note">Run the installer. If Windows SmartScreen says &ldquo;Windows protected your PC&rdquo;, choose More info, then Run anyway. We have not run this build on Windows, so tell us if these steps differ.</p>
             <h4>Remove</h4>
             <p class="step-note">Open Settings, Apps, Installed apps, find SUBMOTIF and choose Uninstall. Your library is in <code>%APPDATA%\app.submotif.desktop</code>; the uninstaller may offer to delete it. We have not checked this on Windows.</p>
           </div>
