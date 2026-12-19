@@ -19,7 +19,12 @@
     const list = swap ? swap.dataset.words.split("|") : [];
     let lastBeat = -1, wordIx = 0, scrambling = 0;
     const glyphs = "ABCDEFGHJKLMNOPRSTUWXYZ#/<>*+=0123456789";
+    const meas = swap ? Object.assign(document.createElement("span"), { className: "w swap measure" }) : null;
+    if (meas) { meas.setAttribute("aria-hidden", "true"); swap.parentElement.append(meas); }
+    const fit = (word) => { if (!meas) return; meas.textContent = word; swap.style.setProperty("--sw", `${meas.getBoundingClientRect().width}px`); };
+    if (swap) { fit(swap.textContent); window.addEventListener("resize", () => fit(swap.textContent), { passive: true }); document.fonts?.ready.then(() => fit(swap.textContent)); }
     const scramble = (to) => {
+      fit(to);
       const from = swap.textContent, n = Math.max(from.length, to.length), t1 = performance.now(), dur = 420;
       cancelAnimationFrame(scrambling);
       swap.classList.add("hot");
@@ -83,7 +88,7 @@
       ptr.x += (ptr.tx - ptr.x) * 0.08; ptr.y += (ptr.ty - ptr.y) * 0.08;
       const beatPhase = (t % BEAT) / BEAT;
       const kick = Math.exp(-beatPhase * 6); // decaying punch on every beat
-      const head = 0.5 + 0.32 * Math.sin(t * 0.11);  // playhead (0..1 of the width) drifting through the handover
+      const head = 0.5 + 0.2 * Math.sin(t * 0.13);  // playhead (0..1 of the width) drifting through the handover
       const hx = head * w;
       hud(t, BEAT, head, kick);
       for (let r = ripples.length - 1; r >= 0; r--) if (t - ripples[r].t > 2.4) ripples.splice(r, 1);
