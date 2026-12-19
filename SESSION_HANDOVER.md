@@ -17,6 +17,9 @@ no Windows host (Wine broken here).
   the Tauri WebView; E2E smoke best run 29 checks passed before WebKitWebDriver dropped the connection. The
   pre-restyle build dropped the same way. Fixed by disabling WebKit GPU paths under Xvfb (env vars in
   apps/desktop/README.md): **E2E smoke 46/46 on the restyled build** (adr068_e2e_smoke.txt).
+- Real app icon from the SUBMOTIF mark (icons/source.svg). New `e2e/a11y_audit.py` (contrast, names, 24 px targets) in the
+  real app: 0/0/0 after giving checkboxes a 28 px hit area. Manual WCAG still needed: Booth hardware gradients (103 texts),
+  33 dense hardware controls, keyboard/screen reader. Smoke 46/46 ×2; flaky Settings step now waits for its select.
 
 ## 14 Dec 2026 — licensed units
 - 38 licensed replica units (flag-gated, NOT LICENSED; rights holders in COMMERCIAL/LICENSED_SKINS.md). Engine gained beat FX

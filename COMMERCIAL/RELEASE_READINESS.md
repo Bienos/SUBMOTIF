@@ -17,7 +17,7 @@ Evidence: `VALIDATION/RESULTS/PHASE09.md`, `SBOM/`, ADR-050.
 | G3 Set Maker, locks, repair, alternatives | PASS (slice) | set_maker E2E, planner oracle tests, 2 h soak |
 | G4 integrated UI, backup/export, rehearsal | PASS (slice) | E2E smoke 31/31 against the installed package (PHASE09) |
 | G5 four-deck, long soak, device recovery | PARTIAL | 4-deck UI smoke; 2 h soak passed; 6 h soak and device recovery NOT RUN |
-| G6 rights, security, signed clean install, accessibility, supported hardware | PARTIAL / BLOCKED | SEC01/02/05 tests pass, Linux .deb install/uninstall verified; macOS signing/notarisation BLOCKED (no Mac, no Developer ID); WCAG audit NOT RUN; rights/trademark counsel NOT RUN |
+| G6 rights, security, signed clean install, accessibility, supported hardware | PARTIAL / BLOCKED | SEC01/02/05 tests pass, Linux .deb install/uninstall verified; macOS signing/notarisation BLOCKED (no Mac, no Developer ID); WCAG 2.2 AA automated checks clean (contrast, names, targets; ADR068_UI_REFRESH.md), manual pass NOT RUN; rights/trademark counsel NOT RUN |
 
 ## Security tests (VALIDATION/TEST_PLAN.md)
 | ID | Status | Evidence |

@@ -312,6 +312,7 @@ try:
     click("//button[contains(., 'Avoid in sets')]")
     assert wait(lambda: ids["Zeta"] in invoke("get_profile")["profile"]["avoid"], 5), "Zeta avoided"
     nav("Settings")
+    find("//section[@aria-label='Taste profile']//label[contains(., 'Filter-assisted')]//select")
     set_value("//section[@aria-label='Taste profile']//label[contains(., 'Filter-assisted')]//select", "avoid")
     assert wait(lambda: ["filter_out", "avoid"] in invoke("get_profile")["profile"]["recipes"], 5), "filter-assisted avoided"
     proj = invoke("get_project", {"project_id": pid})

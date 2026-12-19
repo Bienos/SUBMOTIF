@@ -201,7 +201,7 @@ function Project({ id }: { id: string }) {
           <table className="data" style={{ marginTop: 8 }}>
             <thead><tr><th>Lock</th><th>#</th><th>Start</th><th>Track</th><th>Transition in</th><th>Tempo</th><th /></tr></thead>
             <tbody>{snap.placements.map((p, i) => <tr key={p.id} className={snap.schedule.segments[i]?.id === sel ? "sel" : ""} onClick={() => setSel(snap.schedule.segments[i]?.id)}>
-              <td onClick={(e) => e.stopPropagation()}>{locked.has(p.id) ? <LockIcon label="Locked" /> : <input type="checkbox" aria-label={`Select ${p.title} to lock`} checked={lockSel.has(p.id)} style={{ minHeight: 0 }} onChange={() => setLockSel((s) => { const n = new Set(s); n.has(p.id) ? n.delete(p.id) : n.add(p.id); return n; })} />}</td>
+              <td onClick={(e) => e.stopPropagation()}>{locked.has(p.id) ? <LockIcon label="Locked" /> : <label className="hit"><input type="checkbox" aria-label={`Select ${p.title} to lock`} checked={lockSel.has(p.id)} style={{ minHeight: 0 }} onChange={() => setLockSel((s) => { const n = new Set(s); n.has(p.id) ? n.delete(p.id) : n.add(p.id); return n; })} /></label>}</td>
               <td className="num">{i + 1}</td><td className="num">{fmtTime(p.start_s)}</td><td>{p.title}</td>
               <td className="text2">{p.junction ? `${RECIPE_NAMES[p.junction.recipe]} · ${p.junction.overlap_bars} bars` : "opening"}
                 {(insight?.steps[i]?.notes.length ?? 0) > 0 && <div className="muted why" style={{ fontSize: 12 }} title={insight!.steps[i].notes.join("\n")}>{insight!.steps[i].notes.slice(0, 2).join(" · ")}</div>}</td>

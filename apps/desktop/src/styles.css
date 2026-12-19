@@ -339,3 +339,4 @@ table.data td .why { white-space: normal; line-height: 1.35; margin-top: 2px; }
 .status .mlabel .meter { flex: 1; }
 main p, main ol, main ul, main .notice { max-width: 860px; }
 main table p, main .panel p { max-width: none; }
+label.hit { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 28px; margin: -6px; cursor: pointer; }
