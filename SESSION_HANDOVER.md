@@ -2,6 +2,13 @@
 Branch `claude/lucid-wright-pldyhj`. Environment: fresh Linux x86_64 container (installed here: libasound2-dev,
 WebKitGTK/GTK dev packages, webkit2gtk-driver, tauri-driver), null audio device, network to the music libraries.
 
+## 19 Dec 2026 (later) — Europeana key default (ADR-113)
+- Owner asked to build their Europeana key in: not done (Europeana terms: keys confidential, per user/application;
+  secrets never in the repo). Added a build-time `SUBMOTIF_EUROPEANA_PROJECT_KEY` slot used when no user key is set;
+  needs a Europeana-approved project key before use in a distributed build. Owner's key verified via environment.
+- Reviewed, not added: Dogmazic (account needed — possible with the owner's account), Library of Congress (no rights
+  data), DPLA (key; mostly links), Smithsonian (little audio). Real app 26 pass + 1 skip.
+
 ## 19 Dec 2026 (later) — Funkwhale (ADR-112)
 - Funkwhale 2.x pods (user chooses one in Settings; suggestions open.audio, music.humanoids.be, tanukitunes.com):
   anonymous `/api/v2/tracks/` search, licence codes → CC URLs, listen address on the chosen pod, Opus/Ogg requested

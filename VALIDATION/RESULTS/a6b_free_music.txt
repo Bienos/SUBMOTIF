@@ -234,3 +234,35 @@ PASS keys removed from the keychain
 PASS no uncaught UI errors
 
 25 passed, 0 failed
+
+## ADR-113 — real app built with SUBMOTIF_EUROPEANA_PROJECT_KEY=api2demo, EXPECT_EUROPEANA_BUILTIN=1
+PASS free libraries are off by default and searches are refused (default deny)
+PASS Jamendo without a client ID is marked and not searchable
+PASS ccMixter search lists licensed tracks with a link to the track page (no app download)  [CC BY 4.0]
+PASS ccMixter download is refused by the host as well
+PASS Internet Archive releases expand into playable tracks
+PASS Play on deck 1 downloads, imports, analyses and plays the track  [0.8 MB, 5.2s, deck 1: Monster Cymbals]
+PASS track is in the library, analysed, with the provider's title  [Monster Cymbals · 133.1964 BPM]
+PASS source and licence recorded as provenance  [CC BY-SA 3.0 · https://archive.org/details/Torley_Wong_-_The_Final_Selection]
+PASS Library inspector shows source and licence
+PASS Audius lists gated Creative Commons tracks with a link only
+PASS Audius: Play on deck 1 downloads, imports, analyses and plays the track  [7.1s, deck 1: Extinction - Frost (epische orchestrale Musik | CC BY-SA 3.0)]
+SKIP Wikimedia Commons search: rate-limited on this connection
+PASS Jamendo client ID saved in Settings
+PASS Jamendo: Play on deck 1 downloads, imports, analyses and plays the track  [32 s track, 2.1s, deck 1: Dark Techno (30s)]
+PASS Jamendo provenance and licence recorded  [CC BY-NC-ND 3.0 · https://www.jamendo.com/track/2243147]
+PASS system keychain available to the app
+PASS Freesound key saved from Settings and shown only as saved
+PASS key is not written to the app's data folder (database, settings)  [16 files checked; leaked in: []]
+PASS Freesound becomes searchable once a key is saved
+PASS Freesound (key from the keychain path): Play on deck 1 plays the sound  [8 s, 3.1s, deck 1: 221 BPM Industrial Drum Loop #15619 (WAV)]
+PASS a wrong Openverse client gets a clear message  [free_search: {'retryable': False, 'code': 'unavailable', 'message': 'Openverse is limiting requests from your connection; try again later'}]
+PASS Europeana works with the built-in project key and no user key  [30 items]
+PASS Europeana: Play on deck 1 downloads from the archive, analyses and plays  [5.1s, deck 1: Temă de jazz]
+PASS Funkwhale (open.audio, no account): Play on deck 1 plays the track  [5.1s, deck 1: Holy sword, chill jungle ambient , the eternal sands & Caryil the Desert of Dreams (Tausdei vs Hitctrl vs Insydnis)]
+PASS a local or IP pod address is refused
+PASS keys removed from the keychain
+PASS no uncaught UI errors
+
+26 passed, 0 failed
+Owner's Europeana key (passed via EUROPEANA_API_KEY, not recorded): live_europeana ok — 30 items, 1.9 MB MP3, 123.4 BPM

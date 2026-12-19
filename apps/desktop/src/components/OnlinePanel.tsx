@@ -55,7 +55,8 @@ export default function OnlinePanel() {
         {secretField("freesound_api_key", "Freesound API key", "from freesound.org/apiv2/apply")}
         <p className="muted" style={{ margin: "2px 0 8px" }}>Freesound: free for non-commercial use with your own key. Sounds are added as HQ MP3 previews (original files need a Freesound login).</p>
         {secretField("europeana_api_key", "Europeana API key", "free at pro.europeana.eu/page/get-api")}
-        <p className="muted" style={{ margin: "2px 0 8px" }}>Europeana: openly licensed recordings from European archives and broadcasters. Items with a direct audio file play; others open their page.</p>
+        <p className="muted" style={{ margin: "2px 0 8px" }}>Europeana: openly licensed recordings from European archives and broadcasters. Items with a direct audio file play; others open their page.
+          {free?.europeana_builtin_key ? " This build includes SUBMOTIF's Europeana key, so yours is optional." : ""}</p>
         {secretField("openverse_client_id", "Openverse client ID", "from your Openverse registration")}
         {secretField("openverse_client_secret", "Openverse client secret", "from your Openverse registration")}
         {!(isSet("openverse_client_id") && isSet("openverse_client_secret")) && <details style={{ marginTop: 4 }}>

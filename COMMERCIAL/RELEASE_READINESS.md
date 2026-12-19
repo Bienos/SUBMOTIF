@@ -61,6 +61,6 @@ approximation. App icons are still the framework placeholders and must be replac
 4. Accessibility audit (WCAG 2.2 AA) and a small user pilot.
 5. Reconcile vendored Signalsmith Stretch version (recorded 1.4.0 vs header 1.3.2) against upstream.
 6. Real icons and final name; signed update channel if auto-update is ever added (none exists today).
-7. Online services (ADR-055/108/109): set a contact in the client identity (MusicBrainz, Internet Archive, Wikimedia — required by its User-Agent policy); review the Audius API Terms; Freesound commercial-use agreement (UPF); Jamendo
+7. Online services (ADR-055/108/109): set a contact in the client identity (MusicBrainz, Internet Archive, Wikimedia — required by its User-Agent policy); review the Audius API Terms; Freesound commercial-use agreement (UPF); a SUBMOTIF Europeana project key with Europeana's agreement to build it in (ADR-113); Jamendo
    agreement for commercial distribution; ccMixter agreement if app downloads are wanted; counsel review of the
    licence-condition wording shown to users.

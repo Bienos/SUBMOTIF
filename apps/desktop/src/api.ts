@@ -106,7 +106,7 @@ export interface Licence { url: string; name: string; attribution: boolean; comm
 export interface FreeTrack { provider: string; external_id: string; title: string; artist: string; duration_s: number | null; licence: Licence; page_url: string; download_url: string; format: string; bytes: number | null; link_only?: boolean }
 export interface FreeRelease { provider: string; id: string; title: string; artist: string; year: string | null; licence: Licence; page_url: string }
 export interface FreeLibrary { id: string; name: string; ready: boolean; needs: string | null; downloads: boolean }
-export interface FreeMusicView { enabled: boolean; jamendo_client_id_set: boolean; funkwhale_pod: string | null; libraries: FreeLibrary[] }
+export interface FreeMusicView { enabled: boolean; jamendo_client_id_set: boolean; funkwhale_pod: string | null; europeana_builtin_key: boolean; libraries: FreeLibrary[] }
 export interface SecretsView { available: boolean; error: string | null; items: { name: string; label: string; set: boolean }[] }
 export interface Discovery { id: string; title: string; artist: string | null; score: number; similarity: number; rate: number; key_relation: string; reasons: string[] }
 

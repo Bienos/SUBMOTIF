@@ -209,6 +209,12 @@ try:
     except RuntimeError as e: msg = str(e)
     check("a wrong Openverse client gets a clear message", "refused the client" in msg or "limiting requests" in msg, msg[:160])
     shot("free-06-keys")
+    # a build with SUBMOTIF's Europeana project key (ADR-113): Europeana works before the user enters a key
+    if os.environ.get("EXPECT_EUROPEANA_BUILTIN"):
+        fm = invoke("free_music_status")
+        eu = next(l for l in fm["libraries"] if l["id"] == "europeana")
+        n = len(invoke("free_search", {"provider": "europeana", "query": "jazz"})["tracks"]) if eu["ready"] else 0
+        check("Europeana works with the built-in project key and no user key", fm["europeana_builtin_key"] and eu["ready"] and n > 0, f"{n} items")
     # Europeana with its public demo key (meant for tests), saved through the same Settings field
     set_value("//input[@aria-label='Europeana API key']", "api2demo")
     click("//label[contains(., 'Europeana API key')]/following-sibling::button[normalize-space()='Save']")

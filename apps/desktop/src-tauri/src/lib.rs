@@ -347,11 +347,16 @@ use submotif_host::freemusic::{self, FreeTrack};
 const FREE_KEY: &str = "online_free_music";
 const JAMENDO_KEY: &str = "jamendo_client_id";
 const FUNKWHALE_KEY: &str = "funkwhale_pod";
+/// SUBMOTIF's own Europeana *project* key, inserted at build time from the build environment — never stored in the
+/// repo (ADR-113). Europeana's terms make keys confidential and per application: a key may only be built in once
+/// Europeana has agreed to distribution; until then this is empty and each user enters their own key.
+const EUROPEANA_PROJECT_KEY: Option<&str> = option_env!("SUBMOTIF_EUROPEANA_PROJECT_KEY");
+fn europeana_project_key() -> Option<&'static str> { EUROPEANA_PROJECT_KEY.map(str::trim).filter(|k| freemusic::valid_token(k)) }
 
 #[derive(Serialize)]
 struct FreeLibrary { id: &'static str, name: &'static str, ready: bool, needs: Option<&'static str>, downloads: bool }
 #[derive(Serialize)]
-struct FreeMusicView { enabled: bool, jamendo_client_id_set: bool, funkwhale_pod: Option<String>, libraries: Vec<FreeLibrary> }
+struct FreeMusicView { enabled: bool, jamendo_client_id_set: bool, funkwhale_pod: Option<String>, europeana_builtin_key: bool, libraries: Vec<FreeLibrary> }
 
 /// The provider credential a search/download needs, resolved without network access.
 enum Cred { None, Value(String), Openverse(freemusic::OpenverseClient) }
@@ -369,7 +374,11 @@ fn credential(app: &App, d: &Db, provider: &str) -> Result<Cred> {
     Ok(match provider {
         "jamendo" => d.setting(JAMENDO_KEY).and_then(|v| v.as_str().map(String::from)).filter(|c| freemusic::valid_client_id(c)).map(Cred::Value).unwrap_or(Cred::None),
         "freesound" => keychain(app)?.get("freesound_api_key")?.map(Cred::Value).unwrap_or(Cred::None),
-        "europeana" => keychain(app)?.get("europeana_api_key")?.map(Cred::Value).unwrap_or(Cred::None),
+        "europeana" => match keychain(app).and_then(|k| k.get("europeana_api_key")) {
+            Ok(Some(k)) => Cred::Value(k),
+            // the user's own key wins; otherwise the built-in project key, if this build has one
+            other => match europeana_project_key() { Some(k) => Cred::Value(k.to_string()), None => { other?; Cred::None } },
+        },
         "funkwhale" => d.setting(FUNKWHALE_KEY).and_then(|v| v.as_str().map(String::from)).filter(|p| freemusic::valid_pod(p)).map(Cred::Value).unwrap_or(Cred::None),
         "openverse" => {
             let k = keychain(app)?;
@@ -416,7 +425,7 @@ fn free_view(app: &App, d: &Db) -> FreeMusicView {
     let enabled = d.setting(FREE_KEY).and_then(|v| v.as_bool()).unwrap_or(false);
     let jamendo = d.setting(JAMENDO_KEY).and_then(|v| v.as_str().map(String::from)).is_some_and(|c| freemusic::valid_client_id(&c));
     let funkwhale_pod = d.setting(FUNKWHALE_KEY).and_then(|v| v.as_str().map(String::from)).filter(|p| freemusic::valid_pod(p));
-    FreeMusicView { enabled, jamendo_client_id_set: jamendo, funkwhale_pod, libraries: freemusic::PROVIDERS.iter().map(|p| {
+    FreeMusicView { enabled, jamendo_client_id_set: jamendo, funkwhale_pod, europeana_builtin_key: europeana_project_key().is_some(), libraries: freemusic::PROVIDERS.iter().map(|p| {
         let needs_cred = submotif_host::providers::allowed_with_credential(p, "catalogue_search", true, true) && !submotif_host::providers::allowed(p, "catalogue_search", true);
         let has = !needs_cred || matches!(credential(app, d, p), Ok(Cred::Value(_)) | Ok(Cred::Openverse(_)));
         FreeLibrary { id: p, name: freemusic::provider_name(p), ready: enabled && has,
