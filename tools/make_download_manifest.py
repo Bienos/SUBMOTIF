@@ -275,7 +275,7 @@ def r_ledger_missing(loc, pre):
         if mac: sig.append("The .dmg is not signed or notarised, so macOS warns before it opens.")
         if win: sig.append("The Windows installer is not signed, so SmartScreen warns before it runs.")
         items.append(f"<li><strong>{'Signed packages' if len(sig) > 1 else 'A signed package'}.</strong> {' '.join(sig)}</li>")
-        items.append("<li><strong>A final icon and name.</strong> The app icon is a placeholder, and SUBMOTIF is a provisional name.</li>")
+        items.append("<li><strong>A final name.</strong> SUBMOTIF is a provisional name.</li>")
         items.append("<li><strong>Streaming services.</strong> SUBMOTIF does not connect to any. Each one needs the provider's agreement first.</li>")
     else:
         if not mac:
@@ -286,7 +286,7 @@ def r_ledger_missing(loc, pre):
         if mac: sig.append("Plik .dmg nie jest podpisany ani notaryzowany, więc macOS ostrzega przed jego otwarciem.")
         if win: sig.append("Instalator na Windowsa nie jest podpisany, więc SmartScreen ostrzega przed jego uruchomieniem.")
         items.append(f"<li><strong>{'Podpisane pakiety' if len(sig) > 1 else 'Podpisany pakiet'}.</strong> {' '.join(sig)}</li>")
-        items.append("<li><strong>Ostateczna ikona i nazwa.</strong> Ikona aplikacji to tymczasowa grafika, a SUBMOTIF to nazwa robocza.</li>")
+        items.append("<li><strong>Ostateczna nazwa.</strong> SUBMOTIF to nazwa robocza.</li>")
         items.append("<li><strong>Serwisy streamingowe.</strong> SUBMOTIF z żadnym się nie łączy. Każdy wymaga najpierw zgody dostawcy.</li>")
     return "\n          ".join(items)
 

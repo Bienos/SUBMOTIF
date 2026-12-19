@@ -52,11 +52,11 @@ tested with a 10–20 DJ pilot (willingness to pay, task success, support load) 
 ## Brand and representation
 "SUBMOTIF" is a provisional name (UI says so); no trademark clearance done. The UI names no equipment
 manufacturer and makes no 1:1 hardware or scientific claims; mixer behaviour is labelled a functional
-approximation. App icons are still the framework placeholders and must be replaced before distribution.
+approximation. App icons use the SUBMOTIF Motif Grid mark (apps/desktop/design/logo-final/submotif-icon.svg, 19 Dec 2026); a trademark clearance check is still outstanding.
 
 ## Landing page and beta download (15 Dec 2026, ADR-077, ADR-078, ADR-080)
 `site/` (English and Polish) offers the unsigned Linux x86_64 beta, the unsigned, un-notarised macOS Apple-silicon beta and the unsigned Windows x64 beta (the last two built in CI, never run on a Mac or a PC) with their unproven areas listed on the page. This is a beta for testing, not a release candidate:
-publishing the page or the installer publicly is the owner's decision and the open items below (name, icons, counsel review of MPL/LGPL components,
+publishing the page or the installer publicly is the owner's decision and the open items below (name, icon trademark check, counsel review of MPL/LGPL components,
 signing) still apply. Licence terms and pricing are stated as undecided.
 
 ## Open items before a release candidate

@@ -48,9 +48,9 @@
   // echo feedback and tape wobble (0-1).
   const VIBES = {
     warehouse: { bpm: 130, x: 0.36, y: 0.6, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc", "stab"],
-      kit: { trim: -1.1, kStart: 210, kEnd: 50, kBody: 0.04, kDrive: 1.1, kLp: 20000, boom: 3, rum: 1.1, rumDrive: 2.4, bass: "tok", clap: "clap", clapLv: 0.9,
+      kit: { trim: -1.1, kStart: 210, kEnd: 50, kBody: 0.04, kDrive: 1.1, kLp: 20000, boom: 3, rum: 0.75, rumDrive: 1.8, bass: "tok", clap: "clap", clapLv: 0.9,
              crush: 16, sCrush: 16, synth: "cold", fb: 0.45, wow: 0.3 },
-      sh: { kick: 0.65, rumble: 0.75, hats: 0.35, clap: 0.7, perc: 0.55, acid: 0.5, stab: 0.5 },
+      sh: { kick: 0.6, rumble: 0.6, hats: 0.35, clap: 0.55, perc: 0.45, acid: 0.5, stab: 0.5 },
       p: { kick: "x...x...x...x...", rumble: "..x...x...x...x.", hats: "..X...X...X...X.", clap: "....x...........",
            perc: "........X.....x.", acid: "x.Xx.x.Xx.xX.xx.", stab: "x..x..x...x..x.." } },
     hypnotic: { bpm: 136, x: 0.42, y: 0.64, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc"],
@@ -84,7 +84,7 @@
       p: { kick: "x...x...x...x...", rumble: ".xxx.xxx.xxx.xxx", hats: "..X...X...X...X.", clap: "....X.......X...",
            perc: "..x...x.x.x...x.", acid: "x.Xx.x.Xx.xX.xx.", stab: "...x......x....x" } },
     hard: { bpm: 146, x: 0.5, y: 0.8, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc"],
-      kit: { trim: -1.6, kStart: 290, kEnd: 48, kBody: 0.035, kDrive: 3, kLp: 20000, boom: 2, rum: 1.3, rumDrive: 5, bass: "tok", clap: "clap", clapLv: 0.9,
+      kit: { trim: -1.6, kStart: 290, kEnd: 48, kBody: 0.035, kDrive: 3, kLp: 20000, boom: 2, rum: 1.0, rumDrive: 4, bass: "tok", clap: "clap", clapLv: 0.9,
              crush: 8, sCrush: 16, synth: "chord", fb: 0.35, wow: 0.2 },
       sh: { kick: 0.4, rumble: 0.8, hats: 0.25, clap: 0.35, perc: 0.3, acid: 0.6, stab: 0.4 },
       p: { kick: "x...x...x...x...", rumble: "..x...x...x...x.", hats: "..X...X...X...X.", clap: "....X.......X...",
@@ -117,7 +117,7 @@
     kbus.connect(kLp).connect(kBoom).connect(filt("highpass", 28)).connect(mix);
     // low end: bass notes and rumble, mono, pumped by the kick
     const bass = gain(1), bassDuck = gain(1); bass.connect(filt("highpass", 36)).connect(bassDuck).connect(mix);
-    const rumIn = gain(0), rumRev = ctx.createConvolver(); rumRev.buffer = impulse(2.8, 1, 380, 90);
+    const rumIn = gain(0), rumRev = ctx.createConvolver(); rumRev.buffer = impulse(1.8, 1, 380, 90);
     const rumLp = filt("lowpass", 120, 7), rumSh = shaper(tanhCurve(2.2)), rumHp = filt("highpass", 36), rumDuck = gain(1), rumOut = gain(0.22);
     rumIn.connect(rumRev).connect(rumLp).connect(rumSh).connect(rumHp).connect(rumDuck).connect(rumOut).connect(mix);
     // everything above the low end shares the build high-pass
@@ -244,7 +244,8 @@
     if (feed) send(vca, G.rumIn, 1);
     // everything else makes room for the kick
     duck(G.bassDuck, t, 0.92, 0.02, beat() * 0.09);
-    duck(G.rumDuck, t, 0.98, 0.05, beat() * 0.16);
+    // the rumble rolls: silent on the kick, swells to the off-beat, then falls away before the next kick, so it never becomes a drone
+    { const p = G.rumDuck.gain, b = beat(); holdAt(p, t); p.setTargetAtTime(0, t, 0.002); p.setTargetAtTime(1, t + 0.04, b * 0.2); p.setTargetAtTime(0.15, t + b * 0.62, b * 0.1); }
     duck(G.synDuck, t, 0.25 + S.y * 0.2, 0.01, 0.07);
     duck(G.fxDuck, t, 0.55, 0.02, 0.1);
     duck(G.topDuck, t, 0.12, 0, 0.04);
