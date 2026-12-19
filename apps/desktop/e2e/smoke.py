@@ -197,6 +197,38 @@ try:
           m and float(m.group(1)) < -1.0 and revs == 2, m and f"{m.group(1)} dB, {revs} revisions")
     shot("06d-talk-tone")
     click("//*[@aria-label='Tone comparison']//button[normalize-space()='Close']")
+
+    # ---- groove sketch (ADR-109): play, change one part, A/B at the same position, keep, undo; the set is untouched
+    revs0 = len(invoke("get_project", {"project_id": pid})["revisions"])
+    click("//summary[normalize-space()='Groove sketch (beta)']")
+    click("//*[@aria-label='Groove sketch']//button[starts-with(normalize-space(),'Play a starter at')]", 20)
+    find("//*[@aria-label='Groove sketch']//button[starts-with(normalize-space(),'A · Starter')]", 60)
+    started = wait(lambda: invoke("telemetry").get("preview_playing"), 30, 0.3)
+    kick_locked = js("const b=[...document.querySelectorAll('[aria-label=\"Groove sketch\"] button')].find(x=>x.textContent.startsWith('Drop the kick')); return b && b.disabled")
+    time.sleep(1.5)
+    click("//*[@aria-label='Groove sketch']//button[normalize-space()='Make it roll / Dodaj ruch']")
+    changed = find("//*[@aria-label='Groove sketch']//div[contains(.,'Changed:') and contains(.,'Bass on steps 3, 4, 7, 10, 11, 15, 16')]", 60)
+    pos_b = wait(lambda: (lambda t: t if t.get("preview_playing") else None)(invoke("telemetry")), 20, 0.2)
+    check("groove sketch: starter plays on cue, 'Make it roll' changes only the bass as B, B continues at the loop position, pinned kick is protected",
+          started and changed and kick_locked and pos_b and pos_b["preview_position_s"] > 1.0, pos_b and f"B started at {pos_b['preview_position_s']:.2f} s")
+    set_value("//*[@aria-label='Talk to the sketch']//input[@aria-label='Request']", "Dodaj hi-haty")
+    click("//*[@aria-label='Talk to the sketch']//button[normalize-space()='Ask']")
+    hats = find("//*[@aria-label='Groove sketch']//div[contains(.,'Changed:') and contains(.,'Hats on steps 2, 3, 4')]", 60)
+    click("//*[@aria-label='Groove sketch']//button[normalize-space()='Keep B']")
+    kept = find("//*[@aria-label='Groove sketch']//button[normalize-space()='A · Busy hats · 126']", 30)
+    takes = invoke("groove_takes", {"project_id": pid})
+    click("//*[@aria-label='Groove sketch']//button[normalize-space()='Undo']")
+    undone = find("//*[@aria-label='Groove sketch']//button[starts-with(normalize-space(),'A · Starter')]", 20)
+    wav = os.path.join(OUT, "groove.wav")
+    invoke("groove_export", {"groove": takes[0]["groove"], "dest": wav})
+    frames = (os.path.getsize(wav) - 44) // 6
+    revs1 = len(invoke("get_project", {"project_id": pid})["revisions"])
+    check("groove sketch: Polish 'Dodaj hi-haty' via Talk, Keep B names the take from the change, Undo returns to the parent, WAV export is 16 bars; the set is unchanged",
+          hats and kept and undone and len(takes) == 2 and takes[0]["parent_id"] == takes[1]["id"] and abs(frames - round(16 * 4 * 60 / 126 * 48000)) <= 2 and revs1 == revs0,
+          f"{len(takes)} takes, export {frames} frames, revisions {revs0}->{revs1}")
+    shot("06e-groove-sketch")
+    click("//*[@aria-label='Groove sketch']//button[normalize-space()='■ Stop']")
+    click("//summary[normalize-space()='Groove sketch (beta)']")
     turn = invoke("talk_begin")
     try:
         invoke("talk_text", {"pin": {"project_id": pid, "revision_id": "stale", "placement_id": None, "turn": turn}, "text": "stop"})

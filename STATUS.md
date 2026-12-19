@@ -18,6 +18,7 @@ Production build in progress; latest work on branch `claude/laughing-keller-lmwz
 | 10 Advanced · A11 Talk | IMPLEMENTED, not fully verified (ADR-098): typed EN/PL requests understood locally; push-to-talk → own-key Gemini (tool call validated by the host); Lyria 4 takes behind quote, explicit approval and session budget; private inbox, cue audition, Save to crate. No real Google call made here; no microphone in the VM | `VALIDATION/RESULTS/ADR068_TALK.md`, E2E smoke 52/52 |
 | 10 Advanced · A12 Takes in use | IMPLEMENTED, not fully verified (ADR-100): usable span in a take, a take as a layer over a chosen track (compare/Keep/Undo), editable takes and versioned edits (Google stores 55 days, opt-in). Shared renderer fixed for windows deep into long sets | `VALIDATION/RESULTS/ADR069_TAKES.md`, E2E smoke 55/55 |
 | 10 Advanced · A13 Talk follow-ups | IMPLEMENTED, not fully verified (ADR-101): reuse before buying, local darker/brighter (measured), bring it back near the end, lesson link, Talk evaluation corpus (33/33 local, 0 unasked paid actions) | `VALIDATION/RESULTS/ADR070.md`, E2E smoke 58/58 |
+| 10 Advanced · A14 Groove sketch | IMPLEMENTED, not fully verified (ADR-109): four-bar original loop with seven one-part changes, pins, A/B, takes, export, sketch Talk (EN/PL); listening fixes; reserve-at-confirm and daily music limit | `VALIDATION/RESULTS/ADR109.md`, E2E smoke 60/60 |
 
 Engine fix this session: denormal flush-to-zero guard in `Engine::process` (offline set render 66 s → 6 s for 8.4 min; also protects live callback from CPU spikes).
 

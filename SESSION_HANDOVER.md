@@ -27,6 +27,11 @@ Environment: Linux x86_64 container, no audio/MIDI hardware, no microphone, no G
   "bring it back near the end", "Show me what that means" → Return lesson, EN/PL evaluation corpus + live runner.
 - Verified: host lib 66, talk_eval 33/33 local and 0 unasked paid actions, takes.rs tone −5.7 dB, smoke 58/58.
 
+## 19 Dec 2026 (evening) — groove sketch (ADR-109)
+- Merged laughing-bell 91b5d7c4 and the ADR registry (migrations 7/8 music, 9 drum marks, 10 groove takes).
+- Groove sketch on the Set screen; listening fixes (stale results, lead-in, exposure on answer, preference before
+  answer); billing reserve-at-confirm + daily limit. Verified: host lib 86, all suites, node 3/3, smoke 60/60.
+
 ## Next exact actions (Talk)
 1. Owner: in Settings → Talk and generated music, paste a paid-tier Gemini key, switch on spoken requests; try
    "bass out one bar earlier" by holding Talk. Or from a terminal:

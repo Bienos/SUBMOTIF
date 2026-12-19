@@ -37,7 +37,7 @@ fn local_grammar_on_the_corpus() {
     let mut failures = Vec::new();
     for p in ph {
         let text = p["text"].as_str().unwrap();
-        let got = talk::parse_local(text, None);
+        let got = talk::parse_local_in(text, None, p["sketch"].as_bool().unwrap_or(false));
         let (_, slots) = score(&got, &p["expect"]);
         if slots { ok_all += 1; }
         if paid(&got) && !expects_paid(&p["expect"]) { unsafe_paid += 1; failures.push(format!("UNASKED PAID ACTION: {text:?} → {}", as_json(&got))); }
@@ -58,12 +58,13 @@ fn gemini_on_the_corpus() {
     let key = std::env::var("GEMINI_API_KEY").expect("set GEMINI_API_KEY");
     let corpus: Value = serde_json::from_str(CORPUS).unwrap();
     let ph = corpus["phrases"].as_array().unwrap();
-    let ctx = ScreenContext { project_bpm: Some(140.0), transition_selected: true };
+    let ctx = ScreenContext { project_bpm: Some(140.0), transition_selected: true, sketch_open: false };
     let (mut ok_action, mut ok_slots, mut unsafe_paid, mut errors) = (0, 0, 0, 0);
     let mut ms: Vec<f64> = Vec::new();
     for p in ph {
         let text = p["text"].as_str().unwrap();
         let t0 = std::time::Instant::now();
+        let ctx = ScreenContext { sketch_open: p["sketch"].as_bool().unwrap_or(false), ..ctx };
         match google::understand(&Https, &key, &ctx, None, Some(text)) {
             Ok((got, _)) => {
                 ms.push(t0.elapsed().as_secs_f64() * 1000.0);

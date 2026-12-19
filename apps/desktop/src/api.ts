@@ -120,8 +120,8 @@ export interface Discovery { id: string; title: string; artist: string | null; s
 export type MusicPart = "kick" | "bass" | "vocals" | "snare" | "hats" | "pads" | "melody";
 export interface MusicBrief { kind: "instrumental" | "song"; bpm: number; bars: number; style: string; exclude: MusicPart[] }
 export type TalkCommand = { action: "preview_low_exit"; advance_beats: 4 | 8 } | { action: "draft_music"; brief: MusicBrief } | { action: "clarify"; question: string } | { action: "stop" } | { action: "preview_take_layer"; take_asset_id: string | null; near_end: boolean; placement_id: string | null } | { action: "show_lesson"; lesson: string } | { action: "edit_take"; instruction: string; take_id: string | null }
-  | { action: "preview_tone"; delta_db: number } | { action: "choose"; question: string; options: TalkCommand[] };
-export interface TalkPin { project_id: string; revision_id: string; placement_id: string | null; turn: number }
+  | { action: "preview_tone"; delta_db: number } | { action: "choose"; question: string; options: TalkCommand[] } | { action: "try_groove"; change: GrooveAction; replace: boolean };
+export interface TalkPin { project_id: string; revision_id: string; placement_id: string | null; turn: number; sketch?: { pins: GrooveLane[] } | null }
 export interface Understood { turn: number; pin: TalkPin; command: TalkCommand; summary: string; source: string; heard: string }
 
 export interface GoogleStatus {
@@ -148,6 +148,12 @@ export interface TakeComparison { plan: { layer: TakeLayerInfo; span: TakeSpan; 
 export interface ToneComparison { plan: { delta_db: number; deck: number; from_frame: number; to_frame: number; replaces_earlier: boolean }; window_start_frame: number; rate_hz: number;
   versions: [{ variant_id: string; cache_key: string; metrics: Metrics }, { variant_id: string; cache_key: string; metrics: Metrics }]; measured_high_change_db: number }
 
+export type GrooveLane = "kick" | "bass" | "hats" | "rim";
+export type GrooveAction = "roll" | "space" | "swing" | "darken" | "move_rim" | "hat_build" | "kick_break";
+export interface Groove { bpm: number; kick: boolean[]; bass: boolean[]; hats: boolean[]; rim: boolean[]; hat_swing_ms: number; hat_bright: number; kick_break: boolean }
+export interface GrooveTake { id: string; project_id: string | null; parent_id: string | null; name: string; groove: Groove; pins: GrooveLane[]; change: string; generator: string; audio_sha256: string; created_at: string }
+export interface GrooveStep { groove: Groove; change: string; name: string; listen_for: string | null }
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   importFolder: (path: string) => invoke<ImportReport>("import_folder", { path }),
@@ -172,6 +178,14 @@ export const api = {
   auditionStop: () => invoke<void>("audition_stop"),
   compareLanding: (from_id: string, to_id: string, proposal: Proposal, advance_beats: 4 | 8, mode: LandingMode = "context") => invoke<LandingComparison>("compare_landing", { from_id, to_id, proposal, advance_beats, mode }),
   compareLandingInSet: (project_id: string, placement_id: string, advance_beats: 4 | 8, mode: LandingMode = "context") => invoke<{ base_rev: string; comparison: LandingComparison }>("compare_landing_in_set", { project_id, placement_id, advance_beats, mode }),
+  grooveTakes: (project_id: string | null) => invoke<GrooveTake[]>("groove_takes", { project_id }),
+  grooveStart: (project_id: string | null, bpm: number) => invoke<GrooveTake>("groove_start", { project_id, bpm }),
+  grooveTry: (base: Groove, action: GrooveAction, pins: GrooveLane[]) => invoke<GrooveStep>("groove_try", { base, action, pins }),
+  grooveToggle: (base: Groove, lane: GrooveLane, step: number) => invoke<GrooveStep>("groove_toggle", { base, lane, step }),
+  grooveTempo: (base: Groove, bpm: number) => invoke<Groove>("groove_tempo", { base, bpm }),
+  grooveRender: (groove: Groove) => invoke<{ cache_key: string; loop_s: number; repeats: number }>("groove_render", { groove }),
+  grooveKeep: (project_id: string | null, parent_id: string | null, groove: Groove, pins: GrooveLane[], name: string, change: string) => invoke<GrooveTake>("groove_keep", { project_id, parent_id, groove, pins, name, change }),
+  grooveExport: (groove: Groove, dest: string) => invoke<void>("groove_export", { groove, dest }),
   talkBegin: () => invoke<number>("talk_begin"),
   talkCancel: () => invoke<void>("talk_cancel"),
   talkText: (pin: TalkPin, text: string) => invoke<Understood>("talk_text", { pin, text }),

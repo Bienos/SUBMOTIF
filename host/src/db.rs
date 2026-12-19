@@ -205,6 +205,20 @@ CREATE TABLE IF NOT EXISTS drum_marks(
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS drum_marks_asset ON drum_marks(asset_sha256, grid_id);
+"#), (10, r#"
+CREATE TABLE groove_takes(
+  id TEXT PRIMARY KEY,
+  project_id TEXT,
+  parent_id TEXT REFERENCES groove_takes(id),
+  name TEXT NOT NULL,
+  groove_json TEXT NOT NULL,
+  pins_json TEXT NOT NULL,
+  change TEXT NOT NULL,
+  generator TEXT NOT NULL,
+  audio_sha256 TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX groove_takes_project ON groove_takes(project_id, created_at);
 "#)];
 
 pub struct Db {

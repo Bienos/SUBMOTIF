@@ -98,7 +98,7 @@ pub const BLOCK_CODES: [&str; 5] = ["prohibited_content", "recitation", "safety"
 /// What the model may know about the screen: tempo and whether a transition is selected. No titles,
 /// file names, library history or audio from the decks.
 #[derive(Debug, Clone, Copy)]
-pub struct ScreenContext { pub project_bpm: Option<f64>, pub transition_selected: bool }
+pub struct ScreenContext { pub project_bpm: Option<f64>, pub transition_selected: bool, pub sketch_open: bool }
 
 fn instructions(ctx: &ScreenContext) -> String {
     let bpm = ctx.project_bpm.map(|b| format!("{b:.1} BPM")).unwrap_or_else(|| "unknown".into());
@@ -108,7 +108,9 @@ Use preview_low_exit only when the DJ wants the outgoing track's bass or low end
 Use draft_music only when the DJ clearly asks for new music to be made; never for changing the existing mix, and never when they say not to generate. \
 When the request is ambiguous (for example 'make it darker': change this mix, or make new music?) or missing a detail, call ask_dj with one short question in the DJ's language. \
 Use stop when the DJ says stop, cancel or keep the original. \
-Always set transcript to exactly what the DJ said, in their language.", if ctx.transition_selected { "" } else { "not " })
+The four-bar groove sketch is {}open{}. \
+Always set transcript to exactly what the DJ said, in their language.", if ctx.transition_selected { "" } else { "not " },
+        if ctx.sketch_open { "" } else { "not " }, if ctx.sketch_open { ": requests to change the groove use try_groove" } else { ": never use try_groove" })
 }
 
 pub fn understand_request(ctx: &ScreenContext, audio_wav: Option<&[u8]>, text: Option<&str>) -> Value {
@@ -212,7 +214,7 @@ pub mod tests {
 
     #[test]
     fn understanding_request_and_answer() {
-        let ctx = ScreenContext { project_bpm: Some(140.0), transition_selected: true };
+        let ctx = ScreenContext { project_bpm: Some(140.0), transition_selected: true, sketch_open: false };
         let f = Fake::new(vec![Ok(call("preview_low_exit", json!({ "amount": 2, "unit": "bars", "transcript": "Zdejmij dół dwa takty wcześniej" })))]);
         let (c, heard) = understand(&f, "k", &ctx, Some(b"RIFF...."), None).unwrap();
         assert_eq!(c, Command::PreviewLowExit { advance_beats: 8 });

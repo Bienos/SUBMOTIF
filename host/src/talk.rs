@@ -89,6 +89,8 @@ pub enum Command {
     PreviewTone { delta_db: f64 },
     /// Ask the DJ to pick one of a few local, free actions (buttons); anything else they can say or type.
     Choose { question: String, options: Vec<Command> },
+    /// One reversible change to the open groove sketch (local, free; never a paid request).
+    TryGroove { change: crate::groove::Action, #[serde(default)] replace: bool },
     /// Stop the audition and drop the draft. Never changes the project.
     Stop,
 }
@@ -100,7 +102,13 @@ pub struct Pin {
     pub revision_id: String,
     pub placement_id: Option<String>,
     pub turn: u64,
+    /// The groove sketch is open (ADR-109): its pinned parts, so a request for a pinned part becomes a question.
+    #[serde(default)]
+    pub sketch: Option<SketchCtx>,
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SketchCtx { pub pins: Vec<crate::groove::Lane> }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Understood {
@@ -216,7 +224,21 @@ const TONE: &[&str] = &["darker", "brighter", "warmer", "harder", "softer", "cie
 const WITHOUT: &[&str] = &["no", "without", "minus", "bez", "nie"];
 
 /// Parses a typed (or locally transcribed) request. `project_bpm` fills a missing tempo for new takes.
-pub fn parse_local(text: &str, project_bpm: Option<f64>) -> Command {
+pub fn parse_local(text: &str, project_bpm: Option<f64>) -> Command { parse_local_in(text, project_bpm, false) }
+
+/// As `parse_local`; with the groove sketch open, its phrases ("make it roll", "dodaj ruch", "too busy", "darker") mean
+/// sketch changes first.
+pub fn parse_local_in(text: &str, project_bpm: Option<f64>, sketch: bool) -> Command {
+    if sketch {
+        let t = tokens(text);
+        // "No, the hats" / "Nie, hi-haty": a correction goes back to A before trying the new change
+        let correction = matches!(t.first().map(|w| w.as_str()), Some("no" | "nie" | "not" | "actually" | "właściwie" | "wlasciwie"));
+        if !has_any(&t, STOP) { if let Some(a) = crate::groove::parse_phrase(text) { return Command::TryGroove { change: a, replace: correction }; } }
+    }
+    parse_set(text, project_bpm)
+}
+
+fn parse_set(text: &str, project_bpm: Option<f64>) -> Command {
     let t = tokens(text);
     if t.is_empty() { return Command::Clarify { question: "I didn't catch anything. Say what the mix or a new take should do.".into() }; }
     let lowered = t.join(" ");
@@ -366,7 +388,7 @@ fn join_or(v: &[&str]) -> String {
 // ------------------------------------------------------------------ cloud tool calls
 
 /// Tool names a cloud language model may propose. Anything else is rejected.
-pub const TOOLS: [&str; 8] = ["preview_low_exit", "draft_music", "ask_dj", "stop", "preview_take_layer", "edit_take", "preview_tone", "show_lesson"];
+pub const TOOLS: [&str; 9] = ["preview_low_exit", "draft_music", "ask_dj", "stop", "preview_take_layer", "edit_take", "preview_tone", "show_lesson", "try_groove"];
 
 fn only_keys(args: &serde_json::Value, allowed: &[&str]) -> Result<serde_json::Map<String, serde_json::Value>> {
     let o = match args { serde_json::Value::Null => serde_json::Map::new(), serde_json::Value::Object(o) => o.clone(), _ => return Err(HostError::invalid("tool arguments must be an object")) };
@@ -404,6 +426,11 @@ pub fn from_tool_call(name: &str, args: &serde_json::Value, project_bpm: Option<
             Ok(Command::Clarify { question: q })
         }
         "stop" => { only_keys(args, &[])?; Ok(Command::Stop) }
+        "try_groove" => {
+            let o = only_keys(args, &["action"])?;
+            let a = o.get("action").and_then(|v| v.as_str()).and_then(crate::groove::Action::from_id).ok_or_else(|| HostError::invalid("unknown groove action"))?;
+            Ok(Command::TryGroove { change: a, replace: false })
+        }
         "preview_tone" => {
             let o = only_keys(args, &["direction"])?;
             match o.get("direction").and_then(|v| v.as_str()) {
@@ -446,6 +473,8 @@ pub fn tool_declarations() -> serde_json::Value {
         { "name": "preview_take_layer", "description": "Audition the generated take the DJ already has (the one in the set, else the latest saved) as an extra layer over the selected track, or near the end of the set when the DJ says to bring it back at the end. Not for making new music.",
           "parameters": { "type": "object", "properties": { "near_end": { "type": "boolean" } } } },
         { "name": "show_lesson", "description": "The DJ asks what the last comparison means or wants it explained.", "parameters": { "type": "object", "properties": {} } },
+        { "name": "try_groove", "description": "Only while the four-bar groove sketch is open: one reversible change to it. roll = bass pickups, space = fewer bass notes (also for 'too busy'), swing = hats later, darken = softer hats, move_rim, hat_build = more hats, kick_break = kick rests in bar 3. Never a new song.",
+          "parameters": { "type": "object", "properties": { "action": { "type": "string", "enum": ["roll", "space", "swing", "darken", "move_rim", "hat_build", "kick_break"] } }, "required": ["action"] } },
         { "name": "edit_take", "description": "Change part of the DJ's latest generated take (replace, remove or add one instrument in a time window, extend or prepend a section). Only for an existing take, never for the set's mix.",
           "parameters": { "type": "object", "properties": { "instruction": { "type": "string", "description": "The edit in the DJ's words, with any times as M:SS, max 300 characters" } }, "required": ["instruction"] } },
         { "name": "preview_tone", "description": "Change the selected track in the existing mix: darker (less high end) or brighter. Only when the DJ clearly means this mix; if unclear whether they want new music, use ask_dj.",
@@ -500,6 +529,11 @@ pub fn resolve(db: &Db, pin: Pin, command: Command, source: &str, heard: &str) -
             }
         }
         Command::PreviewTone { delta_db } => tone_or_reason(&snap, &pin, delta_db),
+        Command::TryGroove { change: action, replace } => match &pin.sketch {
+            None => Command::Clarify { question: format!("“{}” changes the groove sketch. Open the sketch first, then ask again.", action.label().0) },
+            Some(s) if s.pins.contains(&action.lane()) => Command::Clarify { question: "That part is pinned. Unpin it, or try another part?".into() },
+            Some(_) => Command::TryGroove { change: action, replace },
+        },
         Command::Choose { question, options } => {
             let ok: Vec<Command> = options.into_iter().map(|o| match o { Command::PreviewTone { delta_db } => tone_or_reason(&snap, &pin, delta_db), x => x })
                 .filter(|o| matches!(o, Command::PreviewTone { .. })).collect();
@@ -552,6 +586,8 @@ pub fn describe(c: &Command) -> String {
         Command::PreviewTone { delta_db } => format!("Compare the selected track's solo part with {} high end ({:+.0} dB high shelf, ramped over a bar). Handovers keep their EQ; nothing is saved until you press Keep.",
             if *delta_db < 0.0 { "less" } else { "more" }, delta_db),
         Command::Choose { question, .. } => question.clone(),
+        Command::TryGroove { change: action, .. } => format!("Trying “{}” as version B. Only the {} changes; pinned parts stay put. Compare, then keep B or go back to A.",
+            action.label().0, match action.lane() { crate::groove::Lane::Kick => "kick", crate::groove::Lane::Bass => "bass", crate::groove::Lane::Hats => "hats", crate::groove::Lane::Rim => "rim" }),
         Command::EditTake { instruction, .. } => format!("Edit your latest editable take: “{instruction}”. A new version is made only after you approve the price; the original stays."),
         Command::PreviewTakeLayer { near_end: true, .. } => "Compare the end of the set with and without your take layered over the latest track that has room. Nothing is saved until you press Keep.".into(),
         Command::PreviewTakeLayer { .. } => "Compare this part of the set with and without your take layered over the selected track. Nothing is saved until you press Keep.".into(),
@@ -627,6 +663,15 @@ mod tests {
             assert!(matches!(low(t), Command::PreviewTakeLayer { near_end: true, .. }), "{t}");
         }
         assert_eq!(low("Show me what that means"), Command::ShowLesson { lesson: "return".into() });
+        use crate::groove::Action as G;
+        assert_eq!(parse_local_in("Dodaj ruch", None, true), Command::TryGroove { change: G::Roll, replace: false });
+        assert_eq!(parse_local_in("too busy", None, true), Command::TryGroove { change: G::Space, replace: false });
+        assert_eq!(parse_local_in("No, the hats", None, true), Command::TryGroove { change: G::HatBuild, replace: true }, "a correction restarts from A");
+        assert_eq!(parse_local_in("make it darker", None, true), Command::TryGroove { change: G::Darken, replace: false }, "in the sketch, darker means the hats");
+        assert!(matches!(parse_local_in("make it darker", None, false), Command::Choose { .. }), "in the set it stays the local/new choice");
+        assert_eq!(parse_local_in("stop", None, true), Command::Stop);
+        assert_eq!(from_tool_call("try_groove", &serde_json::json!({"action": "kick_break"}), None).unwrap(), Command::TryGroove { change: G::KickBreak, replace: false });
+        assert!(from_tool_call("try_groove", &serde_json::json!({"action": "explode"}), None).is_err());
         for t in ["At 0:32 replace the ride with a closed hat until 0:48", "remove the shaker from the take", "zamień talerz na hi-hat od 0:32 do 0:48"] {
             assert!(matches!(low(t), Command::EditTake { ref instruction, take_id: None } if instruction == t), "{t}");
         }
@@ -667,10 +712,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sm-talk-{}", crate::util::new_id()));
         let db = Db::open(&dir).unwrap();
         let (pid, rev) = project::create(&db, "t", 48000).unwrap();
-        let pin = Pin { project_id: pid.clone(), revision_id: rev.clone(), placement_id: None, turn: 1 };
+        let pin = Pin { project_id: pid.clone(), revision_id: rev.clone(), placement_id: None, turn: 1, sketch: None };
         let u = resolve(&db, pin.clone(), Command::PreviewLowExit { advance_beats: 4 }, "typed", "x").unwrap();
         assert!(matches!(u.command, Command::Clarify { .. }), "no transition selected");
         assert_eq!(resolve(&db, Pin { revision_id: "old".into(), ..pin.clone() }, Command::Stop, "typed", "").unwrap_err().code, "conflict");
+        assert!(matches!(resolve(&db, pin.clone(), Command::TryGroove { change: crate::groove::Action::Roll, replace: false }, "typed", "").unwrap().command, Command::Clarify { .. }), "sketch closed");
+        let sk = Pin { sketch: Some(SketchCtx { pins: vec![crate::groove::Lane::Kick] }), ..pin.clone() };
+        assert!(matches!(resolve(&db, sk.clone(), Command::TryGroove { change: crate::groove::Action::KickBreak, replace: false }, "typed", "").unwrap().command, Command::Clarify { question } if question.contains("pinned")));
+        assert!(matches!(resolve(&db, sk, Command::TryGroove { change: crate::groove::Action::Roll, replace: false }, "typed", "").unwrap().command, Command::TryGroove { .. }));
         assert!(matches!(resolve(&db, pin.clone(), Command::PreviewTakeLayer { take_asset_id: None, near_end: false, placement_id: None }, "typed", "").unwrap().command, Command::Clarify { .. }), "no selection, no take");
         assert_eq!(resolve(&db, Pin { placement_id: Some("gone".into()), ..pin }, Command::Stop, "typed", "").unwrap_err().code, "conflict");
         let _ = std::fs::remove_dir_all(dir);

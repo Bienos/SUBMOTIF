@@ -10,6 +10,7 @@ pub mod engine;
 pub mod error;
 pub mod features;
 pub mod google;
+pub mod groove;
 pub mod generation;
 mod ffi;
 pub mod landing;

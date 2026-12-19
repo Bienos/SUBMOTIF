@@ -11,6 +11,7 @@ import { Talk } from "../components/Talk";
 import { TakeInbox } from "../components/TakeInbox";
 import { TakeLayer } from "../components/TakeLayer";
 import { ToneCompare } from "../components/ToneCompare";
+import { GrooveSketch } from "../components/GrooveSketch";
 import { ChaptersPanel } from "../components/ChaptersPanel";
 import { ChapterEditor } from "../components/ChapterEditor";
 import { RepairPanel } from "../components/RepairPanel";
@@ -214,6 +215,10 @@ function Project({ id }: { id: string }) {
         </>}
       </section>}
 
+      <details open={!snap.placements.length} className="panel" style={{ padding: 0, border: "none" }}>
+        <summary style={{ cursor: "pointer", fontWeight: 600, padding: "4px 0" }}>Groove sketch (beta)</summary>
+        <GrooveSketch projectId={id} revisionId={pv.revision_id} projectBpm={snap.master_bpm ?? null} />
+      </details>
       {snap.placements.length > 0 && <section className="split" style={{ height: "auto" }}>
         <div style={{ minWidth: 0 }}>
           <Timeline label="Accepted set timeline" schedule={snap.schedule} titles={segTitle} locked={new Set([...locked].map((p) => snap.schedule.segments[snap.placements.findIndex((x) => x.id === p)]?.id))} selected={sel} onSelect={setSel} />
