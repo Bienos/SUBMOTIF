@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, Design, DesignPreview, errText, fmtTime, Style } from "../api";
 import { useApp, useTelemetry } from "../ctx";
 import { Icon } from "../components/Icon";
+import { GrooveSketch } from "../components/GrooveSketch";
 
 const STYLES: { id: Style; name: string; hint: string; bpm: number }[] = [
   { id: "deep", name: "Deep house", hint: "swung hats, off-beat bass, warm chords", bpm: 120 },
@@ -133,6 +134,7 @@ export default function Designer() {
           </div>}
         </section>
       </div>
+      <GrooveSketch projectId={null} revisionId={null} projectBpm={d.bpm} />
     </div>
   );
 }

@@ -18,6 +18,7 @@ export default function OnlinePanel() {
   const [vals, setVals] = useState<Record<string, string>>({});
   const [reg, setReg] = useState({ name: "SUBMOTIF (personal)", description: "Personal desktop DJ app: search Creative Commons audio and play it locally with its licence and credit.", email: "" });
   const refresh = () => { api.freeMusicStatus().then(setFree).catch(() => {}); };
+  const [delKeys, setDelKeys] = useState(true);
   useEffect(() => { api.providers().then(setSt).catch(() => {}); refresh(); api.secretsStatus().then(setSec).catch(() => {}); }, []);
   const isSet = (n: string) => !!sec?.items.find((i) => i.name === n)?.set;
   const save = (n: string) => api.setSecret(n, vals[n] ?? "").then((v) => { setSec(v); setVals((x) => ({ ...x, [n]: "" })); refresh(); notify("Saved in your system keychain"); }).catch((x) => notify(errText(x), "err"));
@@ -37,6 +38,15 @@ export default function OnlinePanel() {
       <label className="text2" style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <input type="checkbox" checked={!!free?.enabled} onChange={(e) => api.setFreeMusic(e.target.checked).then(setFree).catch((x) => notify(errText(x), "err"))} />
         Allow free music libraries (Internet Archive, Wikimedia Commons, Audius, Freesound, Europeana, Funkwhale, Dogmazic, Jamendo, Openverse, ccMixter): search sends your search words; adding a track downloads that one openly licensed file.</label>
+      <div className="row" style={{ marginTop: 8, alignItems: "center" }}>
+        <button className="btn small" onClick={() => api.loadLocalKeys(delKeys).then((r) => {
+          if (!r.file_found) { notify("No keys.local.json in the data folder."); return; }
+          api.secretsStatus().then(setSec).catch(() => {}); refresh();
+          notify(`Keys file read: ${r.applied.length} saved${r.already_set.length ? `, ${r.already_set.length} already yours` : ""}${r.rejected.length ? `, ${r.rejected.length} rejected` : ""}${r.unknown.length ? `, ${r.unknown.length} unknown` : ""}${r.file_deleted ? " · file deleted" : ""}.`, r.rejected.length ? "warn" : "ok");
+        }).catch((x) => notify(errText(x), "err"))}>Load keys from keys.local.json</button>
+        <label className="check inline"><input type="checkbox" checked={delKeys} onChange={(e) => setDelKeys(e.target.checked)} /> Delete the file afterwards</label>
+        <span className="muted">Put <code>keys.local.json</code> in the app's data folder (see Data below). It is read on every launch and only fills in keys you haven't saved. Names: {"freesound_api_key, europeana_api_key, openverse_client_id, openverse_client_secret, dogmazic_api_key, jamendo_client_id"}.</span>
+      </div>
       <div className="row" style={{ marginTop: 4 }}>
         <label className="field">Jamendo client ID{free?.jamendo_client_id_set ? " (saved)" : ""}<input value={jid} maxLength={64} placeholder={free?.jamendo_client_id_set ? "••••••" : "from devportal.jamendo.com"} onChange={(e) => setJid(e.target.value)} /></label>
         <button className="btn small" disabled={!jid.trim()} onClick={() => api.setFreeMusic(!!free?.enabled, jid).then((v) => { setFree(v); setJid(""); notify("Jamendo client ID saved"); }).catch((x) => notify(errText(x), "err"))}>Save</button>

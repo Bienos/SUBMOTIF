@@ -147,6 +147,7 @@ export interface FreeRelease { provider: string; id: string; title: string; arti
 export interface FreeLibrary { id: string; name: string; ready: boolean; needs: string | null; downloads: boolean }
 export interface FreeMusicView { enabled: boolean; jamendo_client_id_set: boolean; funkwhale_pod: string | null; europeana_builtin_key: boolean; libraries: FreeLibrary[] }
 export interface Credit { title: string; creator: string; provider: string; licence_id: string; licence_label: string; licence_url: string; page_url: string; conditions?: string[] }
+export interface PrefillReport { file_found: boolean; applied: string[]; already_set: string[]; rejected: string[]; unknown: string[]; file_deleted: boolean }
 export interface SecretsView { available: boolean; error: string | null; items: { name: string; label: string; set: boolean }[] }
 export interface Discovery { id: string; title: string; artist: string | null; score: number; similarity: number; rate: number; key_relation: string; reasons: string[] }
 
@@ -379,6 +380,7 @@ export const api = {
   setFunkwhalePod: (pod: string) => invoke<FreeMusicView>("set_funkwhale_pod", { pod }),
   secretsStatus: () => invoke<SecretsView>("secrets_status"),
   setSecret: (name: string, value: string) => invoke<SecretsView>("set_secret", { name, value }),
+  loadLocalKeys: (delete_file: boolean) => invoke<PrefillReport>("load_local_keys", { delete_file }),
   deleteSecret: (name: string) => invoke<SecretsView>("delete_secret", { name }),
   openverseRegister: (name: string, description: string, email: string) => invoke<SecretsView>("openverse_register", { name, description, email }),
   saveProfile: (base_version: number, profile: Profile) => invoke<ProfileView>("save_profile", { base_version, profile }),
