@@ -24,6 +24,9 @@ no Windows host (Wine broken here).
   dpl_3wa6rBSefQw3f4PLFM3UJXreHMBS (alias back to it to roll back). Checked on the live URL: EN/PL 200, booth view with 32 tracks plays and
   starts an auto-mix, loop maker intact, no console errors, both installers 200. `submotif-bienos.vercel.app` still points at the old build.
   The next production deployment (any branch) takes the alias over: deploy from this branch or merge it first.
+- Owner: the page lags while mixing. Booth frame loop and audio graph optimised (ADR-109 "Performance": scheduler 250 ms ahead, worst stall
+  94 ms; one deck's audio cost about 30-40 % lower; script and layout per frame down 4-9x); `jam.js` frame loop no longer reads layout per
+  frame. Sound re-measured: within run-to-run variation. All interaction checks, the full auto-mix and the loop maker pass in headless Chromium.
 
 ## 19 Dec 2026 — landing page realism pass (ADR-087), branch `claude/funny-ramanujan-q83dqw`
 - Fast-forwarded from `pensive-cray-raea1d` (the latest landing work), then: `site/wave.js` + `site/real.js` + `site/real.css` (generated waveforms,

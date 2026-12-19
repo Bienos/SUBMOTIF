@@ -641,9 +641,10 @@
     stepLights.forEach((s, i) => s.classList.toggle("k", !!S.pat.kick?.[i]));
   }
   const cv = $(".pad-viz"), c2 = cv.getContext("2d"); let fft = null, lastSt = -1;
+  let onScreen = false; new IntersectionObserver((es) => { onScreen = es.some((e) => e.isIntersecting); }).observe(box); // no layout read per frame (ADR-109)
   function frame() {
     requestAnimationFrame(frame);
-    if (!box.offsetParent) return;
+    if (!onScreen) return;
     const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
     if (cv.width !== Math.round(r.width * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
     const w = cv.width, h = cv.height; c2.clearRect(0, 0, w, h);
