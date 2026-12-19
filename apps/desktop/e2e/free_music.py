@@ -112,6 +112,30 @@ try:
     check("Library inspector shows source and licence", '"' in title or find("//*[@aria-label='Source and licence']//span[contains(@class,'badge')]", 30))
     shot("free-04-library-source")
 
+    # Audius: Creative Commons tracks; free downloads play, gated ones only link to their page
+    nav("Discover")
+    find(P + "//select/option[@value='audius']")
+    set_value(P + "//select", "audius")
+    set_value(P + "//input[@placeholder='artist, title, genre…']", "cc by")
+    click(P + "//button[normalize-space()='Search']")
+    find(P + "//table//tr[1]//button[normalize-space()='Play on deck 1' or normalize-space()='Open on Audius']", 90)
+    check("Audius lists gated Creative Commons tracks with a link only", exists(P + "//button[normalize-space()='Open on Audius']"))
+    title = js("const r = [...document.querySelectorAll(\"section[aria-label='Free music libraries'] tr\")].find(r => [...r.querySelectorAll('button')].some(b => b.textContent === 'Play on deck 1')); r.setAttribute('data-pick', 'a'); return r.querySelector('td').firstChild.textContent")
+    shot("free-05-audius")
+    t0 = time.time()
+    click(P + "//tr[@data-pick='a']//button[normalize-space()='Play on deck 1']")
+    playing = wait(lambda: (lambda t: t if t and t["decks"][0]["playing"] and t["decks"][0].get("title") == title else None)(invoke("telemetry")), 240, 1)
+    check("Audius: Play on deck 1 downloads, imports, analyses and plays the track", playing, f"{time.time() - t0:.1f}s, deck 1: {playing and playing['decks'][0].get('title')}")
+    invoke("transport", {"deck": 0, "command": {"action": "pause"}})
+
+    # Wikimedia Commons (rate-limits shared addresses: reported as SKIP, not as a pass)
+    try:
+        wm = invoke("free_search", {"provider": "wikimedia_commons", "query": "techno"})
+        check("Wikimedia Commons search lists licensed MP3s", wm["tracks"] and all(t["format"] == "mp3" for t in wm["tracks"]), f"{len(wm['tracks'])} tracks")
+    except RuntimeError as e:
+        if "limiting requests" in str(e): print("SKIP Wikimedia Commons search: rate-limited on this connection", flush=True)
+        else: check("Wikimedia Commons search", False, str(e)[:200])
+
     # Jamendo (only when JAMENDO_CLIENT_ID is set in the environment; the ID is typed into Settings like a user would)
     jid = os.environ.get("JAMENDO_CLIENT_ID")
     if jid:

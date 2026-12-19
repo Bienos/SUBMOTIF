@@ -38,6 +38,12 @@
         },
         {
           "url": "http://creativecommons.org/*"
+        },
+        {
+          "url": "https://commons.wikimedia.org/wiki/*"
+        },
+        {
+          "url": "https://audius.co/*"
         }
       ]
     }

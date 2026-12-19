@@ -72,3 +72,58 @@ fn live_jamendo_search_download_import_play() {
     let pcm = Pcm::decode(&library::verified_path(&d, &added.asset_id).unwrap().to_string_lossy(), 0.0).expect("decode for a deck");
     assert!(pcm.frames() > 44_100 * 10);
 }
+
+/// Search → smallest playable result → download → import → analyse → decode.
+fn search_and_play(provider: &str, query: &str) {
+    let r = freemusic::search(provider, query, None).unwrap_or_else(|e| panic!("{provider} search: {} ({})", e.message, e.code));
+    let playable: Vec<_> = r.tracks.iter().filter(|t| !t.link_only).collect();
+    eprintln!("{provider} '{query}': {} tracks ({} playable, {} link only), {} skipped (unrecognised licence)", r.tracks.len(), playable.len(), r.tracks.len() - playable.len(), r.skipped_unlicensed);
+    let t = playable.iter().filter(|t| t.duration_s.is_some_and(|d| d >= 20.0)).min_by(|a, b| a.duration_s.partial_cmp(&b.duration_s).unwrap()).expect("a playable track");
+    let t = freemusic::validate(t).unwrap();
+    eprintln!("downloading {} by {} ({:?} s, {}) from {}", t.title, t.artist, t.duration_s, t.licence.name, t.download_url);
+    let dir = std::env::temp_dir().join(format!("submotif-{provider}-{}", submotif_host::util::new_id()));
+    let db = Db::open(&dir.join("data")).unwrap();
+    let file = freemusic::download(&t, &dir.join("free_music")).expect("download");
+    eprintln!("downloaded {} bytes as {}", std::fs::metadata(&file).unwrap().len(), file.extension().unwrap().to_string_lossy());
+    let added = freemusic::import_downloaded(&db, &t, &file).expect("import");
+    let db = Mutex::new(db);
+    analysis::analyze_asset(&db, &added.asset_id, None).expect("analysis");
+    let d = db.lock().unwrap();
+    let s = library::track_summary(&d, &added.asset_id).unwrap();
+    eprintln!("analysed: status {} · {:?} BPM · {:?} s", s.status, s.bpm, s.duration_s);
+    assert_eq!(s.status, "ready");
+    assert_eq!(freemusic::source(&d, &added.asset_id).unwrap().unwrap().provider, provider);
+    let pcm = Pcm::decode(&library::verified_path(&d, &added.asset_id).unwrap().to_string_lossy(), 0.0).expect("decode for a deck");
+    assert!(pcm.frames() > 44_100 * 10);
+}
+
+#[test]
+#[ignore]
+fn live_audius() { search_and_play("audius", "cc by"); }
+
+#[test]
+#[ignore]
+fn live_wikimedia_commons() { search_and_play("wikimedia_commons", "techno"); }
+
+/// Download half of Wikimedia Commons on its own (the search API rate-limits shared addresses): a real
+/// search entry captured on 19 Dec 2026 → parse → download from upload.wikimedia.org → import → analyse.
+#[test]
+#[ignore]
+fn live_wikimedia_commons_download() {
+    let v: serde_json::Value = serde_json::from_str(r#"{"query":{"pages":[{"pageid":1,"index":1,"title":"File:Techno Cowboy (Antti Luode).mp3","imageinfo":[{"size":3301843,"duration":164.8849,
+      "url":"https://upload.wikimedia.org/wikipedia/commons/e/e8/Techno_Cowboy_%28Antti_Luode%29.mp3","descriptionurl":"https://commons.wikimedia.org/wiki/File:Techno_Cowboy_(Antti_Luode).mp3","mime":"audio/mpeg",
+      "extmetadata":{"LicenseUrl":{"value":"https://creativecommons.org/licenses/by/3.0"},"ObjectName":{"value":"Techno Cowboy (Antti Luode)"},"Artist":{"value":"Antti Luode"}}}]}]}}"#).unwrap();
+    let t = freemusic::validate(&freemusic::parse_commons(&v).tracks[0]).unwrap();
+    let dir = std::env::temp_dir().join(format!("submotif-wm-{}", submotif_host::util::new_id()));
+    let db = Db::open(&dir.join("data")).unwrap();
+    let file = freemusic::download(&t, &dir.join("free_music")).expect("download from upload.wikimedia.org");
+    eprintln!("downloaded {} bytes ({}, {})", std::fs::metadata(&file).unwrap().len(), t.title, t.licence.name);
+    let added = freemusic::import_downloaded(&db, &t, &file).expect("import");
+    let db = Mutex::new(db);
+    analysis::analyze_asset(&db, &added.asset_id, None).expect("analysis");
+    let d = db.lock().unwrap();
+    let s = library::track_summary(&d, &added.asset_id).unwrap();
+    eprintln!("analysed: status {} · {:?} BPM · {:?} s", s.status, s.bpm, s.duration_s);
+    assert_eq!(s.status, "ready");
+    assert!(Pcm::decode(&library::verified_path(&d, &added.asset_id).unwrap().to_string_lossy(), 0.0).expect("decode").frames() > 44_100 * 10);
+}

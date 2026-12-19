@@ -2,6 +2,17 @@
 Branch `claude/lucid-wright-pldyhj`. Environment: fresh Linux x86_64 container (installed here: libasound2-dev,
 WebKitGTK/GTK dev packages, webkit2gtk-driver, tauri-driver), null audio device, network to the music libraries.
 
+## 19 Dec 2026 (later) — more free libraries (ADR-109)
+- Added Wikimedia Commons (CC MP3s, opt-in) and Audius (CC tracks; only ungated artist-enabled downloads play,
+  others "Open on Audius"; downloads redirect to independent content nodes → public-DNS-only rule for Audius).
+  File signature now names the downloaded file (Audius WAV originals). Openverse and Freesound recorded as not built
+  (OS keychain for their secrets; Openverse 10 anonymous searches/day).
+- Verified: unit 7 (freemusic + registry), live Audius (16 CC → 2 free → 9.0 MB → 137.1 BPM → decode), real app
+  16/16 incl. Audius play and Commons search (15 tracks).
+- Not verified: Commons download — Wikimedia rate-limits this shared address (429 on API and upload.wikimedia.org);
+  run `cargo test --release --test freemusic_live -- --ignored live_wikimedia` on a normal connection.
+- Owner: contact details for the client identity (Wikimedia policy) before release; Audius API Terms review.
+
 ## 19 Dec 2026 — free music libraries (ADR-108)
 - New `host/src/freemusic.rs`: Internet Archive (CC/public-domain audio items), ccMixter, Jamendo (user's client ID);
   licence recognised from the URL or the result is dropped; download → normal library import → analysis → deck.

@@ -22,7 +22,7 @@ export default function OnlinePanel() {
         Allow metadata lookups (MusicBrainz: track identity, ISRC, releases). Sends only artist and title of the track you identify.</label>
       <label className="text2" style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <input type="checkbox" checked={!!free?.enabled} onChange={(e) => api.setFreeMusic(e.target.checked).then(setFree).catch((x) => notify(errText(x), "err"))} />
-        Allow free music libraries (Internet Archive, ccMixter, Jamendo): search sends your search words; adding a track downloads that one openly licensed file.</label>
+        Allow free music libraries (Internet Archive, Wikimedia Commons, Audius, Jamendo, ccMixter): search sends your search words; adding a track downloads that one openly licensed file.</label>
       <div className="row" style={{ marginTop: 4 }}>
         <label className="field">Jamendo client ID{free?.jamendo_client_id_set ? " (saved)" : ""}<input value={jid} maxLength={64} placeholder={free?.jamendo_client_id_set ? "••••••" : "from devportal.jamendo.com"} onChange={(e) => setJid(e.target.value)} /></label>
         <button className="btn small" disabled={!jid.trim()} onClick={() => api.setFreeMusic(!!free?.enabled, jid).then((v) => { setFree(v); setJid(""); notify("Jamendo client ID saved"); }).catch((x) => notify(errText(x), "err"))}>Save</button>
