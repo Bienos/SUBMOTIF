@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, errText, Lesson, LessonExample, Preview, RECIPE_NAMES, ReturnLessonManifest, TransferCandidate } from "../api";
+import { api, errText, LandingComparison, Lesson, LessonExample, Preview, RECIPE_NAMES, ReturnLessonManifest, TransferCandidate, TransferProgress } from "../api";
 import { BlindPair } from "../components/BlindPair";
 import { KeepLanding } from "../components/KeepLanding";
 import { useApp } from "../ctx";
@@ -95,11 +95,57 @@ function TransferStep({ master }: { master: boolean }) {
               <button className="btn" onClick={() => go("lab", { from: c.from_id, to: c.to_id })}>Open in Transition lab</button>
             </div>
             {open === i && <div style={{ marginTop: 8 }}><KeepLanding master={master} resetKey={c.from_id + c.to_id}
-              run={(b) => api.compareLanding(c.from_id, c.to_id, c.proposal, c.advance_beats.includes(b) ? b : beats).then((comparison) => ({ base_rev: null, comparison }))} /></div>}
+              run={(b) => { const bb = c.advance_beats.includes(b) ? b : beats; return api.compareLanding(c.from_id, c.to_id, c.proposal, bb as 4 | 8)
+                .then((comparison) => { api.recordTransferTrial(c.from_id, c.to_id, bb, "exposure", null).catch(() => {}); return { base_rev: null, comparison }; }); }} /></div>}
           </div>
         );
       })}
       <p className="muted">To make it stick, repeat this later on a different pair without looking at the numbers.</p>
+      <UnheardRepeat master={master} />
+    </div>
+  );
+}
+
+/** Unhinted repeat on a pair the learner has not compared before. The correct answer comes from the edit itself. */
+function UnheardRepeat({ master }: { master: boolean }) {
+  const { notify } = useApp();
+  const [prog, setProg] = useState<TransferProgress | null>(null);
+  const [cand, setCand] = useState<TransferCandidate | null | undefined>(undefined);
+  const [cmp, setCmp] = useState<LandingComparison | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+  useEffect(() => { api.transferProgress().then(setProg).catch(() => {}); }, []);
+  const start = async () => {
+    setBusy(true); setCmp(null); setResult(null);
+    try {
+      const c = await api.repeatCandidate();
+      setCand(c);
+      if (c) setCmp(await api.compareLanding(c.from_id, c.to_id, c.proposal, (c.advance_beats.includes(4) ? 4 : 8) as 4 | 8));
+    } catch (e) { notify(errText(e), "err"); }
+    setBusy(false);
+  };
+  if (!prog) return null;
+  const beats = (cand && cand.advance_beats.includes(4) ? 4 : 8) as number;
+  const answered = (variant: string | null, choice: string) => {
+    if (!cand) return;
+    const answer = variant ?? choice;
+    api.recordTransferTrial(cand.from_id, cand.to_id, beats, "repeat", answer).then((p) => {
+      setProg(p);
+      setResult(answer === "earlier_low_exit" ? "Correct: that take has the outgoing lows leaving earlier." : answer === "unsure" ? "No problem. That counts as unsure, not wrong." : answer === "scheduled" || answer === "both" || answer === "neither" ? "Not this time: the other take is the one with the lows leaving earlier." : "Recorded.");
+    }).catch((e) => notify(errText(e), "err"));
+  };
+  return (
+    <div className="panel" style={{ marginTop: 8 }} role="group" aria-label="Unheard pair check">
+      <b>Unheard-pair check</b>
+      <p className="text2" style={{ margin: "4px 0" }}>The same idea on two tracks you have not compared yet, with no numbers. Best done on another day.</p>
+      {!prog.can_repeat && <p className="muted">Compare one pair above first.</p>}
+      {prog.can_repeat && !cmp && <button className="btn primary" disabled={busy} onClick={start}>{busy ? "Preparing…" : "Start check"}</button>}
+      {prog.can_repeat && cand === null && <p className="muted">No further pair in your library that you have not already compared. Import more music to continue.</p>}
+      {cmp && cand && <BlindPair items={[{ id: cmp.versions[0].variant_id, cache_key: cmp.versions[0].cache_key }, { id: cmp.versions[1].variant_id, cache_key: cmp.versions[1].cache_key }]}
+        startS={Math.max(0, (cmp.landing_frame - cmp.window_start_frame) / cmp.rate_hz - 16)} master={master} question="In which take do the outgoing lows leave earlier?" onChoose={answered}
+        reveal={() => <div role="status"><p style={{ marginTop: 0 }}>{result ?? "…"}</p><p className="muted">{cand.from_title} → {cand.to_title}. Only the outgoing low-EQ move differed.</p>
+          <button className="btn small" onClick={() => { setCmp(null); setCand(undefined); setResult(null); }}>Done</button></div>} />}
+      {prog.repeats > 0 && <p className="muted" style={{ marginBottom: 0 }}>Your checks: {prog.correct} correct of {prog.repeats}{prog.unsure ? ` (${prog.unsure} unsure)` : ""}. Stored only in this library. <button className="btn small" onClick={() => api.transferReset().then(() => api.transferProgress().then(setProg))}>Clear</button></p>}
     </div>
   );
 }

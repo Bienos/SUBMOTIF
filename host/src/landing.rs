@@ -248,13 +248,16 @@ const TRANSFER_MAX_PAIRS: usize = 60;
 /// Finds up to `limit` real transitions in the library where the Return lesson's idea can be tried: a two-deck bass
 /// exchange whose outgoing low-EQ move can start 4 (or 8) beats earlier without leaving the overlap. Closest tempo
 /// first; each outgoing track appears once. Empty when the library has no such pair.
-pub fn transfer_candidates(models: &[TrackModel], limit: usize) -> Vec<TransferCandidate> {
+pub fn transfer_candidates(models: &[TrackModel], limit: usize) -> Vec<TransferCandidate> { transfer_candidates_where(models, limit, &|_, _| true) }
+
+/// As `transfer_candidates`, keeping only pairs for which `allow(outgoing, incoming)` holds.
+pub fn transfer_candidates_where(models: &[TrackModel], limit: usize, allow: &dyn Fn(&TrackModel, &TrackModel) -> bool) -> Vec<TransferCandidate> {
     let ts: Vec<&TrackModel> = models.iter().filter(|m| m.bpm.is_some() && m.grid_qualified()).take(TRANSFER_MAX_TRACKS).collect();
     let mut pairs: Vec<(&TrackModel, &TrackModel, f64)> = Vec::new();
     for a in &ts { for b in &ts {
         if a.id == b.id { continue; }
         let r = a.bpm.unwrap() / b.bpm.unwrap();
-        if (r - 1.0).abs() <= 0.06 { pairs.push((a, b, r.ln().abs())); }
+        if (r - 1.0).abs() <= 0.06 && allow(a, b) { pairs.push((a, b, r.ln().abs())); }
     } }
     pairs.sort_by(|x, y| x.2.partial_cmp(&y.2).unwrap().then_with(|| x.0.title.cmp(&y.0.title)).then_with(|| x.1.title.cmp(&y.1.title)));
     let opt = transitions::ProposeOptions { max_rate_change: 0.06, recipes: Some(vec![Recipe::BassSwap]), limit: 6, ..Default::default() };

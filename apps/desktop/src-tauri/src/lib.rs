@@ -247,6 +247,25 @@ async fn transfer_candidates(app: State<'_, App>) -> R<Vec<submotif_host::landin
     blocking(move || Ok(submotif_host::landing::transfer_candidates(&models(&db)?, 3))).await
 }
 
+/// Local practice log for the transfer step (never leaves the library).
+#[tauri::command(rename_all = "snake_case")]
+fn record_transfer_trial(app: State<'_, App>, from_id: String, to_id: String, advance_beats: u32, kind: String, answer: Option<String>) -> R<submotif_host::transfer::Progress> {
+    submotif_host::transfer::record(&app.db.lock().unwrap(), &from_id, &to_id, advance_beats, &kind, answer.as_deref())
+}
+
+#[tauri::command]
+fn transfer_progress(app: State<'_, App>) -> R<submotif_host::transfer::Progress> { submotif_host::transfer::progress(&app.db.lock().unwrap()) }
+
+#[tauri::command]
+fn transfer_reset(app: State<'_, App>) -> R<()> { submotif_host::transfer::reset(&app.db.lock().unwrap()) }
+
+/// A pair not heard before, for the unhinted repeat (None until a pair has been compared first).
+#[tauri::command]
+async fn repeat_candidate(app: State<'_, App>) -> R<Option<submotif_host::landing::TransferCandidate>> {
+    let db = app.db.clone();
+    blocking(move || { let ms = models(&db)?; submotif_host::transfer::repeat_candidate(&db.lock().unwrap(), &ms) }).await
+}
+
 /// The controlled Return lesson: original synthetic audio, needs no library.
 #[tauri::command]
 async fn return_lesson(app: State<'_, App>) -> R<submotif_host::return_lesson::Manifest> {
@@ -756,7 +775,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, transfer_candidates, return_lesson, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, transfer_candidates, record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, return_lesson, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

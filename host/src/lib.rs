@@ -22,6 +22,7 @@ pub mod providers;
 pub mod retrieval;
 pub mod return_lesson;
 pub mod schedule;
+pub mod transfer;
 pub mod transitions;
 pub mod util;
 

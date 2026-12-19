@@ -91,6 +91,18 @@ fn set_maker_end_to_end() {
     assert_eq!(submotif_host::landing::transfer_candidates(&models, 3).iter().map(|c| (&c.from_id, &c.to_id, c.proposal.junction)).collect::<Vec<_>>(), tc.iter().map(|c| (&c.from_id, &c.to_id, c.proposal.junction)).collect::<Vec<_>>());
     eprintln!("transfer candidates: {:?}", tc.iter().map(|c| (&c.from_title, &c.to_title, &c.advance_beats)).collect::<Vec<_>>());
 
+    // unheard-pair repeat: gated on an exposure, never repeats a heard pair or (preferably) heard tracks
+    {
+        let d = db.lock().unwrap();
+        assert!(submotif_host::transfer::repeat_candidate(&d, &models).unwrap().is_none(), "no repeat before an exposure");
+        submotif_host::transfer::record(&d, &tc[0].from_id, &tc[0].to_id, 4, "exposure", None).unwrap();
+        let r = submotif_host::transfer::repeat_candidate(&d, &models).unwrap().expect("a fresh pair exists among six fixtures");
+        let heard = [&tc[0].from_id, &tc[0].to_id];
+        assert!(!heard.contains(&&r.from_id) && !heard.contains(&&r.to_id), "prefers tracks not met before");
+        eprintln!("repeat candidate: {} -> {}", r.from_title, r.to_title);
+        submotif_host::transfer::reset(&d).unwrap();
+    }
+
     // Keep the landing: two approaches to the same bass-exchange arrival
     if let Some(bs) = props.iter().find(|p| p.junction.recipe == transitions::Recipe::BassSwap) {
         let c = submotif_host::landing::compare(&db, &cache, &a, &b, bs, 48000, 4).unwrap();

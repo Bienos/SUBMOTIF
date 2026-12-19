@@ -156,6 +156,17 @@ CREATE INDEX derived_assets_source ON derived_assets(source_asset_id);
 ALTER TABLE cues ADD COLUMN loop_end_frame REAL CHECK(loop_end_frame IS NULL OR loop_end_frame > source_frame);
 "#), (5, r#"
 ALTER TABLE cues ADD COLUMN active INTEGER NOT NULL DEFAULT 0 CHECK(active IN (0,1));
+"#), (6, r#"
+CREATE TABLE transfer_trials(
+  id TEXT PRIMARY KEY,
+  from_id TEXT NOT NULL,
+  to_id TEXT NOT NULL,
+  advance_beats INTEGER NOT NULL CHECK(advance_beats IN (4,8)),
+  kind TEXT NOT NULL CHECK(kind IN ('exposure','repeat')),
+  answer TEXT,
+  correct INTEGER CHECK(correct IN (0,1)),
+  created_at TEXT NOT NULL
+);
 "#)];
 
 pub struct Db {
