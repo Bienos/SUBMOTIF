@@ -2,6 +2,16 @@
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
 no Windows host (Wine broken here).
 
+
+## 19 Dec 2026 — landing page realism pass (ADR-085), branch `claude/funny-ramanujan-q83dqw`
+- Fast-forwarded from `pensive-cray-raea1d` (the latest landing work), then: `site/wave.js` + `site/real.js` + `site/real.css` (generated waveforms,
+  invented example library, hero decks, tiles, explorer deck view + mixer, set planner table), loop-maker controls in `jam.js`/`jam.css`, new header
+  and footer, legal pages from `tools/landing_legal.py` (EN/PL). Old hero HUD, orbit words, marquee and journeys demo removed.
+- Checked: `landing_graphics.py --check`, `make_download_manifest.py --check`, `landing_legal.py --check` pass; headless Chromium 1440/390 px EN/PL with
+  no errors or overflow; planner, explorer and loop-maker interactions scripted (results in ADR-085).
+- Open for the owner: operator name/address and governing law for the legal pages; lawyer review; whether to use real artist/track names (deliberately
+  not done); deploy (Vercel project `submotif`).
+
 ## 16 Dec 2026 — branch consolidation (landing page)
 - Seven `claude/*` branches existed with no `main`; the default branch is `claude/serene-wright-27agbu` (ADR-067 head). The two landing-page branches
   (`tender-bardeen-69s3mg`, `serene-goldberg-hn8xqf`) built the Windows installer twice. This branch = `tender-bardeen` (fast-forward; it has the Polish page,

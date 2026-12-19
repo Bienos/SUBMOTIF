@@ -1,0 +1,31 @@
+/* SUBMOTIF legal pages (ADR-085): terms, privacy, security, open-source licences. Plain reading layout. */
+.legal .top .bar { flex-wrap: wrap; }
+.legal .nav { gap: clamp(0.8rem, 2.5vw, 1.6rem); }
+.legal .nav a[aria-current="page"] { color: var(--ink); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.45em; }
+.brand::before { content: ""; display: inline-block; width: 0.55em; height: 0.55em; margin-right: 0.5em; border-radius: 50%; background: linear-gradient(90deg, var(--deck-a) 50%, var(--deck-b) 50%); vertical-align: 0.05em; }
+.doc { max-width: 52rem; padding-block: clamp(2.5rem, 7vh, 4.5rem) 4rem; }
+.doc .kicker { margin: 0 0 0.8rem; font: 700 0.75rem/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--go); }
+.doc h1 { font-size: clamp(2.4rem, 6vw, 3.6rem); }
+.doc .meta { margin: 1rem 0 2rem; font-size: 0.9rem; color: var(--muted); }
+.doc .lead { font-size: 1.15rem; color: var(--ink); }
+.doc h2 { margin: 2.4rem 0 0.8rem; font-size: 1.4rem; letter-spacing: -0.02em; scroll-margin-top: 5rem; }
+.doc p, .doc li { color: var(--ink-2); }
+.doc strong { color: var(--ink); }
+.doc ul { padding-left: 1.2rem; }
+.doc li { margin-bottom: 0.6rem; }
+.doc a { color: var(--ink); }
+.doc .gap { padding: 0.9rem 1.1rem; border-radius: 10px; border: 1px solid rgba(255, 203, 120, 0.35); background: rgba(255, 203, 120, 0.06); }
+.doc .lic { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 6px; }
+.doc .lic li { display: flex; justify-content: space-between; gap: 1rem; margin: 0; padding: 0.55rem 0.8rem; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); font-size: 0.9rem; }
+.doc .lic b { color: var(--ink); font-weight: 600; }
+.doc .lic span { font-family: var(--mono); color: var(--muted); }
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+.tbl table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+.tbl th, .tbl td { padding: 0.45rem 0.8rem; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tbl th { position: sticky; top: 0; background: var(--panel); font: 700 0.68rem/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.tbl td { color: var(--ink-2); }
+.tbl td:first-child { color: var(--ink); }
+.tbl tr:last-child td { border-bottom: 0; }
+.doc-foot { border-top: 1px solid var(--line); }
+.doc-foot .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; padding-block: 1.4rem 2.2rem; font-size: 0.9rem; color: var(--muted); }
+.doc-foot a { color: var(--ink-2); }

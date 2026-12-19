@@ -18,7 +18,8 @@
 
   // ------------------------------------------------------------------ pattern and presets
   const LANES = ["kick", "rumble", "hats", "clap", "acid", "stab"];
-  const ROOT = 55; // A1
+  const ROOTS = { A: 55, B: 61.74, C: 65.41, D: 73.42, E: 41.2, F: 43.65, G: 49 }; // the bass note of each minor key, around A1
+  let ROOT = ROOTS.A;
   const P = (s) => s.split("").map((c) => (c === "x" ? 1 : c === "X" ? 2 : 0));
   const ACID_NOTES = [12, 0, 15, 12, 0, 19, 0, 22, 12, 0, 12, 15, 0, 17, 19, 0]; // semitones above A1
   const VIBES = {
@@ -32,7 +33,8 @@
       p: { kick: "X...x...X...x...", rumble: ".xx..xx..xx..xx.", hats: "x.X.x.X.x.X.xxX.", clap: "....X.......X..x", acid: "x.Xx.x.Xx.xX.xx.", stab: "...x......x....x" } },
   };
   const S = {
-    vibe: "hypnotic", bpm: 128, x: 0.5, y: 0.45, swing: 0.54,
+    vibe: "hypnotic", bpm: 128, x: 0.5, y: 0.45, swing: 0.54, vol: 0.75, res: 0.2, rev: 0.4, dly: 0.4,
+    pv: { kick: 0.8, rumble: 0.8, hats: 0.8, clap: 0.8, acid: 0.8, stab: 0.8 },
     on: new Set(), pat: {}, shape: { kick: 0.4, rumble: 0.6, hats: 0.45, clap: 0.35, acid: 0.6, stab: 0.5 },
     playing: false, phase: "loop", phaseStep: 0, step: 0,
   };
@@ -71,8 +73,22 @@
     dIn.connect(dly).connect(dlf).connect(fb).connect(dly); dlf.connect(duck);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    G = { out: sat, master, an, hp, lp, bus, kbus, duck, rumIn, rumDuck, revIn, dly, dIn };
+    // one channel per part, so the mixer faders are real gain stages
+    const pg = {};
+    for (const l of LANES) { pg[l] = ctx.createGain(); pg[l].gain.value = partGain(l); pg[l].connect(l === "kick" ? kbus : bus); }
+    G = { out: sat, master, an, hp, lp, bus, kbus, duck, rumIn, rumDuck, revIn, dly, dIn, pg };
+    applyFx(true);
     applyXY(true);
+  }
+  const partGain = (l) => (S.pv[l] / 0.8) ** 2; // 80% on the fader is unity gain
+  function applyFx(now) {
+    if (!G) return;
+    const t = ctx.currentTime, set = (prm, v) => (now ? (prm.value = v) : prm.setTargetAtTime(v, t, 0.05));
+    set(G.master.gain, 0.78 * S.vol);
+    if (S.phase !== "drop") set(G.lp.Q, 0.7 + S.res * 13);
+    set(G.dIn.gain, S.dly * 1.25);
+    for (const l of LANES) set(G.pg[l].gain, partGain(l));
+    G.revIn.gain.setTargetAtTime((0.12 + (1 - S.y) * 0.3) * S.rev * 2.5, t, 0.1);
   }
   function tanhCurve(k) { const c = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; c[i] = Math.tanh(x * k) / Math.tanh(k); } return c; }
   function impulse(sec, decay) {
@@ -94,10 +110,10 @@
     const dec = 0.32 + S.shape.kick * 0.45;
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(acc ? 1 : 0.88, t + 0.0015);
     g.gain.setValueAtTime(acc ? 1 : 0.88, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + dec);
-    o.connect(sh).connect(g).connect(G.kbus); o.start(t); o.stop(t + dec + 0.05);
+    o.connect(sh).connect(g).connect(G.pg.kick); o.start(t); o.stop(t + dec + 0.05);
     // the click: a short, bright tick that cuts through on small speakers
     const c = ctx.createOscillator(), cg = ctx.createGain(); c.type = "triangle"; c.frequency.setValueAtTime(3200, t); c.frequency.exponentialRampToValueAtTime(900, t + 0.01);
-    env(cg, t, 0.22, 0.0008, 0.012); c.connect(cg).connect(G.kbus); c.start(t); c.stop(t + 0.03);
+    env(cg, t, 0.22, 0.0008, 0.012); c.connect(cg).connect(G.pg.kick); c.start(t); c.stop(t + 0.03);
     // everything else breathes around the kick
     pump(G.duck, t, 0.55 * (0.6 + S.y * 0.4), 0.07);
     pump(G.rumDuck, t, 0.92, 0.09);
@@ -108,7 +124,7 @@
     const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     o.type = "sawtooth"; o.frequency.value = ROOT; f.type = "lowpass"; f.frequency.value = 110 + S.shape.rumble * 200; f.Q.value = 3;
     env(g, t, (acc ? 0.42 : 0.3) * (0.6 + S.y * 0.5), 0.005, 0.09 + S.shape.rumble * 0.1);
-    o.connect(f).connect(g).connect(G.bus); o.start(t); o.stop(t + 0.4);
+    o.connect(f).connect(g).connect(G.pg.rumble); o.start(t); o.stop(t + 0.4);
   }
   const HAT_F = [205.3, 304.4, 369.6, 522.7, 540, 800]; // the classic metallic cluster: six detuned squares
   function hat(t, acc, open, lvl = 1) {
@@ -118,9 +134,9 @@
     const hp2 = ctx.createBiquadFilter(); hp2.type = "highpass"; hp2.frequency.value = 7000;
     const g = ctx.createGain(); const dec = open ? 0.16 + S.shape.hats * 0.35 : 0.035 + S.shape.hats * 0.04;
     env(g, t, (acc ? 0.55 : 0.36) * lvl, 0.0008, dec);
-    sum.connect(bp).connect(hp2).connect(g).connect(G.bus);
+    sum.connect(bp).connect(hp2).connect(g).connect(G.pg.hats);
     const n = noise(), nf = ctx.createBiquadFilter(), ng = ctx.createGain(); nf.type = "highpass"; nf.frequency.value = 9000;
-    env(ng, t, 0.08 * lvl, 0.0008, dec * 0.8); n.connect(nf).connect(ng).connect(G.bus); n.start(t); n.stop(t + dec + 0.05);
+    env(ng, t, 0.08 * lvl, 0.0008, dec * 0.8); n.connect(nf).connect(ng).connect(G.pg.hats); n.start(t); n.stop(t + dec + 0.05);
   }
   function clap(t, acc, lvl = 1) {
     const n = noise(), f = ctx.createBiquadFilter(), g = ctx.createGain();
@@ -129,7 +145,7 @@
     g.gain.setValueAtTime(0.0001, t);
     for (let k = 0; k < 4; k++) { const tk = t + k * 0.009; g.gain.exponentialRampToValueAtTime(p, tk + 0.0008); g.gain.exponentialRampToValueAtTime(p * 0.12, tk + 0.008); }
     g.gain.exponentialRampToValueAtTime(p * 0.5, t + 0.04); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16 + S.shape.clap * 0.18);
-    n.connect(f).connect(g).connect(G.bus); const send = ctx.createGain(); send.gain.value = 0.45 + S.shape.clap * 0.8; g.connect(send).connect(G.revIn);
+    n.connect(f).connect(g).connect(G.pg.clap); const send = ctx.createGain(); send.gain.value = (0.45 + S.shape.clap * 0.8) * partGain("clap"); g.connect(send).connect(G.revIn);
     n.start(t); n.stop(t + 0.5);
   }
   let acidLast = null, acidCurve = null;
@@ -145,7 +161,7 @@
     sh.curve = acidCurve;
     const st = stepDur(), lv = acc ? 0.2 : 0.14;
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(lv, t + 0.003); g.gain.setValueAtTime(lv, t + st * (slide ? 0.98 : 0.75)); g.gain.exponentialRampToValueAtTime(0.0001, t + st * (slide ? 1.05 : 0.95));
-    o.connect(f).connect(f2).connect(sh).connect(g).connect(G.bus); const send = ctx.createGain(); send.gain.value = 0.3; g.connect(send).connect(G.dIn);
+    o.connect(f).connect(f2).connect(sh).connect(g).connect(G.pg.acid); const send = ctx.createGain(); send.gain.value = 0.3 * partGain("acid"); g.connect(send).connect(G.dIn);
     o.start(t); o.stop(t + st * 1.2 + 0.05);
   }
   function stab(t, acc) {
@@ -158,8 +174,8 @@
       const o = ctx.createOscillator(); o.type = "sawtooth"; o.frequency.value = ROOT * 2 * 2 ** (n / 12); o.detune.value = det;
       o.connect(f); o.start(t); o.stop(t + 0.45);
     }
-    f.connect(hp2).connect(g).connect(G.bus); const send = ctx.createGain(); send.gain.value = 0.6 + S.shape.stab * 0.8; g.connect(send).connect(G.dIn);
-    const rs = ctx.createGain(); rs.gain.value = 0.4; g.connect(rs).connect(G.revIn);
+    f.connect(hp2).connect(g).connect(G.pg.stab); const send = ctx.createGain(); send.gain.value = (0.6 + S.shape.stab * 0.8) * partGain("stab"); g.connect(send).connect(G.dIn);
+    const rs = ctx.createGain(); rs.gain.value = 0.4 * partGain("stab"); g.connect(rs).connect(G.revIn);
   }
   function riser(t, dur) {
     const n = noise(); n.loop = true; const f = ctx.createBiquadFilter(), g = ctx.createGain();
@@ -212,7 +228,7 @@
       if (S.phase !== "loop") {
         S.phaseStep++;
         if (S.phase === "build" && S.phaseStep >= 32) { S.phase = "drop"; S.phaseStep = 0; setTimeout(render, Math.max(0, (nextT - ctx.currentTime) * 1000)); }
-        else if (S.phase === "drop" && S.phaseStep >= 128) { S.phase = "loop"; S.phaseStep = 0; applyXY(); setTimeout(render, Math.max(0, (nextT - ctx.currentTime) * 1000)); }
+        else if (S.phase === "drop" && S.phaseStep >= 128) { S.phase = "loop"; S.phaseStep = 0; applyXY(); applyFx(); setTimeout(render, Math.max(0, (nextT - ctx.currentTime) * 1000)); }
       }
     }
   }
@@ -239,7 +255,7 @@
     if (!G || S.phase === "drop") return;
     const f = 260 * 2 ** (S.x * 6);
     if (now) G.lp.frequency.value = f; else G.lp.frequency.setTargetAtTime(f, ctx.currentTime, 0.04);
-    G.revIn.gain.setTargetAtTime(0.12 + (1 - S.y) * 0.3, ctx.currentTime, 0.1);
+    G.revIn.gain.setTargetAtTime((0.12 + (1 - S.y) * 0.3) * S.rev * 2.5, ctx.currentTime, 0.1);
   }
   const pad = $("#jam-pad");
   const fromEvent = (e) => { const r = pad.getBoundingClientRect(); S.x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); S.y = Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / r.height)); applyXY(); };
@@ -258,10 +274,19 @@
     for (const l of LANES) S.pat[l] = P(v.p[l].slice(0, 16));
     applyXY(); rumbleLevel(); render(); drawGrid();
   }
-  function rumbleLevel() { if (G) G.rumIn.gain.setTargetAtTime(S.on.has("rumble") ? 0.55 + S.shape.rumble * 0.6 : 0, ctx.currentTime, 0.05); }
+  function rumbleLevel() { if (G) G.rumIn.gain.setTargetAtTime(S.on.has("rumble") ? (0.55 + S.shape.rumble * 0.6) * partGain("rumble") : 0, ctx.currentTime, 0.05); }
   $$(".vibe").forEach((b) => b.addEventListener("click", () => { setVibe(b.dataset.vibe); if (!S.playing) start(); }));
   $$(".part").forEach((b) => b.addEventListener("click", () => { const l = b.dataset.part; S.on.has(l) ? S.on.delete(l) : S.on.add(l); rumbleLevel(); render(); drawGrid(); }));
   $("#jam-play").addEventListener("click", () => (S.playing ? stop() : start()));
+  const tempo = (d) => { S.bpm = Math.min(150, Math.max(110, S.bpm + d)); render(); };
+  $(".jt-dn").addEventListener("click", () => tempo(-1)); $(".jt-up").addEventListener("click", () => tempo(1));
+  $(".j-swing").addEventListener("input", (e) => { S.swing = e.target.value / 100; $(".r-swing").textContent = `${e.target.value}%`; });
+  $(".j-key").addEventListener("change", (e) => { ROOT = ROOTS[e.target.value] || ROOTS.A; drawGrid(); });
+  $(".j-vol").addEventListener("input", (e) => { S.vol = e.target.value / 100; applyFx(); });
+  $(".fx-res").addEventListener("input", (e) => { S.res = e.target.value / 100; applyFx(); });
+  $(".fx-rev").addEventListener("input", (e) => { S.rev = e.target.value / 100; applyFx(); });
+  $(".fx-dly").addEventListener("input", (e) => { S.dly = e.target.value / 100; applyFx(); });
+  $$(".pvol input").forEach((r) => r.addEventListener("input", () => { S.pv[r.dataset.part] = r.value / 100; applyFx(); if (r.dataset.part === "rumble") rumbleLevel(); }));
   $("#jam-drop").addEventListener("click", async () => {
     if (!S.playing) await start();
     if (S.phase !== "loop") return;
@@ -276,6 +301,7 @@
   // ------------------------------------------------------------------ step grid (pro view)
   const names = Object.fromEntries($$(".part").map((b) => [b.dataset.part, b.querySelector("b").textContent]));
   const NOTE = ["A", "A♯", "B", "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯"];
+  const rootIx = () => Math.round(12 * Math.log2(ROOT / 55) + 120) % 12;
   function buildGrid() {
     const g = $("#jam-grid");
     const head = document.createElement("div"); head.className = "g-head";
@@ -298,9 +324,7 @@
       row.append(nm, cells, kn); g.append(row);
     });
     const bar = document.createElement("div"); bar.className = "g-bar";
-    bar.innerHTML = `<label class="g-swing">${W.swing} <input type="range" min="50" max="70" value="${Math.round(S.swing * 100)}"> <output>${Math.round(S.swing * 100)}%</output></label>
-      <button type="button" class="g-btn" data-act="mutate">${W.mutate} ↻</button><button type="button" class="g-btn" data-act="clear">${W.clear}</button><p class="g-hint">${W.hint}</p>`;
-    bar.querySelector("input").addEventListener("input", (e) => { S.swing = e.target.value / 100; bar.querySelector("output").textContent = `${e.target.value}%`; });
+    bar.innerHTML = `<button type="button" class="g-btn" data-act="mutate">${W.mutate} ↻</button><button type="button" class="g-btn" data-act="clear">${W.clear}</button><p class="g-hint">${W.hint}</p>`;
     bar.querySelector('[data-act="mutate"]').addEventListener("click", () => {
       for (const l of ["hats", "acid", "rumble"]) for (let k = 0; k < 3; k++) { const i = (Math.random() * 16) | 0; S.pat[l][i] = S.pat[l][i] ? 0 : Math.random() < 0.3 ? 2 : 1; }
       drawGrid();
@@ -314,7 +338,7 @@
       row.querySelector(".g-name").setAttribute("aria-pressed", String(S.on.has(l)));
       row.querySelectorAll(".g-cell").forEach((c, i) => {
         const v = S.pat[l][i]; c.classList.toggle("on", v > 0); c.classList.toggle("ac", v === 2); c.setAttribute("aria-pressed", String(v > 0));
-        c.textContent = l === "acid" && v ? NOTE[ACID_NOTES[i] % 12] : "";
+        c.textContent = l === "acid" && v ? NOTE[(ACID_NOTES[i] + rootIx()) % 12] : "";
       });
     }
   }
@@ -327,7 +351,7 @@
     $$(".vibe").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.vibe === S.vibe)));
     $$(".part").forEach((b) => b.setAttribute("aria-pressed", String(S.on.has(b.dataset.part))));
     const pb = $("#jam-play"); pb.setAttribute("aria-pressed", String(S.playing)); pb.setAttribute("aria-label", S.playing ? W.stop : W.play);
-    $(".r-bpm").textContent = `${S.bpm} BPM`;
+    $(".r-bpm").textContent = String(S.bpm);
     box.dataset.phase = S.phase; box.classList.toggle("playing", S.playing);
     stepLights.forEach((s, i) => s.classList.toggle("k", !!S.pat.kick?.[i]));
   }
@@ -350,6 +374,7 @@
         }
       }
       fft = fft || new Uint8Array(G.an.frequencyBinCount); G.an.getByteFrequencyData(fft);
+      meter();
       // log-spaced spectrum bars, mirrored from the bottom, tinted from blue (lows) to amber (highs)
       const n = 72; c2.globalCompositeOperation = "lighter";
       for (let i = 0; i < n; i++) {
@@ -362,6 +387,27 @@
       c2.globalCompositeOperation = "source-over";
     }
   }
-  if (location.search.includes("jamdebug")) window.__jam = { G: () => G, S, setVibe }; // test hook: level checks in CI
+  // output level: RMS of the master signal as LED segments (-36 to 0 dBFS), with a falling peak marker
+  const mcv = $(".j-meter"); let tbuf = null, peakHold = 0;
+  function meter() {
+    if (!mcv) return;
+    const r = mcv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+    if (mcv.width !== Math.round(r.width * dpr)) { mcv.width = Math.round(r.width * dpr); mcv.height = Math.round(r.height * dpr); }
+    const m2 = mcv.getContext("2d"), w = mcv.width, h = mcv.height;
+    let pk = 0, sq = 0;
+    if (G && S.playing) { tbuf = tbuf || new Float32Array(G.an.fftSize); G.an.getFloatTimeDomainData(tbuf); for (const x of tbuf) { const a = Math.abs(x); if (a > pk) pk = a; sq += x * x; } }
+    else { peakHold = 0; tbuf = tbuf || new Float32Array(1); }
+    const rms = Math.sqrt(sq / tbuf.length), toX = (v) => Math.max(0, Math.min(1, (20 * Math.log10(v + 1e-9) + 36) / 36));
+    peakHold = Math.max(toX(pk), peakHold - 0.015);
+    const N = 24, gap = 2 * dpr, sw = (w - gap * (N - 1)) / N, lit = toX(rms) * N;
+    m2.clearRect(0, 0, w, h);
+    for (let i = 0; i < N; i++) {
+      const on = i < lit, col = i >= N - 2 ? "#ff5b4a" : i >= N - 6 ? "#ffcb78" : "#6dd36a";
+      m2.fillStyle = on ? col : "rgba(233,235,228,.08)"; m2.fillRect(i * (sw + gap), 0, sw, h);
+    }
+    m2.fillStyle = "#e9ebe4"; m2.fillRect(Math.min(w - 2 * dpr, peakHold * w), 0, 2 * dpr, h);
+  }
+  if (location.search.includes("jamdebug")) window.__jam = { G: () => G, S, setVibe, rms: () => { const b = new Float32Array(G.an.fftSize); G.an.getFloatTimeDomainData(b); let q = 0; for (const x of b) q += x * x; return Math.sqrt(q / b.length); } }; // test hook: level checks in CI
   setVibe("hypnotic"); buildGrid(); drawGrid(); render(); requestAnimationFrame(frame);
+  window.addEventListener("load", meter); // the empty meter before anything plays
 })();
