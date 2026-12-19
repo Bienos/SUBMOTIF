@@ -2,6 +2,14 @@
 Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no audio/MIDI hardware, no Mac,
 no Windows host (Wine broken here).
 
+## 19 Dec 2026 — landing techno sketch: sound rebuilt (ADR-085)
+- Branch `claude/hopeful-gates-zsjjf3`, fast-forwarded onto `claude/pensive-cray-raea1d` (the latest landing work, ADR-084) before this change.
+- `site/jam.js` voices, mix and arrangement rewritten part by part after techno production tutorials; new Perc lane (EN/PL markup, CSS); Drop builds 4 bars.
+  Bugs fixed: zero-length dub delay (comb ring on every stab), light-pad low-pass muffling the drums, kick tail that never decayed, swing at half strength.
+- New `tools/jam_render.js`: renders each vibe and the Drop offline via `?jamdebug` and prints levels/bands; results in `VALIDATION/RESULTS/jam_sound.md`.
+- Verified: offline renders (no clipping, mono low end, balanced bands, spectrograms as intended); live run EN 1440 px and PL 390 px without errors or overflow.
+- Not verified: listening on real speakers/headphones, Safari/Firefox, phones (CPU). The owner was sent MP3 renders to judge by ear.
+
 ## 16 Dec 2026 — branch consolidation (landing page)
 - Seven `claude/*` branches existed with no `main`; the default branch is `claude/serene-wright-27agbu` (ADR-067 head). The two landing-page branches
   (`tender-bardeen-69s3mg`, `serene-goldberg-hn8xqf`) built the Windows installer twice. This branch = `tender-bardeen` (fast-forward; it has the Polish page,

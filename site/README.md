@@ -65,7 +65,9 @@ without JavaScript and under `prefers-reduced-motion`.
 
 ## Techno sketch (ADR-084)
 `jam.js` / `jam.css`: the playable groovebox in `#jam`. All sound is synthesised in Web Audio; the page says it is a browser sketch, not the
-app's engine. Its labels live in both pages and in the `W` table at the top of `jam.js`.
+app's engine. Its labels live in both pages and in the `W` table at the top of `jam.js`. How each part is built and why: ADR-085. To hear and measure it without a browser session, run
+`node tools/jam_render.js <out-dir>`: it renders every vibe and the Drop offline to WAV through the page's own code and prints peak, RMS, clipping and
+per-band levels (results in `VALIDATION/RESULTS/jam_sound.md`).
 
 ## Other generated parts
 - `assets/screens/*.webp`: window screenshots of the installed package from `apps/desktop/e2e/landing_shots.py`

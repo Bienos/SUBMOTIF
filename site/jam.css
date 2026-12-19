@@ -1,4 +1,4 @@
-/* SUBMOTIF landing page: the techno sketch (ADR-084). */
+/* SUBMOTIF landing page: the techno sketch (ADR-084, ADR-085). */
 .jam-nojs { margin-top: 2rem; color: var(--ink-2); }
 .section h2 em { font-style: italic; -webkit-text-fill-color: var(--go); color: var(--go); padding-right: 0.06em; }
 .jam { position: relative; margin-top: clamp(2rem, 5vh, 3rem); border-radius: 28px; padding: clamp(14px, 2vw, 24px);
@@ -30,7 +30,7 @@
 .vibe[aria-pressed="true"] span { color: var(--ink-2); }
 .part { --cc: var(--deck-a); display: grid; grid-template-columns: 2.4rem minmax(0, 1fr) auto; grid-template-areas: "i b m" "i s m"; align-items: center; column-gap: 0.7rem; padding: 0.5rem 0.7rem; }
 .part[data-part="rumble"] { --cc: #7d8dff; } .part[data-part="hats"] { --cc: var(--deck-c); } .part[data-part="clap"] { --cc: var(--deck-d); }
-.part[data-part="acid"] { --cc: var(--deck-b); } .part[data-part="stab"] { --cc: var(--go); }
+.part[data-part="perc"] { --cc: #ff8a5c; } .part[data-part="acid"] { --cc: var(--deck-b); } .part[data-part="stab"] { --cc: var(--go); }
 .part i { grid-area: i; width: 2.4rem; height: 2.4rem; border-radius: 10px; display: grid; place-items: center; font: 800 0.75rem/1 var(--mono); font-style: normal; background: #2a2d2a; color: var(--muted); transition: background-color 0.2s, box-shadow 0.2s, transform 0.1s; }
 .part b { grid-area: b; font-size: 0.95rem; } .part small { grid-area: s; font-size: 0.74rem; color: var(--muted); line-height: 1.3; }
 .part[aria-pressed="true"] i { background: var(--cc); color: #0b0c0b; box-shadow: 0 0 20px -4px var(--cc); }
@@ -94,7 +94,7 @@
 .g-nums span { text-align: center; font: 700 0.68rem/1 var(--mono); color: var(--muted); }
 .g-name { --cc: var(--deck-a); display: flex; align-items: center; gap: 0.55rem; font: 650 0.95rem/1 var(--sans); color: var(--ink); background: none; border: 0; cursor: pointer; text-align: left; padding: 0; }
 .g-name i { width: 11px; height: 11px; border-radius: 3px; background: var(--cc); box-shadow: 0 0 10px var(--cc); }
-.g-lane { --cc: var(--deck-a); } .g-lane[data-lane="rumble"] { --cc: #7d8dff; } .g-lane[data-lane="hats"] { --cc: var(--deck-c); } .g-lane[data-lane="clap"] { --cc: var(--deck-d); } .g-lane[data-lane="acid"] { --cc: var(--deck-b); } .g-lane[data-lane="stab"] { --cc: var(--go); }
+.g-lane { --cc: var(--deck-a); } .g-lane[data-lane="rumble"] { --cc: #7d8dff; } .g-lane[data-lane="hats"] { --cc: var(--deck-c); } .g-lane[data-lane="clap"] { --cc: var(--deck-d); } .g-lane[data-lane="perc"] { --cc: #ff8a5c; } .g-lane[data-lane="acid"] { --cc: var(--deck-b); } .g-lane[data-lane="stab"] { --cc: var(--go); }
 .g-lane[data-lane] .g-name { --cc: inherit; } .g-lane .g-name i { background: var(--cc); box-shadow: 0 0 10px var(--cc); }
 .g-lane.muted .g-name { color: var(--muted); } .g-lane.muted .g-name i { background: #333; box-shadow: none; } .g-lane.muted .g-cell.on { opacity: 0.35; }
 .g-cell { height: 40px; border-radius: 7px; background: #1b1e1b; border: 1px solid #232623; cursor: pointer; font: 800 0.66rem/1 var(--mono); color: #0b0c0b; padding: 0; transition: transform 0.08s; }
