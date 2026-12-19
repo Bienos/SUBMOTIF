@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
 <title>SUBMOTIF: planuj, odsłuchuj i ćwicz sety DJ-skie na własnym komputerze</title>
 <meta name="description" content="SUBMOTIF to lokalna aplikacja dla DJ-ów, w becie na Maki z procesorem Apple silicon i na Windowsa. Ułóż set z własnej muzyki, odsłuchaj każde przejście, zanim je zaakceptujesz, i ćwicz w kabinie z dwoma lub czterema deckami.">
 <meta property="og:type" content="website">
@@ -33,6 +33,7 @@
 <link rel="stylesheet" href="../booth.css">
 <link rel="stylesheet" href="../premium.css">
 <link rel="stylesheet" href="../real.css">
+<link rel="stylesheet" href="../studio.css">
 </head>
 <body>
 <a class="skip" href="#main">Przejdź do treści</a>
@@ -41,6 +42,7 @@
   <div class="wrap bar">
     <a class="brand" href="#top" aria-label="SUBMOTIF, wróć na górę"><img class="brand-logo" src="../assets/logo.svg" alt="" width="28" height="28">SUBMOTIF</a>
     <nav class="nav" aria-label="Strona">
+      <a class="hide-sm" href="#new">Nowości</a>
       <a class="hide-sm" href="#do">Funkcje</a>
       <a class="hide-sm" href="#explore">Przejścia</a>
       <a class="hide-sm" href="#control">Planer seta</a>
@@ -138,6 +140,58 @@
       </article>
     </div>
     <div class="for"><h3>Przyda się do</h3><ul><li>Planowania pierwszego występu</li><li>Budowania trzygodzinnej podróży przez techno</li><li>Sprawdzenia, jak miksują się Twoje produkcje</li><li>Nagrania miksu do radia albo podcastu</li><li>Uporządkowania chaotycznego folderu z muzyką</li></ul></div>
+  </div>
+</section>
+
+<section class="section" id="new" aria-labelledby="new-h">
+  <div class="wrap">
+    <p class="kicker">W następnej becie</p>
+    <h2 id="new-h">Prawdziwy klubowy booth i muzyka, którą w nim zagrasz.</h2>
+    <p class="intro">Następna beta wita Cię klubowym zestawem na ekranie: dwa odtwarzacze CDJ-3000X i mikser DJM-900NXS2, a za nimi laptop z setem, który zaplanowałeś. Koniec z pustą biblioteką pierwszego dnia: jest muzyka na start, sposób na własne utwory i lista zakupów z playlist, które już masz.</p>
+  </div>
+  <div class="studio-booth">
+    <iframe class="studio-frame" src="../booth-scene/embed/booth-scene.html?lang=pl" title="Animowany podgląd: dwa odtwarzacze CDJ-3000X, mikser DJM-900NXS2 i laptop z setem w SUBMOTIF" loading="lazy" scrolling="no"></iframe>
+  </div>
+  <div class="wrap">
+    <div class="scenes studio-tiles">
+      <article class="scene studio-tile">
+        <div class="viz sviz sviz-pack" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <h3>Paczka startowa, zrobiona na Twoim komputerze</h3>
+        <p>Osiem oryginalnych utworów klubowych od 118 do 128 BPM, od deep house’u po techno, wygenerowanych przez sam SUBMOTIF. Nic do pobierania, nic do licencjonowania: graj, nagrywaj, publikuj swój miks.</p>
+        <p class="tag">8 utworów · do dowolnego użytku</p>
+      </article>
+      <article class="scene studio-tile">
+        <div class="viz sviz sviz-free" aria-hidden="true"><i></i><i></i><i></i><b>CC</b></div>
+        <h3>Darmowa muzyka razem z licencją</h3>
+        <p>Przeglądaj muzykę na licencjach Creative Commons z netlabeli w Internet Archive, ccMixter (wyszukiwanie po tempie) i Jamendo. Licencję widzisz przed pobraniem, a zapisuje się obok pliku.</p>
+        <p class="tag">Internet Archive · ccMixter · Jamendo</p>
+      </article>
+      <article class="scene studio-tile">
+        <div class="viz sviz sviz-design" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <h3>Zaprojektuj własny utwór</h3>
+        <p>Wybierz styl, tempo, tonację i nastrój, wylosuj wariację, posłuchaj dropu i zachowaj utwór. Każdy jest nowy i Twój, z perkusyjnym intro i outro do miksowania.</p>
+        <p class="tag">Deep · melodic · minimal · techno</p>
+      </article>
+      <article class="scene studio-tile">
+        <div class="viz sviz sviz-list" aria-hidden="true"><i class="ok"></i><i class="ok"></i><i class="v"></i><i></i><i></i></div>
+        <h3>Twoje playlisty jako lista zakupów</h3>
+        <p>Wklej listę z SoundCloud lub Apple Music albo połącz Spotify. SUBMOTIF pokaże, co już masz, co masz w innej wersji i gdzie kupić resztę. Strumieni nigdy nie pobiera.</p>
+        <p class="tag">Spotify · SoundCloud · CSV · M3U</p>
+      </article>
+      <article class="scene studio-tile">
+        <div class="viz sviz sviz-vibe" aria-hidden="true"><svg viewBox="0 0 200 60" preserveAspectRatio="none"><path d="M4 52 C40 48 60 30 100 26 S160 10 196 6"/></svg></div>
+        <h3>Set jednym kliknięciem</h3>
+        <p>Wybierz klimat (rozgrzewka, peak time, fale) i długość. Jeśli Twojej muzyki nie wystarczy, set sam się skróci i podpowie, czego dodać.</p>
+        <p class="tag">Rozgrzewka · peak · fale · hipnotyczny</p>
+      </article>
+      <article class="scene studio-tile">
+        <div class="viz sviz sviz-decks" aria-hidden="true"><i></i><b></b><i></i></div>
+        <h3>Sprzęt, który znasz</h3>
+        <p>Każdy odtwarzacz, mikser i system all-in-one Pioneer DJ w boothu, od CDJ-3000X po OPUS-QUAD, oraz przeglądarka, która pokazuje, co pasuje do granego utworu.</p>
+        <p class="tag">17 urządzeń · „mixes next”</p>
+      </article>
+    </div>
+    <p class="studio-credit">Pioneer DJ, CDJ-3000X, DJM-900NXS2 i pozostałe nazwy modeli są znakami towarowymi Pioneer DJ / AlphaTheta, pokazanymi poglądowo. SUBMOTIF nie jest z nimi powiązany ani przez nich wspierany.</p>
   </div>
 </section>
 
@@ -434,5 +488,6 @@
 <script src="../motion.js"></script>
 <script src="../jam.js"></script>
 <script src="../booth.js"></script>
+<script src="../studio.js"></script>
 </body>
 </html>
