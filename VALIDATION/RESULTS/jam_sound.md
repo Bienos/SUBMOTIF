@@ -42,3 +42,25 @@ Live check (scratch script): EN at 1440x900 and PL at 390x900, every style click
 perc and acid toggled, Drop, grid edit, stop. Both: clock advanced (9.60 s / 9.35 s), `build` then `drop`, 7 lanes, no overflow, stopped, no
 console errors. Peak-to-sample jumps checked in the first 60 ms of dub, hard and hypnotic: silence until the first kick, no start-up click.
 Not listened to on speakers or headphones.
+
+## After the rumble fix (ADR-086 addendum), 19 Dec 2026
+Gap measurement (scratch scripts: 4-bar offline renders via `window.__jam.render(vibe, 4, false, parts)`, mono, 20 ms frames, first second and
+the 2.5 s render tail excluded; "floor" = 10th percentile of frame RMS, "p95" = 95th):
+```
+warehouse all, before   floor -16.9  p50 -13.3  p95 -7.9   floor-to-peak  9.0 dB
+warehouse all, after    floor -30.2  p50 -14.5  p95 -8.0   floor-to-peak 22.2 dB
+hypnotic all, after     floor -35.9  p50 -15.0  p95 -7.2   floor-to-peak 28.7 dB
+hard all, after         floor -26.0  p50 -12.5  p95 -8.6   floor-to-peak 17.5 dB
+```
+`node tools/jam_render.js`:
+```
+jam-warehouse.wav {"peak":0.754,"peakDb":-2.5,"rmsDb":-13.1,"clippedSamples":0,"bands":{"sub 30-60":-11.4,"low 60-150":-8.4,"lowmid 150-500":-18.9,"mid 500-2k":-26.8,"himid 2k-6k":-27.9,"high 6k-16k":-25},"sideBelow150Db":-41.6,"monoBelow150Db":-11.1}
+jam-hypnotic.wav {"peak":0.742,"peakDb":-2.6,"rmsDb":-13.1,"clippedSamples":0,"bands":{"sub 30-60":-12.9,"low 60-150":-8.1,"lowmid 150-500":-17.9,"mid 500-2k":-25.2,"himid 2k-6k":-26.2,"high 6k-16k":-23.9},"sideBelow150Db":-48.2,"monoBelow150Db":-11}
+jam-dub.wav {"peak":0.767,"peakDb":-2.3,"rmsDb":-12.8,"clippedSamples":0,"bands":{"sub 30-60":-11.2,"low 60-150":-8.8,"lowmid 150-500":-17.8,"mid 500-2k":-24.1,"himid 2k-6k":-24.1,"high 6k-16k":-20.5},"sideBelow150Db":-46,"monoBelow150Db":-11.4}
+jam-acid.wav {"peak":0.76,"peakDb":-2.4,"rmsDb":-12.8,"clippedSamples":0,"bands":{"sub 30-60":-13.2,"low 60-150":-8.2,"lowmid 150-500":-17,"mid 500-2k":-20.2,"himid 2k-6k":-23.6,"high 6k-16k":-22.3},"sideBelow150Db":-55.1,"monoBelow150Db":-11}
+jam-detroit.wav {"peak":0.767,"peakDb":-2.3,"rmsDb":-13,"clippedSamples":0,"bands":{"sub 30-60":-13.1,"low 60-150":-8.4,"lowmid 150-500":-17.9,"mid 500-2k":-21.4,"himid 2k-6k":-23.2,"high 6k-16k":-21.1},"sideBelow150Db":-46.5,"monoBelow150Db":-11.3}
+jam-peak.wav {"peak":0.759,"peakDb":-2.4,"rmsDb":-13,"clippedSamples":0,"bands":{"sub 30-60":-13,"low 60-150":-8.6,"lowmid 150-500":-16,"mid 500-2k":-21.5,"himid 2k-6k":-23.8,"high 6k-16k":-23.3},"sideBelow150Db":-48,"monoBelow150Db":-11.4}
+jam-hard.wav {"peak":0.755,"peakDb":-2.4,"rmsDb":-12.9,"clippedSamples":0,"bands":{"sub 30-60":-11.1,"low 60-150":-8.4,"lowmid 150-500":-17.8,"mid 500-2k":-24.8,"himid 2k-6k":-26.5,"high 6k-16k":-25.9},"sideBelow150Db":-43.3,"monoBelow150Db":-10.9}
+jam-peak-drop.wav {"peak":0.759,"peakDb":-2.4,"rmsDb":-13.3,"clippedSamples":0,"bands":{"sub 30-60":-13.9,"low 60-150":-9.1,"lowmid 150-500":-16.4,"mid 500-2k":-19.5,"himid 2k-6k":-22.8,"high 6k-16k":-23.2},"sideBelow150Db":-49.8,"monoBelow150Db":-11.9}
+```
+Live check repeated (EN 1440, PL 390): all styles, Drop, grid, stop; no errors, no overflow.
