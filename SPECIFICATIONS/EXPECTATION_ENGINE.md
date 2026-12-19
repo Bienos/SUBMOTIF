@@ -1,12 +1,14 @@
 # Expectation Engine — modelling the listener's expectations across a mix
-Status: **proposed design, revision 2**, 19 Dec 2026. Not implemented. Builds on ADR-051 (analysis v2 and musical
+Status: **proposed design, revision 3**, 19 Dec 2026. Not implemented. Builds on ADR-051 (analysis v2 and musical
 models), ADR-052 (layering), JOURNEY_ENGINE.md, R37 "Neuroscience synthesis" and PRIOR_RESEARCH_SYNTHESIS (R28).
 Revision 2 (owner): a smaller first version, product framing, more user control, live use first.
+Revision 3 (owner): the feature is called **Anticipation**. The Booth suggests the best entry moment, shows the
+lane on the deck waveforms and suggests the next track.
 Names are provisional, like the brand.
 
 ## 1. Product framing
-**Feature name:** *Expectation Map* (alternatives: *Listener Lens*, *Foresight*). The engine underneath is the
-Expectation Engine.
+**Feature name:** *Anticipation*. Its surfaces are the **Anticipation view** (Set screen) and **Anticipation in
+the Booth**. The engine underneath is still called the Expectation Engine internally (`expectation.rs`).
 
 **One-line pitch:** *See where your set holds the room and where it surprises, and shape it.*
 
@@ -52,9 +54,9 @@ the bars come from, so the same model serves three sources:
 
 | Source | Used by | How the bar stream is built |
 |---|---|---|
-| **Live** | Booth lens | From deck telemetry: positions, faders, EQ and crossfader. On-air decks' per-bar features are mixed with their current gains (Bark power summed, union of accent patterns) |
+| **Live** | Anticipation in the Booth | From deck telemetry: positions, faders, EQ and crossfader. on-air decks' per-bar features are mixed with their current gains (Bark power summed, union of accent patterns) |
 | **Estimated** | Set Maker | The same mixing along the planned schedule, with the recipe's gain and EQ phases |
-| **Rendered** | Expectation Map | The analyser run on the rendered WAV of an accepted revision, keyed by the immutable render plan hash |
+| **Rendered** | Anticipation view | The analyser run on the rendered WAV of an accepted revision, keyed by the immutable render plan hash |
 
 When the rendered and estimated maps disagree, the rendered one wins and the gap is shown.
 
@@ -79,26 +81,54 @@ never a penalty by default.
 16-bar boundary, is "on time"; otherwise "early" or "late".
 
 ## 4. Version 1 scope
-### 4.1 Booth lens (built first)
-A compact panel in the Booth:
-- **Now:** the current surprise level, saturation ("this groove has run 48 bars"), and the bar count to the next
-  phrase boundary.
-- **Next move:** for each loaded deck at its current cue, the predicted surprise if it enters now, on the next
-  8-bar boundary, or on the next 16-bar boundary. Shown as three small bars, with the phrase-aligned option marked.
-- **Why:** one line naming the dominant stream ("new hi-hat pattern", "bass timbre change").
+### 4.1 Anticipation in the Booth (built first)
+Three parts, all advisory: Anticipation never moves a fader, never starts a deck and never touches the master.
+The whole feature can be switched off.
 
-How it runs: the host recomputes at each bar boundary from telemetry and precomputed per-track features (well
-under a bar of latency; the model is bar-rate arithmetic). It is advisory only: it never moves a fader, never
-touches the master, and can be hidden. It needs analysis v2 for the loaded tracks; without it the panel says
-"not analysed".
+**a. Lane on the deck waveforms.** A thin lane under each deck's scrolling waveform shows the model's surprise
+(line) and saturation (shading) for the coming bars:
+- For the deck on air, it shows the live stream from the current mix.
+- For a cued deck, it shows the prediction *if it entered at the suggested bar*.
 
-### 4.2 Expectation Map (Set screen; replaces `DevelopmentChart.tsx`)
+Phrase boundaries are ticked. Colours follow the design system's deck colours, so there is no extra panel and no
+new screen space.
+
+**b. Best moment.** For the cued deck, a single **suggested entry bar** is marked on both waveforms, with a
+countdown in bars and beats ("enter in 6.3"). The choice rules:
+- The candidates are the next three 8-bar phrase boundaries of the playing track, each paired with the cued deck's
+  phrase-aligned cue.
+- The model scores each candidate:
+  1. The release lands on time (§3).
+  2. Predicted surprise is closest to the target: the drawn line when a set is loaded; otherwise the chosen intent
+     (below).
+  3. The existing junction risks (masking and groove fit, ADR-051) are low.
+- The best candidate is marked. The others show as faint ticks, so the DJ can still choose.
+
+The suggestion is recomputed at each bar boundary; it moves only when the DJ moves the cue or the mix changes.
+When no candidate is good enough (all risks high, or the analysis is missing), it says so instead of suggesting.
+
+**c. Next track.** A short list (5 by default) beside the crate, ranked for **right now**:
+- First, the existing hard filters: tempo reachable, grid qualified, key relation within the user's setting,
+  not already played.
+- Then each candidate is scored by its predicted surprise and junction risk at its best entry moment, against
+  the intent.
+- **Intent** is a three-way switch: *keep it rolling* (low surprise, saturation allowed), *lift* (a clear surprise on
+  the phrase), *reset* (a high surprise and lower density). When a set is loaded, the drawn line sets the intent.
+- Each row shows one reason ("similar groove, brighter top end, lands on the phrase in 14 bars").
+  Clicking a row loads the track to a free deck at the suggested cue, after the same confirmation used for
+  loading today.
+
+How it runs: the host recomputes at each bar boundary from telemetry and precomputed per-track features. Ranking a
+crate of 100–300 tracks is bar-rate arithmetic on a background thread, never in the audio callback. Results older
+than one bar are dropped. Tracks without analysis v2 are listed as "not analysed", never ranked.
+
+### 4.2 Anticipation view (Set screen; replaces `DevelopmentChart.tsx`)
 Lanes for surprise, uncertainty, saturation and tension, with release markers, over the rendered mix of the
 accepted revision. Click any point to play from 8 bars before it. Hovering explains the cause per stream. Before a
 render exists, the estimated map is shown with a dashed line and labelled "estimate".
 
 ### 4.3 Drawing the shape (Set Maker brief and Journey Engine)
-The user draws a **target line** for surprise and, optionally, uncertainty, directly on the map: drag points, or
+The user draws a **target line** for surprise and, optionally, uncertainty, directly on the Anticipation view: drag points, or
 start from a preset shape (hypnotic, journey, exploratory, warm-up). The presets are only starting points.
 Internally the line becomes per-chapter corridors (JOURNEY_ENGINE.md), and the planner adds the corridor distance
 to the journey penalty, as it already does for the novelty target (ADR-051). After that, nothing changes: propose,
@@ -109,7 +139,7 @@ sections.
 - Transition **reveal timing** (early, on the phrase, after a build) with A/B renders
 - **Refresh layers** when saturation runs long
 - **"Surprise it well"** discovery mode
-- Per-track map in the Library inspector
+- Per-track map in the Library inspector (the Booth lane computes per-track maps internally in v1; the inspector view comes later)
 - Learn lessons on expectation
 
 ## 5. User control (applies to everything above)
@@ -120,7 +150,7 @@ sections.
 - **Why panel:** every planner choice the model influenced lists the model's numbers, the stream behind them, and
   what the second-best option would have scored. "Use the other one" swaps it as a normal proposal.
 - **Locks and painted ranges:** a range of the drawn line can be pinned. Regenerating elsewhere never changes it.
-- **Disagree button** on the map: "this moment felt more or less surprising than shown". The feedback is stored
+- **Disagree button** on the Anticipation view: "this moment felt more or less surprising than shown". The feedback is stored
   locally as preference observations (A5 infrastructure). It is not used for learning in v1, but it is kept for
   calibration.
 
@@ -131,7 +161,7 @@ sections.
 - `Brief.expectation_target { points: [(set_fraction, surprise, uncertainty?)], pinned_ranges, influence }`
   (serde default: none, so existing projects are unchanged).
 - `ExpectationSettings { stream_weights }` per project.
-- IPC: `booth_expectation()` (latest lens snapshot), `get_expectation_map(revision)`,
+- IPC: `booth_anticipation()` (per-deck lanes, suggested entry bar and countdown, ranked next tracks with reasons), `set_booth_intent(keep|lift|reset)`, `get_expectation_map(revision)`,
   `estimate_expectation(brief)`, `record_expectation_feedback(...)`. Inputs are validated like the other commands.
 
 ## 7. Verification (one focused test per behaviour, plus the smoke)
@@ -140,14 +170,16 @@ Can be verified here, with synthetic fixtures:
    repeats. Saturation rises while it repeats.
 2. Random-pattern bars produce higher uncertainty than a fixed loop.
 3. Determinism: the same plan gives an identical map.
-4. Booth lens: with two scripted decks, the "enter on 16" option for a contrasting track scores higher surprise
-   than for a similar one, and a live snapshot matches the estimated stream for the same positions and gains.
+4. Booth: with scripted decks, a live snapshot matches the estimated stream for the same positions and gains. The
+   suggested entry bar is on a phrase boundary and moves when the cue moves. With *lift*, the next-track list puts a
+   contrasting fixture track above a near-duplicate, and with *keep it rolling* the order reverses. Missing analysis
+   gives "no suggestion", not a guess.
 5. Influence 0 gives a plan identical to the existing planner. A hypnotic shape chooses lower-surprise material
    than an exploratory one.
 6. Pinned ranges survive regenerating elsewhere.
 7. Estimated against rendered agreement on fixture sets: report the actual value; don't choose a threshold
    after seeing it.
-8. App smoke: the lens shows on the Booth, and the map renders for an accepted revision.
+8. App smoke: the waveform lanes, the countdown and the next-track list show in the Booth, and the Anticipation view renders for an accepted revision.
 
 Not verifiable here (*implemented, not fully verified*): whether the model's surprise matches what DJs and
 listeners hear, the preset shapes and the stream weights. R41 blind listening comparisons are desirable before
@@ -157,8 +189,8 @@ any "better sets" claim. They don't block implementation.
 | Step | Work | Depends on |
 |---|---|---|
 | E1 | `expectation.rs` core: tokenisers, PPM and Gaussian predictors, surprise, uncertainty, saturation, release; tests 1–3 | analysis v2 |
-| E2 | Live bar stream from deck telemetry + Booth lens panel; test 4, smoke | E1 |
-| E3 | Estimated stream along a schedule; rendered `mix_analysis` job; Expectation Map with click-to-hear and why; test 7, smoke | E1 |
+| E2 | Live bar stream from deck telemetry; waveform lanes, best moment with countdown, next-track list with intent switch; test 4, smoke | E1 |
+| E3 | Estimated stream along a schedule; rendered `mix_analysis` job; Anticipation view with click-to-hear and why; test 7, smoke | E1 |
 | E4 | Drawn target line, presets, influence slider, pinned ranges, planner penalty; tests 5–6 | E3 |
 | E5 | Stream weights, why panel with second-best swap, disagree feedback | E4 |
 | v2 | Reveal timing, refresh layers, discovery mode, inspector map, Learn lessons | E4 |
