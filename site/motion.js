@@ -213,6 +213,50 @@
     }
   }
 
+  // ---------------------------------------------------------------- the main download button sits on a live spectrum
+  // A field of lime bars behind the button: it breathes on the 128 BPM beat, rises toward the pointer and swells when the button is used.
+  // Decorative (aria-hidden, pointer-events off): the button stays a plain download link. One still frame with reduced motion.
+  const spectrumFor = (btn) => {
+    const host = document.createElement("div");
+    const cv = document.createElement("canvas");
+    host.className = "spec"; cv.setAttribute("aria-hidden", "true");
+    btn.parentNode.insertBefore(host, btn); host.append(cv, btn);
+    const g = cv.getContext("2d");
+    if (!g) return;
+    const BEAT = 60 / 128, BAR = 9, t0 = performance.now();
+    let w = 1, h = 1, px = -1, flash = -9, raf = 0, visible = true;
+    const fit = () => {
+      const r = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = Math.max(1, r.width); h = Math.max(1, r.height);
+      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    const draw = (now) => {
+      const t = (now - t0) / 1000, still = reduce.matches;
+      const k = still ? 0.5 : Math.exp(-((t % BEAT) / BEAT) * 6), boost = Math.max(0, 1 - (t - flash) / 0.9);
+      g.clearRect(0, 0, w, h);
+      const n = Math.floor(w / BAR);
+      for (let i = 0; i < n; i++) {
+        const u = i / n, x = i * BAR + BAR / 2, d = still ? 0 : t;
+        const noise = Math.abs(Math.sin(u * 41 + d * 1.7) * Math.cos(u * 13 - d * 0.9));
+        const near = px >= 0 ? Math.exp(-Math.pow((u - px) * 7, 2)) : 0;
+        const hh = (0.08 + 0.3 * noise + 0.2 * k * (0.4 + noise) + 0.55 * near + 0.5 * boost * noise) * h * 0.5;
+        g.fillStyle = `rgba(201,250,54,${(0.25 + 0.6 * Math.min(1, near + k * 0.4 + boost)).toFixed(3)})`;
+        g.fillRect(x - 2, h / 2 - hh, 4, hh * 2);
+      }
+      g.fillStyle = "#c9fa36"; g.shadowColor = "#c9fa36"; g.shadowBlur = 16 + 14 * k; g.fillRect(0, h / 2 - 1, w, 2); g.shadowBlur = 0;
+    };
+    const loop = (now) => { draw(now); raf = requestAnimationFrame(loop); };
+    const run = () => { cancelAnimationFrame(raf); raf = 0; if (reduce.matches || !visible || document.hidden) draw(performance.now()); else raf = requestAnimationFrame(loop); };
+    host.addEventListener("pointermove", (e) => { const r = cv.getBoundingClientRect(); px = (e.clientX - r.left) / r.width; }, { passive: true });
+    host.addEventListener("pointerleave", () => { px = -1; });
+    btn.addEventListener("click", () => { flash = (performance.now() - t0) / 1000; });
+    window.addEventListener("resize", () => { fit(); run(); });
+    document.addEventListener("visibilitychange", run);
+    reduce.addEventListener?.("change", run);
+    if ("IntersectionObserver" in window) new IntersectionObserver(([e]) => { visible = e.isIntersecting; run(); }).observe(host);
+    fit(); run();
+  };
+
   // ---------------------------------------------------------------- your system: one main download, the other platform as a small option
   // Without this script both cards show in full. With it, the visitor's system leads (and the hero button downloads straight away when that
   // build is signed: the generator only writes data-dl-<os> for a signed or notarised file) and the other platform shrinks to one row.
@@ -226,6 +270,8 @@
       const tag = document.createElement("span");
       tag.className = "yours-tag"; tag.textContent = words.yours;
       card.prepend(tag);
+      const mainBtn = $(".btn", card);
+      if (mainBtn) spectrumFor(mainBtn);
       const cards = $$(".cards > .card");
       const heroBtn = $(".hero .cta .btn");
       if (heroBtn && cards.length > 1) heroBtn.textContent = words[os];

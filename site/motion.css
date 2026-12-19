@@ -377,3 +377,11 @@ body { overflow-x: hidden; }
 .card .trust { margin: 0 0 1.1rem; }
 .card .trust span { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.3rem 0.65rem; border-radius: 999px; border: 1px solid var(--go); color: var(--go); font: 700 0.78rem/1 var(--mono); letter-spacing: 0.04em; }
 .card .trust span::before { content: "\2713"; }
+
+/* the main download button on a live spectrum (drawn by motion.js; without it the button is the plain pill above) */
+.spec { position: relative; display: grid; place-items: center; height: 10.5rem; margin: 0.3rem -0.4rem 0; }
+.spec canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); }
+.spec .btn, .card .spec .btn { position: relative; z-index: 1; width: auto; max-width: 92%; margin: 0; text-align: center; background: #0d0e0d; color: var(--ink); border: 1px solid var(--go); box-shadow: 0 0 0 0 var(--glow-go); }
+.spec .btn::after { display: none; }
+.spec .btn:hover, .spec .btn:focus-visible { background: #141711; transform: none; box-shadow: 0 0 40px 6px var(--glow-go); }
+@media (max-width: 520px) { .spec .btn, .card .spec .btn { font-size: 0.95rem; padding: 0.8rem 1.1rem !important; white-space: nowrap; max-width: none; } }
