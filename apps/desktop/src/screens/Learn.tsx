@@ -46,7 +46,7 @@ function LessonView({ l, master }: { l: Lesson; master: boolean }) {
           <table className="data" style={{ marginTop: 8, width: "100%" }}>
             <thead><tr><th>Model measurement</th><th className="num">A</th><th className="num">B</th><th>Cleaner when</th></tr></thead>
             <tbody>{l.measures.map((m) => (
-              <tr key={m.name} title={m.explain}><td>{m.name}<div className="muted" style={{ fontSize: 12 }}>{m.explain}</div></td><td className="num">{fmt(m.a)}</td><td className="num">{fmt(m.b)}</td><td>{m.better}</td></tr>
+              <tr key={m.name} title={m.explain}><td>{m.name}<div className="muted" style={{ fontSize: 12 }}>{m.explain}</div></td><td className="num">{fmt(m.a)}</td><td className="num">{fmt(m.b)}</td><td>{m.better === "neither" ? <span className="muted">a choice, not a fix</span> : m.better}</td></tr>
             ))}</tbody>
           </table>
         </>

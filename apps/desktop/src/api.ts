@@ -44,7 +44,7 @@ export interface Proposal { junction: Junction; rate_out: number; rate_in: numbe
 export interface StepInsight { placement_id: string; score: number | null; notes: string[] }
 export interface Insight { development: Development | null; steps: StepInsight[] }
 export interface LessonExample { label: string; from_id: string; to_id: string; from_title: string; to_title: string; proposal: Proposal; listen_for: string }
-export interface LessonMeasure { name: string; a: number | null; b: number | null; better: "lower" | "higher"; explain: string }
+export interface LessonMeasure { name: string; a: number | null; b: number | null; better: "lower" | "higher" | "neither"; explain: string }
 export interface Lesson { id: string; title: string; idea: string; examples: LessonExample[]; measures: LessonMeasure[]; unavailable: string | null }
 export interface Metrics { peak_dbfs: number; clipped_samples: number; nonfinite_samples: number; bar_rms_db: number[]; bar_low_db: number[]; overlap_bars: [number, number]; max_bar_step_db: number; loudness_change_db: number; low_excess_db: number; dip_db: number; stereo_correlation: number; alignment_p95_ms: number | null; gates: Issue[]; status: string }
 export interface DeckSegment { id: string; deck: number; asset_id: string; source_start: number; source_end: number; source_rate: number; out_start: number; out_end: number; rate: number }

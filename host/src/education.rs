@@ -29,7 +29,7 @@ pub struct Measure {
     pub name: &'static str,
     pub a: Option<f64>,
     pub b: Option<f64>,
-    /// which direction the model treats as cleaner ("lower" | "higher")
+    /// which direction the model treats as cleaner ("lower" | "higher"), or "neither" for a musical choice
     pub better: &'static str,
     pub explain: &'static str,
 }
@@ -220,15 +220,97 @@ fn tempo_lesson(ps: &[(&TrackModel, &TrackModel)]) -> Lesson {
 }
 
 /// All lessons for the current library. Pure function of the analysed models.
+// ------------------------------------------------------------------ expectation lessons (ADR-073)
+
+const EXPECT_NOTE: &str = "Model estimates of musical expectation (Anticipation), not listener measurements.";
+
+/// Same transition, the incoming track's low end (and highs) revealed on the phrase vs held back until after the build.
+fn reveal_lesson(ps: &[(&TrackModel, &TrackModel)]) -> Lesson {
+    let (id, title) = ("reveal", "When to reveal the next track");
+    let idea = "The moment the incoming track's bass (and, held back longer, its hi-hats) becomes audible is a choice. \
+                Revealed on the phrase, the change arrives where it is expected; held back until after the build, the \
+                listener waits longer and the payoff lands later. Neither is right: it is how you shape anticipation.";
+    for (a, b) in ps {
+        let (Some(&x), Some(&e)) = (exit_bars(a, 16, 16).first(), entry_bars(b, 16).first()) else { continue };
+        let Some(pa) = proposal(a, b, Recipe::BassSwap, 16, x, e) else { continue };
+        let Some(curves) = crate::setmap::reveal_curves(a, b, &pa.junction) else { continue };
+        let get = |r: transitions::Reveal| curves.iter().find(|c| c.reveal == r);
+        let (Some(cp), Some(cb)) = (get(transitions::Reveal::Phrase), get(transitions::Reveal::AfterBuild)) else { continue };
+        if cb.peak_bar <= cp.peak_bar + 2 { continue; }
+        let mut pb = pa.clone();
+        pb.junction.reveal = transitions::Reveal::AfterBuild;
+        let peak = |c: &crate::setmap::RevealCurve| c.surprise.get(c.peak_bar).copied();
+        return Lesson { id, title, idea, unavailable: None,
+            measures: vec![
+                Measure { name: "Model surprise peaks at overlap bar", a: Some(cp.peak_bar as f64 + 1.0), b: Some(cb.peak_bar as f64 + 1.0), better: "neither", explain: EXPECT_NOTE },
+                Measure { name: "Peak model surprise", a: peak(cp), b: peak(cb), better: "neither", explain: "information content of the bar given what was heard before, 0..1" },
+            ],
+            examples: vec![
+                example("A", a, b, pa, "On the phrase: the new bass swaps in halfway through the overlap, where a change is expected."),
+                example("B", a, b, pb, "After the build: the new bass and hi-hats wait until three quarters through, so the change lands later and bigger."),
+            ] };
+    }
+    unavailable(id, title, idea, "Needs two tempo-compatible tracks with analysis v2 data whose hi-hats or low end differ.")
+}
+
+/// Same outgoing track and technique into a next track the model hears as settling vs one it hears as a surprise.
+fn settle_lesson(models: &[TrackModel]) -> Lesson {
+    let (id, title) = ("settle", "Settle or surprise");
+    let idea = "Hypnotic sets keep expectations steady; exploratory ones keep surprising. The same handover technique \
+                into two different next tracks shows the difference: one continues what the listener expects, the other \
+                breaks it.";
+    let ts: Vec<&TrackModel> = models.iter().filter(|m| usable(m)).take(MAX_TRACKS).collect();
+    for a in &ts {
+        let Some(&x) = exit_bars(a, 16, 16).first() else { continue };
+        let Some(mem) = crate::setmap::outgoing_memory(a, x, None) else { continue };
+        let mut scored: Vec<(f64, &TrackModel, Proposal)> = ts.iter().filter(|b| b.id != a.id).filter_map(|b| {
+            let r = a.bpm? / b.bpm?;
+            if (r - 1.0).abs() > MAX_RATE { return None; }
+            let e = *entry_bars(b, 16).first()?;
+            let p = proposal(a, b, Recipe::BassSwap, 16, x, e)?;
+            let h = crate::setmap::handover(&mem, a, b, &p.junction)?;
+            Some((h.surprise, *b, p))
+        }).collect();
+        if scored.len() < 2 { continue; }
+        scored.sort_by(|p, q| p.0.partial_cmp(&q.0).unwrap().then_with(|| p.1.title.cmp(&q.1.title)));
+        let (lo, hi) = (scored.first().unwrap(), scored.last().unwrap());
+        if hi.0 - lo.0 < 0.2 { continue; }
+        return Lesson { id, title, idea, unavailable: None,
+            measures: vec![Measure { name: "Model surprise at the handover", a: Some(lo.0), b: Some(hi.0), better: "neither", explain: EXPECT_NOTE }],
+            examples: vec![
+                example("A", a, lo.1, lo.2.clone(), "Settles: the next track continues what the ear expects; the set keeps its flow."),
+                example("B", a, hi.1, hi.2.clone(), "Surprises: the next track breaks the pattern; the set turns a corner."),
+            ] };
+    }
+    unavailable(id, title, idea, "Needs three tempo-compatible tracks with analysis v2 data, two of them clearly different from the first.")
+}
+
 pub fn lessons(models: &[TrackModel]) -> Vec<Lesson> {
     let ps = pairs(models);
-    vec![bass_lesson(&ps), phrase_lesson(&ps), filter_lesson(&ps), groove_lesson(&ps), tempo_lesson(&ps)]
+    vec![bass_lesson(&ps), phrase_lesson(&ps), filter_lesson(&ps), groove_lesson(&ps), tempo_lesson(&ps), reveal_lesson(&ps), settle_lesson(models)]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::planner::tests::{synth, with_groove};
+
+    #[test]
+    fn expectation_lessons_contrast_reveal_and_surprise() {
+        let segs: &[(i64, i64, &str)] = &[(0, 16, "intro"), (16, 48, "core"), (48, 64, "outro")];
+        let cues: &[(i64, &str, f64)] = &[(0, "entry", 0.9), (32, "exit", 0.9)];
+        let mk = |id: &str, hats: &[usize]| with_groove(synth(id, 64, segs, cues), hats);
+        let m = vec![mk("A", &[2, 6, 10, 14]), mk("SAME", &[2, 6, 10, 14]), mk("DIFF", &[1, 3, 5, 7, 9, 11, 13, 15])];
+        let ls = lessons(&m);
+        let r = ls.iter().find(|l| l.id == "reveal").unwrap();
+        assert!(r.unavailable.is_none(), "{:?}", r.unavailable);
+        assert!(r.measures[0].b.unwrap() > r.measures[0].a.unwrap() + 2.0, "after the build peaks later: {:?}", r.measures[0]);
+        assert_eq!(r.examples[1].proposal.junction.reveal, transitions::Reveal::AfterBuild);
+        let st = ls.iter().find(|l| l.id == "settle").unwrap();
+        assert!(st.unavailable.is_none(), "{:?}", st.unavailable);
+        assert_eq!((st.examples[0].to_id.as_str(), st.examples[1].to_id.as_str()), ("SAME", "DIFF"));
+        assert!(st.measures[0].b.unwrap() > st.measures[0].a.unwrap() + 0.2);
+    }
 
     #[test]
     fn tempo_and_filter_lessons_contrast_one_technique() {
