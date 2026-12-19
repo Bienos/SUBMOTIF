@@ -199,3 +199,6 @@ English and Polish loop makers open on Hardgroove. The 16-bar scheduler test pas
 
 ### Loop maker sound revision
 The owner requested rolling tribal hardgroove with realistic drums. The EN/PL loop maker now uses bundled, individually sequenced percussion takes, a muted bass and a steady kick. The stab is optional. The scheduler and PCM tests passed over 16 bars. The separate booth and desktop are unchanged in this revision.
+
+### Hardgroove guide alignment (loop maker)
+Implemented: guide bass and hat placements, bar-alternating high percussion, seeded performance variation. Verified: `node tools/hardgroove_test.cjs` passed over 16 bars (13.14 ms ghost delay, seed reproducibility, placements); offline Chromium render of 16 bars: peak −2.3 dB, 0 clipped samples. Not verified: listening, comparison with reference tracks (none available), live playback in this change. Not done: separate low/high percussion lanes, lock UI for generated steps.

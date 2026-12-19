@@ -52,7 +52,7 @@
       kit: { wide: 0.55, hatLv: 0.72, trim: 3.4, kStart: 255, kEnd: 54, kBody: 0.035, kDrive: 1.48, kLp: 11500, boom: 3, rum: 0.045, rumDrive: 2, bass: "muted", clap: "hands", clapLv: 0.34,
              crush: 16, sCrush: 16, synth: "chop", fb: 0.25, wow: 0.12 },
       sh: { kick: 0.31, rumble: 0.5, hats: 0.29, clap: 0.25, perc: 0.21, acid: 0.5, stab: 0.25 },
-      p: { kick: "x...x...x...x...", rumble: "..Xx.xX..x.x..X.", hats: "xxXxxxXxxxXxxxXx", clap: "....x.......x...",
+      p: { kick: "x...x...x...x...", rumble: "..Xx..X..x.x..x.", hats: "xxXxxxXxxxXxxxXx", clap: "....x.......x...",
            perc: ".x.X.x.x.xXx.X.x", acid: "x..x..x..x...x..", stab: ".......x........" } },
     warehouse: { bpm: 130, x: 0.36, y: 0.6, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc", "stab"],
       kit: { hatNoise: 1, wide: 0.4, hatLv: 1, trim: 2.5, kStart: 210, kEnd: 50, kBody: 0.04, kDrive: 1.1, kLp: 20000, boom: 3, rum: 0.55, rumDrive: 2.4, bass: "tok", clap: "clap", clapLv: 0.9,
@@ -98,7 +98,7 @@
            perc: ".......x......X.", acid: "x.Xx.x.Xx.xX.xx.", stab: "...x......x....x" } },
   };
   const S = {
-    vibe: "hypnotic", bpm: 128, x: 0.5, y: 0.45, swing: 0.5, kit: VIBES.hypnotic.kit,
+    seed: 1, vibe: "hypnotic", bpm: 128, x: 0.5, y: 0.45, swing: 0.5, kit: VIBES.hypnotic.kit,
     on: new Set(), pat: {}, shape: { kick: 0.5, rumble: 0.6, hats: 0.45, clap: 0.45, perc: 0.4, acid: 0.55, stab: 0.5 },
     playing: false, phase: "loop", phaseStep: 0, step: 0, n: 0,
     vol: 0.75, res: 0.2, rev: 0.4, dly: 0.4, pv: { kick: 0.8, rumble: 0.8, hats: 0.8, clap: 0.8, perc: 0.8, acid: 0.8, stab: 0.8 },
@@ -244,7 +244,11 @@
   const osc = (type, f) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; return o; };
   let PART = null; // the mixer channel of the voice being played, so its effect sends follow its fader
   const send = (from, to, v) => { const g = ctx.createGain(); g.gain.value = v * (PART ? partGain(PART) : 1); from.connect(g).connect(to); };
-  const human = (v) => v * (0.92 + Math.random() * 0.16);
+  // Seeded variation (ADR-110): the same seed gives the same takes, velocities and pitch drift. A new seed gives another performance of the same pattern.
+  let seedState = 1;
+  const reseed = (n) => { seedState = (n >>> 0) || 1; };
+  const rnd = () => { seedState = (seedState + 0x6D2B79F5) >>> 0; let x = seedState; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+  const human = (v) => v * (0.92 + rnd() * 0.16);
   const beat = () => 60 / S.bpm;
   const stepDur = () => beat() / 4;
   const evolve = () => Math.sin((2 * Math.PI * S.n) / 256); // one slow cycle every 16 bars
@@ -485,7 +489,7 @@
     }
     const source = ctx.createBufferSource(), level = g0();
     source.buffer = buffer;
-    source.playbackRate.value = rate * (0.992 + Math.random() * 0.016);
+    source.playbackRate.value = rate * (0.992 + rnd() * 0.016);
     level.gain.value = human(velocity);
     source.connect(level).connect(panner(pan)).connect(G.pg[lane]);
     const fader = partGain(lane);
@@ -510,6 +514,7 @@
   const POSITION = { low:-0.12, open:0.13, high:0.28, palm:-0.15, bongo:-0.34, slap:0.18 };
   function handPattern(t, st, bar, accent, fill) {
     const answer = bar % 2, turn = bar % 4 === 3;
+    if ((st === 9 && answer) || (st === 11 && !answer)) return;
     let drum = HANDS[st], vel = TOUCH[st] * (accent ? 1.32 : 1);
     if (st === 5 && answer) drum = "bongo";
     if (st === 9 && answer) { drum = "palm"; vel *= 0.66; }
@@ -559,7 +564,7 @@
     const y = drop ? Math.max(S.y, 0.75) : S.y;
     if (on("hats")) {
       const v = at("hats");
-      if (hg && v) tops(times.hat, st, bar, v === 2);
+      if (hg && v) tops(times.hat, st, bar, v === 2 && st === 14 && bar % 2 === 1);
       else if (v) hat(times.hat, human(v === 2 ? 0.9 : GROOVE[st % 4]), v === 2, v === 2 ? -0.15 : 0.3 - Math.random() * 0.6);
       else if (!hg && !late && ((st % 2 === 1 && y > 0.45) || (st % 2 === 0 && y > 0.3))) hat(t, human(GROOVE[st % 4] * 0.7), false, st % 4 === 1 ? -0.45 : 0.45);
       if ((!hg || v) && !build && y > 0.72 && st % 2 === 0) ride(t, human(st % 4 === 2 ? 1 : 0.55));
@@ -633,7 +638,7 @@
   async function start() {
     if (!ctx) build(new AC({ latencyHint: "playback" }));
     if (ctx.state === "suspended") await ctx.resume();
-    S.playing = true; S.step = 0; S.n = 0; nextT = ctx.currentTime + 0.06; rumbleLevel(); setTempoFx();
+    S.playing = true; S.step = 0; S.n = 0; reseed(S.seed); nextT = ctx.currentTime + 0.06; rumbleLevel(); setTempoFx();
     startTicker(); tick(); render();
   }
   function stop() {
@@ -824,7 +829,7 @@
       const sr = 44100, steps = bars * 16 + (withDrop ? BUILD + DROP : 0);
       const off = new OfflineAudioContext(2, Math.ceil((steps * stepDur() + 2.5) * sr), sr);
       offline = true; build(off); kickCurve = null;
-      S.step = 0; S.n = 0; S.phase = "loop"; S.phaseStep = 0; nextT = 0.05; rumbleLevel(0, true);
+      S.step = 0; S.n = 0; reseed(S.seed); S.phase = "loop"; S.phaseStep = 0; nextT = 0.05; rumbleLevel(0, true);
       for (let i = 0; i < steps; i++) { if (withDrop && i === bars * 16) { S.phase = "build"; S.phaseStep = 0; } advance(); }
       const buf = await off.startRendering();
       offline = false; ctx = keep.ctx; G = keep.G; kickCurve = null; S.phase = "loop"; S.phaseStep = 0; render();
