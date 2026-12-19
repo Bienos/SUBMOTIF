@@ -137,6 +137,12 @@ export type MapBar = { bar: number; time_s: number; surprise: number; uncertaint
   streams: { surprise: number; uncertainty: number }[]; warming_up: boolean; tension: number | null; release: boolean; tracks: string[] };
 export type ExpectationMap = { source: "estimated" | "rendered"; key: string; model_version: number; bar_s: number; bars: MapBar[]; stream_weights: number[];
   agreement: number | null; compared_bars: number; notes: string[] };
+export interface Wanted { artist: string | null; title: string; duration_s: number | null; source: string; uri: string | null }
+export interface PlaylistRow { wanted: Wanted; track_id: string | null; local_title: string | null; score: number; note: string | null }
+export interface SpotifyStatus { client_id: string | null; connected: boolean; pending: boolean; error: string | null; redirect_uri: string }
+export interface SpotifyPlaylist { id: string; name: string; tracks: number }
+
+export interface JamendoTrack { id: string; name: string; artist: string; album: string | null; duration_s: number; license_url: string | null; tags: string[]; share_url: string | null }
 
 export const api = {
   shapePreset: (name: string, current: ExpectationTarget | null) => invoke<ExpectationTarget>("shape_preset", { name, current }),
@@ -202,10 +208,21 @@ export const api = {
   identifyTrack: (id: string) => invoke<ExternalMatch[]>("identify_track", { id }),
   externalMetadata: (id: string) => invoke<ExternalMatch[]>("external_metadata", { id }),
   decideMatch: (match_id: string, confirm: boolean) => invoke<void>("decide_match", { match_id, confirm }),
+  playlistMatchText: (text: string) => invoke<PlaylistRow[]>("playlist_match_text", { text }),
+  spotifyStatus: () => invoke<SpotifyStatus>("spotify_status"),
+  spotifyBegin: (client_id: string) => invoke<string>("spotify_begin", { client_id }),
+  spotifyDisconnect: () => invoke<SpotifyStatus>("spotify_disconnect"),
+  spotifyPlaylists: () => invoke<SpotifyPlaylist[]>("spotify_playlists"),
+  spotifyImport: (id: string) => invoke<PlaylistRow[]>("spotify_import", { id }),
+  soundcloudImport: (client_id: string, client_secret: string, url: string) => invoke<PlaylistRow[]>("soundcloud_import", { client_id, client_secret, url }),
+  jamendoStatus: () => invoke<string | null>("jamendo_status"),
+  jamendoSetClient: (client_id: string) => invoke<void>("jamendo_set_client", { client_id }),
+  jamendoSearch: (query: string, limit?: number) => invoke<JamendoTrack[]>("jamendo_search", { query, limit }),
+  jamendoAdd: (id: string) => invoke<{ title: string; artist: string; added: number; already_had: boolean }>("jamendo_add", { id }),
   storeLinks: (id: string) => invoke<[string, string][]>("store_links", { id }),
   discoverSurprise: (seed_id: string, target: number, exit_bar: number | null, max_rate_change: number, exclude: string[]) =>
     invoke<Discovery[]>("discover_surprise", { seed_id, target, exit_bar, max_rate_change, exclude }),
-  discoverMode: (seed_id: string, mode: "familiar" | "complement" | "fresh", max_rate_change: number) => invoke<Discovery[]>("discover_mode", { seed_id, mode, max_rate_change }),
+  discoverMode: (seed_id: string, mode: "familiar" | "complement" | "fresh", max_rate_change: number, limit?: number) => invoke<Discovery[]>("discover_mode", { seed_id, mode, max_rate_change, limit }),
   saveProfile: (base_version: number, profile: Profile) => invoke<ProfileView>("save_profile", { base_version, profile }),
   tasteExport: (dest: string) => invoke<void>("taste_export", { dest }),
   compareTransitions: (a: CompareSide, b: CompareSide, choice: "a" | "b" | "equal" | "neither") => invoke<ProfileView>("compare_transitions", { a, b, choice }),

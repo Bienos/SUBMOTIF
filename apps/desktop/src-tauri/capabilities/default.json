@@ -23,6 +23,18 @@
         },
         {
           "url": "https://musicbrainz.org/*"
+        },
+        {
+          "url": "https://accounts.spotify.com/authorize*"
+        },
+        {
+          "url": "https://creativecommons.org/*"
+        },
+        {
+          "url": "https://devportal.jamendo.com/*"
+        },
+        {
+          "url": "https://developer.jamendo.com/*"
         }
       ]
     }

@@ -5,6 +5,7 @@ import { api, Crate, errText, fmtTime, GridOp, Similar, TrackDetail, TrackSummar
 import { useApp } from "../ctx";
 import { useProfile } from "../components/useProfile";
 import IdentityPanel from "../components/IdentityPanel";
+import FreeMusic from "../components/FreeMusic";
 import { Waveform } from "../components/Waveform";
 
 type SortKey = "title" | "artist" | "bpm" | "camelot" | "energy_db" | "duration_s" | "status";
@@ -78,6 +79,7 @@ export default function Library() {
           </form>}
           <button className="btn primary" onClick={doImport} disabled={importing}>{importing ? "Importing…" : "Import folder…"}</button>
         </div>
+        {tracks.length < 30 && !search && <FreeMusic />}
         {tracks.length === 0 && !search ? (
           <div className="empty"><p>No music yet.</p><p>Import a folder of WAV, AIFF, FLAC or MP3 files you are allowed to use. Files stay where they are; SUBMOTIF stores references and analysis only.</p>
             <button className="btn primary" onClick={doImport}>Import folder…</button>

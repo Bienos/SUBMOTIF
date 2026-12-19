@@ -38,6 +38,9 @@ pub fn registry() -> Vec<Provider> {
             capabilities: vec![c("metadata_lookup", OptIn, "recording/artist/release/ISRC identity (core data CC0), stored as a match hypothesis you confirm"),
                                c("cache", Available, "core data is CC0; supplementary data is not used"),
                                c("cover_art", NotBuilt, "Cover Art Archive images carry their own licences")] },
+        Provider { id: "jamendo", name: "Jamendo", outstanding: "your own free Client ID (developer portal); licence terms of each track (mostly Creative Commons, often non-commercial) stay with the file in LICENSES.txt",
+            capabilities: vec![c("search", NeedsUserCredential, "search artist-released, download-enabled tracks"),
+                               c("download", NeedsUserCredential, "fetch only tracks whose artist allows downloads; imported like local files")] },
         Provider { id: "acoustid", name: "AcoustID", outstanding: "application API key; fingerprinting needs Chromaprint (LGPL) or a reviewed reimplementation",
             capabilities: vec![c("fingerprint_lookup", NeedsUserCredential, "audio fingerprint → MusicBrainz recording id")] },
         Provider { id: "discogs", name: "Discogs", outstanding: "user personal access token; attribution; cache/use restrictions in the API terms",
@@ -51,13 +54,15 @@ pub fn registry() -> Vec<Provider> {
             capabilities: vec![c("store_link", Available, "search link only, opened by you"), c("metadata", NeedsAgreement, "partner programme"),
                                c("audio_processing", NeedsAgreement, "streaming/DJ integration only by agreement")] },
         Provider { id: "spotify", name: "Spotify", outstanding: "terms exclude mixing, AI ingestion and recording; only links are possible",
-            capabilities: vec![c("store_link", Available, "search link only"), c("audio_processing", NotPermitted, "no mixing/analysis of streamed audio")] },
+            capabilities: vec![c("store_link", Available, "search link only"), c("library_import", NeedsUserCredential, "your playlists and likes (artist/title/length) via the official API with your own app client ID; matched to files you own"),
+                               c("audio_processing", NotPermitted, "no mixing/analysis of streamed audio")] },
         Provider { id: "apple_music", name: "Apple Music", outstanding: "MusicKit excludes raw PCM/DJ processing",
             capabilities: vec![c("store_link", Available, "search link only"), c("audio_processing", NotPermitted, "MusicKit playback only")] },
         Provider { id: "tidal", name: "TIDAL", outstanding: "developer terms noncommercial / SDK playback only; DJ processing needs a separate contract",
             capabilities: vec![c("store_link", Available, "search link only"), c("audio_processing", NeedsAgreement, "separate contract")] },
         Provider { id: "soundcloud", name: "SoundCloud", outstanding: "API terms restrict caching, downloading, mixing and commercial use",
-            capabilities: vec![c("store_link", Available, "search link only"), c("audio_processing", NotPermitted, "no download/cache/mix")] },
+            capabilities: vec![c("store_link", Available, "search link only"), c("library_import", NeedsUserCredential, "public playlist links via the official API with your own app credentials; matched to files you own"),
+                               c("audio_processing", NotPermitted, "no download/cache/mix")] },
         Provider { id: "mixcloud", name: "Mixcloud", outstanding: "publishing integration not built; you clear rights for what you publish",
             capabilities: vec![c("publish_mix", NotBuilt, "upload a user-cleared mix")] },
     ]
@@ -70,6 +75,11 @@ pub fn allowed(provider: &str, capability: &str, online_enabled: bool) -> bool {
         Status::OptIn => online_enabled,
         _ => false,
     })
+}
+
+/// Capabilities that need the user's own credential: allowed only once one is present (never for audio processing).
+pub fn allowed_with_credential(provider: &str, capability: &str, has_credential: bool) -> bool {
+    has_credential && registry().iter().find(|p| p.id == provider).and_then(|p| p.capabilities.iter().find(|c| c.id == capability)).is_some_and(|c| c.status == Status::NeedsUserCredential)
 }
 
 /// Store search links (opened by the user; no request is made by the app).
@@ -91,6 +101,9 @@ mod tests {
         assert!(!allowed("spotify", "audio_processing", true));
         assert!(!allowed("beatport", "metadata", true), "needs agreement");
         assert!(!allowed("unknown", "anything", true));
+        assert!(allowed_with_credential("spotify", "library_import", true) && !allowed_with_credential("spotify", "library_import", false));
+        assert!(!allowed_with_credential("spotify", "audio_processing", true), "streamed audio is never processed");
+        assert!(allowed_with_credential("jamendo", "download", true) && !allowed_with_credential("jamendo", "download", false));
         assert!(!allowed("musicbrainz", "unknown_capability", true));
         assert!(store_links(Some("A & B"), "Track 1")[0].1.contains("A+%26+B+Track+1"));
     }
