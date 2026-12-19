@@ -101,21 +101,21 @@ T = {
   "copy": "Copy", "mb": lambda n: f"{n:.1f} MB", "date": lambda d: f"{d.day} {d.strftime('%B %Y')}",
   "or": " or ", "file": "File", "version": "Version", "needs": "Needs", "built": "{v}, built {d}",
   "check": "Check the download", "install": "Install", "first": "First launch", "remove": "Remove",
-  "mac_h": "SUBMOTIF {v} beta for macOS", "mac_sub": "For Macs with Apple silicon (M1 or newer).", "mac_btn": "Download the .dmg ({mb})",
+  "mac_h": "SUBMOTIF {v} beta for macOS", "mac_sub": "For Macs with Apple silicon (M1 or newer).", "mac_btn": "Download for macOS",
   "mac_needs": "A Mac with Apple silicon. Intel Macs are not supported by this build.",
   "mac_install": "Open the .dmg and drag SUBMOTIF into Applications.",
-  "mac_first": "macOS will say it cannot verify SUBMOTIF. Open System Settings, then Privacy &amp; Security, scroll to Security, choose Open Anyway next to the note about SUBMOTIF, and confirm. On macOS 14 and earlier you can instead Control-click SUBMOTIF, choose Open, then Open again. We have not yet confirmed that this build starts on a Mac, so tell us if these steps differ.",
+  "mac_first": "macOS will say it cannot verify SUBMOTIF. Open System Settings, Privacy &amp; Security, scroll down and choose Open Anyway next to SUBMOTIF.",
   "badge": "Signed and notarised",
   "win_warn": "Not signed yet, so Windows may show a warning the first time. Steps are below.",
   "mac_warn": "Not signed by Apple yet, so macOS asks you to confirm the first time you open it. Steps are below.", "mac_sub_ok": "For Macs with Apple silicon (M1 or newer).",
   "mac_first_ok": "macOS asks once whether you want to open an app downloaded from the Internet. Choose Open.",
-  "mac_damaged": "If macOS says SUBMOTIF is &ldquo;damaged&rdquo;, it is the same block, not a broken download (compare the SHA-256). Run this once in Terminal, then open the app:",
+  "mac_damaged": "Says &ldquo;damaged&rdquo;? It is the same block, not a broken file. Run this once in Terminal:",
   "mac_remove": "Drag SUBMOTIF to the Bin. Your library stays in <code>~/Library/Application Support/app.submotif.desktop</code> until you delete that folder.",
-  "win_h": "SUBMOTIF {v} beta for Windows", "win_sub": "For 64-bit Windows 10 and 11.", "win_btn": "Download the .exe ({mb})",
+  "win_h": "SUBMOTIF {v} beta for Windows", "win_sub": "For 64-bit Windows 10 and 11.", "win_btn": "Download for Windows",
   "win_needs": "Windows 10 or 11, 64-bit. Two Microsoft runtimes: WebView2, which the installer downloads if it is missing (so it needs an internet connection once), and the Visual C++ Redistributable 2015&ndash;2022 (x64), which the installer does <em>not</em> include. If SUBMOTIF will not start and Windows names <code>MSVCP140.dll</code> or <code>VCRUNTIME140.dll</code>, install it from <a href=\"https://aka.ms/vs/17/release/vc_redist.x64.exe\">Microsoft</a>.",
-  "win_install": "Run the installer. If Windows SmartScreen says &ldquo;Windows protected your PC&rdquo;, choose More info, then Run anyway. We have not run this build on Windows, so tell us if these steps differ.",
+  "win_install": "Run the installer. If SmartScreen says &ldquo;Windows protected your PC&rdquo;, choose More info, then Run anyway. It downloads Microsoft WebView2 once if that is missing.",
   "win_remove": "Open Settings, Apps, Installed apps, find SUBMOTIF and choose Uninstall. Your library is in <code>%APPDATA%\\app.submotif.desktop</code>; the uninstaller may offer to delete it. We have not checked this on Windows.",
-  "more": "Install steps and file details",
+  "more": "Install help and checksum",
   "others": "Other systems", "src_k": "From source",
   "src_v": 'The code is on <a href="https://github.com/Bienos/SUBMOTIF">GitHub</a>. Build steps for the desktop app are in <code>apps/desktop/README.md</code>.',
   "no_mac_k": "macOS", "no_mac_v": "No build yet. It needs a Mac to build, sign and notarise.",
@@ -126,21 +126,21 @@ T = {
   "copy": "Kopiuj", "mb": lambda n: f"{n:.1f} MB".replace(".", ","), "date": lambda d: f"{d.day} {MONTHS_PL[d.month - 1]} {d.year}",
   "or": " lub ", "file": "Plik", "version": "Wersja", "needs": "Wymaga", "built": "{v}, zbudowana {d}",
   "check": "Sprawdź pobrany plik", "install": "Instalacja", "first": "Pierwsze uruchomienie", "remove": "Usuwanie",
-  "mac_h": "SUBMOTIF {v} beta na macOS", "mac_sub": "Dla Maców z procesorem Apple silicon (M1 i nowszych).", "mac_btn": "Pobierz plik .dmg ({mb})",
+  "mac_h": "SUBMOTIF {v} beta na macOS", "mac_sub": "Dla Maców z procesorem Apple silicon (M1 i nowszych).", "mac_btn": "Pobierz na macOS",
   "mac_needs": "Mac z procesorem Apple silicon. Maców z procesorem Intel ta wersja nie obsługuje.",
   "mac_install": "Otwórz plik .dmg i przeciągnij SUBMOTIF do folderu Programy.",
-  "mac_first": "macOS napisze, że nie może zweryfikować SUBMOTIF. Otwórz Ustawienia systemowe, Prywatność i ochrona, przewiń do sekcji Zabezpieczenia, wybierz Otwórz mimo to przy informacji o SUBMOTIF i potwierdź. W macOS 14 i starszych możesz zamiast tego kliknąć SUBMOTIF z wciśniętym klawiszem Control, wybrać Otwórz, a potem jeszcze raz Otwórz. Nie potwierdziliśmy jeszcze, że ta wersja uruchamia się na Macu, więc daj znać, jeśli kroki się różnią.",
+  "mac_first": "macOS napisze, że nie może zweryfikować SUBMOTIF. Otwórz Ustawienia systemowe, Prywatność i ochrona, przewiń w dół i wybierz Otwórz mimo to przy SUBMOTIF.",
   "badge": "Podpisana i notaryzowana",
   "win_warn": "Jeszcze niepodpisana, więc przy pierwszym uruchomieniu Windows może pokazać ostrzeżenie. Kroki są niżej.",
   "mac_warn": "Jeszcze niepodpisana przez Apple, więc przy pierwszym otwarciu macOS poprosi o potwierdzenie. Kroki są niżej.", "mac_sub_ok": "Dla Maców z procesorem Apple silicon (M1 i nowszych).",
   "mac_first_ok": "macOS zapyta raz, czy otworzyć aplikację pobraną z internetu. Wybierz Otwórz.",
-  "mac_damaged": "Jeśli macOS pisze, że SUBMOTIF jest &bdquo;uszkodzony&rdquo;, to ta sama blokada, a nie zepsuty plik (porównaj SHA-256). Uruchom raz to polecenie w Terminalu i otwórz aplikację:",
+  "mac_damaged": "Pisze &bdquo;uszkodzony&rdquo;? To ta sama blokada, a nie zepsuty plik. Uruchom raz w Terminalu:",
   "mac_remove": "Przeciągnij SUBMOTIF do Kosza. Twoja biblioteka zostaje w <code>~/Library/Application Support/app.submotif.desktop</code>, dopóki nie usuniesz tego folderu.",
-  "win_h": "SUBMOTIF {v} beta na Windowsa", "win_sub": "Dla 64-bitowego Windowsa 10 i 11.", "win_btn": "Pobierz plik .exe ({mb})",
+  "win_h": "SUBMOTIF {v} beta na Windowsa", "win_sub": "Dla 64-bitowego Windowsa 10 i 11.", "win_btn": "Pobierz na Windowsa",
   "win_needs": "Windows 10 lub 11, 64-bitowy. Dwa środowiska Microsoftu: WebView2, które instalator pobierze, jeśli go brakuje (więc raz potrzebne jest połączenie z internetem), oraz Visual C++ Redistributable 2015&ndash;2022 (x64), którego instalator <em>nie</em> zawiera. Jeśli SUBMOTIF się nie uruchamia, a Windows wymienia <code>MSVCP140.dll</code> lub <code>VCRUNTIME140.dll</code>, zainstaluj je ze <a href=\"https://aka.ms/vs/17/release/vc_redist.x64.exe\">strony Microsoftu</a>.",
-  "win_install": "Uruchom instalator. Jeśli Windows SmartScreen pokaże &bdquo;System Windows ochronił ten komputer&rdquo;, wybierz Więcej informacji, a potem Uruchom mimo to. Nie uruchamialiśmy tej wersji na Windowsie, więc daj znać, jeśli kroki się różnią.",
+  "win_install": "Uruchom instalator. Jeśli SmartScreen pokaże &bdquo;System Windows ochronił ten komputer&rdquo;, wybierz Więcej informacji, a potem Uruchom mimo to. Jeśli brakuje Microsoft WebView2, instalator pobierze go jednorazowo.",
   "win_remove": "Otwórz Ustawienia, Aplikacje, Zainstalowane aplikacje, znajdź SUBMOTIF i wybierz Odinstaluj. Twoja biblioteka jest w <code>%APPDATA%\\app.submotif.desktop</code>; deinstalator może zaproponować jej usunięcie. Nie sprawdzaliśmy tego na Windowsie.",
-  "more": "Instalacja i dane pliku",
+  "more": "Pomoc przy instalacji i suma kontrolna",
   "others": "Inne systemy", "src_k": "Ze źródeł",
   "src_v": 'Kod jest na <a href="https://github.com/Bienos/SUBMOTIF">GitHubie</a>. Instrukcja budowania aplikacji jest w <code>apps/desktop/README.md</code>.',
   "no_mac_k": "macOS", "no_mac_v": "Jeszcze nie ma wersji. Do zbudowania, podpisania i notaryzacji potrzebny jest Mac.",
@@ -155,14 +155,10 @@ def L(loc, k): return T[loc][k]
 def cmd(loc, cid, text):
     return f'<div class="cmd"><code id="{cid}">{e(text)}</code><button class="copy" type="button" data-copy="{cid}" hidden>{L(loc, "copy")}</button></div>'
 
-def facts(loc, f, needs_html):
-    built = L(loc, "built").format(v=e(f["version"]), d=e(L(loc, "date")(datetime.date.fromisoformat(f["built"]))))
+def facts(loc, f, needs_html=None):
     return (f'<dl class="facts">\n'
-            f'            <div><dt>{L(loc, "file")}</dt><dd><code>{e(f["name"])}</code></dd></div>\n'
-            f'            <div><dt>{L(loc, "version")}</dt><dd>{built}</dd></div>\n'
             f'            <div><dt>SHA-256</dt><dd class="hash"><code id="sha-{f["kind"]}"><span>{f["sha256"][:32]}</span><span>{f["sha256"][32:]}</span></code>'
             f'<button class="copy" type="button" data-copy="sha-{f["kind"]}" hidden>{L(loc, "copy")}</button></dd></div>\n'
-            f'            <div><dt>{L(loc, "needs")}</dt><dd>{needs_html}</dd></div>\n'
             f'          </dl>')
 
 def card(loc, pre, f, key, needs, cmds, ok=False):
@@ -173,7 +169,7 @@ def card(loc, pre, f, key, needs, cmds, ok=False):
     return f"""<div class="card" data-os="{key}">
           <h3>{L(loc, key + "_h").format(v=e(f["version"]))}</h3>
           <p class="sub">{sub}</p>
-          {badge}<a class="btn" href="{pre}{e(f["path"])}" download>{L(loc, key + "_btn").format(mb=mb)}</a>
+          {badge}<a class="btn dl-btn" href="{pre}{e(f["path"])}" download><span class="lbl">{L(loc, key + "_btn")}</span> <span class="meta">{mb} &middot; .{f["kind"]}</span></a>
           {warn}<details class="more">
           <summary>{L(loc, "more")}</summary>
           {facts(loc, f, needs)}
@@ -185,22 +181,17 @@ def card(loc, pre, f, key, needs, cmds, ok=False):
 
 def mac_card(loc, pre, f):
     ok = bool(f.get("notarised"))
-    head = (f'<h4>{L(loc, "check")}</h4>\n            {cmd(loc, "c-sum-dmg", "shasum -a 256 " + f["name"])}\n'
-            f'            <h4>{L(loc, "install")}</h4>\n            <p class="step-note">{L(loc, "mac_install")}</p>\n')
-    tail = f'            <h4>{L(loc, "remove")}</h4>\n            <p class="step-note">{L(loc, "mac_remove")}</p>'
-    if ok:   # Developer ID signed and notarised: no Terminal workaround, no Privacy & Security step
-        cmds = head + f'            <h4>{L(loc, "first")}</h4>\n            <p class="step-note">{L(loc, "mac_first_ok")}</p>\n' + tail
+    install = f'<h4>{L(loc, "install")}</h4>\n            <p class="step-note">{L(loc, "mac_install")}</p>\n'
+    if ok:   # Developer ID signed and notarised: no Privacy & Security step, no Terminal workaround
+        cmds = install + f'            <h4>{L(loc, "first")}</h4>\n            <p class="step-note">{L(loc, "mac_first_ok")}</p>'
     else:
-        cmds = (head +
-                f'            <h4>{L(loc, "first")}</h4>\n            <p class="step-note">{L(loc, "mac_first")}</p>\n'
-                f'            <p class="step-note">{L(loc, "mac_damaged")}</p>\n            {cmd(loc, "c-xattr", "xattr -cr /Applications/SUBMOTIF.app")}\n' + tail)
-    return card(loc, pre, f, "mac", L(loc, "mac_needs"), cmds, ok)
+        cmds = (install + f'            <h4>{L(loc, "first")}</h4>\n            <p class="step-note">{L(loc, "mac_first")}</p>\n'
+                f'            <p class="step-note">{L(loc, "mac_damaged")}</p>\n            {cmd(loc, "c-xattr", "xattr -cr /Applications/SUBMOTIF.app")}')
+    return card(loc, pre, f, "mac", None, cmds, ok)
 
 def win_card(loc, pre, f):
-    cmds = (f'<h4>{L(loc, "check")}</h4>\n            {cmd(loc, "c-sum-exe", "Get-FileHash .\\" + f["name"])}\n'
-            f'            <h4>{L(loc, "install")}</h4>\n            <p class="step-note">{L(loc, "win_install")}</p>\n'
-            f'            <h4>{L(loc, "remove")}</h4>\n            <p class="step-note">{L(loc, "win_remove")}</p>')
-    return card(loc, pre, f, "win", L(loc, "win_needs"), cmds)
+    cmds = f'<h4>{L(loc, "install")}</h4>\n            <p class="step-note">{L(loc, "win_install")}</p>'
+    return card(loc, pre, f, "win", None, cmds)
 
 def r_downloads(loc, pre):
     cards = "\n        ".join(c for c in (mac_card(loc, pre, mac) if mac else None, win_card(loc, pre, win) if win else None) if c)

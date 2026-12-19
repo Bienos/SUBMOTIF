@@ -250,6 +250,35 @@
     }
   }
 
+  // ---------------------------------------------------------------- the download button as a deck
+  // A platter turns at 33 1/3 rpm and a waveform breathes on the beat (128 BPM, like the hero). Decoration only (aria-hidden): the link is still a
+  // plain download link and works without this. Click: a ring bursts out of the platter while the browser starts the download.
+  const starting = pl ? "Pobieranie…" : "Starting…";
+  $$(".cards > .card:not(.other) .dl-btn").forEach((btn) => {
+    const lbl = $(".lbl", btn), label = lbl ? lbl.textContent : "";
+    const platter = document.createElement("span");
+    platter.className = "platter"; platter.setAttribute("aria-hidden", "true");
+    platter.append(document.createElement("i"));
+    const bars = document.createElement("span");
+    bars.className = "bars"; bars.setAttribute("aria-hidden", "true");
+    const N = 44;
+    for (let i = 0; i < N; i++) {
+      const b = document.createElement("i");
+      const env = 0.5 + 0.5 * Math.sin((Math.PI * i) / (N - 1));
+      b.style.setProperty("--h", (0.22 + 0.78 * Math.abs(Math.sin(i * 1.9) * Math.cos(i * 0.55)) * env).toFixed(3));
+      b.style.setProperty("--i", String(i));
+      bars.append(b);
+    }
+    btn.classList.add("deck"); btn.prepend(platter); btn.append(bars);
+    let t = 0;
+    btn.addEventListener("click", () => {
+      btn.classList.remove("go"); void btn.offsetWidth; btn.classList.add("go");
+      if (lbl) lbl.textContent = starting;
+      clearTimeout(t);
+      t = setTimeout(() => { btn.classList.remove("go"); if (lbl) lbl.textContent = label; }, 2400);
+    });
+  });
+
   // ---------------------------------------------------------------- pointer: glow on cards, tilt on screenshots, magnetic buttons
   if (finePointer && !reduce.matches) {
     const glow = (el) => el.addEventListener("pointermove", (e) => {
