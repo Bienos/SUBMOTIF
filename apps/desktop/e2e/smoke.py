@@ -196,6 +196,18 @@ try:
     click("//td[normalize-space()='Gamma']")
     click("//button[@aria-label='Load deck 1']")
     nav("Booth")
+    # Booth default: the Pioneer DJ club set (CDJ-3000X + DJM-900NXS2, owner decision ADR-069 addendum 3)
+    pio = find("//*[contains(@class,'lic-unit') and @aria-label='Deck 1']", 30) and find("//*[contains(@class,'lic-unit') and @aria-label='Mixer']", 30)
+    invoke("transport", {"deck": 0, "command": {"action": "play", "quantize": False}})
+    q0 = invoke("telemetry")["decks"][0]["position_s"]; time.sleep(1.0)
+    tq = invoke("telemetry")["decks"][0]
+    invoke("transport", {"deck": 0, "command": {"action": "pause"}})
+    check("Booth opens with the Pioneer set and its deck plays", pio and tq["playing"] and tq["position_s"] - q0 > 0.5 and
+          find("//p[contains(@class,'pioneer-credit')]", 10), f"{tq['title']} advanced {tq['position_s'] - q0:.2f}s")
+    shot("06a-booth-pioneer")
+    # the remaining Booth checks use SUBMOTIF's own units (their controls are what this smoke test drives)
+    set_value("//select[@aria-label='Player model']", "sm-p3k")
+    set_value("//select[@aria-label='Mixer model']", "sm-a4")
     find("//section[@aria-label='Deck 1']//*[contains(., 'Gamma')]", 30)
     click("//section[@aria-label='Deck 1']//button[@aria-label='Play']")
     p0 = invoke("telemetry")["decks"][0]["position_s"]

@@ -73,7 +73,7 @@ try:
     tel = wait(lambda: (lambda t: t if t["decks"][0]["has_track"] and t["decks"][1]["has_track"] else None)(invoke("telemetry")), 20)
     check("Play in Booth loads the first two tracks of the set", tel is not None, tel and f"{tel['decks'][0]['title']} / {tel['decks'][1]['title']}")
     check("Booth browser lists the set in order", exists("//section[@aria-label='Track browser']//button[@aria-pressed='true' and normalize-space()='Your set']") and exists("//section[@aria-label='Track browser']//td[normalize-space()='1']"))
-    click("//section[@aria-label='Deck 1']//button[@aria-label='Play']")
+    invoke("transport", {"deck": 0, "command": {"action": "play", "quantize": False}})
     find("//aside[@aria-label='Mixes next']//li", 20)
     n_next = js("return document.querySelectorAll(\"aside[aria-label='Mixes next'] li\").length")
     check("'Mixes next' suggests tracks for the playing deck", n_next > 0, f"{n_next} suggestions")

@@ -14,11 +14,17 @@ type PlayerModel = string;
 const LicController = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.LicensedController }))) : null;
 const LicPlayer = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.LicensedPlayer }))) : null;
 const LicMixer = __LICENSED_SKINS__ ? lazy(() => import("../components/licensed").then((m) => ({ default: m.LicensedMixer }))) : null;
-const PLAYERS: { id: PlayerModel; name: string }[] = [{ id: "sm-p3k", name: "SM-P3K Media Player" }, { id: "sm-tt", name: "SM-TT Turntable" },
+// The Pioneer DJ club set (CDJ-3000X + DJM-900NXS2) in every build and as the Booth default — owner decision,
+// ADR-069 addendum 3. Same ids as in licensed builds, so EQ topology and channel tables apply unchanged.
+const PIO_PLAYER = "lic-cdj3000x", PIO_MIXER = "lic-djm900nxs2";
+const PioPlayer = lazy(() => import("../components/licensed/pioneerSet").then((m) => ({ default: m.PioneerPlayer })));
+const PioMixer = lazy(() => import("../components/licensed/pioneerSet").then((m) => ({ default: m.PioneerMixer })));
+const PioCredit = lazy(() => import("../components/licensed/pioneerSet").then((m) => ({ default: m.PioneerCredit })));
+const PLAYERS: { id: PlayerModel; name: string }[] = [...(__LICENSED_SKINS__ ? [] : [{ id: PIO_PLAYER, name: "Pioneer DJ club player" }]), { id: "sm-p3k", name: "SM-P3K Media Player" }, { id: "sm-tt", name: "SM-TT Turntable" },
   ...(__LICENSED_SKINS__ ? [{ id: "lic-cdj3000x", name: "CDJ-3000X (licensed skin)" }, { id: "lic-cdj2000nxs2", name: "CDJ-2000NXS2 (licensed skin)" },
     { id: "lic-sc6000", name: "SC6000 PRIME (licensed skin)" }, { id: "lic-sl1200mk7", name: "SL-1200MK7 turntable (licensed skin)" },
     { id: "lic-cdj3000", name: "CDJ-3000 (licensed skin)" }, { id: "lic-sc6000m", name: "SC6000M PRIME (licensed skin)" }, { id: "lic-sl1210mk7", name: "SL-1210MK7 turntable, EU model of the black MK7 (licensed skin)" }, { id: "lic-rp8000mk2", name: "RP-8000 MK2 turntable (licensed skin)" }] : [])];
-const MIXER_LIST: { id: string; name: string; summary?: string }[] = [...MIXERS,
+const MIXER_LIST: { id: string; name: string; summary?: string }[] = [...(__LICENSED_SKINS__ ? [] : [{ id: PIO_MIXER, name: "Pioneer DJ club mixer (4 ch)" }]), ...MIXERS,
   ...(__LICENSED_SKINS__ ? [{ id: "lic-djma9", name: "DJM-A9 (licensed skin)" }, { id: "lic-djmv10", name: "DJM-V10 (licensed skin)" },
     { id: "lic-djm900nxs2", name: "DJM-900NXS2 (licensed skin)" }, { id: "lic-djms11", name: "DJM-S11, 2 ch (licensed skin)" },
     { id: "lic-rane72", name: "SEVENTY-TWO, 2 ch (licensed skin)" },
@@ -89,8 +95,8 @@ export default function Booth() {
   const profileId = t?.controls?.["eq_profile:0"] ?? 0;
   const profile = info?.eq_profiles.find((p) => p.id === profileId) ?? info?.eq_profiles[0] ?? { id: 0, name: "", summary: "", bands: [] };
   const colors = ["var(--deck-a)", "var(--deck-b)", "var(--deck-c)", "var(--deck-d)"];
-  const [mixerModel, setMixerModel] = useState<string>(() => { const m = localStorage.getItem("booth.mixer") ?? ""; return MIXER_LIST.some((x) => x.id === m) ? m : "sm-a4"; });
-  const [playerModel, setPlayerModel] = useState<PlayerModel>(() => { const m = localStorage.getItem("booth.player") ?? ""; return PLAYERS.some((x) => x.id === m) ? m : "sm-p3k"; });
+  const [mixerModel, setMixerModel] = useState<string>(() => { const m = localStorage.getItem("booth.mixer") ?? ""; return MIXER_LIST.some((x) => x.id === m) ? m : PIO_MIXER; });
+  const [playerModel, setPlayerModel] = useState<PlayerModel>(() => { const m = localStorage.getItem("booth.player") ?? ""; return PLAYERS.some((x) => x.id === m) ? m : PIO_PLAYER; });
   // setup: separate players + mixer, or one all-in-one controller (replaces both)
   const [setup, setSetup] = useState<string>(() => { const s = localStorage.getItem("booth.setup") ?? ""; return CONTROLLERS.some((c) => c.id === s) ? s : "separate"; });
   const ctrl = CONTROLLERS.find((c) => c.id === setup) ?? null;
@@ -114,9 +120,12 @@ export default function Booth() {
     if (m === "sm-r4" || m === "lic-model1" || m === "lic-mp2015") for (let c = 0; c < 4; c++) set("xf_assign", c, 0);  // no crossfader on a rotary mixer
     setMixerModel(m); localStorage.setItem("booth.mixer", m);
   };
-  const mixer = mixerModel.startsWith("lic-") && LicMixer ? <UnitBoundary name={mixerModel}><Suspense fallback={null}><LicMixer model={mixerModel} n={nDecks} v={v} set={set} t={t} profile={profile} /></Suspense></UnitBoundary>
+  const pioMixer = mixerModel === PIO_MIXER && !LicMixer, pioPlayer = playerModel === PIO_PLAYER && !LicPlayer;
+  const mixer = pioMixer ? <UnitBoundary name={mixerModel}><Suspense fallback={null}><PioMixer n={nDecks} v={v} set={set} t={t} profile={profile} /></Suspense></UnitBoundary>
+    : mixerModel.startsWith("lic-") && LicMixer ? <UnitBoundary name={mixerModel}><Suspense fallback={null}><LicMixer model={mixerModel} n={nDecks} v={v} set={set} t={t} profile={profile} /></Suspense></UnitBoundary>
     : <MixerFace model={(MIXERS.some((m) => m.id === mixerModel) ? mixerModel : "sm-a4") as MixerModel} n={nDecks} v={v} set={set} t={t} profile={profile} profiles={info?.eq_profiles ?? []} deckColors={colors} />;
-  const deck = (i: number, compact?: boolean) => playerModel.startsWith("lic-") && LicPlayer ? <UnitBoundary name={playerModel}><Suspense fallback={null}><LicPlayer model={playerModel} n={i} d={decks[i]} tr={tr} color={colors[i]} decks={decks} /></Suspense></UnitBoundary>
+  const deck = (i: number, compact?: boolean) => pioPlayer ? <UnitBoundary name={playerModel}><Suspense fallback={null}><PioPlayer n={i} d={decks[i]} tr={tr} color={colors[i]} decks={decks} /></Suspense></UnitBoundary>
+    : playerModel.startsWith("lic-") && LicPlayer ? <UnitBoundary name={playerModel}><Suspense fallback={null}><LicPlayer model={playerModel} n={i} d={decks[i]} tr={tr} color={colors[i]} decks={decks} /></Suspense></UnitBoundary>
     : playerModel === "sm-tt" ? <TurntableFace n={i} d={decks[i]} tr={tr} color={colors[i]} compact={compact} />
     : <PlayerFace n={i} d={decks[i]} tr={tr} color={colors[i]} compact={compact} />;
   // Each unit keeps its natural proportions; the whole rig scales to the window like a photo of a real booth
@@ -183,6 +192,7 @@ export default function Booth() {
         )}
       </div>
       <BoothBrowser decks={decks} n={nDecks} colors={colors} />
+      {(pioMixer || pioPlayer) && <Suspense fallback={null}><PioCredit inline /></Suspense>}
       {t && (t.command_overflows! > 0 || t.late_commands! > 0 || t.over_deadline! > 0) &&
         <div className="notice warn" style={{ marginTop: 12 }}>Engine diagnostics: {t.command_overflows} queue overflows, {t.late_commands} late commands, {t.over_deadline} audio callbacks over deadline.</div>}
     </div>

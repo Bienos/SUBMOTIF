@@ -6,8 +6,8 @@ import { HeroBooth } from "../components/HeroBooth";
 import { UnitBoundary } from "../components/UnitBoundary";
 
 // The real club set (two CDJ-3000X + DJM-900NXS2) in every build — owner decision, ADR-069 addendum 2.
-const PioneerHeroRig = lazy(() => import("../components/licensed/heroPioneer"));
-const PioneerCredit = lazy(() => import("../components/licensed/heroPioneer").then((m) => ({ default: m.PioneerCredit })));
+const PioneerHeroRig = lazy(() => import("../components/licensed/pioneerSet"));
+const PioneerCredit = lazy(() => import("../components/licensed/pioneerSet").then((m) => ({ default: m.PioneerCredit })));
 
 const WORDS = ["Plan it.", "Hear it.", "Play it."];
 
