@@ -19,7 +19,7 @@ export function LicenceBadge({ l }: { l: Licence }) {
   return <span className={`badge ${strict ? "warn" : "ok"}`} title={conditions(l).join("; ")}>{l.name}</span>;
 }
 
-/** Free, openly licensed music (ADR-108): search Internet Archive, ccMixter or Jamendo, add a track to the
+/** Free, openly licensed music (ADR-108, ADR-110): search Internet Archive, Wikimedia Commons, Audius, Jamendo or ccMixter, add a track to the
  *  library (download + import + analysis) and play it on a deck. Off until the user turns it on. */
 export default function FreeMusicPanel() {
   const { notify, go } = useApp();
@@ -93,8 +93,9 @@ export default function FreeMusicPanel() {
     <td className="num">{fmtTime(t.duration_s)}</td>
     <td><LicenceBadge l={t.licence} /> <span className="muted">{t.format.toUpperCase()}{t.bytes ? ` · ${(t.bytes / 1048576).toFixed(1)} MB` : ""}</span></td>
     <td style={{ whiteSpace: "nowrap" }}>
-      {!st?.libraries.find((l) => l.id === t.provider)?.downloads
-        ? <button className="btn small" title="This library does not let apps download files: download it from its page, then import it in Library" onClick={() => openUrl(t.page_url).catch((e) => notify(errText(e), "err"))}>Get from {st?.libraries.find((l) => l.id === t.provider)?.name}</button>
+      {!st?.libraries.find((l) => l.id === t.provider)?.downloads || t.link_only
+        ? <button className="btn small" title={t.link_only ? "The artist has not released this track for free download: open its page" : "This library does not let apps download files: download it from its page, then import it in Library"}
+            onClick={() => openUrl(t.page_url).catch((e) => notify(errText(e), "err"))}>{t.link_only ? "Open on" : "Get from"} {st?.libraries.find((l) => l.id === t.provider)?.name}</button>
         : <>{adding[t.external_id] ? <span className="text2">{adding[t.external_id]}</span> : <>
           <button className="btn small" onClick={() => play(t)}>Play on deck 1</button>
           <button className="btn small" disabled={!!added[t.external_id]} onClick={() => add(t).catch((e) => notify(errText(e), "err"))}>{added[t.external_id] ? "In library" : "Add to library"}</button></>}
@@ -104,7 +105,7 @@ export default function FreeMusicPanel() {
   if (st && !st.enabled) return (
     <section className="panel" aria-label="Free music libraries" style={{ marginBottom: 12 }}>
       <h2 style={{ marginTop: 0 }}>Free music libraries</h2>
-      <p className="text2">Search openly licensed music on the Internet Archive, ccMixter and Jamendo, add tracks to your library and play them on the decks.
+      <p className="text2">Search openly licensed music on the Internet Archive, Wikimedia Commons, Audius, Jamendo and ccMixter, add tracks to your library and play them on the decks.
         Searches send only your search words; only tracks with a Creative Commons or public-domain licence are offered, and each track's licence and credit are kept with it.</p>
       <button className="btn" onClick={() => api.setFreeMusic(true).then(setSt).catch((e) => notify(errText(e), "err"))}>Turn on free music libraries</button>
     </section>);

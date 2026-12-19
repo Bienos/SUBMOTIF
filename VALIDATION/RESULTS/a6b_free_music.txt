@@ -39,3 +39,35 @@ PASS no uncaught UI errors
 cargo test -q --lib: 29 passed (incl. 5 freemusic unit tests)
 cargo test -q --test multideck --test set_maker --test security --test live --test library_analysis: 1+1+2+4+1 passed (before the Jamendo fix; the fix only touches freemusic::download)
 tools/sbom.py: components 357: allow 352 review 5 block 0; research-only guard PASS (no dependency change)
+
+## ADR-110 — live Audius (cargo test --release --test freemusic_live -- --ignored --nocapture live_audius)
+running 2 tests
+audius 'cc by': 16 tracks (2 playable, 14 link only), 17 skipped (unrecognised licence)
+downloading Extinction - Last Time (dramatische & epische Musik | CC BY-SA) by Trackistador (Some(225.0) s, CC BY-SA) from https://api.audius.co/v1/tracks/7Movr/download?app_name=SUBMOTIF
+downloaded 8997560 bytes as mp3
+analysed: status ready · Some(137.0839) BPM · Some(224.79697916666666) s
+.
+
+## ADR-110 — Wikimedia Commons download (live_wikimedia_commons_download): NOT VERIFIED
+thread 'live_wikimedia_commons_download' (3581) panicked at tests/freemusic_live.rs:119:65:
+download from upload.wikimedia.org: HostError { code: "unavailable", message: "download failed: http status: 429", retryable: false }
+
+## ADR-110 — real app (JAMENDO_CLIENT_ID=<id> ... e2e/free_music.py)
+PASS free libraries are off by default and searches are refused (default deny)
+PASS Jamendo without a client ID is marked and not searchable
+PASS ccMixter search lists licensed tracks with a link to the track page (no app download)  [CC BY 4.0]
+PASS ccMixter download is refused by the host as well
+PASS Internet Archive releases expand into playable tracks
+PASS Play on deck 1 downloads, imports, analyses and plays the track  [0.8 MB, 2.1s, deck 1: Monster Cymbals]
+PASS track is in the library, analysed, with the provider's title  [Monster Cymbals · 133.1964 BPM]
+PASS source and licence recorded as provenance  [CC BY-SA 3.0 · https://archive.org/details/Torley_Wong_-_The_Final_Selection]
+PASS Library inspector shows source and licence
+PASS Audius lists gated Creative Commons tracks with a link only
+PASS Audius: Play on deck 1 downloads, imports, analyses and plays the track  [7.1s, deck 1: Extinction - Frost (epische orchestrale Musik | CC BY-SA 3.0)]
+PASS Wikimedia Commons search lists licensed MP3s  [15 tracks]
+PASS Jamendo client ID saved in Settings
+PASS Jamendo: Play on deck 1 downloads, imports, analyses and plays the track  [14 s track, 2.1s, deck 1: Dark Techno (15s)]
+PASS Jamendo provenance and licence recorded  [CC BY-NC-ND 3.0 · https://www.jamendo.com/track/2243146]
+PASS no uncaught UI errors
+
+16 passed, 0 failed

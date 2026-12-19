@@ -1,5 +1,6 @@
-//! Free, openly licensed music libraries (ADR-108): Internet Archive (audio items with a Creative Commons
-//! or public-domain licence), ccMixter and Jamendo (with the user's own client ID). Search, then download
+//! Free, openly licensed music libraries (ADR-108, ADR-110): Internet Archive (audio items with a Creative
+//! Commons or public-domain licence), Wikimedia Commons, Audius (Creative Commons tracks the artist released
+//! for free download), ccMixter (search only) and Jamendo (with the user's own client ID). Search, then download
 //! one permitted file into the app's data folder and import it as an ordinary local asset, so it plays,
 //! analyses and mixes through the same engine as every other track. The source, licence and attribution
 //! are recorded as confirmed provenance in `external_metadata`.
@@ -20,7 +21,9 @@ use std::time::Duration;
 
 /// Client identity: generic, no personal data (a contact is configured before release; see providers.rs).
 pub const USER_AGENT: &str = "SUBMOTIF/0.1.0 ( development build; contact not configured )";
-pub const PROVIDERS: &[&str] = &["internet_archive", "ccmixter", "jamendo"];
+pub const PROVIDERS: &[&str] = &["internet_archive", "wikimedia_commons", "audius", "jamendo", "ccmixter"];
+/// Audius asks API clients to identify themselves with an app name (no personal data).
+const AUDIUS_APP: &str = "SUBMOTIF";
 /// Upper bound for one downloaded file (a long lossless track is well below this).
 pub const MAX_DOWNLOAD_BYTES: u64 = 400 * 1024 * 1024;
 const MAX_RESULTS: usize = 30;
@@ -93,6 +96,10 @@ pub struct FreeTrack {
     /// file extension of the download (one the library decodes)
     pub format: String,
     pub bytes: Option<u64>,
+    /// listed for discovery, but the artist has not released it for free download (gated or off):
+    /// the app only links to its page
+    #[serde(default)]
+    pub link_only: bool,
 }
 
 /// An Internet Archive item (album, EP, single); its tracks are listed with `release_tracks`.
@@ -176,7 +183,7 @@ pub fn parse_ia_metadata(identifier: &str, v: &Value) -> Result<Vec<FreeTrack>> 
             title: any("title").unwrap_or(stem), artist: any("artist").or_else(|| any("creator")).unwrap_or_else(|| item_artist.clone()),
             duration_s: files.iter().find_map(|g| s(&g["length"]).and_then(|x| parse_duration(&x))), licence: licence.clone(),
             page_url: format!("https://archive.org/details/{identifier}"), download_url: format!("https://archive.org/download/{identifier}/{}", enc_path(&name)),
-            format: ext.to_string(), bytes,
+            format: ext.to_string(), bytes, link_only: false,
         });
     }
     // album order when track numbers exist, otherwise file order
@@ -200,7 +207,7 @@ pub fn parse_ccmixter(v: &Value) -> SearchResults {
             provider: "ccmixter".into(), external_id: id.to_string(), title: s(&u["upload_name"]).unwrap_or_else(|| format!("ccMixter {id}")),
             artist: s(&u["user_real_name"]).or_else(|| s(&u["user_name"])).unwrap_or_default(), duration_s: s(&f["file_format_info"]["ps"]).and_then(|x| parse_duration(&x)),
             licence, page_url: s(&u["file_page_url"]).unwrap_or_else(|| "https://ccmixter.org".into()), download_url: url, format: ext,
-            bytes: f["file_rawsize"].as_u64(),
+            bytes: f["file_rawsize"].as_u64(), link_only: false,
         });
     }
     out
@@ -219,10 +226,73 @@ pub fn parse_jamendo(v: &Value) -> Result<SearchResults> {
         out.tracks.push(FreeTrack {
             provider: "jamendo".into(), external_id: id.clone(), title: s(&t["name"]).unwrap_or_else(|| format!("Jamendo {id}")), artist: s(&t["artist_name"]).unwrap_or_default(),
             duration_s: t["duration"].as_f64().filter(|d| *d > 0.0), licence, page_url: s(&t["shareurl"]).unwrap_or_else(|| format!("https://www.jamendo.com/track/{id}")),
-            download_url: url, format: "mp3".into(), bytes: None,
+            download_url: url, format: "mp3".into(), bytes: None, link_only: false,
         });
     }
     Ok(out)
+}
+
+fn strip_html(s: &str) -> String {
+    let mut out = String::new();
+    let mut tag = false;
+    for c in s.chars() { match c { '<' => tag = true, '>' => tag = false, _ if !tag => out.push(c), _ => {} } }
+    out.replace("&amp;", "&").replace("&quot;", "\"").replace("&#039;", "'").replace("&nbsp;", " ").split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Wikimedia Commons `generator=search` + `imageinfo` (url, mime, size, extmetadata) response.
+/// Only MP3/FLAC/WAV files with a recognised licence URL; "Public domain" without a URL is left out.
+pub fn parse_commons(v: &Value) -> SearchResults {
+    let mut out = SearchResults::default();
+    let pages: Vec<&Value> = match &v["query"]["pages"] { Value::Array(a) => a.iter().collect(), Value::Object(o) => o.values().collect(), _ => vec![] };
+    let mut pages = pages;
+    pages.sort_by_key(|p| p["index"].as_i64().unwrap_or(i64::MAX));
+    for p in pages {
+        let ii = &p["imageinfo"][0];
+        let format = match ii["mime"].as_str().unwrap_or("") { "audio/mpeg" | "audio/mp3" => "mp3", "audio/flac" | "audio/x-flac" => "flac", "audio/wav" | "audio/x-wav" | "audio/wave" => "wav", _ => continue };
+        let em = &ii["extmetadata"];
+        let Some(licence) = s(&em["LicenseUrl"]["value"]).and_then(|u| classify_licence(&u)) else { out.skipped_unlicensed += 1; continue };
+        let (Some(url), Some(page)) = (s(&ii["url"]), s(&ii["descriptionurl"])) else { continue };
+        let bytes = ii["size"].as_u64();
+        if bytes.is_some_and(|b| b > MAX_DOWNLOAD_BYTES) { continue; }
+        let file_title = s(&p["title"]).unwrap_or_default();
+        let fallback = file_title.trim_start_matches("File:").rsplit_once('.').map(|(a, _)| a.to_string()).unwrap_or_else(|| file_title.clone());
+        let url = url.split('?').next().unwrap_or(&url).to_string();
+        out.tracks.push(FreeTrack {
+            provider: "wikimedia_commons".into(), external_id: file_title.clone(),
+            title: s(&em["ObjectName"]["value"]).map(|t| strip_html(&t)).filter(|t| !t.is_empty()).unwrap_or(fallback),
+            artist: s(&em["Artist"]["value"]).map(|a| strip_html(&a)).unwrap_or_default().chars().take(120).collect(),
+            duration_s: ii["duration"].as_f64().filter(|d| *d > 0.0), licence, page_url: page, download_url: url, format: format.into(), bytes, link_only: false,
+        });
+    }
+    out
+}
+
+/// Audius licence names ("Attribution-NonCommercial-ShareAlike CC BY-NC-SA") → a CC URL without a version
+/// (Audius does not state one). "All rights reserved", empty or unknown → None.
+pub fn audius_licence_url(name: &str) -> Option<String> {
+    let code = name.split_whitespace().skip_while(|w| *w != "CC").nth(1)?.to_ascii_lowercase();
+    matches!(code.as_str(), "by" | "by-sa" | "by-nd" | "by-nc" | "by-nc-sa" | "by-nc-nd").then(|| format!("https://creativecommons.org/licenses/{code}/"))
+}
+
+/// Audius `/v1/tracks/search`. Only Creative Commons tracks; those the artist released for free download
+/// (downloadable, not gated) can be added, the others are listed with a link to their page.
+pub fn parse_audius(v: &Value) -> SearchResults {
+    let mut out = SearchResults::default();
+    for t in v["data"].as_array().into_iter().flatten() {
+        let Some(id) = s(&t["id"]).filter(|i| i.len() <= 32 && i.chars().all(|c| c.is_ascii_alphanumeric())) else { continue };
+        let Some(licence) = s(&t["license"]).and_then(|l| audius_licence_url(&l)).and_then(|u| classify_licence(&u)) else { out.skipped_unlicensed += 1; continue };
+        let free = t["is_downloadable"].as_bool() == Some(true) && t["is_download_gated"].as_bool() != Some(true) && t["is_available"].as_bool() != Some(false);
+        let ext = s(&t["orig_filename"]).and_then(|f| f.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())).filter(|e| crate::library::SUPPORTED.contains(&e.as_str())).unwrap_or_else(|| "mp3".into());
+        out.tracks.push(FreeTrack {
+            provider: "audius".into(), external_id: id.clone(), title: s(&t["title"]).unwrap_or_else(|| format!("Audius {id}")), artist: s(&t["user"]["name"]).unwrap_or_default(),
+            duration_s: t["duration"].as_f64().filter(|d| *d > 0.0), licence,
+            page_url: s(&t["permalink"]).filter(|p| p.starts_with('/')).map(|p| format!("https://audius.co{p}")).unwrap_or_else(|| "https://audius.co".into()),
+            download_url: format!("https://api.audius.co/v1/tracks/{id}/download?app_name={AUDIUS_APP}"), format: ext, bytes: None, link_only: !free,
+        });
+    }
+    // the ones that can be played first
+    out.tracks.sort_by_key(|t| t.link_only);
+    out
 }
 
 // ---------------------------------------------------------------- network
@@ -230,7 +300,18 @@ pub fn parse_jamendo(v: &Value) -> Result<SearchResults> {
 fn host_allowed(provider: &str, host: &str) -> bool {
     let h = host.to_ascii_lowercase();
     let under = |d: &str| h == d || h.ends_with(&format!(".{d}"));
-    match provider { "internet_archive" => under("archive.org"), "ccmixter" => under("ccmixter.org"), "jamendo" => under("jamendo.com"), _ => false }
+    match provider { "internet_archive" => under("archive.org"), "ccmixter" => under("ccmixter.org"), "jamendo" => under("jamendo.com"),
+        "wikimedia_commons" => under("wikimedia.org"), "audius" => under("audius.co"), _ => false }
+}
+
+/// Where a download may end up after redirects. Audius serves files from content nodes run by independent
+/// operators on many domains, reached only through a signed redirect from api.audius.co: any public DNS
+/// name is accepted for Audius (no IP literals, no local names). Everyone else: their own domains only.
+fn final_host_allowed(provider: &str, host: &str) -> bool {
+    if provider != "audius" { return host_allowed(provider, host); }
+    let h = host.to_ascii_lowercase();
+    h.contains('.') && !h.ends_with(".local") && !h.ends_with(".internal") && !h.ends_with(".localhost") && h != "localhost"
+        && !h.starts_with('[') && h.parse::<std::net::Ipv4Addr>().is_err() && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
 }
 
 /// The URL must be HTTPS (plain HTTP to a provider host is upgraded) and on the provider's own domain.
@@ -251,7 +332,10 @@ fn agent(timeout: Duration) -> ureq::Agent {
 
 fn get_json(url: &str) -> Result<Value> {
     agent(Duration::from_secs(25)).get(url).call()
-        .map_err(|e| HostError::unavailable(format!("request failed: {e}")))?
+        .map_err(|e| match e {
+            ureq::Error::StatusCode(429) => HostError::unavailable("the library is limiting requests from your connection; try again in a minute"),
+            e => HostError::unavailable(format!("request failed: {e}")),
+        })?
         .body_mut().with_config().limit(8 * 1024 * 1024).read_json::<Value>()
         .map_err(|e| HostError::unavailable(format!("unreadable response: {e}")))
 }
@@ -305,6 +389,12 @@ pub fn search(provider: &str, query: &str, client_id: Option<&str>) -> Result<Se
             if !answered { return Err(HostError::unavailable(format!("ccMixter is not answering ({}); try again later", last_err.unwrap_or_default()))); }
             Ok(out)
         }
+        "wikimedia_commons" => {
+            let words: String = q.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '\'' { c } else { ' ' }).collect();
+            let sr = format!("{} filemime:audio/mpeg", words.split_whitespace().collect::<Vec<_>>().join(" "));
+            Ok(parse_commons(&get_json(&format!("https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit={MAX_RESULTS}&gsrsearch={}&prop=imageinfo&iiprop=url%7Cmime%7Csize%7Cextmetadata&iiextmetadatafilter=LicenseUrl%7CLicenseShortName%7CArtist%7CObjectName", enc_q(&sr)))?))
+        }
+        "audius" => Ok(parse_audius(&get_json(&format!("https://api.audius.co/v1/tracks/search?query={}&app_name={AUDIUS_APP}&limit=50", enc_q(&q)))?)),
         "jamendo" => {
             let id = client_id.filter(|c| valid_client_id(c)).ok_or_else(|| HostError::invalid("Jamendo needs your client ID (Settings → Online services)"))?;
             parse_jamendo(&get_json(&format!("https://api.jamendo.com/v3.0/tracks/?client_id={id}&format=json&limit={MAX_RESULTS}&search={}&audiodlformat=mp32&include=licenses", enc_q(&q)))?)
@@ -322,11 +412,11 @@ pub fn release_tracks(provider: &str, id: &str) -> Result<Vec<FreeTrack>> {
     parse_ia_metadata(id, &get_json(&format!("https://archive.org/metadata/{id}"))?)
 }
 
-fn safe_name(t: &FreeTrack) -> String {
+fn safe_name(t: &FreeTrack, ext: &str) -> String {
     let base: String = format!("{} - {}", t.artist, t.title).chars().map(|c| if c.is_alphanumeric() || " -_.()".contains(c) { c } else { '_' }).collect();
     let base = base.trim().trim_matches('.').chars().take(90).collect::<String>();
     let tag: String = crate::util::new_id().chars().filter(|c| c.is_ascii_alphanumeric()).take(8).collect();
-    format!("{} [{tag}].{}", if base.is_empty() { "track" } else { &base }, t.format)
+    format!("{} [{tag}].{ext}", if base.is_empty() { "track" } else { &base })
 }
 
 /// Validates a track sent back from the UI: known provider, own host over HTTPS, decodable format, and a
@@ -336,6 +426,8 @@ pub fn validate(t: &FreeTrack) -> Result<FreeTrack> {
     if !crate::library::SUPPORTED.contains(&t.format.as_str()) { return Err(HostError::invalid("format not supported")); }
     if t.external_id.is_empty() || t.external_id.len() > 400 || t.title.len() > 400 || t.artist.len() > 400 || t.page_url.len() > 1000 { return Err(HostError::invalid("track fields")); }
     let licence = classify_licence(&t.licence.url).ok_or_else(|| HostError::invalid("no recognised open licence; not downloaded"))?;
+    if t.link_only { return Err(HostError::invalid("the artist has not released this track for free download; open its page instead")); }
+    if t.provider == "audius" && !t.download_url.starts_with("https://api.audius.co/v1/tracks/") { return Err(HostError::invalid("Audius downloads go through api.audius.co")); }
     let mut v = t.clone();
     v.download_url = checked_url(&t.provider, &t.download_url)?;
     v.page_url = checked_url(&t.provider, &t.page_url)?;
@@ -346,21 +438,25 @@ pub fn validate(t: &FreeTrack) -> Result<FreeTrack> {
 /// Downloads a validated track into `dir` (temp file, then rename). Network; no database access.
 pub fn download(t: &FreeTrack, dir: &Path) -> Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
-    let mut resp = agent(Duration::from_secs(900)).get(&t.download_url).call().map_err(|e| HostError::unavailable(format!("download failed: {e}")))?;
+    let mut resp = agent(Duration::from_secs(900)).get(&t.download_url).call().map_err(|e| match e {
+        ureq::Error::StatusCode(429) => HostError::unavailable("the library is limiting downloads from your connection; try again in a minute"),
+        e => HostError::unavailable(format!("download failed: {e}")),
+    })?;
     {
         use ureq::ResponseExt;
         let final_host = resp.get_uri().host().unwrap_or("").to_string();
-        if !host_allowed(&t.provider, &final_host) { return Err(HostError::invalid(format!("download redirected off {}'s servers ({final_host})", t.provider))); }
+        if !final_host_allowed(&t.provider, &final_host) { return Err(HostError::invalid(format!("download redirected off {}'s servers ({final_host})", t.provider))); }
     }
-    // Content-Type is not trusted (Jamendo labels its MP3s text/html): the file's own signature decides.
-    let dest = dir.join(safe_name(t));
+    // Content-Type is not trusted (Jamendo labels its MP3s text/html): the file's own signature decides,
+    // and also names the file (Audius originals may be WAV although listed as MP3).
+    use std::io::Read;
+    let mut reader = resp.body_mut().with_config().limit(MAX_DOWNLOAD_BYTES).reader();
+    let mut head = Vec::with_capacity(16);
+    (&mut reader).take(16).read_to_end(&mut head).map_err(|e| HostError::unavailable(format!("download interrupted: {e}")))?;
+    let ext = audio_format(&head).ok_or_else(|| HostError::unavailable("the library returned something other than audio (a web page or an error)"))?;
+    let dest = dir.join(safe_name(t, ext));
     let tmp = dest.with_extension("part");
     let r = (|| -> Result<u64> {
-        use std::io::Read;
-        let mut reader = resp.body_mut().with_config().limit(MAX_DOWNLOAD_BYTES).reader();
-        let mut head = Vec::with_capacity(16);
-        (&mut reader).take(16).read_to_end(&mut head).map_err(|e| HostError::unavailable(format!("download interrupted: {e}")))?;
-        if !looks_like_audio(&head) { return Err(HostError::unavailable("the library returned something other than audio (a web page or an error)")); }
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(&head)?;
         let n = std::io::copy(&mut reader, &mut f).map_err(|e| HostError::unavailable(format!("download interrupted: {e}")))?;
@@ -374,11 +470,16 @@ pub fn download(t: &FreeTrack, dir: &Path) -> Result<PathBuf> {
     }
 }
 
-/// Magic bytes of the formats the library decodes: ID3-tagged or bare MPEG audio, FLAC, WAV, AIFF.
-pub fn looks_like_audio(h: &[u8]) -> bool {
-    h.starts_with(b"ID3") || h.starts_with(b"fLaC") || (h.len() >= 12 && ((&h[..4] == b"RIFF" && &h[8..12] == b"WAVE") || (&h[..4] == b"FORM" && (&h[8..12] == b"AIFF" || &h[8..12] == b"AIFC"))))
-        || (h.len() >= 2 && h[0] == 0xFF && h[1] & 0xE0 == 0xE0)
+/// Format from the magic bytes of the formats the library decodes: ID3-tagged or bare MPEG audio, FLAC,
+/// WAV, AIFF. None for anything else (web pages, JSON errors, Ogg …).
+pub fn audio_format(h: &[u8]) -> Option<&'static str> {
+    if h.starts_with(b"ID3") || (h.len() >= 2 && h[0] == 0xFF && h[1] & 0xE0 == 0xE0) { return Some("mp3"); }
+    if h.starts_with(b"fLaC") { return Some("flac"); }
+    if h.len() >= 12 && &h[..4] == b"RIFF" && &h[8..12] == b"WAVE" { return Some("wav"); }
+    if h.len() >= 12 && &h[..4] == b"FORM" && (&h[8..12] == b"AIFF" || &h[8..12] == b"AIFC") { return Some("aiff"); }
+    None
 }
+pub fn looks_like_audio(h: &[u8]) -> bool { audio_format(h).is_some() }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Added { pub asset_id: String, pub title: String, pub already_in_library: bool }
@@ -386,6 +487,9 @@ pub struct Added { pub asset_id: String, pub title: String, pub already_in_libra
 /// Imports a downloaded file as a local asset, sets title/artist from the provider and records the
 /// source and licence as confirmed provenance.
 pub fn import_downloaded(db: &Db, t: &FreeTrack, file: &Path) -> Result<Added> {
+    let mut t = t.clone(); // record the format actually downloaded
+    if let Some(e) = file.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()) { t.format = e; }
+    let t = &t;
     let rep = crate::library::import_path(db, file)?;
     let (asset_id, already) = match (rep.added.first(), rep.duplicates.first()) {
         (Some(id), _) => (id.clone(), false),
@@ -413,7 +517,7 @@ pub fn source(db: &Db, asset_id: &str) -> Result<Option<FreeTrack>> {
 }
 
 pub fn provider_name(p: &str) -> &'static str {
-    match p { "internet_archive" => "Internet Archive", "ccmixter" => "ccMixter", "jamendo" => "Jamendo", _ => "?" }
+    match p { "internet_archive" => "Internet Archive", "wikimedia_commons" => "Wikimedia Commons", "audius" => "Audius", "ccmixter" => "ccMixter", "jamendo" => "Jamendo", _ => "?" }
 }
 
 /// Credits and licence conditions for the given assets (cue sheets, set exports). Empty if none came
@@ -503,7 +607,7 @@ mod tests {
         let db = Db::open(&dir.join("data")).unwrap();
         let t = FreeTrack { provider: "internet_archive".into(), external_id: "item/a.mp3".into(), title: "Real Title".into(), artist: "Artist".into(), duration_s: None,
             licence: classify_licence("https://creativecommons.org/licenses/by/4.0/").unwrap(), page_url: "https://archive.org/details/item".into(),
-            download_url: "https://archive.org/download/item/a.mp3".into(), format: "mp3".into(), bytes: None };
+            download_url: "https://archive.org/download/item/a.mp3".into(), format: "mp3".into(), bytes: None, link_only: false };
         let (a, b) = (dir.join("a [x].mp3"), dir.join("b [y].mp3"));
         std::fs::write(&a, b"same bytes").unwrap();
         std::fs::write(&b, b"same bytes").unwrap();
@@ -521,10 +625,42 @@ mod tests {
     }
 
     #[test]
+    fn wikimedia_commons_and_audius_results() {
+        // shape of a real Commons generator=search + imageinfo response (formatversion=2)
+        let v: Value = serde_json::from_str(r#"{"query":{"pages":[
+          {"pageid":2,"index":2,"title":"File:Techno Cowboy (Antti Luode).mp3","imageinfo":[{"size":3301843,"duration":164.8849,"url":"https://upload.wikimedia.org/wikipedia/commons/e/e8/Techno_Cowboy_%28Antti_Luode%29.mp3?utm_source=x","descriptionurl":"https://commons.wikimedia.org/wiki/File:Techno_Cowboy_(Antti_Luode).mp3","mime":"audio/mpeg",
+            "extmetadata":{"LicenseUrl":{"value":"https://creativecommons.org/licenses/by/3.0"},"Artist":{"value":"<a rel=\"nofollow\" href=\"https://x\">Antti Luode</a>"},"ObjectName":{"value":"Techno Cowboy (Antti Luode)"}}}]},
+          {"pageid":1,"index":1,"title":"File:Pd.mp3","imageinfo":[{"size":10,"url":"https://upload.wikimedia.org/a.mp3","descriptionurl":"https://commons.wikimedia.org/wiki/File:Pd.mp3","mime":"audio/mpeg","extmetadata":{"LicenseShortName":{"value":"Public domain"}}}]},
+          {"pageid":3,"index":3,"title":"File:Song.ogg","imageinfo":[{"url":"https://upload.wikimedia.org/s.ogg","descriptionurl":"https://commons.wikimedia.org/wiki/File:Song.ogg","mime":"application/ogg","extmetadata":{"LicenseUrl":{"value":"https://creativecommons.org/licenses/by/3.0"}}}]}]}}"#).unwrap();
+        let r = parse_commons(&v);
+        assert_eq!((r.tracks.len(), r.skipped_unlicensed), (1, 1), "Ogg not offered, public domain without a licence URL abstained");
+        let t = &r.tracks[0];
+        assert_eq!((t.artist.as_str(), t.licence.name.as_str(), t.duration_s.map(|d| d.round())), ("Antti Luode", "CC BY 3.0", Some(165.0)));
+        assert!(!t.download_url.contains('?') && validate(t).is_ok());
+
+        assert_eq!(audius_licence_url("Attribution-NonCommercial-ShareAlike CC BY-NC-SA").as_deref(), Some("https://creativecommons.org/licenses/by-nc-sa/"));
+        assert!(audius_licence_url("All rights reserved").is_none());
+        let a: Value = serde_json::from_str(r#"{"data":[
+          {"id":"4zxjE","title":"Gated","user":{"name":"X"},"license":"Attribution-NonCommercial-ShareAlike CC BY-NC-SA","is_downloadable":true,"is_download_gated":true,"duration":274,"permalink":"/x/gated"},
+          {"id":"R0zAg","title":"Extinction","user":{"name":"Trackistador"},"license":"Attribution-ShareAlike CC BY-SA","is_downloadable":true,"is_download_gated":false,"duration":232,"permalink":"/t/extinction","orig_filename":"Extinction.wav"},
+          {"id":"Q1","title":"Reserved","license":"All rights reserved","is_downloadable":true,"is_download_gated":false}]}"#).unwrap();
+        let r = parse_audius(&a);
+        assert_eq!((r.tracks.len(), r.skipped_unlicensed), (2, 1));
+        assert_eq!((r.tracks[0].external_id.as_str(), r.tracks[0].link_only, r.tracks[0].format.as_str()), ("R0zAg", false, "wav"), "free downloads first");
+        assert!(r.tracks[1].link_only && validate(&r.tracks[1]).is_err(), "gated downloads are never fetched");
+        assert_eq!(validate(&r.tracks[0]).unwrap().licence.name, "CC BY-SA");
+        // Audius content nodes: public DNS names only; others stay on their own domains
+        assert!(final_host_allowed("audius", "audius-content-4.figment.io") && final_host_allowed("audius", "val011.open-audio-validator.com"));
+        for bad in ["127.0.0.1", "localhost", "router.local", "[::1]", "10.0.0.8", "x.internal"] { assert!(!final_host_allowed("audius", bad), "{bad}"); }
+        assert!(!final_host_allowed("internet_archive", "audius-content-4.figment.io"));
+        assert_eq!((audio_format(b"RIFF\0\0\0\0WAVE"), audio_format(b"OggS\0\x02")), (Some("wav"), None));
+    }
+
+    #[test]
     fn ui_supplied_tracks_are_revalidated() {
         let mut t = FreeTrack { provider: "ccmixter".into(), external_id: "1".into(), title: "T".into(), artist: "A".into(), duration_s: None,
             licence: Licence { url: "http://creativecommons.org/licenses/by-nd/4.0/".into(), name: "CC BY".into(), attribution: false, commercial: true, adaptations: true, share_alike: false },
-            page_url: "https://ccmixter.org/files/a/1".into(), download_url: "http://ccmixter.org/content/a/x.mp3".into(), format: "mp3".into(), bytes: None };
+            page_url: "https://ccmixter.org/files/a/1".into(), download_url: "http://ccmixter.org/content/a/x.mp3".into(), format: "mp3".into(), bytes: None, link_only: false };
         let v = validate(&t).unwrap();
         assert!(v.download_url.starts_with("https://"), "upgraded to HTTPS");
         assert!(!v.licence.adaptations && v.licence.name == "CC BY-ND 4.0", "licence flags re-derived, UI flags ignored");
