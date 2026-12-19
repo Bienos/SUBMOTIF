@@ -1,0 +1,64 @@
+# Downloadable Windows and macOS desktop builds (roadmap A10, ADR-059). Manual dispatch only, so it never
+# consumes CI minutes unasked. Same build recipe as cross-platform.yml, but it uploads the results:
+#   * <os>-app-binary: the release executable plus the analysis sidecar (what `tauri build --no-bundle` makes).
+#   * <os>-installer:  the unsigned installer bundles (Windows .msi/.exe, macOS .app/.dmg). Best effort: a bundling
+#                      failure does not fail the run, the binary artifact above is the fallback.
+# Builds are UNSIGNED and not notarised: Windows SmartScreen and macOS Gatekeeper will warn. Signing is a
+# release requirement (COMMERCIAL/RELEASE_READINESS.md), not done here. Audio/MIDI on Windows/macOS hardware is
+# implemented, not verified.
+name: desktop-artifacts
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, name: windows }
+          - { os: macos-latest, name: macos }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Rust toolchain
+        run: rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
+      - name: Engine (configure + build)
+        run: |
+          cmake -S engine -B engine/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build engine/build --config Release --parallel
+      - name: Desktop app (frontend + release build, no bundle)
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npx tauri build --no-bundle
+      - name: Upload app binary and sidecar
+        uses: actions/upload-artifact@v4
+        with:
+          name: submotif-${{ matrix.name }}-app-binary
+          path: |
+            apps/desktop/src-tauri/target/release/submotif-desktop
+            apps/desktop/src-tauri/target/release/submotif-desktop.exe
+            apps/desktop/src-tauri/target/release/submotif-analyze
+            apps/desktop/src-tauri/target/release/submotif-analyze.exe
+          if-no-files-found: error
+          retention-days: 14
+      - name: Installer bundles (unsigned, best effort)
+        id: bundle
+        continue-on-error: true
+        working-directory: apps/desktop
+        run: npx tauri build
+      - name: Upload installers
+        if: steps.bundle.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: submotif-${{ matrix.name }}-installer
+          path: apps/desktop/src-tauri/target/release/bundle/**
+          if-no-files-found: warn
+          retention-days: 14
