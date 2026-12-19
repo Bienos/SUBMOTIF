@@ -281,12 +281,9 @@ async fn regenerate_after_locks(app: State<'_, App>, project_id: String, base_re
     let db = app.db.clone();
     let (rev, snap) = project::head(&db.lock().unwrap(), &project_id)?;
     if rev != base_rev { return Err(HostError::conflict("project changed; reload")); }
-    let mut brief = snap.brief.clone().ok_or_else(|| HostError::invalid("generate a set first"))?;
-    brief.seed = seed;
-    let prefix = project::locked_prefix(&snap);
-    if prefix.is_empty() { return Err(HostError::invalid("lock the opening tracks to keep, then regenerate the rest")); }
+    let project::Regeneration { brief, islands } = project::regeneration_inputs(&snap, seed)?;
     let b2 = brief.clone();
-    let result = blocking(move || planner::plan_with_prefix(&models(&db)?, &b2, &prefix)).await?;
+    let result = blocking(move || planner::plan_with_locks(&models(&db)?, &b2, &islands)).await?;
     Ok(store_plan(&app, project_id, base_rev, brief, result, None))
 }
 
@@ -777,7 +774,7 @@ fn undo(app: State<'_, App>, project_id: String, base_rev: String) -> R<String> 
 async fn render_set(window: tauri::Window, app: State<'_, App>, project_id: String, dest: String) -> R<project::RenderReport> {
     let dest = export_path(&app, &dest, &["wav"])?;
     let db = app.db.clone();
-    let (_, snap) = project::head(&db.lock().unwrap(), &project_id)?;
+    let (rev, snap) = project::head(&db.lock().unwrap(), &project_id)?;
     if snap.placements.is_empty() { return Err(HostError::invalid("project has no set yet")); }
     app.render_cancel.store(false, Ordering::SeqCst);
     let cancel = app.render_cancel.clone();
@@ -789,6 +786,8 @@ async fn render_set(window: tauri::Window, app: State<'_, App>, project_id: Stri
         project::render_wav(&db, &snap, &ms, &dest, &|p| { let _ = win.emit("render-progress", p); }, &|| cancel.load(Ordering::Relaxed))
     }).await;
     app.rendering.fetch_sub(1, Ordering::SeqCst);
+    // the rendered revision remembers its result (Estimated / Verified in the Set Maker)
+    if let Ok(rep) = &r { let _ = project::mark_rendered(&app.db.lock().unwrap(), &project_id, &rev, &rep.status); }
     r
 }
 

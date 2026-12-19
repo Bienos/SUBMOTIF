@@ -60,12 +60,6 @@ pub fn snapshot_hash(s: &Snapshot) -> String {
     sha256_bytes(canonical_json(&v).as_bytes())
 }
 
-fn placement_hash(p: &Placement, sched: &Schedule) -> String {
-    // closure: the placement, its incoming junction and the automation it owns
-    let idx = p.id.trim_start_matches('p');
-    let owned: Vec<&schedule::Automation> = sched.automation.iter().filter(|a| a.owner == format!("t{idx}")).collect();
-    sha256_bytes(canonical_json(&json!({ "placement": p, "automation": owned })).as_bytes())
-}
 
 pub fn create(db: &Db, name: &str, rate: u32) -> Result<(String, String)> {
     let name = name.trim();
@@ -94,13 +88,7 @@ pub fn commit(db: &Db, project_id: &str, base: Option<&str>, snap: &Snapshot, au
     if let Some(b) = base {
         let prev: String = tx.query_row("SELECT snapshot_json FROM project_revisions WHERE id=?1", [b], |r| r.get(0))?;
         let prev: Snapshot = serde_json::from_str(&prev).map_err(|e| HostError::new("corrupt", e.to_string()))?;
-        for l in &prev.locks {
-            if !snap.locks.iter().any(|x| x.id == l.id) && reason != "unlock" { return Err(HostError::conflict("a lock was removed without an explicit unlock")); }
-            let now = lock_hash(snap, &l.placement_ids);
-            if now.as_deref() != Some(l.protected_hash.as_str()) && reason != "unlock" {
-                return Err(HostError::conflict(format!("locked material changed (lock {}); unlock explicitly first", l.id)));
-            }
-        }
+        verify_locks(&prev, snap, reason)?;
     }
     let id = new_id();
     let json = serde_json::to_string(snap).unwrap();
@@ -135,6 +123,17 @@ pub fn list(db: &Db) -> Result<Vec<ProjectInfo>> {
     Ok(v.flatten().collect())
 }
 
+/// Records a render result on the revision it rendered. `render_status` is diagnostic and excluded from
+/// `snapshot_hash`, so the revision's protected content and hash are unchanged.
+pub fn mark_rendered(db: &Db, project_id: &str, revision_id: &str, status: &str) -> Result<()> {
+    let json: String = db.conn.query_row("SELECT snapshot_json FROM project_revisions WHERE id=?1 AND project_id=?2", params![revision_id, project_id], |r| r.get(0))
+        .optional()?.ok_or_else(|| HostError::not_found("revision"))?;
+    let mut snap: Snapshot = serde_json::from_str(&json).map_err(|e| HostError::new("corrupt", e.to_string()))?;
+    snap.render_status = status.into();
+    db.conn.execute("UPDATE project_revisions SET snapshot_json=?1 WHERE id=?2", params![serde_json::to_string(&snap).unwrap(), revision_id])?;
+    Ok(())
+}
+
 /// Undo: new head = parent of `base` (still CAS-checked; history is never deleted).
 pub fn undo(db: &Db, project_id: &str, base: &str) -> Result<String> {
     let parent: Option<String> = db.conn.query_row("SELECT parent_id FROM project_revisions WHERE id=?1 AND project_id=?2", params![base, project_id], |r| r.get(0)).optional()?.flatten();
@@ -144,10 +143,58 @@ pub fn undo(db: &Db, project_id: &str, base: &str) -> Result<String> {
     Ok(parent)
 }
 
+/// Protected content of a lock, independent of where its tracks sit in the set.
+/// Locked placements form runs of consecutive tracks. Per track: identity, passage (entry bar and
+/// source start), tempo; between locked neighbours also the junction, segment timing and the
+/// transition automation. Times are relative to the run's first segment and main decks relative to
+/// its deck, so a run that moves (the tracks before it changed) or swaps decks keeps its hash. The
+/// transitions into and out of a run, and the exit of its last track, are not protected: they belong
+/// to the regenerated tracks around it.
 fn lock_hash(s: &Snapshot, ids: &[String]) -> Option<String> {
+    let mut ix: Vec<usize> = ids.iter().map(|id| s.placements.iter().position(|p| &p.id == id)).collect::<Option<_>>()?;
+    ix.sort_unstable();
+    ix.dedup();
+    let seg = |i: usize| s.schedule.segments.iter().find(|g| g.id == s.placements[i].id);
     let mut parts = Vec::new();
-    for id in ids { parts.push(placement_hash(s.placements.iter().find(|p| &p.id == id)?, &s.schedule)); }
-    Some(sha256_bytes(parts.join(",").as_bytes()))
+    let mut r = 0;
+    while r < ix.len() {
+        let mut e = r;
+        while e + 1 < ix.len() && ix[e + 1] == ix[e] + 1 { e += 1; }
+        let g0 = seg(ix[r])?;
+        let (origin, deck0) = (g0.out_start, g0.deck);
+        let rel = |d: u16| if d < 2 { (d + 2 - deck0 % 2) % 2 } else { d };
+        for (k, &i) in ix[r..=e].iter().enumerate() {
+            let (p, g) = (&s.placements[i], seg(i)?);
+            let mut v = json!({ "asset_id": p.asset_id, "sha256": p.sha256, "grid_id": p.grid_id, "analysis_id": p.analysis_id, "title": p.title,
+                "entry_bar": p.entry_bar, "rate": p.rate, "source_start": g.source_start, "deck": rel(g.deck) });
+            if k > 0 {
+                let owner = format!("t{}", p.id.trim_start_matches('p'));
+                let auto: Vec<Value> = s.schedule.automation.iter().filter(|a| a.owner == owner).map(|a| json!({
+                    "frame": a.frame - origin, "target": if a.control.per_filter() { a.target } else { rel(a.target) }, "control": a.control, "value": a.value })).collect();
+                v["junction"] = json!(p.junction);
+                v["out_start"] = json!(g.out_start - origin);
+                v["automation"] = json!(auto);
+            }
+            if i < ix[e] { v["out_end"] = json!(g.out_end - origin); v["source_end"] = json!(g.source_end); }
+            parts.push(v);
+        }
+        r = e + 1;
+    }
+    Some(sha256_bytes(canonical_json(&json!(parts)).as_bytes()))
+}
+
+/// Every lock of `prev` must still exist in `snap` (same id, same number of tracks — its placement ids
+/// may be renumbered) and protect identical content; only an explicit unlock may remove locks.
+fn verify_locks(prev: &Snapshot, snap: &Snapshot, reason: &str) -> Result<()> {
+    if reason == "unlock" { return Ok(()); }
+    for l in &prev.locks {
+        let x = snap.locks.iter().find(|x| x.id == l.id).ok_or_else(|| HostError::conflict("a lock was removed without an explicit unlock"))?;
+        let (before, after) = (lock_hash(prev, &l.placement_ids), lock_hash(snap, &x.placement_ids));
+        if x.placement_ids.len() != l.placement_ids.len() || before.is_none() || before != after {
+            return Err(HostError::conflict(format!("locked material changed (lock {}); unlock explicitly first", l.id)));
+        }
+    }
+    Ok(())
 }
 
 /// Snapshot from an accepted planner candidate (never applied implicitly).
@@ -160,14 +207,22 @@ pub fn snapshot_from_candidate(base: &Snapshot, c: &Candidate, models: &[TrackMo
             entry_bar: s.entry_bar, junction: s.junction, rate: s.rate, title: s.title.clone(), start_s: s.start_s,
         }
     }).collect();
-    Snapshot {
+    // locks follow their tracks: a regenerated step that reproduces a locked placement takes its lock
+    let renamed: HashMap<&str, String> = c.steps.iter().enumerate().filter_map(|(i, s)| s.locked_id.as_deref().map(|o| (o, format!("p{i}")))).collect();
+    let locks = base.locks.iter().map(|l| Lock { id: l.id.clone(), protected_hash: l.protected_hash.clone(),
+        placement_ids: l.placement_ids.iter().map(|p| renamed.get(p.as_str()).cloned().unwrap_or_else(|| p.clone())).collect() }).collect();
+    let mut snap = Snapshot {
         schema_version: SCHEMA_VERSION, project_id: base.project_id.clone(), name: base.name.clone(), project_rate_hz: c.schedule.rate_hz,
-        master_bpm: Some(c.master_bpm), brief: Some(brief.clone()), placements, locks: base.locks.clone(), schedule: c.schedule.clone(),
+        master_bpm: Some(c.master_bpm), brief: Some(brief.clone()), placements, locks, schedule: c.schedule.clone(),
         duration_frames: c.schedule.total_frames,
         generator: json!({ "planner": crate::planner::PLANNER_VERSION, "seed": brief.seed, "score": c.score, "transition_mean": c.transition_mean, "worst_transition": c.worst_transition, "journey_penalty": c.journey_penalty }),
         layers: c.layers.clone(),
         render_status: "estimated".into(),
+    };
+    for i in 0..snap.locks.len() {
+        if let Some(h) = lock_hash(&snap, &snap.locks[i].placement_ids) { snap.locks[i].protected_hash = h; }
     }
+    snap
 }
 
 pub fn add_lock(s: &mut Snapshot, placement_ids: Vec<String>) -> Result<String> {
@@ -177,15 +232,42 @@ pub fn add_lock(s: &mut Snapshot, placement_ids: Vec<String>) -> Result<String> 
     Ok(id)
 }
 
-/// Locked placements must form a leading prefix to regenerate the remainder.
-pub fn locked_prefix(s: &Snapshot) -> Vec<(String, i64, Option<crate::transitions::Junction>)> {
-    let locked: Vec<&String> = s.locks.iter().flat_map(|l| l.placement_ids.iter()).collect();
-    let mut out = Vec::new();
-    for p in &s.placements {
-        if !locked.contains(&&p.id) { break; }
-        out.push((p.asset_id.clone(), p.entry_bar, p.junction));
+/// What "regenerate after locks" keeps: the brief (seed replaced, master tempo pinned) and the locked
+/// runs, each with the accepted layers inside its protected span.
+pub struct Regeneration { pub brief: Brief, pub islands: Vec<crate::planner::Island> }
+
+/// Brief and locked runs for "regenerate after locks". Locks may be anywhere in the set: consecutive
+/// locked tracks form a run that is kept exactly; everything between runs is regenerated.
+/// The master tempo is pinned to the accepted set's: without it the planner would derive the tempo
+/// from the first locked track, re-rate every locked placement, and the lock check would refuse the result.
+pub fn regeneration_inputs(s: &Snapshot, seed: u64) -> Result<Regeneration> {
+    let mut brief = s.brief.clone().ok_or_else(|| HostError::invalid("generate a set first"))?;
+    brief.seed = seed;
+    if brief.master_bpm.is_none() { brief.master_bpm = s.master_bpm; }
+    let ps = &s.placements;
+    let locked: Vec<bool> = ps.iter().map(|p| s.locks.iter().any(|l| l.placement_ids.contains(&p.id))).collect();
+    if !locked.contains(&true) { return Err(HostError::invalid("lock the tracks to keep, then regenerate the rest")); }
+    if !locked.contains(&false) { return Err(HostError::invalid("every track is locked: unlock the tracks to replace")); }
+    let seg = |i: usize| s.schedule.segments.iter().find(|g| g.id == ps[i].id);
+    let mut islands = Vec::new();
+    let mut i = 0;
+    while i < ps.len() {
+        if !locked[i] { i += 1; continue; }
+        let f = i;
+        while i + 1 < ps.len() && locked[i + 1] { i += 1; }
+        let e = i;
+        i += 1;
+        let first = seg(f).ok_or_else(|| HostError::invalid("locked track has no schedule segment"))?;
+        // protected span in the accepted set: after the transition into the run, before the one out of it
+        let a = if f == 0 { 0 } else { seg(f - 1).map(|g| g.out_end).unwrap_or(first.out_start) };
+        let b = if e + 1 < ps.len() { seg(e + 1).map(|g| g.out_start).unwrap_or(s.schedule.total_frames) } else { s.schedule.total_frames };
+        islands.push(crate::planner::Island {
+            steps: ps[f..=e].iter().map(|p| crate::planner::LockedStep { placement_id: p.id.clone(), asset_id: p.asset_id.clone(), entry_bar: p.entry_bar, junction: p.junction }).collect(),
+            at_start: f == 0, at_end: e + 1 == ps.len(), orig_start_s: ps[f].start_s, orig_out_start: first.out_start,
+            layers: s.layers.iter().filter(|l| l.out_start >= a && l.out_end <= b).cloned().collect(),
+        });
     }
-    out
+    Ok(Regeneration { brief, islands })
 }
 
 // ---------------------------------------------------------------- export
@@ -408,4 +490,151 @@ pub fn insight(s: &Snapshot, models: &[TrackModel]) -> Insight {
         crate::models::development(&t, &played)
     });
     Insight { development, steps }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::planner::{self, tests::synth};
+
+    fn base() -> Snapshot {
+        Snapshot { schema_version: SCHEMA_VERSION, project_id: "p".into(), name: "t".into(), project_rate_hz: 44100, master_bpm: None, brief: None,
+            placements: vec![], locks: vec![], schedule: Schedule { rate_hz: 44100, ..Default::default() }, duration_frames: 0,
+            generator: json!(null), render_status: "empty".into(), layers: vec![] }
+    }
+
+    fn library(bpms: &[f64]) -> Vec<TrackModel> {
+        let segs: &[(i64, i64, &str)] = &[(0, 16, "intro"), (16, 48, "core"), (48, 64, "outro")];
+        let cues: &[(i64, &str, f64)] = &[(0, "entry", 0.9), (32, "exit", 0.8), (48, "exit", 0.9)];
+        bpms.iter().enumerate().map(|(i, &bpm)| { let mut t = synth(&format!("T{i}"), 64, segs, cues); t.bpm = Some(bpm); t }).collect()
+    }
+
+    fn brief(duration_s: f64) -> Brief {
+        Brief { duration_s, tolerance_s: 60.0, pool: None, start: None, end: None, exclude: vec![], master_bpm: None,
+            max_rate_change: 0.06, recipes: None, energy_corridor: vec![], seed: 3, beam_width: 16, alternatives: 3, min_play_bars: 32,
+            time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8, expectation_target: None, stream_weights: None }
+    }
+
+    fn regenerate(m: &[TrackModel], s1: &Snapshot, seed: u64) -> Vec<Snapshot> {
+        let g = regeneration_inputs(s1, seed).unwrap();
+        let r = planner::plan_with_locks(m, &g.brief, &g.islands).unwrap();
+        assert!(!r.candidates.is_empty(), "{:?}", r.diagnostics);
+        r.candidates.iter().map(|c| snapshot_from_candidate(s1, c, m, &g.brief)).collect()
+    }
+
+    /// A set generated without an opening track or master tempo plays at the pool's median tempo.
+    /// Regenerating after locks must keep that tempo, or every locked track changes rate and the
+    /// lock check refuses the result.
+    #[test]
+    fn regenerate_keeps_locked_material() {
+        let m = library(&[118.0, 119.0, 121.0, 122.0, 123.0, 124.0]);
+        let b = brief(480.0);
+        let r = planner::plan(&m, &b).unwrap();
+        let c = &r.candidates[0];
+        let first_bpm = m.iter().find(|t| t.id == c.steps[0].asset_id).unwrap().bpm.unwrap();
+        assert!((c.master_bpm - first_bpm).abs() > 0.5, "fixture must open on a track away from the median tempo");
+        let mut s1 = snapshot_from_candidate(&base(), c, &m, &b);
+        add_lock(&mut s1, vec!["p0".into(), "p1".into()]).unwrap();
+        for s2 in regenerate(&m, &s1, 9) {
+            assert_eq!(s2.master_bpm, s1.master_bpm);
+            verify_locks(&s1, &s2, "regenerate").unwrap();
+        }
+    }
+
+    /// Locks in the middle of the set: the locked run keeps its tracks, passages and the transition
+    /// between them, its lock follows it to new placement numbers, and the tracks around it change.
+    #[test]
+    fn middle_lock_is_kept_while_the_rest_changes() {
+        let m = library(&[124.0; 9]);
+        let b = brief(720.0);
+        let r = planner::plan(&m, &b).unwrap();
+        let mut s1 = snapshot_from_candidate(&base(), &r.candidates[0], &m, &b);
+        let n = s1.placements.len();
+        assert!(n >= 5, "fixture needs room around a middle run, got {n} tracks");
+        add_lock(&mut s1, vec!["p2".into(), "p3".into()]).unwrap();
+        let kept: Vec<(String, i64)> = s1.placements[2..4].iter().map(|p| (p.asset_id.clone(), p.entry_bar)).collect();
+        let inner = s1.placements[3].junction;
+        let mut others_changed = false;
+        for seed in [11, 12] {
+            for s2 in regenerate(&m, &s1, seed) {
+                verify_locks(&s1, &s2, "regenerate").unwrap();
+                let ids = &s2.locks[0].placement_ids;
+                let pos: Vec<usize> = ids.iter().map(|id| s2.placements.iter().position(|p| &p.id == id).unwrap()).collect();
+                assert_eq!(pos[1], pos[0] + 1, "locked run stays consecutive");
+                assert!(pos[0] > 0 && pos[1] + 1 < s2.placements.len(), "the run stays in the middle");
+                assert_eq!(pos.iter().map(|&i| (s2.placements[i].asset_id.clone(), s2.placements[i].entry_bar)).collect::<Vec<_>>(), kept);
+                assert_eq!(s2.placements[pos[1]].junction, inner, "transition between locked neighbours kept");
+                let order = |s: &Snapshot| s.placements.iter().map(|p| p.asset_id.clone()).collect::<Vec<_>>();
+                others_changed |= order(&s2) != order(&s1);
+                eprintln!("run at {:?} start {:.1}s (was {:.1}s): {:?}", pos, s2.placements[pos[0]].start_s, s1.placements[2].start_s, order(&s2));
+            }
+        }
+        assert!(others_changed, "regeneration replaces the unlocked tracks");
+        // the lock check still sees through renumbering: changing locked content is refused
+        let mut bad = regenerate(&m, &s1, 11).remove(0);
+        let i = bad.placements.iter().position(|p| p.id == bad.locks[0].placement_ids[1]).unwrap();
+        bad.placements[i].entry_bar += 8;
+        assert!(verify_locks(&s1, &bad, "edit").is_err());
+        let mut moved = regenerate(&m, &s1, 11).remove(0);
+        moved.locks[0].placement_ids = vec!["p0".into(), "p1".into()];
+        assert!(verify_locks(&s1, &moved, "edit").is_err(), "a lock cannot be re-pointed at other tracks");
+    }
+
+    /// The run moves: the tracks before it are avoided and replaced by tracks of other lengths, so it
+    /// starts at another time, possibly under another placement number and on the other deck. Its
+    /// internal transition is shifted, not recomputed, and the lock check accepts it.
+    #[test]
+    fn middle_lock_moves_with_the_tracks_before_it() {
+        let segs = |n: i64| vec![(0, 16, "intro"), (16, n - 16, "core"), (n - 16, n, "outro")];
+        let m: Vec<TrackModel> = [64, 64, 64, 64, 96, 80, 96, 80, 112, 48].iter().enumerate().map(|(i, &n)| {
+            let sg = segs(n);
+            let sg: Vec<(i64, i64, &str)> = sg.iter().map(|x| (x.0, x.1, x.2)).collect();
+            synth(&format!("T{i}"), n, &sg, &[(0, "entry", 0.9), (32, "exit", 0.8), (n - 16, "exit", 0.9)])
+        }).collect();
+        let mut b = brief(420.0);
+        b.pool = Some((0..4).map(|i| format!("T{i}")).collect());
+        let r = planner::plan(&m, &b).unwrap();
+        let mut s1 = snapshot_from_candidate(&base(), &r.candidates[0], &m, &b);
+        assert!(s1.placements.len() >= 4, "{:?}", s1.placements.iter().map(|p| &p.title).collect::<Vec<_>>());
+        add_lock(&mut s1, vec!["p2".into(), "p3".into()]).unwrap();
+        // now: the whole library, but not the two opening tracks
+        let mut br = s1.brief.clone().unwrap();
+        br.pool = None;
+        br.exclude = vec![s1.placements[0].asset_id.clone(), s1.placements[1].asset_id.clone()];
+        s1.brief = Some(br);
+        let rel_auto = |s: &Snapshot, i: usize| {
+            let o = s.schedule.segments.iter().find(|g| g.id == s.placements[i - 1].id).unwrap().out_start;
+            let owner = format!("t{i}");
+            s.schedule.automation.iter().filter(|a| a.owner == owner).map(|a| (a.frame - o, a.control, a.value)).collect::<Vec<_>>()
+        };
+        let (mut moved, mut renumbered) = (false, false);
+        for seed in [21, 22, 23] {
+            for s2 in regenerate(&m, &s1, seed) {
+                verify_locks(&s1, &s2, "regenerate").unwrap();
+                let i = s2.placements.iter().position(|p| p.id == s2.locks[0].placement_ids[0]).unwrap();
+                assert!(!br_excluded(&s1, &s2, i), "avoided tracks are not used");
+                assert_eq!(rel_auto(&s2, i + 1), rel_auto(&s1, 3), "internal transition shifted, not recomputed");
+                moved |= (s2.placements[i].start_s - s1.placements[2].start_s).abs() > 1.0;
+                renumbered |= i != 2;
+            }
+        }
+        eprintln!("moved {moved}, renumbered {renumbered}");
+        assert!(moved, "the locked run should start at another time in some alternative");
+    }
+
+    fn br_excluded(s1: &Snapshot, s2: &Snapshot, _i: usize) -> bool {
+        let ex = &s1.brief.as_ref().unwrap().exclude;
+        s2.placements.iter().any(|p| ex.contains(&p.asset_id))
+    }
+
+    #[test]
+    fn regeneration_needs_something_locked_and_something_free() {
+        let m = library(&[124.0; 6]);
+        let b = brief(480.0);
+        let mut s = snapshot_from_candidate(&base(), &planner::plan(&m, &b).unwrap().candidates[0], &m, &b);
+        assert!(regeneration_inputs(&s, 1).is_err());
+        let all: Vec<String> = s.placements.iter().map(|p| p.id.clone()).collect();
+        add_lock(&mut s, all).unwrap();
+        assert!(regeneration_inputs(&s, 1).err().unwrap().message.contains("every track is locked"));
+    }
 }

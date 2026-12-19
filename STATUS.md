@@ -56,6 +56,7 @@ Real audio device routing/latency/hotplug and MIDI ports (no hardware), macOS bu
 - Keylock priming costs ≈2.3 ms of callback time per deck start/jump (VM); use ≥256-frame buffers until measured on hardware. Sets/previews stay varispeed. Loop-assisted recipe not offered.
 - App icon is the provisional SUBMOTIF mark (source SVG in the repo); final brand/trademark not cleared.
 - Vendored Signalsmith Stretch: recorded as 1.4.0 (a670068) but header constant reads 1.3.2 — reconcile in phase 09 SBOM.
+- Regenerate after locks (ADR-090): locked runs keep their tracks, passages and inner transitions but may move earlier/later; transitions into and out of a run are regenerated.
 - Missing-file relink UI not built. Backups cover the database only; waveform blobs missing after a restore on another machine degrade to "re-analyse".
 
 ## Next action

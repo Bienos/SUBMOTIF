@@ -226,3 +226,67 @@ full Booth rigs screenshot-reviewed; default build smoke 46/46 (first run had on
 taste-profile step, "filter-assisted avoided", which waits 5 s for the profile to save — unrelated to the faces,
 passed on rerun; worth hardening); SBOM release-exclusion guard PASS; no product names in the default bundle.
 Not verified: the licensed faces in WebKit on macOS/Windows; behaviour against real hardware; licences (none).
+
+### 14 Dec 2026 — Set Maker review: regenerate-after-locks fixes
+Branch `claude/optimistic-pascal-eyrkqt`. Reviewed Set Maker end to end (planner, project revisions/locks,
+Tauri commands, Set screen). Generate, alternatives, accept (CAS), undo and render behaved as specified;
+three defects were found in "Regenerate after locks" and fixed:
+1. **Tempo drift broke every regeneration of an "any opening" set.** With no opening track or master tempo
+   in the brief, the set plays at the pool's median tempo; regeneration re-derived the tempo from the first
+   locked track, re-rated every locked placement, and Accept was refused ("locked material changed").
+   Reproduced (accepted 122 BPM, regenerated 119 BPM). Fix: `project::regeneration_inputs` pins the
+   accepted master tempo. The E2E never hit this because it always sets an opening track.
+2. **Locks after a gap were silently replanned**, then refused on Accept. Now refused before planning,
+   naming the tracks.
+3. **3–4 deck sets: layers over the locked span were recomputed**, so locked audio could change without
+   the lock check noticing. Now the accepted layers inside the locked span are kept verbatim
+   (`layering::add_layers(.., fixed, ..)`), no new layer starts before the first regenerated transition
+   (`LayerOptions::not_before`), and a kept layer's track is not reused as a main track.
+The Tauri command now calls the shared `project::regeneration_inputs` (same path as the tests).
+
+Verified here: `cargo test -q --lib` 26/26 (new `project::tests` ×2, both failing before the fix);
+`--test multideck --test set_maker --test security --test live --test library_analysis` all pass; the new
+multideck locked-layer assertion fails when kept layers are withheld (negative check); desktop crate
+`cargo check` clean. Not run: app UI smoke (Xvfb + tauri-driver), 2 h soak — the UI was not changed.
+
+### 14 Dec 2026 — Set Maker: locks anywhere in the set (ADR-090)
+"Regenerate after locks" now works with locks at the start, middle or end. Consecutive locked tracks form a
+run (`planner::Island`) replayed exactly (tracks, passages, tempo, transitions between locked neighbours);
+everything between runs is regenerated, and runs may move in time (penalised by distance from their
+accepted position). The lock check is position-independent and compares base vs new content, so locks
+follow renumbered placements; old projects need no migration. Layers inside a locked span move with it.
+API: `planner::plan_with_locks(models, brief, &islands)` replaces `plan_with_prefix`;
+`project::regeneration_inputs` returns `{ brief, islands }`. Set screen marks locked steps in proposals.
+
+Verified here: `cargo test -q --lib` 28/28 (new: middle run kept while the rest changes; run moves,
+is renumbered and its inner automation is shifted not recomputed; lock check refuses changed or re-pointed
+locks; all-locked/none-locked refused); `--test multideck --test set_maker --test security --test live
+--test library_analysis` pass (E2E commits a middle-lock regeneration through the real CAS path);
+desktop `cargo check` and `tsc --noEmit` clean. App UI smoke (release build, Xvfb + tauri-driver):
+48/48 passed (`VALIDATION/RESULTS/smoke_20261214_locks_anywhere.txt`, which also records the fixture specs
+and runner; the app path must be absolute). New UI steps: unlock all → lock a middle track → regenerate →
+proposal marks it 🔒 → accept (lock follows the track) → undo ×3 back to the same revision. Not run: 2 h soak; planner latency with many locked runs on long
+real libraries.
+
+### 14 Dec 2026 — Set screen redesign
+Set screen rebuilt within DESIGN_SYSTEM.md (same palette, system fonts, no gradients/glow). New
+`components/SetMap.tsx` replaces `Timeline.tsx` + `DevelopmentChart.tsx`: one time-aligned view, tension
+and novelty drawn over the tracks as they play, deck lanes with pinned labels, fits the window (zoom +/−/Fit,
+keys + − 0). Header shows tracks/length/tempo/locked/status/revision as a stat line; exports grouped; brief
+is a form grid with a one-line summary when collapsed; proposals compared side by side with a miniature of
+each set; running order with lock markers; the inspector shows "About this set" (brief, transition quality,
+render state) when nothing is selected, and layer details when a layer clip is selected. All previous
+information kept. Verified: tsc, vite build, release build, app smoke 48/48 (selectors unchanged),
+screenshots reviewed at 1600×1000. Not verified: narrow windows below ~860 px beyond the CSS breakpoints,
+macOS/Windows WebViews.
+
+### 14 Dec 2026 — Set Maker guided flow (ADR-091)
+The Set screen is now the round-3 design from the Set Maker mockups canvas: Describe (brief as a
+sentence, journey shapes), Choose (options on one time axis vs the target, tags, lowest join, hear it),
+Shape (set strip with analysed sections, crossfade curves, phrase grid, join scores; animated mix
+diagram per recipe; Keep → affected range → replan), Finish (render, rehearse, export), and an audition
+bar with A/B (another technique for the same two tracks). New: `components/SetStrip.tsx`,
+`components/MixDiagram.tsx`; `SetMap.tsx` removed. Host: `project::mark_rendered` keeps Verified across
+reloads (E2E asserts hash unchanged). Smoke updated and extended (hear a join, A/B, finish step): 50/50.
+Layout fixes found by the smoke: primary actions moved above long lists; toasts above the audition bar;
+motion off under WebDriver. Not verified: usability with DJs, macOS/Windows WebViews, audible A/B.

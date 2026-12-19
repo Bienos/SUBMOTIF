@@ -310,6 +310,23 @@ try:
     shot("07-regenerated")
     click("//button[normalize-space()='Undo']")
     check("undo moves head back", wait(lambda: invoke("get_project", {"project_id": pid})["revision_id"] != p2["revision_id"], 10))
+    # locks anywhere (ADR-090, through the API): lock a track in the middle, regenerate around it, then undo back
+    head = invoke("get_project", {"project_id": pid})
+    base_rev, pl = head["revision_id"], head["snapshot"]["placements"]
+    mid = len(pl) // 2
+    if 0 < mid < len(pl) - 1:
+        r1 = invoke("unlock_all", {"project_id": pid, "base_rev": base_rev}) if head["snapshot"]["locks"] else base_rev
+        r2 = invoke("lock_placements", {"project_id": pid, "base_rev": r1, "placement_ids": [pl[mid]["id"]]})
+        rg = invoke("regenerate_after_locks", {"project_id": pid, "base_rev": r2, "seed": 5})
+        c0 = rg["result"]["candidates"][0] if rg["result"]["candidates"] else None
+        pos = [i for i, st in enumerate(c0["steps"]) if st.get("locked_id") == pl[mid]["id"]] if c0 else []
+        check("middle lock: regenerate keeps the locked track inside the set", pos and 0 < pos[0] < len(c0["steps"]) - 1 and c0["steps"][pos[0]]["asset_id"] == pl[mid]["asset_id"],
+              c0 and f"'{pl[mid]['title']}' {mid + 1}/{len(pl)} -> {pos[0] + 1 if pos else '?'}/{len(c0['steps'])}")
+        cur = r2
+        while cur != base_rev:
+            cur = invoke("undo", {"project_id": pid, "base_rev": cur})
+    else:
+        print(f"note: set has {len(pl)} tracks; middle-lock check needs 3+", flush=True)
     rr = invoke("render_set", {"project_id": pid, "dest": os.path.join(OUT, "smoke-set.wav")})
     check("full set renders and passes gates", rr["status"] == "full_render_verified", f"{rr['frames'] / 48000:.0f}s peak {rr['peak_dbfs']:.2f} dBFS")
     invoke("export_text", {"project_id": pid, "kind": "cue_sheet", "dest": os.path.join(OUT, "smoke-set.txt")})

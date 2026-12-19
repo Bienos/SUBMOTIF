@@ -11,8 +11,8 @@ Verification is on Linux with synthetic fixtures and the null audio device unles
 | F05 | Structure, cues, passages, features | implemented unverified on real music | fixtures only | groove features heuristic |
 | F06 | Local retrieval/discovery | verified (slice) | `set_maker.rs` | no embeddings |
 | F07 | Transition recipes + rendered preview | verified (slice) | `set_maker.rs`, E2E smoke | 5 recipes, no loop-assisted |
-| F08 | Set generation, duration, anchors, alternatives | verified (slice) | planner oracle tests, E2E | constant master tempo (ADR-045) |
-| F09 | Lock, regenerate, undo, immutable revisions | verified | `set_maker.rs`, E2E | — |
+| F08 | Set generation, duration, anchors, alternatives | verified (slice) | planner oracle tests, E2E | constant master tempo (ADR-045); guided flow, set strip, mix diagram, A/B audition (ADR-091) |
+| F09 | Lock, regenerate, undo, immutable revisions | verified | `set_maker.rs`, `project::tests` (tempo pinned; middle runs kept, moved and renumbered; lock check through renumbering), `multideck.rs` (layers in locked span kept), E2E (middle lock committed via CAS) | locks anywhere (ADR-090): locked runs may move in time; transitions into/out of a run are regenerated; planner latency with many runs on long real libraries not measured |
 | F10 | Library/timeline/lab/booth shared state | implemented, smoke-verified | E2E 16/16 | no focus views; WCAG audit not run |
 | F11 | Projects, backup, exports | in progress | WAV/cue sheet/M3U/backup; portable project verified (ADR-048, bit-identical re-render) | restore verified (integrity, schema guard, automatic safety copy, refusal while busy); relink UI missing |
 | F12 | Contextual learning | implemented: Learn lessons plus A/B listening examples rendered from the user's library (bass exchange, phrase, filter, groove interlock, tempo/pitch) with model measurements | ADR-057, multideck.rs, E2E smoke | no learner/user test |

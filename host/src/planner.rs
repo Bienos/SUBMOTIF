@@ -117,7 +117,34 @@ pub struct Step {
     pub estimate: Option<Estimate>,
     pub rate: f64,
     pub start_s: f64,
+    /// id of the locked placement this step reproduces (regeneration only)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locked_id: Option<String>,
 }
+
+/// One locked placement inside a locked run.
+#[derive(Debug, Clone)]
+pub struct LockedStep { pub placement_id: String, pub asset_id: String, pub entry_bar: i64, pub junction: Option<Junction> }
+
+/// A run of consecutive locked placements ("island"). The tracks, their passages, tempo and the
+/// transitions *between* them are replayed exactly; the transitions into and out of the run are
+/// regenerated with the tracks around it, so the run may move in time.
+#[derive(Debug, Clone)]
+pub struct Island {
+    pub steps: Vec<LockedStep>,
+    /// the run opens the set (its first track keeps the opening entry; nothing is placed before it)
+    pub at_start: bool,
+    /// the run closes the set (its last track plays to its end; nothing is placed after it)
+    pub at_end: bool,
+    /// where the run started in the accepted set: output seconds and output frame of its first segment
+    pub orig_start_s: f64,
+    pub orig_out_start: i64,
+    /// accepted layers inside the run's protected span (output frames of the accepted set)
+    pub layers: Vec<crate::layering::Layer>,
+}
+
+/// Penalty weight for moving a locked run away from its accepted position (fraction of set length).
+const ISLAND_SHIFT_WEIGHT: f64 = 0.5;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Candidate {
@@ -179,6 +206,10 @@ struct St {
     pref: f64,
     /// Ctx::cap of the tracks already used (for the remaining-duration bound)
     used_cap: f64,
+    /// per step: (island, member) when the step replays a locked placement
+    tag: Vec<Option<(usize, usize)>>,
+    /// islands attached so far (they attach in order)
+    next_island: usize,
 }
 
 struct Ctx<'a> {
@@ -187,7 +218,7 @@ struct Ctx<'a> {
     master: f64,
     emin: f64,
     erange: f64,
-    cache: HashMap<(usize, i64, usize), Vec<(Junction, Estimate)>>,
+    cache: HashMap<(usize, i64, usize, Option<i64>), Vec<(Junction, Estimate)>>,
     /// models::signature per model index (None without analysis v2)
     sigs: Vec<Option<Vec<f64>>>,
     /// admissible upper bound of output seconds each pool track can add (full length, minus an 8-bar overlap)
@@ -227,8 +258,9 @@ impl Ctx<'_> {
         let x = ((t0 + t1) * 0.5 / self.brief.duration_s).clamp(0.0, 1.0);
         match corridor_at(&self.brief.energy_corridor, x) { Some((l, h)) => (l - e).max(0.0).max(e - h), None => 0.0 }
     }
-    fn junctions(&mut self, from: usize, exit_min: i64, to: usize) -> Vec<(Junction, Estimate)> {
-        let key = (from, exit_min, to);
+    /// `entry`: fixed entry bar of the incoming track (a locked run's first track keeps its passage).
+    fn junctions(&mut self, from: usize, exit_min: i64, to: usize, entry: Option<i64>) -> Vec<(Junction, Estimate)> {
+        let key = (from, exit_min, to, entry);
         if let Some(v) = self.cache.get(&key) { return v.clone(); }
         let (a, b) = (&self.m[from], &self.m[to]);
         let (ra, rb) = (self.rate(from), self.rate(to));
@@ -241,7 +273,8 @@ impl Ctx<'_> {
                 let mut pick: Vec<i64> = [0, xs.len() / 2, xs.len().saturating_sub(1)].iter().filter_map(|&i| xs.get(i).copied()).collect();
                 pick.dedup();
                 for x in pick {
-                    for e in transitions::entry_bars(b, n).into_iter().take(2) {
+                    let es: Vec<i64> = match entry { Some(e) => vec![e], None => transitions::entry_bars(b, n).into_iter().take(2).collect() };
+                    for e in es {
                         let j = Junction { recipe: r, exit_bar: x, entry_bar: e, overlap_bars: n, reveal: transitions::Reveal::Phrase };
                         if schedule::has_errors(&transitions::feasibility(a, b, &j, rb, self.brief.max_rate_change)) { continue; }
                         // a rate change also applies to the outgoing track (constant master tempo)
@@ -317,7 +350,7 @@ impl Ctx<'_> {
             let exit_min = pe + self.brief.min_play_bars.max(pj + 4);
             for c in self.pool.clone() {
                 if used.contains(&c) || (self.end == Some(c) && !last) { continue; }
-                for (j2, e2) in self.junctions(pi, exit_min, c) {
+                for (j2, e2) in self.junctions(pi, exit_min, c, None) {
                     let t2 = at(self, &j2);
                     let j2 = self.best_reveal(pi, c, j2, t2);
                     let sc = e2.score - self.development_penalty(&steps[..i], c) - self.shape_penalty(pi, c, &j2, t2);
@@ -350,31 +383,68 @@ fn jitter(seed: u64, i: usize) -> f64 {
 }
 
 pub fn plan(models: &[TrackModel], brief: &Brief) -> Result<PlanResult> {
-    plan_with_prefix(models, brief, &[])
+    plan_with_locks(models, brief, &[])
 }
 
-/// `prefix`: locked leading steps (asset id, entry bar, junction into it) kept verbatim.
-pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String, i64, Option<Junction>)]) -> Result<PlanResult> {
+/// Replays an island's internal transitions after its first step (which `st` already ends with).
+fn replay_island(cx: &Ctx, st: &mut St, k: usize, isl: &Island, idx: &dyn Fn(&str) -> Option<usize>) -> Result<()> {
+    for (mi, p) in isl.steps.iter().enumerate().skip(1) {
+        let to = idx(&p.asset_id).ok_or_else(|| HostError::not_found("locked track"))?;
+        let j = p.junction.ok_or_else(|| HostError::invalid("locked run without its transition"))?;
+        let (from, from_entry, _) = *st.steps.last().unwrap();
+        let a = &cx.m[from];
+        let est = transitions::estimate(a, &cx.m[to], &j, cx.rate(from), cx.rate(to), cx.brief.max_rate_change);
+        let t_exit = st.last_start + cx.dur(from, a.bar_frame(from_entry).unwrap_or(0.0), a.bar_frame(j.exit_bar).unwrap_or(0.0));
+        st.tsum += est.score; st.worst = st.worst.max(est.worst);
+        st.used[to] = true;
+        st.used_cap += cx.cap[to];
+        st.steps.push((to, j.entry_bar, Some((j, est))));
+        st.tag.push(Some((k, mi)));
+        st.last_start = t_exit;
+    }
+    st.next_island = k + 1;
+    Ok(())
+}
+
+/// Plans a set around locked runs (`islands`, in set order). With no islands this is the plain planner.
+pub fn plan_with_locks(models: &[TrackModel], brief: &Brief, islands: &[Island]) -> Result<PlanResult> {
     let t_start = Instant::now();
     let mut diag = Vec::new();
     if !(brief.duration_s >= 60.0 && brief.duration_s <= 6.0 * 3600.0) { return Err(HostError::invalid("duration must be 1 min to 6 h")); }
     if !(0.0..=0.16).contains(&brief.max_rate_change) { return Err(HostError::invalid("max rate change must be 0..16%")); }
+    if islands.iter().skip(1).any(|i| i.at_start) || islands.iter().rev().skip(1).any(|i| i.at_end) || islands.iter().any(|i| i.steps.is_empty()) {
+        return Err(HostError::invalid("locked runs out of order"));
+    }
+    let idx = |id: &str| models.iter().position(|t| t.id == id);
+    // locked tracks: reserved for their runs, in the pool whatever the brief's pool or exclusions say
+    let mut reserved = vec![false; models.len()];
+    for isl in islands {
+        for p in &isl.steps {
+            let i = idx(&p.asset_id).ok_or_else(|| HostError::not_found("locked track"))?;
+            if !models[i].grid_qualified() { return Err(HostError::invalid(format!("locked track '{}' needs a qualified grid", models[i].title))); }
+            reserved[i] = true;
+        }
+    }
     let pool: Vec<usize> = (0..models.len()).filter(|&i| {
         let t = &models[i];
-        let in_pool = brief.pool.as_ref().is_none_or(|p| p.contains(&t.id)) || brief.start.as_deref() == Some(&t.id) || brief.end.as_deref() == Some(&t.id)
-            || prefix.iter().any(|p| p.0 == t.id);
+        if reserved[i] { return true; }
+        let in_pool = brief.pool.as_ref().is_none_or(|p| p.contains(&t.id)) || brief.start.as_deref() == Some(&t.id) || brief.end.as_deref() == Some(&t.id);
         // stems are layer material, never main-sequence tracks
         in_pool && !brief.exclude.contains(&t.id) && t.grid_qualified() && t.stem_of.is_none()
     }).collect();
     let unq: Vec<&str> = models.iter().filter(|t| !t.grid_qualified() && brief.pool.as_ref().is_none_or(|p| p.contains(&t.id))).map(|t| t.title.as_str()).collect();
     if !unq.is_empty() { diag.push(format!("{} track(s) skipped without a qualified grid: {}", unq.len(), unq.join(", "))); }
-    let idx = |id: &str| models.iter().position(|t| t.id == id);
-    let start = match (prefix.first(), &brief.start) {
-        (Some(p), _) => Some(idx(&p.0).ok_or_else(|| HostError::not_found("locked track"))?),
+    let opening_run = islands.first().filter(|i| i.at_start);
+    let closing_run = islands.last().is_some_and(|i| i.at_end);
+    let mut start = match (opening_run, &brief.start) {
+        (Some(isl), _) => Some(idx(&isl.steps[0].asset_id).unwrap()),
         (None, Some(s)) => Some(idx(s).ok_or_else(|| HostError::not_found("start track"))?),
         _ => None,
     };
-    let end = brief.end.as_deref().map(|s| idx(s).ok_or_else(|| HostError::not_found("end track"))).transpose()?;
+    let mut end = brief.end.as_deref().map(|s| idx(s).ok_or_else(|| HostError::not_found("end track"))).transpose()?;
+    // brief anchors that are now inside a locked run (or overridden by one) give way to the locks
+    if opening_run.is_none() && start.is_some_and(|s| reserved[s]) { start = None; diag.push("opening track is locked elsewhere in the set; opening left free".into()); }
+    if closing_run || end.is_some_and(|e| reserved[e]) { end = None; }
     for a in [start, end].into_iter().flatten() {
         if !models[a].grid_qualified() { return Err(HostError::invalid(format!("anchor '{}' needs a qualified grid", models[a].title))); }
     }
@@ -383,7 +453,10 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
         b.sort_by(|x, y| x.partial_cmp(y).unwrap());
         b.get(b.len() / 2).copied().unwrap_or(124.0)
     });
-    // tempo-reachable pool
+    // tempo-reachable pool; a locked track outside it cannot be kept
+    if let Some(i) = (0..models.len()).find(|&i| reserved[i] && ((master / models[i].bpm.unwrap()) - 1.0).abs() > brief.max_rate_change + 1e-9) {
+        return Err(HostError::invalid(format!("locked track '{}' is outside the tempo range at {master:.1} BPM", models[i].title)));
+    }
     let pool: Vec<usize> = pool.into_iter().filter(|&i| ((master / models[i].bpm.unwrap()) - 1.0).abs() <= brief.max_rate_change + 1e-9).collect();
     if pool.is_empty() { return Ok(PlanResult { status: "infeasible_proven", candidates: vec![], expanded_states: 0, elapsed_ms: 0, planner: PLANNER_VERSION, diagnostics: vec![format!("no tracks within ±{:.0}% of {master:.1} BPM", brief.max_rate_change * 100.0)] }); }
     let es: Vec<f64> = pool.iter().filter_map(|&i| models[i].mean_energy()).collect();
@@ -399,33 +472,40 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
     cx.pool_cap = pool.iter().map(|&i| cx.cap[i]).sum();
     let lo = brief.duration_s - brief.tolerance_s;
     let hi = brief.duration_s + brief.tolerance_s;
+    let min_play = |cx: &Ctx, i: usize| cx.dur(i, 0.0, models[i].bar_frames() * (brief.min_play_bars as f64 + 8.0));
+    // shortest time each island occupies from its first track's entry (fixed internal span + the last
+    // track's minimum play, or its full tail when it closes the set); suffix sums bound what is still to come
+    let mut island_min = Vec::new();
+    for isl in islands {
+        let mut t = 0.0;
+        let mut prev: Option<(usize, i64)> = None;
+        for p in &isl.steps {
+            let i = idx(&p.asset_id).unwrap();
+            if let (Some((f, fe)), Some(j)) = (prev, p.junction) { t += cx.dur(f, models[f].bar_frame(fe).unwrap_or(0.0), models[f].bar_frame(j.exit_bar).unwrap_or(0.0)); }
+            prev = Some((i, p.entry_bar));
+        }
+        let (l, le) = prev.unwrap();
+        island_min.push(t + if isl.at_end { cx.end_of(l, le) } else { min_play(&cx, l) });
+    }
+    let rest_min = |k: usize| -> f64 { island_min.iter().skip(k).sum() };
+    let shift_pen = |k: usize, t: f64| ISLAND_SHIFT_WEIGHT * (t - islands[k].orig_start_s).abs() / brief.duration_s;
+    // layers carried over from locked runs: their tracks are already playing on an extra deck
+    let layer_tracks: Vec<usize> = islands.iter().flat_map(|i| i.layers.iter()).filter_map(|l| idx(&l.asset_id)).collect();
 
     // initial states
     let mut beam: Vec<St> = Vec::new();
-    let seeds: Vec<usize> = match start { Some(s) => vec![s], None => pool.clone() };
+    let seeds: Vec<usize> = match start { Some(s) => vec![s], None => pool.iter().copied().filter(|&i| !reserved[i]).collect() };
     for s in seeds {
         if !pool.contains(&s) { return Err(HostError::invalid(format!("'{}' is outside the tempo range", models[s].title))); }
         if Some(s) == end && start.is_none() { continue; }
         let mut used = vec![false; models.len()];
         used[s] = true;
-        let entry = prefix.first().map(|p| p.1).unwrap_or_else(|| transitions::entry_bars(&models[s], 16).first().copied().unwrap_or(0));
+        for &i in &layer_tracks { used[i] = true; }
+        let entry = opening_run.map(|i| i.steps[0].entry_bar).unwrap_or_else(|| transitions::entry_bars(&models[s], 16).first().copied().unwrap_or(0));
         let fav0 = if brief.favourites.contains(&models[s].id) { PREFERENCE_BONUS } else { 0.0 };
-        let mut st = St { steps: vec![(s, entry, None)], last_start: 0.0, used, tsum: 0.0, worst: 0.0, jpen: 0.0, jn: 0.0, pref: fav0, used_cap: cx.cap[s] };
-        // replay locked prefix transitions exactly
-        let mut ok = true;
-        for p in prefix.iter().skip(1) {
-            let Some(to) = idx(&p.0) else { ok = false; break };
-            let Some(j) = p.2 else { ok = false; break };
-            let (from, from_entry, _) = *st.steps.last().unwrap();
-            let a = &models[from];
-            let est = transitions::estimate(a, &models[to], &j, cx.rate(from), cx.rate(to), brief.max_rate_change);
-            let t_exit = st.last_start + cx.dur(from, a.bar_frame(from_entry).unwrap_or(0.0), a.bar_frame(j.exit_bar).unwrap_or(0.0));
-            st.tsum += est.score; st.worst = st.worst.max(est.worst);
-            st.used[to] = true;
-            st.steps.push((to, j.entry_bar, Some((j, est))));
-            st.last_start = t_exit;
-        }
-        if !ok { return Err(HostError::invalid("locked prefix incomplete")); }
+        let mut st = St { steps: vec![(s, entry, None)], last_start: 0.0, used, tsum: 0.0, worst: 0.0, jpen: 0.0, jn: 0.0, pref: fav0, used_cap: cx.cap[s],
+                          tag: vec![opening_run.map(|_| (0, 0))], next_island: 0 };
+        if let Some(isl) = opening_run { replay_island(&cx, &mut st, 0, isl, &idx)?; }
         beam.push(st);
     }
     let mut complete: Vec<St> = Vec::new();
@@ -438,25 +518,33 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
             let (l, le, ref jin) = *s.steps.last().unwrap();
             let lt = &models[l];
             let in_n = jin.as_ref().map(|j| j.0.overlap_bars as i64).unwrap_or(0);
+            let all_attached = s.next_island == islands.len();
+            // a closing run ends the set as soon as it is attached
+            let closed = closing_run && all_attached;
             // close here: last track plays to its end
             let total = s.last_start + cx.end_of(l, le);
-            if total >= lo && total <= hi && (end.is_none() || end == Some(l)) && s.steps.len() > 1 {
+            if total >= lo && total <= hi && all_attached && (end.is_none() || end == Some(l)) && s.steps.len() > 1 {
                 let mut c = s.clone();
                 let jp = cx.journey(l, le, lt.bar_count(), s.last_start, total);
                 c.jpen += jp; c.jn += 1.0;
                 complete.push(c);
             }
-            if end == Some(l) { continue; }
+            if end == Some(l) || closed { continue; }
             let exit_min = le + brief.min_play_bars.max(in_n + 4);
             for &c in &pool {
                 if s.used[c] { continue; }
+                // a locked track only enters as the first track of the next locked run
+                let attach = reserved[c].then_some(s.next_island).filter(|&k| k < islands.len() && idx(&islands[k].steps[0].asset_id) == Some(c));
+                if reserved[c] && attach.is_none() { continue; }
                 let is_end = end == Some(c);
-                for (j, est) in cx.junctions(l, exit_min, c) {
+                if is_end && !all_attached { continue; }
+                let fixed_entry = attach.map(|k| islands[k].steps[0].entry_bar);
+                for (j, est) in cx.junctions(l, exit_min, c, fixed_entry) {
                     expanded += 1;
                     let t_exit = s.last_start + cx.dur(l, lt.bar_frame(le).unwrap_or(0.0), lt.bar_frame(j.exit_bar).unwrap_or(0.0));
                     // the incoming must still be able to finish within the window
-                    let min_after = if is_end { cx.end_of(c, j.entry_bar) } else { cx.dur(c, 0.0, models[c].bar_frames() * (brief.min_play_bars as f64 + 8.0)) };
-                    if t_exit + min_after > hi { continue; }
+                    let min_after = if is_end { cx.end_of(c, j.entry_bar) } else if attach.is_some() { 0.0 } else { min_play(&cx, c) };
+                    if t_exit + min_after + rest_min(attach.unwrap_or(s.next_island)) > hi { continue; }
                     if is_end && t_exit + cx.end_of(c, j.entry_bar) < lo { continue; }
                     let j = cx.best_reveal(l, c, j, t_exit);
                     // admissible remaining-duration bound: even playing every unused track in full could not reach `lo`
@@ -472,6 +560,19 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
                     n.jn += 1.0;
                     n.steps.push((c, j.entry_bar, Some((j, est))));
                     n.last_start = t_exit;
+                    if let Some(k) = attach {
+                        n.tag.push(Some((k, 0)));
+                        n.jpen += shift_pen(k, t_exit);
+                        replay_island(&cx, &mut n, k, &islands[k], &idx)?;
+                        // a closing run must land inside the window
+                        if islands[k].at_end {
+                            let (ll, lle, _) = *n.steps.last().unwrap();
+                            let tot = n.last_start + cx.end_of(ll, lle);
+                            if tot < lo || tot > hi { continue; }
+                        }
+                    } else {
+                        n.tag.push(None);
+                    }
                     next.push(n);
                 }
             }
@@ -499,7 +600,8 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
         beam = next;
     }
     complete.sort_by(|a, b| q(b).partial_cmp(&q(a)).unwrap());
-    // alternatives must differ in at least a third of their tracks
+    // alternatives must play a different track sequence (other tracks or another order); plans that
+    // differ only in exit bars or recipes are not offered as separate options
     let mut chosen: Vec<St> = Vec::new();
     for c in complete {
         let set_c: Vec<usize> = c.steps.iter().map(|s| s.0).collect();
@@ -514,10 +616,13 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
     }
     let mut candidates = Vec::new();
     for (k, s) in chosen.iter().enumerate() {
-        candidates.push(build_candidate(&mut cx, s, k, brief)?);
+        candidates.push(build_candidate(&mut cx, s, k, brief, islands)?);
     }
     let status = if !candidates.is_empty() { "estimated" } else { "no_solution_within_budget" };
-    if candidates.is_empty() { diag.push("no sequence met duration/anchor/tempo constraints; widen tolerance, tempo range or pool".into()); }
+    if candidates.is_empty() {
+        diag.push(if islands.is_empty() { "no sequence met duration/anchor/tempo constraints; widen tolerance, tempo range or pool".into() }
+                  else { "no sequence fits around the locked tracks within the duration window; widen the tolerance, unlock a track or allow more tracks".into() });
+    }
     Ok(PlanResult { status, candidates, expanded_states: expanded, elapsed_ms: t_start.elapsed().as_millis(), planner: PLANNER_VERSION, diagnostics: diag })
 }
 
@@ -526,12 +631,15 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
 pub fn swap_step(models: &[TrackModel], brief: &Brief, cand: &Candidate, i: usize) -> Result<PlanResult> {
     let ru = cand.anticipation.get(i).and_then(|w| w.as_ref()).and_then(|w| w.runner_up.as_ref())
         .ok_or_else(|| HostError::invalid("this step has no runner-up to swap in"))?;
-    let mut prefix: Vec<(String, i64, Option<Junction>)> = cand.steps[..i].iter().map(|s| (s.asset_id.clone(), s.entry_bar, s.junction)).collect();
-    prefix.push((ru.asset_id.clone(), ru.entry_bar, Some(ru.junction)));
-    plan_with_prefix(models, brief, &prefix)
+    // the steps before `i` and the runner-up form one locked run at the start (replayed exactly); the rest is re-planned
+    let mut steps: Vec<LockedStep> = cand.steps[..i].iter().enumerate()
+        .map(|(k, s)| LockedStep { placement_id: format!("swap-{k}"), asset_id: s.asset_id.clone(), entry_bar: s.entry_bar, junction: s.junction }).collect();
+    steps.push(LockedStep { placement_id: format!("swap-{i}"), asset_id: ru.asset_id.clone(), entry_bar: ru.entry_bar, junction: Some(ru.junction) });
+    let run = Island { steps, at_start: true, at_end: false, orig_start_s: 0.0, orig_out_start: 0, layers: vec![] };
+    plan_with_locks(models, brief, &[run])
 }
 
-fn build_candidate(cx: &mut Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidate> {
+fn build_candidate(cx: &mut Ctx, s: &St, k: usize, brief: &Brief, islands: &[Island]) -> Result<Candidate> {
     let fs = brief.project_rate as f64;
     let m = cx.m;
     let steps: Vec<Step> = {
@@ -543,7 +651,8 @@ fn build_candidate(cx: &mut Ctx, s: &St, k: usize, brief: &Brief) -> Result<Cand
                 let jj = j.as_ref().unwrap().0;
                 t += cx.dur(pi, m[pi].bar_frame(pe).unwrap_or(0.0), m[pi].bar_frame(jj.exit_bar).unwrap_or(0.0));
             }
-            out.push(Step { asset_id: m[*ti].id.clone(), title: m[*ti].title.clone(), entry_bar: *e, junction: j.as_ref().map(|x| x.0), estimate: j.as_ref().map(|x| x.1.clone()), rate: cx.rate(*ti), start_s: t });
+            let locked_id = s.tag[i].map(|(k, mi)| islands[k].steps[mi].placement_id.clone());
+            out.push(Step { asset_id: m[*ti].id.clone(), title: m[*ti].title.clone(), entry_bar: *e, junction: j.as_ref().map(|x| x.0), estimate: j.as_ref().map(|x| x.1.clone()), rate: cx.rate(*ti), start_s: t, locked_id });
         }
         out
     };
@@ -552,7 +661,25 @@ fn build_candidate(cx: &mut Ctx, s: &St, k: usize, brief: &Brief) -> Result<Cand
     let used: Vec<String> = steps.iter().map(|s| s.asset_id.clone()).collect();
     // excluded tracks (explicit avoid, user exclusions) are never layer material either
     let blocked: Vec<String> = used.iter().chain(brief.exclude.iter()).cloned().collect();
-    let layers = crate::layering::add_layers(m, &mut sched, &blocked, crate::layering::LayerOptions {
+    // protected spans: each locked run plays unchanged from the end of the transition into it to the
+    // start of the transition out of it; its accepted layers move with it, and no new layer enters it
+    let seg_of = |i: usize| sched.segments.iter().find(|g| g.id == format!("p{i}")).cloned();
+    let mut protected = Vec::new();
+    let mut fixed: Vec<crate::layering::Layer> = Vec::new();
+    for (k, isl) in islands.iter().enumerate() {
+        let members: Vec<usize> = (0..s.tag.len()).filter(|&i| s.tag[i].is_some_and(|t| t.0 == k)).collect();
+        let (Some(&f), Some(&e)) = (members.first(), members.last()) else { continue };
+        let a = if f == 0 { 0 } else { seg_of(f - 1).map(|g| g.out_end).unwrap_or(0) };
+        let b = seg_of(e + 1).map(|g| g.out_start).unwrap_or(sched.total_frames);
+        protected.push((a, b));
+        let shift = seg_of(f).map(|g| g.out_start).unwrap_or(0) - isl.orig_out_start;
+        for l in &isl.layers {
+            let mut l = l.clone();
+            l.out_start += shift; l.out_end += shift;
+            if l.out_start >= a && l.out_end <= b { fixed.push(l); }
+        }
+    }
+    let layers = crate::layering::add_layers(m, &mut sched, &blocked, &fixed, &protected, crate::layering::LayerOptions {
         max_decks: decks, max_layers: brief.max_layers, max_rate_change: brief.max_rate_change, master_bpm: cx.master }, cx.shape().map(|t| crate::layering::LayerExpect { target: t, duration_s: brief.duration_s, weights: brief.stream_weights }));
     let frames: HashMap<String, f64> = m.iter().map(|t| (t.id.clone(), t.frames)).collect();
     let issues = schedule::validate(&sched, &frames, brief.max_rate_change, decks as usize);
