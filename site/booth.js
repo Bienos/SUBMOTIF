@@ -118,7 +118,7 @@
            clap: { p: ["............x..."], on: "01" }, perc: { p: ["x..g.x..g.x..g..", "x..g..x.g..x.g.."], v: "loopA", sw: 1 }, perc2: { p: ["....x.....x...x.", "..x.....x.x.....", "......x...x.x..."], v: "loopB", alt: 1, sw: 1 },
            tex: { p: ["x..............."], v: "tex", on: "10000000" }, synth: { p: ["......x.........", "......x.......x.", "..x...x........."], v: "texstab", on: "01" } } },
   };
-  // Track crate: twenty-four original titles, six per style; tempos and keys inside each style's range (R45 section 3). pv shifts the pattern
+  // Track crate: thirty-two original titles, eight per style; tempos and keys inside each style's range (R45 section 3). pv shifts the pattern
   // variants a track uses, rot rotates its notes, k overrides parts of the style's kit, so tracks of one style are not copies of each other.
   const TRACKS = [
     { id: "t1", title: "Pressure Valve", style: "groove", bpm: 146, key: 9, seed: 11 },
@@ -127,24 +127,32 @@
     { id: "t10", title: "Copper Shuffle", style: "groove", bpm: 145, key: 7, seed: 97, pv: 2, rot: 12, swing: 0.58, k: { shakLv: 1.1, rideLv: 1.3 } },
     { id: "t17", title: "Tin Roof Tribal", style: "groove", bpm: 147, key: 11, seed: 157, pv: 1, rot: 6, k: { kStart: 235, clapLv: 1.2 } },
     { id: "t18", title: "Dust Machine", style: "groove", bpm: 148, key: 5, seed: 163, pv: 0, rot: 10, swing: 0.56, k: { wide: 0.9, hatDec: 0.006 } },
+    { id: "t25", title: "Brass Knuckle Swing", style: "groove", bpm: 146, key: 1, seed: 197, pv: 1, rot: 14, swing: 0.58, k: { rideLv: 1.2, kStart: 225 } },
+    { id: "t26", title: "Factory Bongo", style: "groove", bpm: 145, key: 10, seed: 199, pv: 2, rot: 2, k: { shakLv: 1, clapLv: 1.1 } },
     { id: "t3", title: "Siren Cell", style: "rave", bpm: 142, key: 7, seed: 37 },
     { id: "t4", title: "Night Shift Signal", style: "rave", bpm: 144, key: 2, seed: 41, pv: 1, rot: 4 },
     { id: "t11", title: "Pirate Frequency", style: "rave", bpm: 143, key: 0, seed: 101, pv: 2, rot: 8, k: { echoFb: 0.45, rum: 0.16 } },
     { id: "t12", title: "Strobe Ritual", style: "rave", bpm: 145, key: 6, seed: 113, pv: 1, rot: 10, k: { kStart: 290, brkLv: 2 } },
     { id: "t19", title: "Hoover Season", style: "rave", bpm: 144, key: 9, seed: 167, pv: 2, rot: 2, k: { echoFb: 0.5 } },
     { id: "t20", title: "Last Train Rave", style: "rave", bpm: 145, key: 4, seed: 173, pv: 0, rot: 6, k: { brkLv: 2.2, kStart: 280 } },
+    { id: "t27", title: "Warehouse Sirens", style: "rave", bpm: 143, key: 11, seed: 211, pv: 1, rot: 12, k: { echoFb: 0.45, kStart: 270 } },
+    { id: "t28", title: "Bleep Assembly", style: "rave", bpm: 142, key: 3, seed: 223, pv: 2, rot: 7, k: { brkLv: 1.8 } },
     { id: "t5", title: "Concrete Mass", style: "raw", bpm: 145, key: 5, seed: 53 },
     { id: "t6", title: "Iron Lung", style: "raw", bpm: 147, key: 0, seed: 61, pv: 1, rot: 3 },
     { id: "t13", title: "Pressure Chamber", style: "raw", bpm: 146, key: 10, seed: 127, pv: 2, rot: 6, k: { kStart: 330, rumLen: 5, wireLv: 3.8 } },
     { id: "t14", title: "Black Asphalt", style: "raw", bpm: 148, key: 8, seed: 131, pv: 1, rot: 9, k: { tickLv: 3, tomLv: 2.1 } },
     { id: "t21", title: "Undercroft", style: "raw", bpm: 148, key: 2, seed: 179, pv: 0, rot: 5, k: { rumLen: 4, tickLv: 2.6 } },
     { id: "t22", title: "Static Pulse", style: "raw", bpm: 146, key: 7, seed: 181, pv: 2, rot: 1, k: { kStart: 310, wireLv: 2.6, pres: 10 } },
+    { id: "t29", title: "Ground Zero Hum", style: "raw", bpm: 147, key: 4, seed: 227, pv: 1, rot: 11, k: { rumLen: 5, tomLv: 2 } },
+    { id: "t30", title: "Rivet Gun", style: "raw", bpm: 145, key: 9, seed: 229, pv: 0, rot: 13, k: { tickLv: 2.8, kStart: 320 } },
     { id: "t7", title: "Slow Orbit", style: "hypnotic", bpm: 140, key: 11, seed: 67 },
     { id: "t8", title: "Glass Corridor", style: "hypnotic", bpm: 142, key: 9, seed: 79, pv: 1, rot: 5 },
     { id: "t15", title: "Deep Field", style: "hypnotic", bpm: 141, key: 1, seed: 137, pv: 2, rot: 7, k: { echoFb: 0.58, rum: 0.22 } },
     { id: "t16", title: "Night Swim", style: "hypnotic", bpm: 143, key: 3, seed: 149, pv: 1, rot: 11, swing: 0.55, k: { wide: 1, rideLv: 0.7 } },
     { id: "t23", title: "Long Exposure", style: "hypnotic", bpm: 139, key: 4, seed: 191, pv: 0, rot: 3, k: { echoFb: 0.55 } },
     { id: "t24", title: "Tidal Lock", style: "hypnotic", bpm: 142, key: 6, seed: 193, pv: 2, rot: 9, swing: 0.53, k: { rideLv: 0.6 } },
+    { id: "t31", title: "Satellite Drift", style: "hypnotic", bpm: 141, key: 0, seed: 233, pv: 1, rot: 1, k: { echoFb: 0.6 } },
+    { id: "t32", title: "Quiet Engine", style: "hypnotic", bpm: 143, key: 8, seed: 239, pv: 0, rot: 14, swing: 0.55, k: { wide: 0.95 } },
   ];
   const totalBars = (st) => st.bars.reduce((a, b) => a + b, 0);
   const secStart = (st) => st.bars.reduce((a, b, i) => (a.push(i ? a[i - 1] + st.bars[i - 1] : 0), a), []);

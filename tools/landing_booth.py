@@ -4,7 +4,7 @@
 import sys
 T = {
  "en": dict(kicker="DJ booth · runs in your browser", h="Two decks of hard techno. <em>Mix them.</em>",
-   intro="Twenty-four original tracks, synthesised live in four styles of today&rsquo;s fast techno: hard groove, rave, dark raw and hypnotic. Load one on each deck, press play, line them up with <strong>Sync</strong> and blend with the EQ, the filter and the faders. Or press <strong>Auto-mix</strong> and watch a bass swap happen on the controls.",
+   intro="Thirty-two original tracks, synthesised live in four styles of today&rsquo;s fast techno: hard groove, rave, dark raw and hypnotic. Load one on each deck, press play, line them up with <strong>Sync</strong> and blend with the EQ, the filter and the faders. Or press <strong>Auto-mix</strong> and watch a bass swap happen on the controls.",
    nojs="The DJ booth needs JavaScript and sound in your browser.",
    view="View", vjam="Loop maker", vbooth="DJ booth", new="new", deck="Deck", hot="Hot cues: jump to a section on deck", secs=["Intro","Build","Main","Break","Drop","Outro"], remain="elapsed", play="Play", cue="Cue: back to the start", sync="Sync", loop="Loop (beats)", tempo="Tempo",
    trim="Trim", hi="Hi", mid="Mid", low="Low", filter="Filter", kill="Kill", fader="channel fader", level="Master", fx="Beat FX",
@@ -15,7 +15,7 @@ T = {
    fine="Made with your browser&rsquo;s own sound engine (Web Audio): every sound is synthesised live, nothing is downloaded, and the tracks and patterns are original. The styles were studied from production interviews and tutorials about hard techno; no artist&rsquo;s track is copied. It is not SUBMOTIF&rsquo;s audio engine. Start with your volume low.",
    aria=dict(eq="{d} {b} EQ", killa="Kill deck {d} {b}", trima="Deck {d} trim", filta="Deck {d} filter: left low-pass, right high-pass", fadera="Deck {d} channel fader", tempoa="Deck {d} tempo", wave="Deck {d} waveform", lvl="Master level", dep="Beat FX depth", loadd="Load {t} on deck {d}")),
  "pl": dict(kicker="Kabina DJ · działa w przeglądarce", h="Dwa decki hard techno. <em>Zmiksuj je.</em>",
-   intro="Dwadzieścia cztery autorskie utwory syntezowane na żywo w czterech stylach dzisiejszego szybkiego techno: hard groove, rave, mroczny raw i hipnotyczny. Załaduj po jednym na każdy deck, naciśnij odtwarzanie, zgraj je przyciskiem <strong>Sync</strong> i połącz korektorem, filtrem i suwakami. Albo naciśnij <strong>Auto-mix</strong> i zobacz zamianę basu na kontrolkach.",
+   intro="Trzydzieści dwa autorskie utwory syntezowane na żywo w czterech stylach dzisiejszego szybkiego techno: hard groove, rave, mroczny raw i hipnotyczny. Załaduj po jednym na każdy deck, naciśnij odtwarzanie, zgraj je przyciskiem <strong>Sync</strong> i połącz korektorem, filtrem i suwakami. Albo naciśnij <strong>Auto-mix</strong> i zobacz zamianę basu na kontrolkach.",
    nojs="Kabina DJ wymaga JavaScriptu i dźwięku w przeglądarce.",
    view="Widok", vjam="Pętle", vbooth="Kabina DJ", new="nowość", deck="Deck", hot="Hot cue: skok do sekcji na decku", secs=["Intro","Wejście","Główna","Przerwa","Drop","Outro"], remain="upłynęło", play="Odtwórz", cue="Cue: powrót na początek", sync="Sync", loop="Pętla (bity)", tempo="Tempo",
    trim="Gain", hi="Góra", mid="Środek", low="Dół", filter="Filtr", kill="Wytnij", fader="suwak kanału", level="Master", fx="Efekty",
@@ -28,12 +28,16 @@ T = {
 }
 TRACKS = [("t1","Pressure Valve","groove",146,"8A"),("t2","Back Room Ritual","groove",148,"9A"),("t9","Sweat Lodge Loop","groove",147,"7A"),("t10","Copper Shuffle","groove",145,"6A"),
           ("t17","Tin Roof Tribal","groove",147,"10A"),("t18","Dust Machine","groove",148,"4A"),
+          ("t25","Brass Knuckle Swing","groove",146,"12A"),("t26","Factory Bongo","groove",145,"3A"),
           ("t3","Siren Cell","rave",142,"6A"),("t4","Night Shift Signal","rave",144,"7A"),("t11","Pirate Frequency","rave",143,"5A"),("t12","Strobe Ritual","rave",145,"11A"),
           ("t19","Hoover Season","rave",144,"8A"),("t20","Last Train Rave","rave",145,"9A"),
+          ("t27","Warehouse Sirens","rave",143,"10A"),("t28","Bleep Assembly","rave",142,"2A"),
           ("t5","Concrete Mass","raw",145,"4A"),("t6","Iron Lung","raw",147,"5A"),("t13","Pressure Chamber","raw",146,"3A"),("t14","Black Asphalt","raw",148,"1A"),
           ("t21","Undercroft","raw",148,"7A"),("t22","Static Pulse","raw",146,"6A"),
+          ("t29","Ground Zero Hum","raw",147,"9A"),("t30","Rivet Gun","raw",145,"8A"),
           ("t7","Slow Orbit","hypnotic",140,"10A"),("t8","Glass Corridor","hypnotic",142,"8A"),("t15","Deep Field","hypnotic",141,"12A"),("t16","Night Swim","hypnotic",143,"2A"),
-          ("t23","Long Exposure","hypnotic",139,"9A"),("t24","Tidal Lock","hypnotic",142,"11A")]
+          ("t23","Long Exposure","hypnotic",139,"9A"),("t24","Tidal Lock","hypnotic",142,"11A"),
+          ("t31","Satellite Drift","hypnotic",141,"5A"),("t32","Quiet Engine","hypnotic",143,"1A")]
 def knob(w, d, k, label, aria, val=500):
     return f'<label class="kn"><input type="range" min="0" max="1000" value="{val}" data-ch="{d}" data-k="{k}" aria-label="{aria}"><span class="kn-f" aria-hidden="true"></span><small>{label}</small></label>'
 def strip(w, d):

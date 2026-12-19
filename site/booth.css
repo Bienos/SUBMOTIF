@@ -166,7 +166,8 @@
 .bx-cf button:hover { border-color: var(--line-strong); color: var(--ink) !important; }
 .bx-cf button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--carbon) !important; }
 .bx-crate tr[hidden] { display: none; }
-.bx-crate { overflow-x: auto; border-radius: 14px; border: 1px solid var(--line); background: #111211; }
+.bx-crate { overflow: auto; max-height: 30rem; border-radius: 14px; border: 1px solid var(--line); background: #111211; overscroll-behavior: contain; }
+.bx-crate thead th { position: sticky; top: 0; z-index: 1; background: #111211; }
 .bx-crate table { width: 100%; border-collapse: collapse; font-size: 0.9rem; min-width: 520px; }
 .bx-crate caption { text-align: left; padding: 10px 14px 4px; font: 700 0.64rem/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
 .bx-crate th, .bx-crate td { padding: 8px 14px; text-align: left; border-top: 1px solid #1f221f; }
