@@ -1,4 +1,4 @@
-//! Spoken requests (ADR-068): turns one push-to-talk capture into a short 16 kHz mono PCM16 WAV for a
+//! Spoken requests (ADR-098): turns one push-to-talk capture into a short 16 kHz mono PCM16 WAV for a
 //! speech-understanding model. Runs on a host thread after release, never in an audio callback.
 //! Nothing is written to disk; the samples are dropped after the request.
 use crate::error::{HostError, Result};

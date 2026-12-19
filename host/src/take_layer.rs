@@ -1,5 +1,5 @@
 //! A generated take (or any analysed library track) placed by the DJ as a layer over one track of the set
-//! (ADR-069). Unlike automatic layering, the DJ chose it: the models' scores become explained warnings, not a
+//! (ADR-100). Unlike automatic layering, the DJ chose it: the models' scores become explained warnings, not a
 //! veto. Hard limits still refuse: tempo reach, a free deck, room in the solo span, a usable span in the take.
 //! Compare renders the same window without and with the layer; Keep commits one revision (CAS, undoable).
 use crate::db::Db;

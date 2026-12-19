@@ -1,6 +1,6 @@
-# ADR-069 results — usable span, take as a layer, editable takes (19 Dec 2026)
+# ADR-100 results — usable span, take as a layer, editable takes (19 Dec 2026)
 
-Environment as ADR-068 (Linux VM, null audio device, no microphone, no Google key; no Google request made). The
+Environment as ADR-098 (Linux VM, null audio device, no microphone, no Google key; no Google request made). The
 "take" in the integration and E2E tests is a synthetic kick-less percussion `sm_fixture` track (`--style perc`),
 standing in for a Lyria result.
 

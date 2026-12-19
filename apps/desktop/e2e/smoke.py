@@ -162,7 +162,7 @@ try:
           " | ".join("; ".join(x["notes"][:2]) for x in why["steps"][1:3]))
     shot("06-set-accepted")
 
-    # ---- Talk (ADR-068): typed requests are understood locally; nothing is saved or bought from here
+    # ---- Talk (ADR-098): typed requests are understood locally; nothing is saved or bought from here
     find("//*[@aria-label='Talk']", 20)
     pl = proj["snapshot"]["placements"]
     k = next(i for i in range(1, len(pl)) if pl[i]["junction"] and pl[i]["junction"]["recipe"] != "filter_out")
@@ -419,7 +419,7 @@ try:
           f"{r['assets']} tracks, {r['projects']} projects, safety {os.path.basename(r['safety_backup'])}")
     gone = wait(lambda: js("return [...document.querySelectorAll('.notice')].every(n => !n.textContent.includes('Loaded on deck'))"), 12, 0.5)
     check("notifications expire on their own", gone)
-    # ---- ADR-069: a take as a layer over a track of the set (compare -> keep -> undo), take edits need an editable take
+    # ---- ADR-100: a take as a layer over a track of the set (compare -> keep -> undo), take edits need an editable take
     tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "engine", "build", "sm_fixture")
     tdir = os.path.join(OUT, "take"); os.makedirs(tdir, exist_ok=True)
     subprocess.run([tool, os.path.join(tdir, "SUBMOTIF Lyria - 126 BPM dry percussion.wav"), "--bpm", "126", "--style", "perc", "--seed", "9",

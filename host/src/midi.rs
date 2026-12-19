@@ -54,7 +54,7 @@ pub enum Target {
     /// A registry control (same ids the on-screen mixer uses).
     Control { id: String, target: u16 },
     Deck { deck: u16, #[serde(flatten)] action: DeckAction },
-    /// Push-to-talk (ADR-068): press starts listening, release sends the request.
+    /// Push-to-talk (ADR-098): press starts listening, release sends the request.
     Talk,
 }
 

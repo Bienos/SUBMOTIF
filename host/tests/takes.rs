@@ -1,4 +1,4 @@
-//! Generated takes after import (ADR-069), on real analyser output: usable span inside a kick-less percussion
+//! Generated takes after import (ADR-100), on real analyser output: usable span inside a kick-less percussion
 //! "take", the take placed by the DJ as a layer over one track of an accepted set (compare → keep → undo).
 //! The "take" is a synthetic sm_fixture percussion tool standing in for a Lyria result. Requires engine/build.
 mod common;

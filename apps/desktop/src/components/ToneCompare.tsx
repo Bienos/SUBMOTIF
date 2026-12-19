@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, errText, ToneComparison } from "../api";
 import { useApp } from "../ctx";
 
-/** Darker/brighter on the selected track's solo part (ADR-087): before/after with the measured change; Keep commits one revision. */
+/** Darker/brighter on the selected track's solo part (ADR-101): before/after with the measured change; Keep commits one revision. */
 export function ToneCompare({ projectId, placementId, title, request, onKept, onClose }: {
   projectId: string; placementId: string; title: string; request: { delta_db: number; nonce: number }; onKept: () => void; onClose: () => void;
 }) {

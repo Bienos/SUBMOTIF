@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, errText, TakeComparison } from "../api";
 import { useApp } from "../ctx";
 
-/** A saved take layered over the selected track (ADR-069): the same window rendered without and with it.
+/** A saved take layered over the selected track (ADR-100): the same window rendered without and with it.
  *  Keep commits one revision (checked against the version you compared; Undo removes it). */
 export function TakeLayer({ projectId, placementId, overTitle, request, onKept, onClose }: {
   projectId: string; placementId: string; overTitle: string;

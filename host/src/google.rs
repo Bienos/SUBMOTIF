@@ -1,4 +1,4 @@
-//! Google Gemini API adapter (Interactions API, `v1beta`, pinned revision), used with the user's own key (ADR-068).
+//! Google Gemini API adapter (Interactions API, `v1beta`, pinned revision), used with the user's own key (ADR-098).
 //!
 //! Two operations, each behind its own capability in `providers`:
 //! * `understand`: one push-to-talk recording or one typed request → at most one *proposed* tool call, which

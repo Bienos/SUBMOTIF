@@ -1,8 +1,8 @@
 # Session handover — 19 Dec 2026
-Branch `claude/laughing-keller-lmwzkm` (fast-forwarded to `claude/laughing-bell-nwewoy` 271fd18, then ADR-068).
+Branch `claude/laughing-keller-lmwzkm` (fast-forwarded to `claude/laughing-bell-nwewoy` 271fd18, then ADR-068, now ADR-098).
 Environment: Linux x86_64 container, no audio/MIDI hardware, no microphone, no Google key.
 
-## 19 Dec 2026 — Talk and generated takes (ADR-068)
+## 19 Dec 2026 — Talk and generated takes (ADR-098)
 - Owner asked for Google voice control and "songs by talking"; plan approved: own key in the OS keychain, one HTTPS
   request per push-to-talk (not Gemini Live), keyring dependency.
 - Built: `host/src/talk.rs` (EN/PL local grammar, strict tool-call validator, screen pin), `voice.rs` (16 kHz WAV),
@@ -13,16 +13,16 @@ Environment: Linux x86_64 container, no audio/MIDI hardware, no microphone, no G
   E2E smoke 52/52 incl. 6 Talk/Google checks. Details: `VALIDATION/RESULTS/ADR068_TALK.md`.
 - Not verified: anything against Google or a real microphone/controller.
 
-## 19 Dec 2026 (later) — takes in use (ADR-069)
+## 19 Dec 2026 (later) — takes in use (ADR-100)
 - Usable span in a saved take (+ saved loop), a take as a layer over a chosen track (compare → Keep → Undo, Talk
   "put the take under this track"), editable takes ("Keep editable": Google stores 55 days) with priced edits as new
   versions (Talk "at 0:32 replace the ride …"). Migration 8.
-- Fixed three real defects in the shared offline renderer / layering (see ADR-069): command-queue overflow and an
+- Fixed three real defects in the shared offline renderer / layering (see ADR-100): command-queue overflow and an
   empty-deck pause on windows deep into long sets (also hit Keep-the-landing on late transitions), and lock hashes
   broken by re-sorting automation.
 - Verified: host lib 64, all integration suites incl. new `takes.rs`, E2E smoke 55/55. Not verified: Google edits.
 
-## 19 Dec 2026 (latest) — Talk follow-ups (ADR-087; numbered 070 before merging laughing-bell 91b5d7c4, whose ADR-070 is the Set Maker spec)
+## 19 Dec 2026 (latest) — Talk follow-ups (ADR-101)
 - Reuse before buying (similar takes on the draft), local darker/brighter with measured change and Keep/Undo,
   "bring it back near the end", "Show me what that means" → Return lesson, EN/PL evaluation corpus + live runner.
 - Verified: host lib 66, talk_eval 33/33 local and 0 unasked paid actions, takes.rs tone −5.7 dB, smoke 58/58.
@@ -172,7 +172,7 @@ passed on rerun; worth hardening); SBOM release-exclusion guard PASS; no product
 Not verified: the licensed faces in WebKit on macOS/Windows; behaviour against real hardware; licences (none).
 
 ### 19 Dec 2026 — Set Maker research-spec build (branch `claude/laughing-bell-nwewoy`)
-Implemented (see FEATURE_STATUS F19–F25, ADR-070): Keep the landing (all four editable techniques, level-matched mode, repeat guard), transfer step + unheard-pair repeat, five controlled lessons, upper-accent repeat descriptor, chapters + planner re-rank, bounded repair, drum marks + "Why this moment?", personalisation hold-out fixes, validation tooling, gated generation architecture.
+Implemented (see FEATURE_STATUS F19–F25, ADR-097, was ADR-070 on that branch): Keep the landing (all four editable techniques, level-matched mode, repeat guard), transfer step + unheard-pair repeat, five controlled lessons, upper-accent repeat descriptor, chapters + planner re-rank, bounded repair, drum marks + "Why this moment?", personalisation hold-out fixes, validation tooling, gated generation architecture.
 Verified: `cargo test --lib` 51 passed; `set_maker` end-to-end passed (~104 s; needs `engine/build` fixtures built with cmake); `tsc` and `npm run build` pass; Tauri `cargo check` passes.
 Not verified: nothing was run in the live app, no listening, no human study, no real provider. Since built: chapter editor, repair panel with steering, marks panel, learning versioning/shadow/events. Not built: real generation provider.
 No PR was opened.
