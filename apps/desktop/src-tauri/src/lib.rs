@@ -569,6 +569,7 @@ fn music_budget(d: &Db) -> f64 { d.setting(MUSIC_BUDGET_KEY).and_then(|v| v.as_f
 struct GoogleStatus {
     online: bool, has_key: bool, voice_enabled: bool, music_enabled: bool, voice_allowed: bool, music_allowed: bool, edit_enabled: bool, edit_allowed: bool,
     understand_model: &'static str, music_model: &'static str, music_price_usd: f64, budget_usd: f64, session_spent_usd: f64,
+    daily_cap_usd: f64, today_committed_usd: f64,
     inputs: Vec<engine::DeviceInfo>, input_index: i32, keychain_error: Option<String>,
 }
 
@@ -586,6 +587,7 @@ fn google_status_of(app: &App) -> R<GoogleStatus> {
         edit_allowed: submotif_host::providers::credential_allowed("google", "music_edit_stored", on, has_key, en("music_edit_stored")),
         understand_model: submotif_host::google::UNDERSTAND_MODEL, music_model: submotif_host::google::MUSIC_MODEL, music_price_usd: submotif_host::google::MUSIC_PRICE_USD,
         budget_usd: music_budget(&d), session_spent_usd: submotif_host::music::session_spent(&d, &app.session_start)?,
+        daily_cap_usd: submotif_host::music::daily_cap(&d), today_committed_usd: submotif_host::music::day_committed(&d, &submotif_host::util::now_utc())?,
         inputs: engine::list_inputs(false), input_index: d.setting(TALK_INPUT_KEY).and_then(|v| v.as_i64()).unwrap_or(-1) as i32,
         keychain_error: key.err().map(|e| e.message),
     })
@@ -625,6 +627,14 @@ fn google_set_capability(app: State<'_, App>, capability: String, enabled: bool)
 fn music_set_budget(app: State<'_, App>, usd: f64) -> R<GoogleStatus> {
     if !(usd.is_finite() && (0.0..=20.0).contains(&usd)) { return Err(HostError::invalid("budget must be between $0 and $20 per session")); }
     app.db.lock().unwrap().set_setting(MUSIC_BUDGET_KEY, &serde_json::json!(usd))?;
+    google_status_of(&app)
+}
+
+/// Per-day limit (UTC day) on committed music spending, on top of the per-session budget (ADR-109).
+#[tauri::command(rename_all = "snake_case")]
+fn music_set_daily_cap(app: State<'_, App>, usd: f64) -> R<GoogleStatus> {
+    if !(usd.is_finite() && (0.0..=50.0).contains(&usd)) { return Err(HostError::invalid("daily limit must be between $0 and $50")); }
+    app.db.lock().unwrap().set_setting(submotif_host::music::DAILY_CAP_KEY, &serde_json::json!(usd))?;
     google_status_of(&app)
 }
 
@@ -1248,7 +1258,7 @@ pub fn run() {
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
             import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, record_skip, repair_options, apply_repair, evaluate_chapters, why_this_moment, add_drum_mark, add_drum_mark_bars, list_drum_marks, delete_drum_mark, transfer_candidates, record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, controlled_lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding,
             talk_begin, talk_cancel, talk_text, talk_choose, compare_tone, keep_tone, talk_listen_start, talk_listen_stop, talk_set_input,
-            google_status, google_set_key, google_forget_key, google_set_capability, music_set_budget,
+            google_status, google_set_key, google_forget_key, google_set_capability, music_set_budget, music_set_daily_cap,
             music_quote, music_quote_edit, music_similar, music_generate, music_jobs, music_discard, music_audition, music_import, music_span, music_mark_span, compare_take_layer, keep_take_layer
         ])
         .run(tauri::generate_context!())

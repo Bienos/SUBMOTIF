@@ -126,7 +126,7 @@ export interface Understood { turn: number; pin: TalkPin; command: TalkCommand; 
 
 export interface GoogleStatus {
   online: boolean; has_key: boolean; voice_enabled: boolean; music_enabled: boolean; voice_allowed: boolean; music_allowed: boolean; edit_enabled: boolean; edit_allowed: boolean;
-  understand_model: string; music_model: string; music_price_usd: number; budget_usd: number; session_spent_usd: number;
+  understand_model: string; music_model: string; music_price_usd: number; budget_usd: number; session_spent_usd: number; daily_cap_usd: number; today_committed_usd: number;
   inputs: DeviceInfo[]; input_index: number; keychain_error: string | null;
 }
 export interface MusicQuote { quote_id: string; brief: MusicBrief; model: string; prompt: string; price_usd: number; seconds: number; digest: string; sends: string; expires_unix: number; editable: boolean; parent_id: string | null; instruction: string | null }
@@ -186,6 +186,7 @@ export const api = {
   googleForgetKey: () => invoke<GoogleStatus>("google_forget_key"),
   googleSetCapability: (capability: "voice_command" | "music_generation" | "music_edit_stored", enabled: boolean) => invoke<GoogleStatus>("google_set_capability", { capability, enabled }),
   musicSetBudget: (usd: number) => invoke<GoogleStatus>("music_set_budget", { usd }),
+  musicSetDailyCap: (usd: number) => invoke<GoogleStatus>("music_set_daily_cap", { usd }),
   musicQuote: (brief: MusicBrief, editable: boolean) => invoke<MusicQuote>("music_quote", { brief, editable }),
   musicSimilar: (brief: MusicBrief) => invoke<{ job: MusicJob; score: number; reasons: string[] }[]>("music_similar", { brief }),
   musicQuoteEdit: (id: string, instruction: string) => invoke<MusicQuote>("music_quote_edit", { id, instruction }),

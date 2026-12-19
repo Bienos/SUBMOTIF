@@ -154,14 +154,40 @@ pub fn authorise(db: &Db, q: &Quote, request_id: &str, project_id: Option<&str>,
     if digest(q.model, &q.prompt, q.editable, q.parent_id.as_deref()) != q.digest || !prompt_ok {
         return Err(HostError::invalid("quote does not match its brief"));
     }
-    let spent = session_spent(db, session_start)?;
-    if spent + q.price_usd > budget_usd + 1e-9 {
-        return Err(HostError::new("budget", format!("This session's music budget (US${budget_usd:.2}) would be exceeded: US${spent:.2} already committed. Raise it in Settings to continue.")));
+    // Check and reserve in one write-locked transaction: two windows (or processes) sharing this library cannot both
+    // fit under a limit that holds one. The queued row is the reservation (ADR-109).
+    db.conn.execute_batch("BEGIN IMMEDIATE")?;
+    let r = (|| -> Result<String> {
+        if let Some(id) = db.conn.query_row("SELECT id FROM music_jobs WHERE request_id=?1", [request_id], |r| r.get::<_, String>(0)).optional()? { return Ok(id); }
+        let spent = session_spent(db, session_start)?;
+        if spent + q.price_usd > budget_usd + 1e-9 {
+            return Err(HostError::new("budget", format!("This session's music budget (US${budget_usd:.2}) would be exceeded: US${spent:.2} already committed. Raise it in Settings to continue.")));
+        }
+        let cap = daily_cap(db);
+        let today = day_committed(db, &now_utc())?;
+        if today + q.price_usd > cap + 1e-9 {
+            return Err(HostError::new("budget", format!("Today's music limit (US${cap:.2}) would be exceeded: US${today:.2} already committed today (UTC). Raise it in Settings to continue.")));
+        }
+        let id = new_id();
+        db.conn.execute("INSERT INTO music_jobs(id, request_id, model, brief_json, prompt, digest, price_usd, status, billed, project_id, created_at, editable, parent_id, instruction) VALUES (?1,?2,?3,?4,?5,?6,?7,'queued','no',?8,?9,?10,?11,?12)",
+                        params![id, request_id, q.model, serde_json::to_string(&q.brief)?, q.prompt, q.digest, q.price_usd, project_id, now_utc(), q.editable as i64, q.parent_id, q.instruction])?;
+        Ok(id)
+    })();
+    match r {
+        Ok(id) => { db.conn.execute_batch("COMMIT")?; get(db, &id) }
+        Err(e) => { let _ = db.conn.execute_batch("ROLLBACK"); Err(e) }
     }
-    let id = new_id();
-    db.conn.execute("INSERT INTO music_jobs(id, request_id, model, brief_json, prompt, digest, price_usd, status, billed, project_id, created_at, editable, parent_id, instruction) VALUES (?1,?2,?3,?4,?5,?6,?7,'queued','no',?8,?9,?10,?11,?12)",
-                    params![id, request_id, q.model, serde_json::to_string(&q.brief)?, q.prompt, q.digest, q.price_usd, project_id, now_utc(), q.editable as i64, q.parent_id, q.instruction])?;
-    get(db, &id)
+}
+
+/// Settings key and default of the per-day limit (UTC day), enforced in addition to the per-session budget.
+pub const DAILY_CAP_KEY: &str = "music_daily_cap_usd";
+pub const DEFAULT_DAILY_CAP_USD: f64 = 2.00;
+pub fn daily_cap(db: &Db) -> f64 { db.setting(DAILY_CAP_KEY).and_then(|v| v.as_f64()).unwrap_or(DEFAULT_DAILY_CAP_USD) }
+
+/// Money committed on the UTC day of `now`: requests waiting, running, done, or with an unknown outcome.
+pub fn day_committed(db: &Db, now: &str) -> Result<f64> {
+    let day = format!("{}T00:00:00Z", &now[..10.min(now.len())]);
+    session_spent(db, &day)
 }
 
 fn finish(db: &Mutex<Db>, id: &str, status: &str, billed: &str, error: Option<&str>) -> Result<()> {
@@ -401,6 +427,29 @@ mod tests {
         for i in 4..8 { authorise(&d, &quote(&brief(), false).unwrap(), &format!("req-0000000{i}"), None, &start, 0.50).unwrap(); }
         assert_eq!(authorise(&d, &quote(&brief(), false).unwrap(), "req-00000009", None, &start, 0.50).unwrap_err().code, "budget", "5 × $0.10 reached");
         drop(d);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn daily_cap_and_two_windows_cannot_both_fit() {
+        let (dir, db) = setup();
+        let start = now_utc();
+        db.lock().unwrap().set_setting(DAILY_CAP_KEY, &json!(0.10)).unwrap();
+        // two independent connections to the same library (like two app windows), one approval each, at once
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let handles: Vec<_> = (0..2).map(|i| {
+            let (dir, start, barrier) = (dir.clone(), start.clone(), barrier.clone());
+            std::thread::spawn(move || {
+                let d = Db::open(&dir).unwrap();
+                let q = quote(&brief(), false).unwrap();
+                barrier.wait();
+                authorise(&d, &q, &format!("req-race-{i:04}"), None, &start, 10.0).map(|j| j.id)
+            })
+        }).collect();
+        let res: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        assert_eq!(res.iter().filter(|r| r.is_ok()).count(), 1, "{res:?}");
+        assert!(res.iter().any(|r| matches!(r, Err(e) if e.code == "budget" && e.message.contains("Today's"))));
+        assert_eq!(day_committed(&db.lock().unwrap(), &now_utc()).unwrap(), 0.10);
         let _ = std::fs::remove_dir_all(dir);
     }
 

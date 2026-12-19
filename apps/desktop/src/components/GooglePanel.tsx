@@ -9,9 +9,10 @@ export default function GooglePanel() {
   const [st, setSt] = useState<GoogleStatus | null>(null);
   const [key, setKey] = useState("");
   const [budget, setBudget] = useState("");
-  const load = () => api.googleStatus().then((s) => { setSt(s); setBudget(s.budget_usd.toFixed(2)); }).catch((e) => notify(errText(e), "err"));
+  const [daily, setDaily] = useState("");
+  const load = () => api.googleStatus().then((s) => { setSt(s); setBudget(s.budget_usd.toFixed(2)); setDaily(s.daily_cap_usd.toFixed(2)); }).catch((e) => notify(errText(e), "err"));
   useEffect(() => { load(); }, []);
-  const apply = (p: Promise<GoogleStatus>, ok?: string) => p.then((s) => { setSt(s); setBudget(s.budget_usd.toFixed(2)); if (ok) notify(ok, "ok"); }).catch((e) => notify(errText(e), "err"));
+  const apply = (p: Promise<GoogleStatus>, ok?: string) => p.then((s) => { setSt(s); setBudget(s.budget_usd.toFixed(2)); setDaily(s.daily_cap_usd.toFixed(2)); if (ok) notify(ok, "ok"); }).catch((e) => notify(errText(e), "err"));
   if (!st) return null;
   return (
     <section className="panel" aria-label="Google voice and music">
@@ -52,6 +53,12 @@ export default function GooglePanel() {
           <input type="number" min={0} max={20} step={0.1} value={budget} onChange={(e) => setBudget(e.target.value)} style={{ width: 90 }} /></label>
         <button className="btn" onClick={() => apply(api.musicSetBudget(Number(budget)), "Budget saved")}>Set</button>
         <span className="muted">Committed this session: US${st.session_spent_usd.toFixed(2)}</span>
+      </div>
+      <div className="row end" style={{ marginLeft: 24 }}>
+        <label className="field">Daily limit (US$, UTC day)
+          <input type="number" min={0} max={50} step={0.1} value={daily} onChange={(e) => setDaily(e.target.value)} style={{ width: 90 }} /></label>
+        <button className="btn" onClick={() => apply(api.musicSetDailyCap(Number(daily)), "Daily limit saved")}>Set</button>
+        <span className="muted">Committed today: US${st.today_committed_usd.toFixed(2)}. Every take still needs its own approval.</span>
       </div>
       <p className="muted">
         Status: spoken requests {st.voice_allowed ? "ready" : "off"} · new music {st.music_allowed ? "ready" : "off"} · editable takes {st.edit_allowed ? "ready" : "off"}.

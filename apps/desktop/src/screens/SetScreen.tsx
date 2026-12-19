@@ -82,6 +82,8 @@ function Project({ id }: { id: string }) {
   useEffect(() => { setToneReq(null); setTakeReq(null); }, [pv?.revision_id]);
 
   const load = () => api.getProject(id).then(setPv).catch((e) => notify(errText(e), "err"));
+  // leaving the project must stop native playback too (clearing React state alone cannot)
+  useEffect(() => () => { api.auditionStop().catch(() => {}); }, [id]);
   useEffect(() => { load(); api.listTracks("").then((t) => setTracks(t.filter((x) => x.status === "ready"))); api.listCrates().then(setCrates); }, [id]);
   useEffect(() => { const un = listen<number>("render-progress", (e) => setProgress(e.payload)); return () => { un.then((f) => f()); }; }, []);
   useEffect(() => { if (pv?.snapshot.brief) setBrief(pv.snapshot.brief); }, [pv?.snapshot.brief]);
