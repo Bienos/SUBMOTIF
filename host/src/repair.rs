@@ -32,11 +32,12 @@ pub struct RepairSpec {
 }
 
 #[derive(Debug, Clone)]
-pub struct RepairOption { pub id: String, pub snapshot: Snapshot, pub titles: Vec<String>, pub mean_estimate: f64, pub duration_delta_s: f64 }
+pub struct RepairOption { pub id: String, pub snapshot: Snapshot, pub titles: Vec<String>, pub detail: String, pub mean_estimate: f64, pub duration_delta_s: f64 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct RepairSummary { pub id: String, pub titles: Vec<String>, pub mean_estimate: f64, pub duration_delta_s: f64 }
-impl From<&RepairOption> for RepairSummary { fn from(o: &RepairOption) -> Self { RepairSummary { id: o.id.clone(), titles: o.titles.clone(), mean_estimate: o.mean_estimate, duration_delta_s: o.duration_delta_s } } }
+pub struct RepairSummary { pub id: String, pub titles: Vec<String>, /// each new track with the technique and overlap that brings it in (and the closing transition)
+    pub detail: String, pub mean_estimate: f64, pub duration_delta_s: f64 }
+impl From<&RepairOption> for RepairSummary { fn from(o: &RepairOption) -> Self { RepairSummary { id: o.id.clone(), titles: o.titles.clone(), detail: o.detail.clone(), mean_estimate: o.mean_estimate, duration_delta_s: o.duration_delta_s } } }
 
 #[derive(Clone)]
 struct Pick { model: usize, j: Junction, est: f64, rate_in: f64 }
@@ -160,7 +161,8 @@ pub fn repair_options(snap: &Snapshot, models: &[TrackModel], from: usize, to: u
             let sig: String = new.placements[from..=to + 1].iter().map(|p| format!("{}:{}:{:?}", p.asset_id, p.entry_bar, p.junction)).collect::<Vec<_>>().join("|");
             if !seen.insert(sig.clone()) { continue; }
             let mean = (state.iter().map(|p| p.est).sum::<f64>() + est) / (state.len() + 1) as f64;
-            options.push(RepairOption { id: crate::util::sha256_bytes(sig.as_bytes())[..16].to_string(), titles: new.placements[from..=to].iter().map(|p| p.title.clone()).collect(),
+            let detail = new.placements[from..=to + 1].iter().map(|p| match p.junction { Some(j) => format!("{} ({}, {} bars)", p.title, transitions::info(j.recipe).name, j.overlap_bars), None => p.title.clone() }).collect::<Vec<_>>().join(" → ");
+            options.push(RepairOption { detail, id: crate::util::sha256_bytes(sig.as_bytes())[..16].to_string(), titles: new.placements[from..=to].iter().map(|p| p.title.clone()).collect(),
                 mean_estimate: mean, duration_delta_s: (new.duration_frames - snap.duration_frames) as f64 / fs, snapshot: new });
         }
     }

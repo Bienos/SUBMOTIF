@@ -386,6 +386,7 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
           <label className="field">Seed<input type="number" value={brief.seed} onChange={(e) => setBrief({ ...brief, seed: Number(e.target.value) })} /></label>
           <button className="btn primary" disabled={!!busy || tracks.length < 2} onClick={() => generate(false)}>Generate</button>
         </div>
+        <ChapterEditor brief={brief} setBrief={setBrief} rate={brief.project_rate} />
         <p className="muted" style={{ marginTop: 6 }}>Energy journeys are engineering presets over each track's relative level, not emotion science. Unless Tempo is set to ride, all tracks play at one master tempo; tracks outside the tempo range are excluded.</p>
       </details>
 
@@ -466,7 +467,6 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
             onKept={() => { setTakeReq(null); load(); }} onClose={() => setTakeReq(null)} />}
           <TakeInbox refresh={takes} projectBpm={snap.master_bpm ?? null} maxRateChange={snap.brief?.max_rate_change ?? 0.06}
             canLayer={!!selP} onTryLayer={(asset_id) => selP && setTakeReq({ asset_id, placement_id: selP.id, nonce: Date.now() })} />
-          <ChapterEditor brief={brief} setBrief={setBrief} rate={brief.project_rate} />
           {snap && <RepairPanel projectId={id} titles={snap.placements.map((p) => p.title)} tracks={tracks} usedIds={snap.placements.map((p) => p.asset_id)} locked={new Set(snap.placements.map((p, i) => (locked.has(p.id) ? i : -1)).filter((i) => i >= 0))}
             onApplied={() => { load(); notify("Repaired as a new revision"); }} onError={(e) => notify(errText(e), "err")} />}
           <ChaptersPanel projectId={id} revision={pv.revision_id} />
