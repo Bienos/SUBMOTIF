@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, Design, DesignPreview, errText, fmtTime, Style } from "../api";
 import { useApp, useTelemetry } from "../ctx";
 import { Icon } from "../components/Icon";
+import { GrooveSketch } from "../components/GrooveSketch";
 
 const STYLES: { id: Style; name: string; hint: string; bpm: number }[] = [
   { id: "deep", name: "Deep house", hint: "swung hats, off-beat bass, warm chords", bpm: 120 },
@@ -126,7 +127,6 @@ export default function Designer() {
             <button className="btn big" disabled={!playing} onClick={() => api.auditionStop()}>■ Stop</button>
           </div>
           <button className="btn primary big keep" disabled={!!busy || !d.title.trim()} onClick={keep}>Keep it — add to my library</button>
-          <p className="muted" style={{ margin: 0, textAlign: "center", fontSize: 12 }}>Want to shape the groove itself? The <button className="linkbtn" onClick={() => go("set")}>Groove sketch in the Set maker</button> builds a four-bar loop you change one part at a time. It needs an open set.</p>
           {t?.device_is_null && <p className="muted" style={{ margin: 0, textAlign: "center" }}>No audio device here: previews run silently (positions are real).</p>}
           {kept.length > 0 && <div className="kept">
             <div className="text2">Made this session: {kept.join(" · ")}</div>
@@ -134,6 +134,7 @@ export default function Designer() {
           </div>}
         </section>
       </div>
+      <GrooveSketch projectId={null} revisionId={null} projectBpm={d.bpm} />
     </div>
   );
 }

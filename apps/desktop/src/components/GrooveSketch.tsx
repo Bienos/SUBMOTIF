@@ -14,7 +14,9 @@ const ACTIONS: { id: GrooveAction; en: string; pl: string; lane: GrooveLane }[] 
 
 /** Groove sketch (ADR-114): an original four-bar loop you can change one part at a time. A is the current take, B the
  *  experiment. Everything plays on the cue route; nothing touches the set. Takes keep the editable pattern. */
-export function GrooveSketch({ projectId, revisionId, projectBpm }: { projectId: string; revisionId: string; projectBpm: number | null }) {
+/** `projectId`/`revisionId` null = the stand-alone sketch (Track designer): takes are kept without a set, and "Talk to the sketch" is
+ *  hidden because spoken/typed requests are pinned to a set revision (they stay available inside the Set maker). */
+export function GrooveSketch({ projectId, revisionId, projectBpm }: { projectId: string | null; revisionId: string | null; projectBpm: number | null }) {
   const { notify, navArg } = useApp();
   const tried = useRef<number | null>(null);
   const [takes, setTakes] = useState<GrooveTake[] | null>(null);
@@ -211,8 +213,8 @@ export function GrooveSketch({ projectId, revisionId, projectBpm }: { projectId:
           {b.listen_for && <div><b>Listen for:</b> {b.listen_for}</div>}
         </div>}
         {choice && <p className="text2" role="status" style={{ margin: "6px 0 0" }}><b>Your choice:</b> {choice}</p>}
-        <Talk key={cur.id} projectId={projectId} revisionId={revisionId} placementId={null} title="Talk to the sketch" shortcuts={false}
-          sketch={{ pins, onGroove: (a, replace) => vary(a, replace) }} onPreview={() => {}} onJob={() => {}} onTakeLayer={() => {}} onTone={() => {}} onLesson={() => {}} />
+        {projectId && revisionId && <Talk key={cur.id} projectId={projectId} revisionId={revisionId} placementId={null} title="Talk to the sketch" shortcuts={false}
+          sketch={{ pins, onGroove: (a, replace) => vary(a, replace) }} onPreview={() => {}} onJob={() => {}} onTakeLayer={() => {}} onTone={() => {}} onLesson={() => {}} />}
         <details>
           <summary className="muted">Takes ({takes.length})</summary>
           <ul style={{ margin: 0, paddingLeft: 16 }}>{takes.map((t) => <li key={t.id} className="text2">
