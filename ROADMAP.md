@@ -34,5 +34,9 @@ all feasible advanced functionality sequentially; external verification gaps are
 10. **A10 Cross-platform** — DONE as far as practical here: Windows (GNU) cross-build of engine, host, tests and
     desktop crate; manual-dispatch CI matrix (ADR-059). Pending: first CI dispatch, macOS/Windows runtime.
 
+11. **A11 First-run experience** — DONE (ADR-068): generated starter pack, free Creative Commons catalogue
+    (Internet Archive netlabels, opt-in), one-click Quick set with automatic shortening, Booth browser with
+    "mixes next", sidebar shell + Home + Get music. Streaming services remain link-only (terms/DRM).
+
 Commercial release gates (signing, hardware, legal, WCAG) stay in COMMERCIAL/RELEASE_READINESS.md and do not
 block this work.

@@ -344,6 +344,84 @@ async fn discover_mode(app: State<'_, App>, seed_id: String, mode: retrieval::Mo
     blocking(move || Ok(retrieval::discover_mode(&models(&db)?, &seed_id, mode, max_rate_change, 12))).await
 }
 
+// ------------------------------------------------------------------ getting music (ADR-068)
+
+/// Adds assets to the crate with this name (created on first use); keeps existing members and order.
+fn add_to_crate(d: &Db, name: &str, ids: &[String]) -> Result<String> {
+    let crates = library::list_crates(d)?;
+    let (id, mut members) = match crates.into_iter().find(|c| c.name == name) {
+        Some(c) => (c.id, c.members),
+        None => (library::create_crate(d, name)?, vec![]),
+    };
+    for a in ids { if !members.contains(a) { members.push(a.clone()); } }
+    library::set_crate_members(d, &id, &members)?;
+    Ok(id)
+}
+
+#[derive(Serialize)]
+struct StarterReport { tracks: usize, added: usize, crate_id: String, folder: String }
+
+/// Generates the starter pack on this computer (no download), imports it and queues analysis.
+#[tauri::command]
+async fn install_starter_pack(window: tauri::Window, app: State<'_, App>) -> R<StarterReport> {
+    let dir = app.data_dir.join("starter-pack");
+    let db = app.db.clone();
+    let d2 = dir.clone();
+    let (rep, crate_id) = blocking(move || {
+        submotif_host::starter::install(&d2, |i, n| { let _ = window.emit("starter-progress", (i, n)); })?;
+        let d = db.lock().unwrap();
+        let rep = library::import_path(&d, &d2)?;
+        let ids: Vec<String> = rep.added.iter().chain(rep.duplicates.iter()).cloned().collect();
+        let c = add_to_crate(&d, "Starter pack", &ids)?;
+        Ok((rep, c))
+    }).await?;
+    for id in &rep.added { app.queue.enqueue(id); }
+    Ok(StarterReport { tracks: rep.added.len() + rep.duplicates.len(), added: rep.added.len(), crate_id, folder: dir.to_string_lossy().into() })
+}
+
+fn catalog_allowed(app: &App, cap: &str) -> R<()> {
+    if submotif_host::providers::allowed("internet_archive", cap, online(&app.db.lock().unwrap())) { Ok(()) }
+    else { Err(HostError::invalid("online services are off — switch them on to browse the free catalogue")) }
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn catalog_search(app: State<'_, App>, query: String, genre: String, page: u32) -> R<Vec<submotif_host::catalog::Release>> {
+    catalog_allowed(&app, "search")?;
+    if query.len() > 200 || genre.len() > 40 { return Err(HostError::invalid("search too long")); }
+    blocking(move || submotif_host::catalog::search(&query, &genre, page)).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn catalog_release(app: State<'_, App>, id: String) -> R<submotif_host::catalog::ReleaseDetail> {
+    catalog_allowed(&app, "search")?;
+    blocking(move || submotif_host::catalog::release(&id)).await
+}
+
+#[derive(Serialize)]
+struct CatalogDownload { asset_id: String, title: String, licence: submotif_host::catalog::Licence, new: bool }
+
+/// Downloads one Creative Commons track into the app's free-music folder, imports it and queues analysis.
+#[tauri::command(rename_all = "snake_case")]
+async fn catalog_download(app: State<'_, App>, release_id: String, file: String) -> R<CatalogDownload> {
+    catalog_allowed(&app, "download")?;
+    if file.len() > 300 { return Err(HostError::invalid("file name")); }
+    let dir = app.data_dir.join("free-music");
+    let db = app.db.clone();
+    let (rep, title, licence) = blocking(move || {
+        let (path, licence) = submotif_host::catalog::download(&dir, &release_id, &file)?;
+        let d = db.lock().unwrap();
+        let rep = library::import_path(&d, &path)?;
+        let ids: Vec<String> = rep.added.iter().chain(rep.duplicates.iter()).cloned().collect();
+        add_to_crate(&d, "Free music (Internet Archive)", &ids)?;
+        let title = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        Ok((rep, title, licence))
+    }).await?;
+    if let Some(e) = rep.errors.first() { return Err(HostError::unavailable(e.clone())); }
+    for id in &rep.added { app.queue.enqueue(id); }
+    let asset_id = rep.added.first().or(rep.duplicates.first()).cloned().ok_or_else(|| HostError::unavailable("downloaded file could not be imported"))?;
+    Ok(CatalogDownload { asset_id, title, licence, new: !rep.added.is_empty() })
+}
+
 /// Research build only: import stems written by the separation tool for a track (validated by the host).
 /// In release builds the command exists but refuses, and the stems module is not compiled in.
 #[tauri::command(rename_all = "snake_case")]
@@ -689,7 +767,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, install_starter_pack, catalog_search, catalog_release, catalog_download, lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

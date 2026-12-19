@@ -1,0 +1,10 @@
+PASS starter pack installs 8 tracks into its crate  [8 tracks]
+PASS starter pack analyses  [6 s; Afterglow 124.0, Cold Engine 128.0, Glass Rooms 126.0, Low Tide 122.0, Night Bus 123.0, Opening Light 118.0, Paper Lanterns 120.0, Signal Fire 125.0]
+PASS one click creates a project and proposes sets
+PASS Play in Booth loads the first two tracks of the set  [Cold Engine / Signal Fire]
+PASS Booth browser lists the set in order
+PASS 'Mixes next' suggests tracks for the playing deck  [2 suggestions]
+PASS one click loads a suggestion onto the free deck  [Low Tide]
+PASS free catalogue: search, open a release, download a CC track into the library with its licence  [01 - Monochromatic - Immobility-; ['MonoChromatic - Immobility.licence.json']]
+PASS no uncaught UI errors
+9/9 passed

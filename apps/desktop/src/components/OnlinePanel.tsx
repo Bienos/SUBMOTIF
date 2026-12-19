@@ -17,7 +17,7 @@ export default function OnlinePanel() {
       <h2 style={{ marginTop: 0 }}>Online services</h2>
       <label className="text2" style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <input type="checkbox" checked={!!st?.online} onChange={(e) => api.setOnline(e.target.checked).then(setSt).catch((x) => notify(errText(x), "err"))} />
-        Allow metadata lookups (MusicBrainz: track identity, ISRC, releases). Sends only artist and title of the track you identify.</label>
+        Allow online services: metadata lookups (MusicBrainz sends only artist and title of the track you identify) and the free Creative Commons catalogue (archive.org receives only your search words).</label>
       <table className="data" style={{ marginTop: 8 }}><thead><tr><th>Service</th><th>What this build can do</th><th>Outstanding</th></tr></thead><tbody>
         {st?.providers.map((p) => <tr key={p.id}><td>{p.name}</td>
           <td className="text2">{p.capabilities.map((c) => `${c.id.replace(/_/g, " ")}: ${STATUS[c.status]}`).join(" · ")}</td>

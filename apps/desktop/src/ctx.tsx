@@ -9,7 +9,7 @@ export interface Ctx {
   go: (screen: Screen, arg?: any) => void;
   navArg: any;
 }
-export type Screen = "library" | "discover" | "set" | "lab" | "booth" | "learn" | "settings";
+export type Screen = "home" | "get" | "library" | "discover" | "set" | "lab" | "booth" | "learn" | "settings";
 export const AppCtx = createContext<Ctx>(null as any);
 export const useApp = () => useContext(AppCtx);
 

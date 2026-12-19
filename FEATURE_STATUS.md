@@ -1,4 +1,4 @@
-# Feature completion matrix (13 Dec 2026)
+# Feature completion matrix (19 Dec 2026)
 Status words: not started / in progress / implemented unverified / verified (with evidence) / blocked.
 Verification is on Linux with synthetic fixtures and the null audio device unless stated; no listening or hardware evidence exists yet.
 
@@ -22,3 +22,5 @@ Verification is on Linux with synthetic fixtures and the null audio device unles
 | F16 | 3–4 deck layering, partners | in progress: layering over solo spans and bridge layers across changing handovers (three-deck transitions), tested offline (multideck.rs, smoke) | ADR-052, ADR-061 | bridges implemented and render-verified on fixtures; partners not started; listening not verified |
 | F17 | Music models / learned recipes | in progress: computational models (masking, groove, tension, anticipation, novelty, development) implemented in estimates and planner | ADR-051, models::tests | weights uncalibrated on real music; no learned recipes yet |
 | F18 | Source separation (research only) | implemented, research build only: `experimental/separation` stems + manifest, reconstruction invariant | ADR-056, ADR-060, a7_separation.txt, a7b_stems.txt (fixture: −299.8 dB; stems import, analyse and layer in research builds; hidden in release) | quality on real music not verified; research builds only; commercial model needs counsel review |
+| F19 | Getting music: starter pack + free CC catalogue | verified (software): `starter::tests`, `tests/starter_pack.rs` (8/8 tempos exact, grids qualified, set planned), `catalog::tests`; real app `e2e/getmusic.py` 9/9 incl. live Internet Archive download with licence note | ADR-068, VALIDATION/RESULTS/adr068_getmusic_e2e.txt | starter pack musical quality not listener-rated; archive.org availability over time; streaming services link-only |
+| F20 | One-click Quick set, Play in Booth, Booth browser + "mixes next", redesigned shell | implemented, E2E-verified (getmusic 9/9, smoke 47/47) | ADR-068, screens in VALIDATION/RESULTS/screens/adr068 | no usability study |

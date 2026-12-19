@@ -104,6 +104,13 @@ export interface ExternalMatch { id: string; provider: string; external_id: stri
   data: { title: string; artist: string; length_s: number | null; isrcs: string[]; releases: [string, string][]; disambiguation: string | null } }
 export interface Discovery { id: string; title: string; artist: string | null; score: number; similarity: number; rate: number; key_relation: string; reasons: string[] }
 
+export interface Licence { url: string; name: string; commercial_use: boolean; summary: string }
+export interface Release { id: string; title: string; creator: string; year: string | null; licence: Licence; downloads: number }
+export interface CatalogTrack { release_id: string; file: string; title: string; creator: string; length_s: number | null; bytes: number | null; format: string }
+export interface ReleaseDetail { release: Release; tracks: CatalogTrack[]; page: string }
+export interface CatalogDownload { asset_id: string; title: string; licence: Licence; new: boolean }
+export interface StarterReport { tracks: number; added: number; crate_id: string; folder: string }
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   importFolder: (path: string) => invoke<ImportReport>("import_folder", { path }),
@@ -158,6 +165,10 @@ export const api = {
   externalMetadata: (id: string) => invoke<ExternalMatch[]>("external_metadata", { id }),
   decideMatch: (match_id: string, confirm: boolean) => invoke<void>("decide_match", { match_id, confirm }),
   storeLinks: (id: string) => invoke<[string, string][]>("store_links", { id }),
+  installStarterPack: () => invoke<StarterReport>("install_starter_pack"),
+  catalogSearch: (query: string, genre: string, page: number) => invoke<Release[]>("catalog_search", { query, genre, page }),
+  catalogRelease: (id: string) => invoke<ReleaseDetail>("catalog_release", { id }),
+  catalogDownload: (release_id: string, file: string) => invoke<CatalogDownload>("catalog_download", { release_id, file }),
   discoverMode: (seed_id: string, mode: "familiar" | "complement" | "fresh", max_rate_change: number) => invoke<Discovery[]>("discover_mode", { seed_id, mode, max_rate_change }),
   saveProfile: (base_version: number, profile: Profile) => invoke<ProfileView>("save_profile", { base_version, profile }),
   tasteExport: (dest: string) => invoke<void>("taste_export", { dest }),

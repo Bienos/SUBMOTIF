@@ -1,4 +1,4 @@
-# Status — 13 December 2026
+# Status — 19 December 2026
 
 ## Current state
 Production build in progress on branch `claude/serene-wright-27agbu`. Verified on Linux x86_64 VM (no audio hardware, no Mac).
@@ -16,7 +16,14 @@ Production build in progress on branch `claude/serene-wright-27agbu`. Verified o
 | 09 Release | QUALIFIED LOCAL BETA (Linux): SBOM + licence review (0 blocked, 5 MPL review), audits clean, SEC01/02/05 tests, 3 security defects fixed, .deb built/installed/smoke 31/31/uninstalled; macOS signing, hardware, legal, WCAG BLOCKED | `VALIDATION/RESULTS/PHASE09.md`, `COMMERCIAL/RELEASE_READINESS.md`, ADR-050 |
 | 10 Advanced | IMPLEMENTED A1–A10 (owner instruction; verification gaps listed per item): A1 analysis v2 DONE, A2 musical models DONE, A3 multideck layering + bridge transitions DONE (implemented, listening not verified); A4 generic EQ profiles DONE; hardware-style Booth with selectable equipment models (CDJ-class player, turntable; Xone-class, DJM-class, rotary mixers), jog scratch, REVERSE, SLIP, sound-colour FX, fader curves, crunch DONE; licensed replica skins — 38 units (8 players, 19 mixers, 11 controllers; COMMERCIAL/LICENSED_SKINS.md) built behind a flag — NOT LICENSED, excluded from release builds; every enabled control verified wired in the real app (VALIDATION/RESULTS/skins/realapp_sweep.md: 2985 controls, 344/349 targeted checks, 0 dead); A5 learned preferences DONE (gated, not user-evaluated); A6 discovery modes + provider registry + MusicBrainz identity DONE; A7 research-only source separation DONE (separate tool + stems as derived layer assets in research builds, excluded from release, fixture-verified; real-music quality unverified); A8 A/B listening lessons DONE (not user-tested); A9 explanations + onboarding DONE (not user-tested); A10 Windows cross-build verified + manual-dispatch CI green on Linux, macOS and Windows (run 49147329690: build + engine/analyser/host tests); audio/MIDI hardware on Windows/macOS unverified | ROADMAP.md, ADR-051…ADR-064 |
 
-Engine fix this session: denormal flush-to-zero guard in `Engine::process` (offline set render 66 s → 6 s for 8.4 min; also protects live callback from CPU spikes).
+**19 Dec 2026 (ADR-068, A11 first-run experience):** starter pack (8 original tracks generated on the user's machine;
+analyser recovers every written tempo exactly, all grids qualify, 8-track set planned), free Creative Commons
+catalogue (Internet Archive netlabels; opt-in; licence shown, stored, re-checked), one-click Quick set with
+automatic shortening, Play in Booth, Booth browser (set in order, crates, "mixes next", load/drag), sidebar shell,
+Home and Get music screens, click-through toasts. Real app: first-run E2E 9/9 (incl. a live archive.org download),
+smoke 47/47. Spotify/SoundCloud/Apple Music audio stays unsupported (DRM + terms) — link-only, own uploads via files.
+
+Engine fix (13 Dec): denormal flush-to-zero guard in `Engine::process` (offline set render 66 s → 6 s for 8.4 min; also protects live callback from CPU spikes).
 
 ## Blocked (does not block development)
 Real audio device routing/latency/hotplug and MIDI ports (no hardware), macOS build/sign (no Mac), listening tests (SM16, MA07 DJ ratings), authorised music corpus, legal/licence approval, held-out analysis accuracy.

@@ -60,6 +60,9 @@ def wait(fn, timeout=60, step=0.5):
 
 try:
     js("window.__errs = []; window.addEventListener('error', e => window.__errs.push(String(e.message))); window.addEventListener('unhandledrejection', e => window.__errs.push(String(e.reason && e.reason.message || e.reason)));")
+    find("//h1[normalize-space()='Plan it, hear it, play it.']")
+    check("app starts on Home with the starter-pack call to action", find("//button[contains(., 'free starter pack')]"))
+    nav("Library")
     find("//h1[normalize-space()='Library']")
     print("note: document.visibilityState =", js("return document.visibilityState"), "(hidden => WebKit throttles timers under Xvfb)")
     check("app starts on Library with empty state and getting-started steps", find("//*[contains(., 'No music yet')]") and find("//ol[@aria-label='Getting started']/li[3]"))
@@ -137,7 +140,7 @@ try:
     shot("05-learn-listen")
     invoke("audition_stop")
 
-    nav("Set")
+    nav("Set maker")
     set_value("//input[@aria-label='New project name']", "Smoke set")
     click("//button[normalize-space()='Create']")
     find("//h1[normalize-space()='Smoke set']")

@@ -6,6 +6,7 @@ import { HwDefs } from "../components/hardware/Hw";
 import { PlayerFace } from "../components/hardware/PlayerFace";
 import { MixerFace, MixerModel, MIXERS } from "../components/hardware/MixerFace";
 import { TurntableFace } from "../components/hardware/TurntableFace";
+import { BoothBrowser } from "../components/BoothBrowser";
 
 type PlayerModel = string;
 // Licensed replica skins exist only in builds made with SUBMOTIF_LICENSED_SKINS=1 (written licences required,
@@ -127,8 +128,9 @@ export default function Booth() {
       const w = wrapRef.current?.clientWidth ?? 0, rig = rigRef.current;
       if (!w || !rig) return;
       const natural = rig.getBoundingClientRect().width / zoomRef.current;
-      const z = Math.max(0.5, Math.min(1.25, w / Math.max(1, natural)));
-      if (Math.abs(z - zoomRef.current) > 0.005) { zoomRef.current = z; setRigZoom(z); }
+      // a few pixels of margin: rounding of zoomed widths must never clip the right-hand deck
+      const z = Math.max(0.5, Math.min(1.25, (w - 6) / Math.max(1, natural)));
+      if (Math.abs(z - zoomRef.current) > 0.001) { zoomRef.current = z; setRigZoom(z); }
     };
     fit();
     const ro = new ResizeObserver(fit);
@@ -162,7 +164,7 @@ export default function Booth() {
           }}>{k} decks</button>)}
         </div>}
         {!eqOk && <span className="badge warn">Mixer EQ switches when all decks are stopped</span>}
-        <span className="muted">Keys: Q play/pause deck 1 · P deck 2 · Esc stop preview</span>
+        <span className="muted" title="Keyboard: Q play/pause deck 1 · P deck 2 · Esc stops a preview"><kbd>Q</kbd> deck 1 · <kbd>P</kbd> deck 2</span>
         <button className="btn danger" onClick={() => api.panicStop().catch(() => {})}>Stop all</button>
       </div>
       <div ref={wrapRef} className="hw-rig-wrap">
@@ -180,6 +182,7 @@ export default function Booth() {
           </div>
         )}
       </div>
+      <BoothBrowser decks={decks} n={nDecks} colors={colors} />
       {t && (t.command_overflows! > 0 || t.late_commands! > 0 || t.over_deadline! > 0) &&
         <div className="notice warn" style={{ marginTop: 12 }}>Engine diagnostics: {t.command_overflows} queue overflows, {t.late_commands} late commands, {t.over_deadline} audio callbacks over deadline.</div>}
     </div>
