@@ -11,7 +11,7 @@
 extern "C" {
 #endif
 
-#define SM_ABI_VERSION 3
+#define SM_ABI_VERSION 4
 #define SM_MAX_DECKS 4
 
 typedef struct sm_engine sm_engine;
@@ -99,7 +99,13 @@ enum sm_param {
   SM_P_SEND_CUE, /* send/return into the headphone cue 0/1 */
   SM_P_BEAT_FX_PITCH, /* TIMEWARP pitch shift semitones */
   SM_P_BEAT_FX_PATTERN, /* BEAT BREAK 16-step mask */
-  SM_P_COUNT /* note: every SM_P_BEAT_FX_* parameter's target selects the effect unit (0 or 1) */
+  SM_P_BEAT_FX_LPF, /* wet low-pass 0..1 (0 = off, 1 = 200 Hz); DISTORTION LPF */
+  SM_P_BEAT_FX_FINE, /* HP/LP FILTER fine-fluctuation cycle 0..1 (< 0 = none) */
+  SM_P_BEAT_FX_SCALE, /* FADER SYNTH / FADER PITCH scale index */
+  SM_P_BEAT_FX_UNIT_BPM, /* this unit's own tempo (0 = shared) */
+  SM_P_BEAT_FX_TEMPO_DECK, /* this unit follows deck N's tempo and phase (-1 = shared) */
+  SM_P_BEAT_FX_FOCUS, /* RESO GATE resonator frequency 0..1 */
+  SM_P_COUNT /* note: every SM_P_BEAT_FX_* parameter's target selects the effect unit (0..7) */
 };
 #define SM_FLAG_QUANTIZE 1u
 #define SM_FLAG_ABSOLUTE 2u
@@ -137,6 +143,9 @@ typedef struct sm_telemetry {
   float master_peak_l, master_peak_r, cue_peak_l, cue_peak_r;
   float submix_peak_l, submix_peak_r;
   sm_deck_telemetry decks[SM_MAX_DECKS];
+  /* ABI 4: pre-master mix-bus peak (after the master isolator/EQ/filter, before master level, attenuator, balance, limiter, mono)
+     and the cue-bus peak (before the CUE/MIX blend and the headphone level) */
+  float mix_peak_l, mix_peak_r, cue_bus_peak_l, cue_bus_peak_r;
 } sm_telemetry;
 
 typedef struct sm_engine_config {

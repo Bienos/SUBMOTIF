@@ -24,13 +24,13 @@ Unit file: apps/desktop/src/components/licensed/units/Djm450Unit.tsx. Booth: 2 d
 - Input selector (USB / LINE / PHONO) | source of the channel | drawn slide | disabled: input selectors — each channel plays its deck
 - TRIM (−∞ … +9 printed) | channel input level | `trim` −24…+9 dB, 0 dB at 12 o'clock; bottom stop = off (−∞: the Booth sends trim −80 dB) | implemented
 - HI / MID / LOW (EQ/ISO) | −26…+6 dB (20 kHz / 1 kHz / 20 Hz); behaviour per EQ CURVE switch | profile-2 bands (`eq_hi`, mid band, `eq_lo`), 0 dB centre detent; left end = −26 dB (EQ) or −∞ kill (ISOLATOR, sends −80) | works
-- Channel level indicator | level before the channel fader | `t.decks[c].peak` (engine meters post-EQ/colour, pre-fader); 11 LEDs 12…−24 as printed | works
+- Channel level indicator | level before the channel fader | `decks[c].peak` (max of L/R, measured after trim / EQ / colour and before the channel fader = pre-fader as the manual; peak, not RMS); 11 LEDs 12…−24 as printed | works
 - CUE | monitor the channel in the headphones (toggle) | `cue` toggle, lit orange | works
 - Channel fader | channel level | `fader` 0…1 | works (no fader-curve switch on this unit)
 
 ## Master section
 - MASTER LEVEL | master output level | `master_db` −60…+6 | works
-- Master level indicator + CLIP | master level; CLIP flashes slowly when the sound will distort, fast when it distorts | `t.master_peak` L/R columns; CLIP slow (≥ −1 dBFS) / fast (≥ 0 dBFS) flashing | works
+- Master level indicator + CLIP | master level; CLIP flashes slowly when the sound will distort, fast when it distorts | `master_peak` L/R columns (measured at the master output, after master level, attenuator, balance, limiter and mono; peak, not RMS); CLIP slow (≥ −1 dBFS) / fast (≥ 0 dBFS) flashing | works
 - Master CUE | monitor the master channel in the headphones | `master_cue` toggle | works
 - EQ CURVE (ISOLATOR, EQ) | switches the EQ/ISO knobs between isolator and equalizer | local switch: ISOLATOR = the left end kills (−∞), EQ = the left end is −26 dB; switching moves killed bands to −26 / floor bands to −∞. The Booth fixes this mixer to EQ profile 2, so the engine's separate isolator topology (profile 1) is not used | works (approximation: same band shapes, different end point)
 - CROSS F.CURVE (THRU, gradual, steep) | THRU: crossfader not used; gradual curve; steep curve (cuts in immediately from the ends) | THRU → `xf_assign` 0 for both channels; gradual → `xf_curve` 0, steep → `xf_curve` 1, with CH1 → A, CH2 → B | works
@@ -63,7 +63,7 @@ Unit file: apps/desktop/src/components/licensed/units/Djm450Unit.tsx. Booth: 2 d
 
 ## Other
 - POWER (rear) / USB (computer) legends | power, computer USB audio/MIDI | printed only | n/a (hardware)
-- UTILITY (SEND/RETURN ON/OFF at power-on: PEAK LIMITER, MASTER ATT, MONO/STEREO, MIDI CH, OLED BRIGHTNESS, AUTO STANDBY …) | unit settings | not drawn as a control | disabled: the menu is entered by holding SEND/RETURN ON/OFF at power-on, which the app has no equivalent for (the engine has `master_limiter`, `master_att`, `master_mono`, but the DJM-450 offers no other way into the menu)
+- UTILITY (SEND/RETURN ON/OFF at power-on: PEAK LIMITER, MASTER ATT, MONO/STEREO, MIDI CH, OLED BRIGHTNESS, AUTO STANDBY …) | unit settings | not drawn as a control | disabled (reviewed against ADR-066/067/068, still true): the manual enters the menu only by holding SEND/RETURN ON/OFF while pressing POWER, and the skin has no power switch (power = hardware); the manual defines no other way in, so none is invented. The engine side exists (PEAK LIMITER OFF/ON → `master_limiter`; MASTER OUT ATT. −12 / −6 / 0 dB per the manual → `master_att`; MONO/STEREO → `master_mono`), so a UTILITY screen can be wired as soon as an entry gesture is decided (UI decision, no engine change needed); MIDI CH / BUTTON TYPE, OLED BRIGHTNESS, PC UTILITY, AUTO STANDBY, FACTORY RESET are device settings
 - MIDI output | sends control messages / clock | — | disabled: MIDI output
 
 Counts: 51 face controls/indicators — 41 work (incl. meters, CLIP, display, WAKE UP LED), 10 disabled (AUX selector, AUX LEVEL, MIC LEVEL, MIC TONE, 2 channel input

@@ -47,7 +47,7 @@ pub struct sm_deck_telemetry {
 }
 
 /// Must equal the C header's SM_ABI_VERSION; checked when an engine is created.
-pub const SM_ABI_VERSION: u32 = 3;
+pub const SM_ABI_VERSION: u32 = 4;
 const _: () = assert!(std::mem::size_of::<sm_deck_telemetry>() == 152);
 
 #[repr(C)]
@@ -62,6 +62,7 @@ pub struct sm_telemetry {
     pub master_peak_l: f32, pub master_peak_r: f32, pub cue_peak_l: f32, pub cue_peak_r: f32,
     pub submix_peak_l: f32, pub submix_peak_r: f32,
     pub decks: [sm_deck_telemetry; 4],
+    pub mix_peak_l: f32, pub mix_peak_r: f32, pub cue_bus_peak_l: f32, pub cue_bus_peak_r: f32,
 }
 
 #[repr(C)]

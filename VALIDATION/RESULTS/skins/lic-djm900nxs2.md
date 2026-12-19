@@ -16,7 +16,7 @@ Channel number / DECK x legends | printed | — | static
 CLIP (per channel) | blinks when too loud, fast blink when distorted | peak ≥ −1 dBFS slow blink, ≥ 0 dBFS fast blink (t.decks[c].peak) | works
 TRIM (−∞ … +9) | input level | trim −24 … +9 dB, 0 dB at 12 o'clock; bottom stop = off (−∞: the Booth sends trim −80 dB) | implemented
 EQ/ISO HI/MID/LOW (−26 … +6; ISOLATOR kills) | tone per channel | eq_hi / eq_himid|eq_mid / eq_lo of the active profile; kill at −26 position | works
-Channel level meter (12 … −30) | pre-fader level | pill LEDs, top LED at −0.5 dBFS, printed spacing | works
+Channel level meter (12 … −30) | pre-fader level | pill LEDs from `decks[c].peak` (max of L/R, measured after trim / EQ / colour and before the channel fader = pre-fader as the manual; peak, not RMS), top LED at −0.5 dBFS, printed spacing | works
 COLOR (per channel) | applies the selected SOUND COLOR FX, centre = off | color −1 … +1; inactive while SOUND COLOR FX is cancelled | works
 SOUND COLOR FX keys SPACE / DUB ECHO / SWEEP / NOISE / CRUSH / FILTER | selected key blinks; same effect on CH1–4; pressing the blinking key cancels | color_fx 4/5/3/2/1/0; cancel stores and zeroes the COLOR values, any key restores them | works
 PARAMETER | quantitative parameter of the colour FX | color_res | works
@@ -26,7 +26,7 @@ Channel fader | output level | fader | works
 CROSS FADER ASSIGN A/THRU/B | route to crossfader side | xf_assign 1/0/2 | works
 Crossfader | A↔B | xf_pos | works
 MASTER LEVEL | master output | master_db | works
-Master CLIP / master meters (15 … −27) | output level | t.master_peak | works
+Master CLIP / master meters (15 … −27) | output level | `master_peak` (measured at the master output: after master level, attenuator, balance, peak limiter and mono; peak, not RMS) | works
 BALANCE | master L/R balance | `master_balance` (−1 L … +1 R, centre detent) | implemented
 Master CUE | master into headphones | `master_cue` on/off, lit when on | implemented
 Master BEAT FX indicator | lit when selector = MASTER | beat_fx_target = 64 | works
@@ -46,9 +46,9 @@ BEAT ◀ ▶ | beat fraction 1/16 … 16 (FILTER/FLANGER/PHASER to 64); REVERB 1
 TIME | ms per type (1–4000, 10–16000 TRANS, 10–32000 FILTER/FLANGER/PHASER), % for REVERB/PITCH; TAP held + TIME = BPM, + AUTO/TAP = 0.1 steps | ms on log scale → beats via BPM (≤64 beats); display shows ms for 1.5 s | works
 LEVEL/DEPTH | dry/wet or effect amount; left stop = original | beat_fx_depth | works
 ON/OFF | turns effect on, blinks while on; press again off | beat_fx_on, blink | works
-X-PAD | touch = on at touched beat, slide changes, release = off; ON/OFF while touching keeps it on; PITCH sets pitch | 8 printed zones → beat_fx_time (PITCH: −50…+100 %), engage/restore on release | works; REVERB: zones 1…8 → `beat_fx_param` 0…1 (engine reverb tone as the filter cut-off; default on release unless ON/OFF kept it, and on type change) — implemented, an approximation
+X-PAD | touch = on at touched beat, slide changes, release = off; ON/OFF while touching keeps it on; PITCH sets pitch | 8 printed zones → beat_fx_time (PITCH: −50…+100 %), engage/restore on release | works; REVERB (the manual's filter cut-off): zones 1…8 → `beat_fx_lpf` = 1 − k/7 (engine wet low-pass: zone 1 = 200 Hz … zone 8 = open — the manual does not say which side is which; 0 on release unless ON/OFF kept it, on type change and on mount) — implemented, not fully verified; the pad is not used while the UTILITY screen is open
 FX FREQUENCY LOW/MID/HI | lit = effect applied to that band | beat_fx_bands bits 1/2/4 (at least one stays on — engine minimum) | works
 AUTO/TAP | AUTO (measured BPM) / TAP (manual BPM) | beat_fx_bpm 0 (AUTO from master deck) / current BPM | works
 TAP | ≥2 taps in quarter notes set BPM (average), beat → 1/1 | beat_fx_bpm, beat_fx_time 1 | works
-QUANTIZE (UTILITY / WAKE UP) | quantize effects to the grid; long press = UTILITY menu | UI toggle; ON / X-PAD engage on the next beat of the master deck grid; long press | works (UTILITY: unit settings menu not available)
+QUANTIZE (UTILITY / WAKE UP) | quantize effects to the grid; hold > 1 s = UTILITY screen (BEAT ◀▶ select the item, TAP enters / confirms, AUTO/TAP goes back without changing, QUANTIZE closes) | short press: UI toggle, ON / X-PAD engage on the next beat of the master deck grid. Hold 1 s: UTILITY screen on the display: MASTER OUT PEAK LIMITER OFF/ON → `master_limiter`; MASTER OUT ATT. −12/−9/−6/−3/0 dB → `master_att`; MASTER OUT MONO/STEREO → `master_mono`; BOOTH OUT ATT. → `booth_att`; BOOTH OUT MONO/STEREO → `booth_mono` (the engine limiter has one fixed ceiling −0.5 dBFS; the manual gives OFF/ON only, so no approximation) | works (quantize); UTILITY: implemented, not fully verified (real app). Not offered: DIGITAL MASTER OUT (no digital out), MIC OUT TO MASTER / BOOTH, MIC LOW CUT, TALK OVER, MIDI CH / BUTTON TYPE, OLED BRIGHTNESS, PC UTILITY, AUTO STANDBY, LOCK, factory reset (device/hardware settings); WAKE UP from standby is hardware
 Display | effect name, AUTO/TAP, QUANTIZE (lit / blinks without grid), BPM (blinks if not measured), beat/parameter row, touch row | rendered from the controls above | works

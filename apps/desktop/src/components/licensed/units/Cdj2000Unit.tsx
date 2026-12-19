@@ -4,7 +4,7 @@
 // drawing; colours sampled from the same render. No manufacturer logos are drawn. Enabled controls drive the engine;
 // controls SUBMOTIF cannot honour stay drawn but disabled with the reason.
 import { CSSProperties, ReactNode, useEffect, useRef, useState } from "react";
-import { api, CueInfo, errText, fmtTime, TrackDetail } from "../../../api";
+import { api, CueInfo, DeckView, errText, fmtTime, TrackDetail, TransportCmd } from "../../../api";
 import { useApp } from "../../../ctx";
 import { Waveform } from "../../Waveform";
 import { Label, SFader, SJog, SKnob, SPush, SScreen, Unit } from "../../rig/Svg";
@@ -275,6 +275,82 @@ const BEATSEL = [1 / 4, 1 / 2, 1, 2, 4, 8, 16];
 const beatTxt = (b: number) => (b < 1 ? `1/${Math.round(1 / b)}` : `${b}`);
 /** VINYL SPEED ADJUST: clockwise = faster stop/start. Fully clockwise = instant (engine default 0 s), fully anticlockwise = 6 s. */
 const vinylTime = (v: number) => (v >= 0.995 ? 0 : Math.min(6, 0.05 * Math.pow(120, 1 - v)));
+// ACTIVE LOOP (CDJ-2000NXS2 Operating Instructions p.24, "Using active loops": load a track for which an active loop has been set with
+// rekordbox, "One loop stored in rekordbox can be set as the active loop. The set active loop points are indicated on the waveform
+// display as shown below. When the set point is reached, the loop is set automatically and loop playback begins."). The flag is the
+// library flag `cues[i].active` (written with api.setCueActive by the units that can set it); this player only reads it. Older builds
+// kept the flags in localStorage (`activeloops.<asset>`): migrated once when the track detail loads. A change is announced with the
+// window event ACTIVE_EVT (detail = asset id) so every unit showing that track reloads its detail. The first active loop ahead of the
+// playhead is armed in the engine (`loop_arm`): it engages sample-accurately when playback reaches it.
+// DISPLAY: the figure has no callout; the marker drawn is the one the XDJ-XZ manual's callout names for the same screen (a thin red
+// vertical line with a small red ▼ above it, ahead of the playing position) — see ActiveLoopMarks.
+const ACTIVE_EVT = "submotif:active-loops";
+const legacyActiveKey = (asset: string) => `activeloops.${asset}`;
+async function migrateActiveLoops(det: TrackDetail): Promise<boolean> {
+  const asset = det.summary?.id;
+  if (!asset) return false;
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(legacyActiveKey(asset)); } catch { return false; }
+  if (raw == null) return false;
+  let ids: string[] = [];
+  try { const j = JSON.parse(raw); if (Array.isArray(j)) ids = j.filter((x): x is string => typeof x === "string"); } catch { /* unreadable: dropped */ }
+  const loops = new Set((det.cues ?? []).filter((c) => c.loop_end_frame != null && !c.active).map((c) => c.id));
+  let changed = false;
+  for (const id of ids) if (loops.has(id)) { try { await api.setCueActive(id, true); changed = true; } catch { /* no longer a saved loop */ } }
+  try { localStorage.removeItem(legacyActiveKey(asset)); } catch { /* storage unavailable */ }
+  return changed;
+}
+/** Ids of the loaded track's active loops (library flag); runs the one-time migration and reloads the detail when a flag
+ *  of this track changes (ACTIVE_EVT). */
+function useActiveIds(det: TrackDetail | null, reload: () => void): Set<string> {
+  const rl = useRef(reload);
+  rl.current = reload;
+  const asset = det?.summary?.id ?? null;
+  useEffect(() => {
+    if (det) migrateActiveLoops(det).then((c) => { if (c) window.dispatchEvent(new CustomEvent(ACTIVE_EVT, { detail: det.summary.id })); });
+  }, [det]);
+  useEffect(() => {
+    if (!asset) return;
+    const on = (e: Event) => { if ((e as CustomEvent).detail === asset) rl.current(); };
+    window.addEventListener(ACTIVE_EVT, on);
+    return () => window.removeEventListener(ACTIVE_EVT, on);
+  }, [asset]);
+  return new Set((det?.cues ?? []).filter((c) => c.active && c.loop_end_frame != null).map((c) => c.id));
+}
+/** Arms (transport `loop_arm`) the first active loop ahead of the playhead — on load and after each one engages / exits;
+ *  the engine engages it sample-accurately when forward playback reaches its start. */
+function useActiveLoopArm(d: DeckView | null | undefined, loops: { start: number; end: number }[], send: (c: TransportCmd) => void) {
+  const armed = useRef({ key: "", start: 0, end: 0 });
+  const pos = d?.position_frames ?? 0;
+  const next = d?.has_track ? loops.filter((l) => l.end > l.start + 16 && l.start > pos + 1).sort((a, b) => a.start - b.start)[0] : undefined;
+  const key = next ? `${d?.asset_id}:${Math.round(next.start)}:${Math.round(next.end)}` : "";
+  useEffect(() => {
+    if (!d?.has_track || d.loop_active) return;
+    const a = armed.current;
+    if (d.loop_armed && a.key && pos >= a.start && pos < a.end) return;  // reached: the engine engages it on its next tick
+    if (key === a.key && (key === "" || d.loop_armed)) return;
+    armed.current = next ? { key, start: next.start, end: next.end } : { key: "", start: 0, end: 0 };
+    send(next ? { action: "loop_arm", start: next.start, end: next.end } : { action: "loop_arm", start: 0, end: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, d?.asset_id, d?.has_track, d?.loop_active, d?.loop_armed]);
+}
+/** Active-loop point markers over the overall waveform (position = frame / track length), mm-scaled. */
+function ActiveLoopMarks({ det }: { det: TrackDetail | null | undefined }) {
+  const total = det?.frames ?? (det?.waveform ? det.waveform.bins * det.waveform.frames_per_bin : 0);
+  if (!det || !(total > 0)) return null;
+  const marks = det.cues.filter((c) => c.active && c.loop_end_frame != null && c.loop_end_frame > c.frame);
+  if (!marks.length) return null;
+  return (
+    <div aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+      {marks.map((c) => (
+        <div key={c.id} data-active-loop-mark={c.id} style={{ position: "absolute", left: `${Math.min(100, Math.max(0, (c.frame / total) * 100))}%`, top: 0, bottom: 0, width: 0 }}>
+          <i style={{ position: "absolute", left: -1.1, top: 0, width: 0, height: 0, borderLeft: "1.1px solid transparent", borderRight: "1.1px solid transparent", borderTop: "1.7px solid #ee2a26" }} />
+          <i style={{ position: "absolute", left: -0.25, top: 2.3, bottom: 0, width: 0.5, background: "#ee2a26" }} />
+        </div>
+      ))}
+    </div>
+  );
+}
 /** First audible bin of the analysed peak envelope (≈ −36 dB) — AUTO CUE places the cue just before it. */
 const firstSound = (det: TrackDetail | null) => {
   const w = det?.waveform;
@@ -293,6 +369,8 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
   const [vinyl, setVinyl] = useState(true);
   const [jogAdj, setJogAdj] = useState(0.5);
   const [zoom, setZoom] = useState(8);
+  const [gridMode, setGridMode] = useState(false); // rotary selector pressed > 1 s: ZOOM <-> GRID ADJUST (manual p.28)
+  const [gridShown, setGridShown] = useState(0);
   const [remain, setRemain] = useState(true);
   const [autoCue, setAutoCue] = useState(false);
   const [continuous, setContinuous] = useState(false);
@@ -341,6 +419,62 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
   // USB STOP: stops the medium the track came from, i.e. unloads the deck; not during playback (the Library stands in for the USB device).
   const eject = async () => { if (!has) return; if (d?.playing) { flash("USB STOP: PAUSE FIRST"); return; } try { await api.unloadDeck(n); } catch (e) { fail(e); } };
   const reload = () => { if (d?.asset_id) api.trackDetail(d.asset_id).then(setDetail).catch(() => setDetail(null)); else setDetail(null); };
+
+  // ---- GRID ADJUST (manual p.28: "Press the rotary selector for at least 1 second. The mode switches to the [GRID ADJUST] mode. When
+  // the rotary selector is turned, the beat grid is adjusted."; MENU/UTILITY: [RESET] "Resets the adjusted beat grid", [SNAP GRID(CUE)]
+  // "Moves the first beat to the position of the currently set cue", [SHIFT GRID] "Reflects the results adjusted during synchronization
+  // (pitch bend, etc.) on the beat grid"). Every change is a new grid revision of the track (api.correctGrid, base-revision CAS).
+  type GOp = { op: "shift"; frames: number } | { op: "set_downbeat"; frame: number };
+  const gridLog = useRef<GOp[]>([]);                                    // inverse operations of this GRID ADJUST session (for RESET)
+  const gridPend = useRef<{ frames: number; timer: number | null }>({ frames: 0, timer: null });
+  const knobRef = useRef({ last: 0, acc: 0, rebase: false });
+  useEffect(() => { gridLog.current = []; }, [d?.asset_id]);
+  useEffect(() => { if (!gridMode) gridLog.current = []; }, [gridMode]);
+  const gridOp = async (op: GOp) => {
+    const det = detail, id = d?.asset_id;
+    if (!det?.grid || !id) { flash("NO BEATGRID"); return; }
+    const bib = det.grid.beat_in_bar, bi = bib.findIndex((x) => x === 0);
+    const inverse: GOp = op.op === "shift" ? { op: "shift", frames: -op.frames } : { op: "set_downbeat", frame: det.grid.beats[bi >= 0 ? bi : 0] ?? 0 };
+    try { await api.correctGrid(id, det.grid.id, op); gridLog.current.push(inverse); reload(); } catch (e) { fail(e); }
+  };
+  const gridReset = async () => {
+    const det = detail, id = d?.asset_id, ops = gridLog.current.splice(0).reverse();
+    if (!det?.grid || !id || !ops.length) { flash("NOTHING TO RESET"); return; }
+    let base = det.grid.id;
+    try { for (const op of ops) base = (await api.correctGrid(id, base, op)).id; reload(); } catch (e) { fail(e); }
+  };
+  const gridShiftToMaster = () => {
+    const m = (decks ?? []).find((x, i) => i !== n && x?.is_master && x.has_track), fpbG = detail?.grid?.frames_per_beat;
+    if (!d || !m || !fpbG) { flash("SHIFT GRID: NO SYNC MASTER"); return; }
+    let dl = (((d.beat - m.beat) % 1) + 1) % 1; if (dl >= 0.5) dl -= 1;
+    if (Math.abs(dl) > 0.001) gridOp({ op: "shift", frames: dl * fpbG });
+  };
+  const gridTurn = (dd: number) => {
+    const p = gridPend.current;
+    p.frames += dd * Math.round(sr / 1000);   // 1 ms per detent
+    setGridShown(p.frames);
+    if (p.timer) window.clearTimeout(p.timer);
+    p.timer = window.setTimeout(() => { const fr = p.frames; p.frames = 0; p.timer = null; setGridShown(0); if (fr) gridOp({ op: "shift", frames: fr }); }, 700);
+  };
+  // Rotary selector: held >= 1 s toggles ZOOM / GRID ADJUST; turned: zoom, or (GRID ADJUST) the grid by 1 ms per detent. In GRID ADJUST the
+  // knob is held at its middle so each drag/key step is an increment.
+  const KNOB_MID = 17;
+  const knobChange = (x: number) => {
+    if (!gridMode) { setZoom(Math.round(x)); return; }
+    const k = knobRef.current;
+    if (k.rebase) { k.rebase = false; k.last = x; return; }   // drag continued across the 1 s hold: the knob value jumped to its middle
+    k.acc += x - k.last; k.last = x;
+    const stp = Math.trunc(k.acc);
+    if (stp) { k.acc -= stp; gridTurn(stp); }
+  };
+  const holdT = useRef<{ timer: number | null; x: number; y: number }>({ timer: null, x: 0, y: 0 });
+  const holdEnd = () => { if (holdT.current.timer) window.clearTimeout(holdT.current.timer); holdT.current.timer = null; };
+  const holdStart = (e: { clientX: number; clientY: number }) => {
+    knobRef.current = { last: KNOB_MID, acc: 0, rebase: false };
+    holdEnd();
+    holdT.current = { x: e.clientX, y: e.clientY, timer: window.setTimeout(() => { holdT.current.timer = null; knobRef.current.rebase = true; setGridMode((g) => { flash(g ? "ZOOM" : "GRID ADJUST"); return !g; }); }, 1000) };
+  };
+  const holdMove = (e: { clientX: number; clientY: number }) => { if (holdT.current.timer && Math.hypot(e.clientX - holdT.current.x, e.clientY - holdT.current.y) > 4) holdEnd(); };
 
   // Track loaded: new detail, loop/beat-select/adjust cleared, slip cancelled (manual), history + tag state + track number.
   useEffect(() => {
@@ -410,6 +544,9 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
     onUp: () => { const t = downAt.current[key]; if (!t) return; delete downAt.current[key]; (long && Date.now() - t >= ms ? long : short)(); },
   });
   const cues = detail?.cues ?? [];
+  // ACTIVE LOOP: the loops flagged active in the library; the first one ahead of the playhead is armed in the engine.
+  const activeIds = useActiveIds(detail, reload);
+  useActiveLoopArm(d, cues.filter((c) => activeIds.has(c.id) && c.loop_end_frame != null).map((c) => ({ start: c.frame, end: c.loop_end_frame! })), (c) => tr(n, c));
   const hot: (CueInfo | undefined)[] = Array.from({ length: 8 }, (_, i) => cues.find((c) => c.hotcue_slot === i));
   const mems = cues.filter((c) => c.role === "memory" && c.hotcue_slot == null).sort((a, b) => a.frame - b.frame);
   const loopEndOf = (c?: CueInfo) => (c?.loop_end_frame != null && c.loop_end_frame > c.frame ? c.loop_end_frame : null);  // saved hot/memory loop
@@ -663,7 +800,7 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
               <div style={{ position: "relative", height: 32, overflow: "hidden" }}>
                 <Waveform label={`Deck ${n + 1} beat view`} placeholder={has ? undefined : " "} wf={detail?.waveform ?? null} height={32} resolution={4} beats={g?.beats} beatInBar={g?.beat_in_bar}
                   cues={detail?.cues} frames={detail?.frames ?? undefined} position={pos} view={[pos - fpb * zoom, pos + fpb * zoom]} />
-                <span style={{ position: "absolute", right: 1, bottom: -0.6, fontSize: 2.1, border: "0.3px solid #9aa0a6", padding: "0 0.8px", color: "#e8e8e8", background: "#000" }}>ZOOM</span>
+                <span style={{ position: "absolute", right: 1, bottom: -0.6, fontSize: 2.1, border: "0.3px solid #9aa0a6", padding: "0 0.8px", color: "#e8e8e8", background: "#000" }}>{gridMode ? `GRID ADJUST${gridShown ? ` ${gridShown > 0 ? "+" : ""}${gridShown} fr` : ""}` : "ZOOM"}</span>
               </div>
             </> : (
               <div style={{ height: 42.2, overflow: "auto", fontSize: 3, padding: "0 0.8px" }} aria-label={`${page} screen`}>
@@ -677,6 +814,11 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
                   <div key={i} style={row}><small style={{ width: 14, color: "#9aa0a6", fontSize: 2.4 }}>PLAYER {i + 1}</small><span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>{x!.title ?? "—"}</span>
                     <span>{x!.bpm ? (x!.bpm * (x!.rate || 1)).toFixed(1) : "—"}</span><small style={{ color: x!.is_master ? "#ff9a2a" : x!.playing ? "#30d158" : "#9aa0a6", fontSize: 2.4 }}>{x!.is_master ? "MASTER" : x!.playing ? "PLAY" : "PAUSE"}</small></div>)
                   : <div style={row}>No track on the other players</div>)}
+                {page === "history" && gridMode && <div style={{ display: "flex", gap: 1.4, paddingBottom: 1 }}>
+                  <button type="button" aria-label="Grid adjust: reset the adjusted beat grid" onClick={gridReset} style={{ ...screenBtn, ...row, fontSize: 2.8 }}>RESET</button>
+                  <button type="button" aria-label="Grid adjust: snap grid to the cue point" onClick={() => { if (has) gridOp({ op: "set_downbeat", frame: d!.cue_s * sr }); }} style={{ ...screenBtn, ...row, fontSize: 2.8 }}>SNAP GRID(CUE)</button>
+                  <button type="button" aria-label="Grid adjust: shift grid (reflect the sync adjustment)" onClick={gridShiftToMaster} style={{ ...screenBtn, ...row, fontSize: 2.8 }}>SHIFT GRID</button>
+                </div>}
                 {page === "history" && (history.length ? history.map((h, i) =>
                   <button key={h.id} type="button" aria-label={`Load previous track ${h.title}`} onClick={() => { api.loadDeck(n, h.id).catch(fail); setPage("play"); }}
                     style={{ ...screenBtn, ...row, width: "100%", textAlign: "left", fontSize: 3 }}><small style={{ width: 5, color: "#9aa0a6" }}>{i + 1}</small>{h.title}</button>)
@@ -731,8 +873,9 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
                 <div style={{ display: "flex", justifyContent: "space-between", height: 2.8, marginBottom: 0.3 }}>
                   {hot.map((c, i) => <span key={i} style={{ width: 2.6, height: 2.6, fontSize: 2, fontWeight: 800, lineHeight: "2.6px", textAlign: "center", color: "#000", background: c ? PAD[i % 4] : "transparent" }}>{c ? "ABCDEFGH"[i] : ""}</span>)}
                 </div>
-                <div style={{ height: 8, overflow: "hidden" }} title="Needle search: touch the overall waveform while paused"><Waveform label={`Deck ${n + 1} overview (needle search while paused)`} placeholder={has ? undefined : "No track"} wf={detail?.waveform ?? null} height={8} resolution={4}
-                  frames={detail?.frames ?? undefined} position={pos} cues={detail?.cues} onSeek={(f) => { if (!d?.playing) tr(n, { action: "seek", frame: f }); else flash("NEEDLE SEARCH: PAUSE FIRST"); }} /></div>
+                <div style={{ height: 8, overflow: "hidden", position: "relative" }} title="Needle search: touch the overall waveform while paused"><Waveform label={`Deck ${n + 1} overview (needle search while paused)`} placeholder={has ? undefined : "No track"} wf={detail?.waveform ?? null} height={8} resolution={4}
+                  frames={detail?.frames ?? undefined} position={pos} cues={detail?.cues} onSeek={(f) => { if (!d?.playing) tr(n, { action: "seek", frame: f }); else flash("NEEDLE SEARCH: PAUSE FIRST"); }} />
+                  {detail?.waveform && <ActiveLoopMarks det={detail} />}</div>
                 <div style={{ height: 2.6, marginTop: 0.4, borderRadius: 1.3, border: "0.3px solid #3a3d42", fontSize: 1.9, fontWeight: 700, color: "#9aa0a6", textAlign: "center", lineHeight: "2.6px" }}>NEEDLE COUNT DOWN</div>
               </div>
               <div style={{ width: 13, lineHeight: 1, textAlign: "center" }}>
@@ -750,8 +893,12 @@ export function Cdj2000Unit({ n, d, tr, color, decks }: PlayerProps) {
         <rect x={246.4} y={35.2} width={8.6} height={0.7} rx={0.3} fill="#6a6a6a" style={{ pointerEvents: "none" }} />
         <SPush x={259} y={33.4} w={13} h={14.6} rx={1} label="" aria={tagged ? "Tag track / remove (tagged)" : "Tag track / remove"} lit={tagged} color="url(#nxs2-podkey)" fill="url(#nxs2-podkey)" ring="#0a0a0a" ringWidth={0.5}
           disabled={!has} onClick={toggleTag} title="TAG TRACK / REMOVE: add the loaded track to the “Tag list” crate, or remove it" />
-        <SKnob x={258.5} y={63.7} r={10.6} aria="Rotary selector (waveform zoom)" value={zoom} min={2} max={32} def={8} onChange={(x) => setZoom(Math.round(x))}
-          format={(x) => `zoom ${Math.round(x)} beats`} skirt="#0a0a0a" ring="#0a0a0a" tick="none" face="url(#nxs2-dark)" capFill="url(#nxs2-cone)" capScale={1.25} pointer="#9a9a9a" />
+        <g onPointerDown={holdStart} onPointerMove={holdMove} onPointerUp={holdEnd} onPointerCancel={holdEnd}
+          onKeyDownCapture={(e) => { if (gridMode && (e.key === "ArrowUp" || e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === "ArrowLeft")) { e.stopPropagation(); e.preventDefault(); gridTurn(e.key === "ArrowUp" || e.key === "ArrowRight" ? 1 : -1); } }}>
+          <SKnob x={258.5} y={63.7} r={10.6} aria={gridMode ? "Rotary selector (grid adjust, 1 ms per step; press 1 s: zoom)" : "Rotary selector (waveform zoom; press 1 s: grid adjust)"}
+            value={gridMode ? KNOB_MID : zoom} min={2} max={32} def={gridMode ? KNOB_MID : 8} onChange={knobChange}
+            format={(x) => (gridMode ? "grid adjust: 1 ms per step" : `zoom ${Math.round(x)} beats`)} skirt="#0a0a0a" ring="#0a0a0a" tick="none" face="url(#nxs2-dark)" capFill="url(#nxs2-cone)" capScale={1.25} pointer="#9a9a9a" />
+        </g>
         <circle cx={258.5} cy={63.7} r={11.2} fill="none" stroke="#f0f0f0" strokeWidth={1.6} style={{ pointerEvents: "none" }} />
         <SPush x={244.6} y={79.6} w={12.2} h={16.2} rx={1} label="" aria="Track filter / edit" fill="url(#nxs2-podkey)" ring="#0a0a0a" ringWidth={0.5}
           onClick={() => go?.("library")} title="TRACK FILTER / EDIT: filter tracks (BPM, key …) in the Library browser" />

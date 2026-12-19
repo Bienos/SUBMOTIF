@@ -2,11 +2,12 @@
 // top plate; the spec sheet's 445 mm depth includes the rear connectors). Every position below is measured in pixels on
 // the official top-down product image (X1850-features-topK.png, panel spans x 309…965, y 66…982) and converted with
 // X()/Y()/L(); the user guide's "Top Panel" drawing confirmed the layout.
-// Behaviour follows the X1850 PRIME User Guide v1.1 (behaviour table: scratchpad/behaviour/lic-x1850.md): BPM FX module
-// (FX SELECT, FX TIME/PARAMETER with beat/ms modes, TAP/-AUTO, Engine Connect tempo, QUANTIZE, INSTANT touch strip,
-// FX FREQUENCY, FX AMOUNT, FX CHANNEL ASSIGN, the two OLED displays, BIT CRUSH / REVROLL / BEATBREAK with the Utility
-// menu's Beat Break Edit), Sweep FX (one type for all channels, lit key
-// cancels), per-channel filters + FILTER on/off, contours, fader / crossfader start, split cue, booth, pan.
+// Behaviour follows the X1850 PRIME User Guide v1.1 (behaviour table: VALIDATION/RESULTS/skins/lic-x1850.md): BPM FX module
+// (FX SELECT with the guide's effects except SENDRTN incl. BIT CRUSH / REVROLL / BEATBREAK / SCRATCH / PUMPER / ECHO HOLD,
+// FX TIME/PARAMETER with beat/ms modes, TAP/-AUTO per FX CHANNEL ASSIGN position, Engine Connect tempo, QUANTIZE, INSTANT
+// touch strip, FX FREQUENCY, FX AMOUNT, FX CHANNEL ASSIGN, the two OLED displays, the Utility menu's Beat Break Edit),
+// Sweep FX (one type for all channels, lit key cancels; GATE = the engine's TIME GATER), per-channel filters + FILTER on/off,
+// contours, fader / crossfader start, split cue, booth, pan.
 // Hardware the app does not have (microphones, USB audio, input selectors, MIDI out, external send/return) is drawn
 // disabled with the reason.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
@@ -268,35 +269,46 @@ function buildBg(): string {
 }
 
 // --- BPM FX model (User Guide: "BPM Effect Module") ------------------------------------------------------------------
-type FxU = "beat" | "rev" | "bit" | "pat";
+type FxU = "beat" | "rev" | "bit" | "pat" | "pump";
 /** FX SELECT list in the guide's order, limited to the effects the engine has (engine beat_fx_type ids). HALL ECHO uses
- *  the engine's SPIRAL (echo with a long filtered tail); ECHO HOLD uses ECHO and, past the centre of FX AMOUNT, HELIX
- *  (repeats held at full feedback). BIT CRUSH (29: FX PARAMETER = bit average + bit depth), REVROLL (30: samples the
- *  time division and repeats it backwards) and BEATBREAK (31: FX TIME picks Pattern 0–15, a 16-step mask of the bar)
- *  are the engine's X1850 types. SCRATCH (each beat alternating forward / reverse) and PUMPER (downbeat ducking) have no
- *  engine type; SENDRTN needs external hardware — all three left out of the list. */
+ *  the engine's SPIRAL (echo with a long filtered tail). ECHO HOLD = ECHO with `beat_fx_freeze` 1 and `beat_fx_param` 1.0
+ *  (feedback exactly 1.0: the repeats recirculate until released) while FX AMOUNT is past its centre. BIT CRUSH (29: FX
+ *  PARAMETER = bit average + bit depth), REVROLL (30: samples the time division and repeats it backwards), BEATBREAK
+ *  (31: FX TIME picks Pattern 0-15, a 16-step mask of the bar), SCRATCH (32: each cell of FX TIME beats plays forwards,
+ *  then reversed) and PUMPER (33: ducks on the downbeat; FX TIME = OFFSET -1/16 ... -1/2 beat, FX PARAMETER = DUCK
+ *  -2 ... -20 dB) are the engine's X1850 types. SENDRTN needs external hardware: left out of the list. */
 const FXL: { name: string; id: number; u: FxU }[] = [
   { name: "ECHO", id: 1, u: "beat" }, { name: "DELAY", id: 0, u: "beat" }, { name: "HALL ECHO", id: 3, u: "beat" }, { name: "PING PONG", id: 2, u: "beat" },
   { name: "TRANS", id: 10, u: "beat" }, { name: "FLANGER", id: 6, u: "beat" }, { name: "FILTER", id: 8, u: "beat" }, { name: "PHASER", id: 7, u: "beat" },
   { name: "BIT CRUSH", id: 29, u: "bit" }, { name: "REVERB", id: 4, u: "rev" }, { name: "ROLL", id: 11, u: "beat" }, { name: "REVROLL", id: 30, u: "beat" },
-  { name: "BEATBREAK", id: 31, u: "pat" }, { name: "ECHO HOLD", id: 1, u: "beat" },
+  { name: "BEATBREAK", id: 31, u: "pat" }, { name: "SCRATCH", id: 32, u: "beat" }, { name: "PUMPER", id: 33, u: "pump" }, { name: "ECHO HOLD", id: 1, u: "beat" },
 ];
-const ECHO_HOLD = 13;
+const ECHO_HOLD = FXL.findIndex((e) => e.name === "ECHO HOLD");
+const PUMPER = FXL.findIndex((e) => e.name === "PUMPER");
+const SCRATCH = FXL.findIndex((e) => e.name === "SCRATCH");
+/** PUMPER OFFSET (FX TIME): the guide's four values, in beats (negative = the duck starts before the downbeat). The guide
+ *  names no default; the first listed value is used. */
+const PUMP_OFF = [-1 / 16, -1 / 8, -1 / 4, -1 / 2];
+/** PUMPER DUCK (FX PARAMETER) -2 ... -20 dB in 1 dB steps ↔ engine beat_fx_param 0 ... 1. */
+const duckDb = (p: number) => 2 + Math.round(Math.min(1, Math.max(0, p)) * 18);
 /** FX PARAMETER per FXL index (guide: ECHO "Feedback", HALL ECHO "Decay" of the echo, BIT CRUSH "Bit Average and Bit
- *  Depth") → engine beat_fx_param (feedback / bit reduction 0…1). BIT CRUSH has no time division: FX TIME turns it directly. */
-const PARAM: Record<number, string> = { 0: "FEEDBACK", 2: "DECAY", 8: "BIT" };
+ *  Depth", PUMPER "Duck") → engine beat_fx_param (feedback / bit reduction / duck 0…1). BIT CRUSH has no time division: FX
+ *  TIME turns it directly. */
+const PARAM: Record<number, string> = { 0: "FEEDBACK", 2: "DECAY", 8: "BIT", [PUMPER]: "DUCK" };
 // --- BEATBREAK patterns (Utility > FX > Beat Break Edit) ---------------------------------------------------------------
 /** The 16 patterns as engine masks: bit k = strike on 16th k of the bar; the four main beats (bits 0, 4, 8, 12) always
- *  strike. The guide prints no factory pattern list; these app defaults start with its three examples (each beat, every
- *  8th, every 16th). Edited patterns are stored with the unit's settings (localStorage, like the unit's own memory). */
+ *  strike. The guide prints NO factory pattern list (its only content is three drawn examples: a hit on each beat, on every
+ *  8th note and on every 16th note), so every slot starts as the plain 0x1111 (the four main beats) and is a user pattern;
+ *  the three documented examples are offered as presets in the editor. Edited patterns are stored with the unit's settings
+ *  (localStorage, like the unit's own memory). */
 const BB_MAIN = 0x1111;
-const bbMask = (s: string) => [...s].reduce((m, c, k) => (c === "x" ? m | (1 << k) : m), 0) | BB_MAIN;
-const BB_DEF = ["x...x...x...x...", "x.x.x.x.x.x.x.x.", "xxxxxxxxxxxxxxxx", "x...x...x...xxxx", "x...x...x.x.x.x.", "x..xx...x..xx...",
-  "x.xxx...x.xxx...", "x...x..xx...x..x", "xx..x...xx..x...", "x...xx.xx...xx.x", "x.x.x...x.x.xxxx", "x..xx..xx..xx..x",
-  "xxx.x...xxx.x...", "x...x.xxx...x.xx", "x.xxx.xxx.xxx.xx", "x...x...xxxxxxxx"].map(bbMask);
+const BB_PRESETS: [string, number][] = [["EACH BEAT", 0x1111], ["EVERY 8TH", 0x5555], ["EVERY 16TH", 0xffff]];
+const BB_DEF = Array.from({ length: 16 }, () => BB_MAIN);
 /** The 12 editable 16ths (everything but the main beats). */
 const BB_EDIT = Array.from({ length: 16 }, (_, k) => k).filter((k) => k % 4);
-const BB_STORE = "submotif.lic.x1850.beatbreak";
+/** Editor entries: the 12 editable 16ths, then the three documented example presets. */
+const BB_ITEMS = BB_EDIT.length + BB_PRESETS.length;
+const BB_STORE = "submotif.lic.x1850.beatbreak.v2";   // v1 held invented factory patterns and is no longer read
 const loadBB = (): { pats: number[]; idx: number } => {
   try {
     const j = JSON.parse(localStorage.getItem(BB_STORE) ?? "{}");
@@ -352,9 +364,11 @@ const freqOfBands = (b: number) => (b === 1 ? -1 : b === 3 ? -0.4 : b === 6 ? 0.
  *  channel fades out, rings out after the knob returns) and washes in towards the knob's ends like the guide's "most
  *  counter-clockwise / clockwise position". The guide gives a 1/2-beat echo counter-clockwise and a 1-beat echo
  *  clockwise; the engine's WASH OUT is 1 beat on the negative side and 1/2 beat on the positive side, so the knob is
- *  mirrored for WASH OUT. GATE uses the engine's SWEEP (gate-like notch / band-pass) — the engine has no per-channel
- *  tempo gate. */
-const SWEEP: [string, number, number][] = [["DUB ECHO", 5, 0.55], ["NOISE", 2, 0.6], ["WASH OUT", 6, 0.6], ["GATE", 3, 0.35]];
+ *  mirrored for WASH OUT. GATE is the engine's TIME GATER (colour FX 9): a gate on the master beat phase (cell = 1/2 beat
+ *  at PARAMETER 0.35) whose closed part grows with the knob in both directions, plus the engine's low-pass (CCW) / high-pass
+ *  (CW) flavour. The guide only says "CCW: gate synchronised with the channel's tempo; CW: gate that attenuates the
+ *  signal, the farther the greater the attenuation": the cell size and the filter flavour are the engine's, not the guide's. */
+const SWEEP: [string, number, number][] = [["DUB ECHO", 5, 0.55], ["NOISE", 2, 0.6], ["WASH OUT", 6, 0.6], ["GATE", 9, 0.35]];
 const sweepCurve = (i: number, k: number) => (i === 2 ? -Math.sign(k) * Math.min(1, Math.max(0, (Math.abs(k) - 0.55) / 0.45)) : k);
 
 // --- level tapers -------------------------------------------------------------------------------------------------------
@@ -536,7 +550,7 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
   };
 
   // ---- Sweep FX: one effect for all channels; the lit key cancels; the knob centre bypasses
-  const [swSel, setSwSel] = useState<number | null>(() => { const fx = v("color_fx", 0, 0); return fx === 5 ? 0 : fx === 2 ? 1 : fx === 6 ? 2 : fx === 3 ? 3 : null; });
+  const [swSel, setSwSel] = useState<number | null>(() => { const fx = v("color_fx", 0, 0); return fx === 5 ? 0 : fx === 2 ? 1 : fx === 6 ? 2 : fx === 9 ? 3 : null; });
   const [swKnob, setSwKnob] = useState(() => [0, 1, 2, 3].map((c) => v("color", c, 0)));
   const pickSweep = (i: number) => {
     if (swSel === i) { [0, 1, 2, 3].forEach((c) => set("color", c, 0)); setSwSel(null); return; }
@@ -579,30 +593,43 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
   const bTarget = v("beat_fx_target", 0, 64);
   const bBands = v("beat_fx_bands", 0, 7);
   const bDepth = v("beat_fx_depth", 0, 0.5);
-  const bBpmSet = v("beat_fx_bpm", 0, 0);
-  const [selIdx, setSelIdx] = useState(() => (bType === 15 ? ECHO_HOLD : Math.max(0, FXL.findIndex((e) => e.id === bType))));
-  const sIdx = (selIdx === ECHO_HOLD && (bType === 1 || bType === 15)) || FXL[selIdx].id === bType ? selIdx : bType === 15 ? ECHO_HOLD : Math.max(0, FXL.findIndex((e) => e.id === bType));
+  const bBpmSet = v("beat_fx_unit_bpm", 0, 0);
+  const bTempoDeck = v("beat_fx_tempo_deck", 0, -1);
+  const bFreeze = v("beat_fx_freeze", 0, 0) > 0.5;
+  const [selIdx, setSelIdx] = useState(() => (bType === 1 && bFreeze ? ECHO_HOLD : Math.max(0, FXL.findIndex((e) => e.id === bType))));
+  const sIdx = FXL[selIdx].id === bType ? selIdx : Math.max(0, FXL.findIndex((e) => e.id === bType));
   const fx = FXL[sIdx];
   const hold = sIdx === ECHO_HOLD;
-  const [amount, setAmount] = useState(() => (bType === 15 ? 0.75 : bDepth));
+  const [amount, setAmount] = useState(() => (bType === 1 && bFreeze ? 0.75 : Math.min(0.5, bDepth / 2)));
   const amt = hold ? amount : bDepth;
-  const master = decks.find((d) => d.is_master && d.playing && d.bpm > 0);
-  const lastBpm = useRef(120);
-  if (master) lastBpm.current = master.bpm;
+  // Tempo (guide: TAP / AUTO set the module's rate for the channel chosen with FX CHANNEL ASSIGN, the other channels keep
+  // theirs): TAP = the unit's own tempo (beat_fx_unit_bpm); AUTO = follows the deck of the assigned channel
+  // (beat_fx_tempo_deck; X-FADER / MASTER positions have no single channel: the master deck); LINK (Engine Connect) = the
+  // shared tempo (master deck). Each FX CHANNEL ASSIGN position remembers its own setting (tmem, below).
   const tap = bBpmSet > 0;
+  const [src, setSrc] = useState<"link" | "auto">(() => (v("beat_fx_tempo_deck", 0, -1) >= 0 ? "auto" : "link"));
+  const chOf = (tg: number) => (tg === 1 ? 0 : tg === 2 ? 1 : tg === 4 ? 2 : tg === 8 ? 3 : -1);
+  const fdeck = !tap && src === "auto" ? chOf(bTarget) : -1;
+  const master = decks.find((d) => d.is_master && d.playing && d.bpm > 0);
+  const followed = fdeck >= 0 && fdeck < n && decks[fdeck]?.has_track && decks[fdeck].bpm > 0 ? decks[fdeck] : master;
+  const lastBpm = useRef(120);
+  if (followed) lastBpm.current = followed.bpm * (followed.rate || 1);
   const bpm = tap ? bBpmSet : lastBpm.current;
-  const [src, setSrc] = useState<"link" | "auto">("link");
   const beatMs = 60000 / bpm;
   const tRef = useRef(t); tRef.current = t;
   const [quant, setQuant] = useState(false);
-  const gridOk = !!decks.find((d) => d.is_master && d.playing && d.grid_valid && d.bpm > 0);
+  const qDeck = (ds: typeof decks) => {
+    const f = fdeck >= 0 ? ds[fdeck] : undefined;
+    return f && f.playing && f.grid_valid && f.bpm > 0 ? f : ds.find((d) => d.is_master && d.playing && d.grid_valid && d.bpm > 0);
+  };
+  const gridOk = !!qDeck(decks);
   const pending = useRef<number | null>(null);
   useEffect(() => () => { if (pending.current) window.clearTimeout(pending.current); }, []);
   const cancelPending = () => { if (pending.current) { window.clearTimeout(pending.current); pending.current = null; } };
   /** ON — with QUANTIZE (FX Quantize = 1 beat) on the next beat of the master deck's grid. */
   const engage = () => {
     cancelPending();
-    const m = tRef.current?.decks?.find((d) => d.is_master && d.playing && d.grid_valid && d.bpm > 0);
+    const m = qDeck(tRef.current?.decks ?? []);
     if (quant && m) {
       const wait = (Math.ceil(m.beat) - m.beat) * (60000 / m.bpm);
       pending.current = window.setTimeout(() => { pending.current = null; set("beat_fx_on", 0, 1); }, wait);
@@ -610,12 +637,19 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
   };
   const disengage = () => { cancelPending(); set("beat_fx_on", 0, 0); };
   const onOff = () => (bOn || pending.current ? disengage() : engage());
-  /** ECHO HOLD: below the centre of FX AMOUNT = echo amount; past the centre = repeats held (engine HELIX at full). */
-  const holdApply = (a: number) => {
-    if (a > 0.5) { if (bType !== 15) set("beat_fx_type", 0, 15); set("beat_fx_depth", 0, 1); }
-    else { if (bType !== 1) set("beat_fx_type", 0, 1); set("beat_fx_depth", 0, a * 2); }
-  };
-  const turnAmount = (a: number) => { if (hold) { setAmount(a); holdApply(a); } else set("beat_fx_depth", 0, a); };
+  /** ECHO HOLD (guide: FX AMOUNT past the centre holds the repeats on the last echo, back past the centre removes the hold):
+   *  below the centre FX AMOUNT = the echo's wet amount (×2); past the centre the engine ECHO runs with beat_fx_freeze 1 and
+   *  beat_fx_param 1.0 (feedback exactly 1 = the repeats do not decay, the input stops feeding the echo). The hold is only
+   *  applied while the BPM FX is on and is released when it goes off, the knob returns, or another effect is selected. */
+  const turnAmount = (a: number) => { if (hold) { setAmount(a); set("beat_fx_depth", 0, a > 0.5 ? 1 : a * 2); } else set("beat_fx_depth", 0, a); };
+  const holdOn = hold && bOn && amount > 0.5;
+  const heldRef = useRef(false);
+  const setRef = useRef(set); setRef.current = set;
+  useEffect(() => {
+    if (holdOn) { heldRef.current = true; setRef.current("beat_fx_freeze", 0, 1); setRef.current("beat_fx_param", 0, 1); }
+    else if (heldRef.current) { heldRef.current = false; setRef.current("beat_fx_freeze", 0, 0); setRef.current("beat_fx_param", 0, -1); }
+  }, [holdOn]);
+  useEffect(() => () => { if (heldRef.current) { heldRef.current = false; setRef.current("beat_fx_freeze", 0, 0); setRef.current("beat_fx_param", 0, -1); } }, []);
   const timeMem = useRef<Record<number, number>>({});
   const paramMem = useRef<Record<number, number>>({});
   const bParam = v("beat_fx_param", 0, -1);
@@ -635,20 +669,25 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
     timeMem.current[sIdx] = bTime;
     paramMem.current[sIdx] = bParam;
     set("beat_fx_param", 0, PARAM[k] ? paramMem.current[k] ?? -1 : -1);
-    if (!PARAM[k]) setTMode((m) => (m === 2 ? 0 : m));
-    setSelIdx(k);
     const e = FXL[k];
+    setTMode((m) => (e.u === "pump" ? (m === 1 ? 0 : m) : !PARAM[k] && m === 2 ? 0 : m));
+    setSelIdx(k);
     if (e.u === "pat") set("beat_fx_pattern", 0, bb.pats[bb.idx]);
+    if (hold) { heldRef.current = false; set("beat_fx_freeze", 0, 0); }
     if (k === ECHO_HOLD) { setAmount(Math.min(0.5, bDepth / 2)); set("beat_fx_type", 0, 1); set("beat_fx_depth", 0, Math.min(1, bDepth)); }
     else { if (hold) set("beat_fx_depth", 0, amt > 0.5 ? 1 : amt * 2); set("beat_fx_type", 0, e.id); }
     const mem = timeMem.current[k];
     if (e.u === "rev") set("beat_fx_time", 0, mem ?? 0.5);
-    else if (fx.u === "rev" || mem != null) set("beat_fx_time", 0, mem ?? 1);
+    else if (e.u === "pump") set("beat_fx_time", 0, mem != null && mem < 0 ? mem : PUMP_OFF[0]);   // PUMPER: negative time = offset
+    else if (k === SCRATCH && mem == null) set("beat_fx_time", 0, 1);                                 // SCRATCH: each beat (guide)
+    else if (fx.u === "rev" || fx.u === "pump" || mem != null) set("beat_fx_time", 0, mem ?? 1);
   };
   // REVERB freeze (guide: press FX PARAMETER while the reverb is active = "freeze" the reverb and kill the channel audio):
   // beat_fx_freeze holds the reverb (no new input) and the channels the BPM FX is assigned to are muted (the mute sits
   // before the effect, so the frozen tail keeps ringing). Released by pressing again, switching the effect or BPM FX off.
-  const frozen = v("beat_fx_freeze", 0, 0) > 0.5;
+  // (beat_fx_freeze is also the ECHO HOLD flag: revFz marks a freeze that the REVERB press set, so the two do not cancel each other)
+  const revFz = useRef(bFreeze && bType === 4);
+  const frozen = bFreeze && revFz.current;
   const frozeMuted = useRef<number[]>([]);
   const fxChannels = () => {
     const all = [0, 1, 2, 3].filter((c) => c < n);
@@ -657,6 +696,7 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
     return all.filter((c) => (bTarget >> c) & 1);
   };
   const releaseFreeze = () => {
+    revFz.current = false;
     set("beat_fx_freeze", 0, 0);
     frozeMuted.current.forEach((c) => set("mute", c, 0));
     frozeMuted.current = [];
@@ -664,6 +704,7 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
   const toggleFreeze = () => {
     if (frozen) { releaseFreeze(); return; }
     if (!bOn || fx.u !== "rev") return;
+    revFz.current = true;
     set("beat_fx_freeze", 0, 1);
     frozeMuted.current = fxChannels();
     frozeMuted.current.forEach((c) => set("mute", c, 1));
@@ -675,8 +716,11 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
   // it sets the BPM (±1, press-and-turn ±0.1)
   const [tMode, setTMode] = useState(0);
   const msMode = tMode === 1;
-  const parMode = tMode === 2 && !!pName && fx.u === "beat";
-  const setBpm = (x: number) => set("beat_fx_bpm", 0, Math.round(Math.min(300, Math.max(40, x)) * 10) / 10);
+  const parMode = tMode === 2 && !!pName && (fx.u === "beat" || fx.u === "pump");
+  const setBpm = (x: number) => {
+    if (bTempoDeck >= 0) set("beat_fx_tempo_deck", 0, -1);
+    set("beat_fx_unit_bpm", 0, Math.round(Math.min(300, Math.max(40, x)) * 10) / 10);
+  };
   const tapHeld = useRef(false);
   const tapTurned = useRef(false);
   const [tapDown, setTapDown] = useState(false);
@@ -685,7 +729,13 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
     if (fx.u === "rev") { set("beat_fx_time", 0, Math.min(1, Math.max(0.05, Math.round((bTime + d * 0.05) * 20) / 20))); return; }
     if (fx.u === "bit") { set("beat_fx_param", 0, Math.min(1, Math.max(0, Math.round((parVal + d * 0.05) * 20) / 20))); return; }
     if (fx.u === "pat") { const i = Math.max(0, Math.min(15, bb.idx + d)); if (i !== bb.idx) bbApply(bb.pats, i); return; }
+    if (parMode && fx.u === "pump") { set("beat_fx_param", 0, Math.min(1, Math.max(0, Math.round((parVal + d / 18) * 18) / 18))); return; }   // DUCK in 1 dB steps
     if (parMode) { set("beat_fx_param", 0, Math.min(1, Math.max(0, Math.round((parVal + d * 0.05) * 20) / 20))); return; }
+    if (fx.u === "pump") {   // OFFSET: the guide's four values
+      const i = PUMP_OFF.findIndex((o) => Math.abs(o - bTime) < 1e-6);
+      set("beat_fx_time", 0, PUMP_OFF[i < 0 ? 0 : Math.max(0, Math.min(PUMP_OFF.length - 1, i + d))]);
+      return;
+    }
     if (msMode) {
       const ms = bTime * beatMs, st = ms < 100 ? 1 : ms < 1000 ? 5 : 10;
       set("beat_fx_time", 0, Math.min(16, Math.max(1 / 64, (Math.round(ms / st) * st + d * st) / beatMs)));
@@ -701,7 +751,10 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
   const tapOn = () => {
     tapHeld.current = true; tapTurned.current = false; setTapDown(true);
     cancelAutoTimer();
-    autoTimer.current = window.setTimeout(() => { autoTimer.current = null; tapTurned.current = true; taps.current = []; set("beat_fx_bpm", 0, 0); setSrc("auto"); }, 1000);
+    autoTimer.current = window.setTimeout(() => {
+      autoTimer.current = null; tapTurned.current = true; taps.current = [];
+      set("beat_fx_unit_bpm", 0, 0); set("beat_fx_tempo_deck", 0, chOf(bTarget)); setSrc("auto");
+    }, 1000);
   };
   const tapOff = () => {
     const was = autoTimer.current != null;
@@ -718,7 +771,7 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
   useEffect(() => () => cancelAutoTimer(), []);
   // Engine Connect: tempo from the decks (the app's players) — lit while linked
   const linked = !tap && src === "link";
-  const engineConnect = () => { if (linked) setBpm(bpm); else { set("beat_fx_bpm", 0, 0); setSrc("link"); } };
+  const engineConnect = () => { if (linked) setBpm(bpm); else { set("beat_fx_unit_bpm", 0, 0); set("beat_fx_tempo_deck", 0, -1); setSrc("link"); } };
   // QUANTIZE/-UTILITY: press toggles FX quantize; hold 1 s enters / exits the Utility menu (FX SELECT turns = select,
   // press = ENTER, BACK = previous screen). Only FX > Beat Break Edit is implemented; other settings show a notice.
   const qTimer = useRef<number | null>(null);
@@ -736,7 +789,7 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
     if (menu.lv === 0) setMenu({ ...menu, cat: cl(menu.cat, UTIL.length) });
     else if (menu.lv === 1) setMenu({ ...menu, item: cl(menu.item, UTIL[menu.cat][1].length) });
     else if (menu.lv === 2) setMenu({ ...menu, pat: cl(menu.pat, 16) });
-    else setMenu({ ...menu, step: cl(menu.step, BB_EDIT.length) });
+    else setMenu({ ...menu, step: cl(menu.step, BB_ITEMS) });
   };
   const menuEnter = () => {
     if (!menu) return;
@@ -745,9 +798,12 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
       if (menu.cat === UTIL_FX && menu.item === UTIL_BB) setMenu({ ...menu, lv: 2, pat: bb.idx });
       else setMenuMsg(Date.now());
     } else if (menu.lv === 2) setMenu({ ...menu, lv: 3, step: 0 });
-    else {
+    else if (menu.step < BB_EDIT.length) {
       const pats = bb.pats.map((m, i) => (i === menu.pat ? m ^ (1 << BB_EDIT[menu.step]) : m));
       bbApply(pats, bb.idx);
+    } else {   // one of the guide's three drawn examples: loaded into the pattern being edited
+      const pre = BB_PRESETS[menu.step - BB_EDIT.length][1] | BB_MAIN;
+      bbApply(bb.pats.map((m, i) => (i === menu.pat ? pre : m)), bb.idx);
     }
   };
   const menuBack = () => {
@@ -784,19 +840,33 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
   const freqPos = freqBands(freq) === bBands ? freq : freqOfBands(bBands);
   const turnFreq = (x: number) => { setFreq(x); const b = freqBands(x); if (b !== bBands) set("beat_fx_bands", 0, b); };
   const asIdx = Math.max(0, ASSIGN.findIndex((a) => a[1] === bTarget));
+  /** Tempo setting remembered per FX CHANNEL ASSIGN position (guide: TAP / AUTO act on the assigned channel only). */
+  const tmem = useRef<Record<number, { src: "link" | "auto"; bpm: number }>>({});
   const pickAssign = (i: number) => {
     const k = ASSIGN[i][1] == null ? (i > asIdx ? i + 1 : i - 1) : i;
     const bit = ASSIGN[Math.max(0, Math.min(7, k))][1];
-    if (bit != null) set("beat_fx_target", 0, bit);
+    if (bit == null || bit === bTarget) return;
+    tmem.current[bTarget] = { src, bpm: tap ? bBpmSet : 0 };
+    const m = tmem.current[bit] ?? { src: "link" as const, bpm: 0 };
+    setSrc(m.src);
+    if (m.bpm > 0) { set("beat_fx_tempo_deck", 0, -1); set("beat_fx_unit_bpm", 0, m.bpm); }
+    else { set("beat_fx_unit_bpm", 0, 0); set("beat_fx_tempo_deck", 0, m.src === "auto" ? chOf(bit) : -1); }
+    set("beat_fx_target", 0, bit);
   };
   const chFx = (c: number) => bTarget === 1 << c || bTarget === 64 || (bTarget === 16 && v("xf_assign", c, 0) === 1) || (bTarget === 32 && v("xf_assign", c, 0) === 2);
   const msNow = bTime * beatMs;
   const fmtMs = (ms: number) => (ms >= 100 ? Math.round(ms).toString() : ms.toFixed(1));
   const timeTxt = fx.u === "rev" ? `decay ${Math.round(bTime * 100)}%` : fx.u === "bit" ? `bit ${Math.round(parVal * 100)}%`
-    : fx.u === "pat" ? `pattern ${bb.idx}: ${bbTxt(bb.pats[bb.idx])}` : parMode ? `${pName.toLowerCase()} ${Math.round(parVal * 100)}%` : msMode ? `${fmtMs(msNow)} ms` : `${beatTxt(bTime)} beat`;
+    : fx.u === "pat" ? `pattern ${bb.idx}: ${bbTxt(bb.pats[bb.idx])}` : fx.u === "pump" ? (parMode ? `duck -${duckDb(parVal)} dB` : `offset -${beatTxt(Math.abs(bTime))} beat`)
+    : parMode ? `${pName.toLowerCase()} ${Math.round(parVal * 100)}%` : msMode ? `${fmtMs(msNow)} ms` : `${beatTxt(bTime)} beat`;
+  /** Parameter row of the lower display (BIT CRUSH, PUMPER, and the pressed FX PARAMETER of ECHO / HALL ECHO). */
+  const rowOn = fx.u === "bit" || fx.u === "pump" || parMode;
+  const rowLbl = fx.u === "bit" ? "BIT AVG/DEPTH" : fx.u === "pump" && !parMode ? "OFFSET" : pName;
+  const rowVal = fx.u === "pump" ? (parMode ? `-${duckDb(parVal)}dB` : `-${beatTxt(Math.abs(bTime))}`) : `${Math.round(parVal * 100)}%`;
   const menuTxt = !menu ? "" : menu.lv === 0 ? UTIL[menu.cat][0] : menu.lv === 1 ? `${UTIL[menu.cat][0]} > ${UTIL[menu.cat][1][menu.item]}`
     : menu.lv === 2 ? `Beat Break Edit, pattern ${menu.pat}: ${bbTxt(bb.pats[menu.pat])}`
-    : `Beat Break Edit, pattern ${menu.pat}, 16th ${BB_EDIT[menu.step] + 1}: ${(bb.pats[menu.pat] >> BB_EDIT[menu.step]) & 1 ? "hit" : "rest"}`;
+    : menu.step < BB_EDIT.length ? `Beat Break Edit, pattern ${menu.pat}, 16th ${BB_EDIT[menu.step] + 1}: ${(bb.pats[menu.pat] >> BB_EDIT[menu.step]) & 1 ? "hit" : "rest"}`
+    : `Beat Break Edit, pattern ${menu.pat}: load the guide's example "${BB_PRESETS[menu.step - BB_EDIT.length][0].toLowerCase()}"`;
   const srTxt = t?.sample_rate ? `${Math.round(t.sample_rate / 1000)}K` : null;
 
   return (
@@ -818,7 +888,7 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
       {SWEEP.map(([nm], i) => {
         const cx = i % 2 ? 380 : 338, cy = i < 2 ? 552 : 594, sel = swSel === i;
         return <SPush key={nm} cx={X(cx)} cy={Y(cy)} r={L(9.5)} label="" fill="#141414" ring={sel ? "#7aff86" : "#2fb83c"} ringWidth={sel ? 1.3 : 0.9} color="#1e5a26" lit={sel} aria={`Sweep FX ${nm}`}
-          onClick={() => pickSweep(i)} title={sel ? `${nm} on (lit) — press to turn Sweep FX off` : `Select ${nm} for the Sweep FX knobs${i === 2 ? " (beat echo wash, the channel's dry signal fades out; engages towards the knob ends)" : i === 3 ? " (engine SWEEP gate-like notch / band-pass; no tempo gate in the engine)" : ""}`} />;
+          onClick={() => pickSweep(i)} title={sel ? `${nm} on (lit) — press to turn Sweep FX off` : `Select ${nm} for the Sweep FX knobs${i === 2 ? " (beat echo wash, the channel's dry signal fades out; engages towards the knob ends)" : i === 3 ? " (engine TIME GATER: a beat-synchronised gate that closes more the further the knob is turned; the filter flavour and the 1/2-beat cell are the engine's)" : ""}`} />;
       })}
 
       {/* ---- headphones */}
@@ -921,10 +991,14 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
             <Label x={X(892)} y={Y(300) + 0.8} size={2.3} weight={700} fill="#000">{`‹  PATTERN ${menu.pat}  ›`}</Label>
             <Steps x0={855} x1={929} y={312} mask={bb.pats[menu.pat]} />
             <Label x={X(892)} y={Y(323) + 0.7} size={1.9} weight={500} fill="#bcbcbc">PRESS TO EDIT · BACK</Label>
-          </> : <>
+          </> : menu.step < BB_EDIT.length ? <>
             <Steps x0={855} x1={929} y={303} mask={bb.pats[menu.pat]} cur={BB_EDIT[menu.step]} />
             <Label x={X(892)} y={Y(314) + 0.8} size={2.2} weight={600} fill="#f4f4f4">{`16TH ${BB_EDIT[menu.step] + 1}: ${(bb.pats[menu.pat] >> BB_EDIT[menu.step]) & 1 ? "HIT" : "REST"}`}</Label>
             <Label x={X(892)} y={Y(323) + 0.7} size={1.9} weight={500} fill="#bcbcbc">PRESS = HIT / REST · BACK</Label>
+          </> : <>
+            <Steps x0={855} x1={929} y={303} mask={BB_PRESETS[menu.step - BB_EDIT.length][1]} />
+            <Label x={X(892)} y={Y(314) + 0.8} size={2.2} weight={600} fill="#f4f4f4">{`EXAMPLE: ${BB_PRESETS[menu.step - BB_EDIT.length][0]}`}</Label>
+            <Label x={X(892)} y={Y(323) + 0.7} size={1.9} weight={500} fill="#bcbcbc">PRESS = LOAD · BACK</Label>
           </>}
           {menuMsg > 0 && <>
             <rect x={X(853)} y={Y(305)} width={L(78)} height={L(14)} fill="#000" stroke="#f4f4f4" strokeWidth={0.25} />
@@ -948,14 +1022,14 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
         {quant && <Label x={X(866)} y={Y(360.5) + 0.65} size={1.9} weight={700} fill="#d8d8d8" anchor="start">Q{!gridOk && blinkA("0.8s")}</Label>}
         <Label x={X(857)} y={Y(368) + 0.7} size={2.3} weight={500} fill="#d8d8d8" anchor="start">{tap ? "TAP" : src === "auto" ? "INPUT" : "LINK"}</Label>
         <Label x={X(857)} y={Y(373) + 0.7} size={2.3} weight={500} fill="#d8d8d8" anchor="start">TEMPO</Label>
-        <Label x={X(916)} y={Y(370) + 2.5} size={6.6} weight={400} fill="#f4f4f4" anchor="end">{bpm.toFixed(1)}{!tap && !master && blinkA("1s")}</Label>
+        <Label x={X(916)} y={Y(370) + 2.5} size={6.6} weight={400} fill="#f4f4f4" anchor="end">{bpm.toFixed(1)}{!tap && !followed && blinkA("1s")}</Label>
         <rect x={X(917.5)} y={Y(361.5)} width={L(13.5)} height={L(5.5)} rx={0.2} fill="none" stroke="#d8d8d8" strokeWidth={0.2} />
         <Label x={X(924.25)} y={Y(364.25) + 0.65} size={1.8} weight={700} fill="#d8d8d8">{tap ? "TAP" : src === "auto" ? "AUTO" : "LINK"}</Label>
         <Label x={X(924.25)} y={Y(371.5) + 0.7} size={2.3} weight={500} fill="#d8d8d8">BPM</Label>
-        {fx.u === "bit" || parMode ? <>
-          <Label x={X(854)} y={Y(384) + 0.8} size={2.3} weight={500} fill="#d8d8d8" anchor="start">{fx.u === "bit" ? "BIT AVG/DEPTH" : pName} :</Label>
+        {rowOn ? <>
+          <Label x={X(854)} y={Y(384) + 0.8} size={2.3} weight={500} fill="#d8d8d8" anchor="start">{rowLbl} :</Label>
           <rect x={X(912)} y={Y(380.5)} width={L(19)} height={L(7)} fill="#f4f4f4" />
-          <Label x={X(930)} y={Y(384) + 0.8} size={2.3} weight={600} fill="#000" anchor="end">{Math.round(parVal * 100)}%</Label>
+          <Label x={X(930)} y={Y(384) + 0.8} size={2.3} weight={600} fill="#000" anchor="end">{rowVal}</Label>
         </> : fx.u === "pat" ? <>
           <Label x={X(854)} y={Y(380.5) + 0.8} size={2.3} weight={500} fill="#d8d8d8" anchor="start">PATTERN :</Label>
           <rect x={X(915)} y={Y(377)} width={L(16)} height={L(7)} fill="#f4f4f4" />
@@ -987,17 +1061,19 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
       <Sel x={XS} y={526} r={16} angles={ASSIGN_ANG} idx={asIdx} labels={ASSIGN.map((a) => a[0])} aria="FX channel assign" onPick={pickAssign} />
 
       {/* ---- FX TIME, TAP, FREQUENCY, INSTANT, ON/OFF, AMOUNT */}
-      <Enc x={860} y={594} r={12.5} aria="FX time / parameter" text={timeTxt} onStep={timeStep} onPress={() => { if (fx.u === "beat") setTMode((m) => (m + 1) % (pName ? 3 : 2)); else if (fx.u === "rev") toggleFreeze(); }}
+      <Enc x={860} y={594} r={12.5} aria="FX time / parameter" text={timeTxt} onStep={timeStep} onPress={() => { if (fx.u === "beat") setTMode((m) => (m + 1) % (pName ? 3 : 2)); else if (fx.u === "pump") setTMode((m) => (m === 2 ? 0 : 2)); else if (fx.u === "rev") toggleFreeze(); }}
         title={tapDown ? `TAP held: turn to set the BPM (${bpm.toFixed(1)}) in steps of 1, Shift+turn (press and turn) in steps of 0.1`
           : fx.u === "rev" ? `REVERB decay ${Math.round(bTime * 100)}% — ${frozen ? "FROZEN (the reverb holds, the channel audio is killed): press to release" : bOn ? "press to freeze the reverb and kill the channel audio" : "turn BPM FX on, then press to freeze the reverb"}`
           : fx.u === "bit" ? `FX PARAMETER bit average / bit depth ${Math.round(parVal * 100)}%: turn to change (more = coarser)`
-          : fx.u === "pat" ? `FX TIME: Pattern ${bb.idx} (${bbTxt(bb.pats[bb.idx])}) — turn to select Pattern 0–15; edit them in Utility > FX > Beat Break Edit`
+          : fx.u === "pat" ? `FX TIME: Pattern ${bb.idx} (${bbTxt(bb.pats[bb.idx])}) — turn to select Pattern 0–15; edit them in Utility > FX > Beat Break Edit (the guide does not publish the factory patterns: here all 16 start as the four main beats, the guide's three examples are presets in the editor)`
+          : fx.u === "pump" ? (parMode ? `PUMPER DUCK -${duckDb(parVal)} dB (guide: -2 … -20 dB): turn to change, press for the offset` : `PUMPER OFFSET -${beatTxt(Math.abs(bTime))} beat (guide: -1/16, -1/8, -1/4, -1/2): turn to change, press for the duck amount (the guide does not say which knob edits which)`)
+          : fx.name === "SCRATCH" ? `SCRATCH cell ${timeTxt}: each beat alternates forward / reverse (guide); turn to change the cell length, press to switch between beat division and milliseconds`
           : parMode ? `FX PARAMETER ${pName} ${Math.round(parVal * 100)}%: turn to change, press for the beat division`
           : `FX TIME ${timeTxt}: turn to change, press to switch between beat division and milliseconds${pName ? ` (and ${pName})` : ""}`} />
       <SPush cx={X(860)} cy={Y(671)} r={L(9.5)} label="TAP" size={2.6} fill="#121212" ring="#2a2a2a" ringWidth={0.6} textColor="#3ed04a"
         color={tap ? "#1f7a2a" : "#45e050"} litText={tap ? "#c8ffd0" : "#052a08"} lit={tap || src === "auto" || tapDown} aria="Tap / auto"
         onDown={tapOn} onUp={tapOff}
-        title={`TAP: tap 3 or more times in tempo (dim = tapped BPM); hold 1 s = AUTO tempo from the decks (bright). Now: ${tap ? `TAP ${bpm.toFixed(1)} BPM` : src === "auto" ? "AUTO" : "Engine Connect (LINK)"}`} />
+        title={`TAP: tap 3 or more times in tempo (dim = tapped BPM); hold 1 s = AUTO tempo from the deck of the FX CHANNEL ASSIGN channel (bright; the X-FADER / MASTER positions use the master deck). Each FX CHANNEL ASSIGN position keeps its own tempo. Now: ${tap ? `TAP ${bpm.toFixed(1)} BPM` : src === "auto" ? "AUTO" : "Engine Connect (LINK)"}`} />
       <Kn x={XF} y={747.5} r={16} centre={0} aria="FX frequency" value={freqPos} min={-1} max={1} def={0}
         format={(x) => `${BAND_TXT[freqBands(x)]}${freqBands(x) === 7 ? " (whole spectrum)" : ""}`} onChange={turnFreq} />
       <SPush {...key(842.5, 840, 879, 854, 0.6)} {...GREEN} ring="#2a2a2a" label="INSTANT" size={2.3} textColor="#24502a" color="#1a2a1c" litText="#52f060" lit={instant} aria="Instant FX mode" onClick={() => setInstant((i) => !i)}
@@ -1031,7 +1107,7 @@ export function X1850Unit({ n, v, set, t, profile }: MixerProps) {
       <SPush cx={X(XF)} cy={Y(916)} r={L(21.5)} label="" fill="url(#x18-blueoff)" color="url(#x18-blue)" ring="#3a6ad0" ringWidth={0.8} lit={bOn} blink={bOn} aria="BPM FX on/off"
         onClick={onOff} title={`BPM FX ${bOn ? "on (flashing) — press to turn off" : `off — press to turn on${quant ? " (quantized to the next beat)" : ""}`}`} />
       <Kn x={924.5} y={915} r={16.5} aria="FX amount" value={amt} min={0} max={1} def={0.5}
-        format={(x) => (hold ? (x > 0.5 ? "echo HOLD (past centre)" : `echo ${Math.round(x * 200)}%`) : x < 0.01 ? "dry" : `${Math.round(x * 100)}% wet`)} onChange={turnAmount} />
+        format={(x) => (hold ? (x > 0.5 ? "echo HOLD (past centre: the repeats are held while the BPM FX is on)" : `echo ${Math.round(x * 200)}%`) : x < 0.01 ? "dry" : `${Math.round(x * 100)}% wet`)} onChange={turnAmount} />
     </Unit>
   );
 }

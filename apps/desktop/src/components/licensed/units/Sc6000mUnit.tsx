@@ -303,6 +303,31 @@ function useActiveLoopArm(d: DeckView | null | undefined, loops: { start: number
   }, [key, d?.asset_id, d?.has_track, d?.loop_active, d?.loop_armed]);
 }
 
+// How loops look on the touchscreen (SC6000 / SC6000M user guide v3.3): a created / enabled loop "will be indicated as a shaded area in
+// the waveform and track overview" (Looping & Beat-Jumping, p.27); active loops "are shown with a striped pattern in the track
+// waveform" (Pad Modes ▸ Manual Loop Mode, p.30). The guide gives no colour or stripe geometry for either; the shading colour is
+// the gold of the loop region in its Performance View figure (p.18), the stripes use the same colour.
+const LOOP_COL = "#a8902a";
+/** Loop regions drawn over a <Waveform> (frames → percent of `view`): `run` = the loop that is playing (shaded area: translucent fill plus
+ *  a band along the top edge in the zoomed waveform, a translucent block in the overview); `stripes` = saved loops flagged active (waveform only). */
+function LoopBands({ view, run, stripes, top }: { view: [number, number]; run: { start: number; end: number } | null; stripes: { start: number; end: number }[]; top: boolean }) {
+  const [v0, v1] = view;
+  if (!(v1 > v0)) return null;
+  const box = (s: number, e: number) => {
+    const a = Math.max(0, ((s - v0) / (v1 - v0)) * 100), b = Math.min(100, ((e - v0) / (v1 - v0)) * 100);
+    return b > a ? { left: `${a}%`, width: `${b - a}%` } : null;
+  };
+  const r = run ? box(run.start, run.end) : null;
+  return (
+    <div aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "hidden", borderRadius: 1 }}>
+      {top && stripes.map((l, i) => { const b = box(l.start, l.end); return b && <div key={i} data-active-loop-stripes="" style={{ position: "absolute", top: 0, bottom: 0, ...b,
+        background: `repeating-linear-gradient(135deg, ${LOOP_COL} 0 0.5px, transparent 0.5px 1.5px)`, opacity: 0.85 }} />; })}
+      {r && <div data-loop-region="" style={{ position: "absolute", top: 0, bottom: 0, ...r, background: `${LOOP_COL}${top ? "33" : "66"}` }} />}
+      {r && top && <div style={{ position: "absolute", top: 0, height: "16%", ...r, background: LOOP_COL }} />}
+    </div>
+  );
+}
+
 type Saved = { id: string; start: number; end: number; active: boolean };
 const MODE_NAME: Record<Mode, string> = { hotcue: "HOT CUE", mloop: "MANUAL LOOP", aloop: "AUTO LOOP", roll: "ROLL", slicer: "SLICER", sliceloop: "SLICER LOOP", sampler: "SAMPLER" };
 const ROLLS = [1 / 8, 1 / 6, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 1, 2]; // 1/8, 1/4T, 1/4, 1/2T, 1/2, 1T, 1, 2 (user guide)
@@ -411,6 +436,10 @@ export function Sc6000mUnit({ n, d: dProp, tr, color, decks }: PlayerProps) {
     if (!d?.asset_id) return;
     try { await api.addMemoryCue(d.asset_id, start, end); flash("LOOP SAVED"); reload(); } catch (e) { fail(e); }
   };
+  // Loop regions on the screen: the loop that is playing (shaded area) and the saved loops flagged active (striped).
+  const loopRun = d?.loop_active && loopLen > 0 ? { start: d.loop_start_s * sr, end: d.loop_end_s * sr } : null;
+  const activeStripes = cues.filter((c) => activeLoops.has(c.id) && c.loop_end_frame != null && c.loop_end_frame > c.frame).map((c) => ({ start: c.frame, end: c.loop_end_frame! }));
+  const totalFrames = detail?.frames ?? (detail?.waveform ? detail.waveform.bins * detail.waveform.frames_per_bin : 0);
   const activeIs = (s: Saved | null) => !!s && !!d?.loop_active && Math.abs(d.loop_start_s * sr - s.start) < 2 && Math.abs(d.loop_end_s * sr - s.end) < 2;
   // "Active loops" begin looping as soon as the playhead reaches them (armed in the engine: loop_arm).
   const toggleActive = async (id: string) => {
@@ -621,7 +650,7 @@ export function Sc6000mUnit({ n, d: dProp, tr, color, decks }: PlayerProps) {
       }
       case "mloop": {
         const s = mySaved[i];
-        return { led: s?.active ? "#f2d22a" : "#3a7bf0", on: !!s, blink: pendIn?.pad === i || (arm && !!s), dim: 0.35,
+        return { led: "#3a7bf0", on: !!s, blink: pendIn?.pad === i || (arm && !!s), dim: 0.35,
           p: { aria: s ? `Saved loop ${i + 1}${s.active ? " (active)" : ""} (SHIFT: delete)` : `Save loop ${i + 1}`, disabled: !has,
             title: "Manual loop pad: press to set loop in, again for loop out (or press while a loop plays to save it). Saved loops are stored with the track (pads list them in track order).",
             onClick: (e: React.MouseEvent) => loopPad(i, sh(e)) } };
@@ -642,7 +671,7 @@ export function Sc6000mUnit({ n, d: dProp, tr, color, decks }: PlayerProps) {
     }
   };
   const stripText = (i: number) => mode === "hotcue" ? (hot[i]?.label ?? `Cue ${i + 1}`)
-    : mode === "mloop" ? `Loop ${i + 1}${mySaved[i]?.active ? " ▶" : ""}`
+    : mode === "mloop" ? `Loop ${i + 1}`
     : mode === "aloop" ? `${beatsTxt(padSize(i))}`
     : mode === "roll" ? `${rollTxt(rollSize(i), i)}`
     : mode === "sampler" ? "—" : `Slice ${i + 1}`;
@@ -770,16 +799,22 @@ export function Sc6000mUnit({ n, d: dProp, tr, color, decks }: PlayerProps) {
               <span style={{ flex: 1 }} />
               <span style={{ ...flag, background: "#2a2d31" }}>BEAT JUMP {beatsTxt(jump)}</span>
             </div>
-            <Waveform label={`Deck ${dn + 1} waveform`} placeholder={has ? undefined : " "} wf={detail?.waveform ?? null} height={56} resolution={4} beats={g?.beats} beatInBar={g?.beat_in_bar}
-              cues={detail?.cues} frames={detail?.frames ?? undefined} position={pos} view={[pos - fpb * zoom, pos + fpb * zoom]} />
+            <div style={{ position: "relative" }}>
+              <Waveform label={`Deck ${dn + 1} waveform`} placeholder={has ? undefined : " "} wf={detail?.waveform ?? null} height={56} resolution={4} beats={g?.beats} beatInBar={g?.beat_in_bar}
+                cues={detail?.cues} frames={detail?.frames ?? undefined} position={pos} view={[pos - fpb * zoom, pos + fpb * zoom]} />
+              {detail?.waveform && <LoopBands top view={[pos - fpb * zoom, pos + fpb * zoom]} run={loopRun} stripes={activeStripes} />}
+            </div>
             {/* pad strip: hot cues, saved loops, loop/roll sizes, slices */}
             <div style={{ display: "flex", gap: 1, height: 4.8, fontSize: 2.6, color: "#c3c6ca" }}>
               {Array.from({ length: 8 }, (_, i) => (
                 <span key={i} style={{ flex: 1, textAlign: "center", borderBottom: `0.6px solid ${stripCol(i)}`, lineHeight: "4px", whiteSpace: "nowrap", overflow: "hidden" }}>{stripText(i)}</span>
               ))}
             </div>
-            <Waveform label={`Deck ${dn + 1} overview`} placeholder={has ? undefined : "No track"} wf={detail?.waveform ?? null} height={15} resolution={4}
-              frames={detail?.frames ?? undefined} position={pos} cues={detail?.cues} onSeek={(f) => T({ action: "seek", frame: f })} />
+            <div style={{ position: "relative" }}>
+              <Waveform label={`Deck ${dn + 1} overview`} placeholder={has ? undefined : "No track"} wf={detail?.waveform ?? null} height={15} resolution={4}
+                frames={detail?.frames ?? undefined} position={pos} cues={detail?.cues} onSeek={(f) => T({ action: "seek", frame: f })} />
+              {detail?.waveform && <LoopBands top={false} view={[0, totalFrames]} run={loopRun} stripes={[]} />}
+            </div>
           </div>
         </SScreen>
 

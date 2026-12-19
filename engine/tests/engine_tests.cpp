@@ -445,9 +445,12 @@ TEST(rt_no_allocation_in_process) {
       case 7: e->send(cmd(Cmd::CueUp, 0)); break;
       default:
         e->send(param(Param::XfPos, 0, std::sin(i)));
-        e->send(param(Param::BeatFxOn, 0, (i / 9) % 2)); e->send(param(Param::BeatFxType, 0, (i / 18) % 17));
+        e->send(param(Param::BeatFxOn, 0, (i / 9) % 2)); e->send(param(Param::BeatFxType, 0, (i / 18) % int(fx::kBeatTypes)));
         e->send(param(Param::BeatFxTarget, 0, i % 3 ? 64 : 1)); e->send(param(Param::ChSend, 0, (i / 9) % 2));
-        e->send(param(Param::ColorFx, 0, 4 + (i / 27) % 2)); e->send(param(Param::ChColor, 1, (i / 9) % 2 ? 0.7 : 0.0));
+        e->send(param(Param::BeatFxOn, 5, (i / 9) % 2)); e->send(param(Param::BeatFxType, 5, (i / 9) % int(fx::kBeatTypes)));
+        e->send(param(Param::BeatFxTarget, 5, 1)); e->send(param(Param::BeatFxUnitBpm, 5, 90)); e->send(param(Param::BeatFxTempoDeck, 4, i % 3 - 1));
+        e->send(param(Param::BeatFxLpf, 0, (i / 9) % 2 ? 0.6 : 0.0)); e->send(param(Param::ChFader, 0, (i % 7) / 6.0));
+        e->send(param(Param::ColorFx, 0, 4 + (i / 27) % 6)); e->send(param(Param::ChColor, 1, (i / 9) % 2 ? 0.7 : 0.0));
         e->send(param(Param::MasterIsoOn, 0, (i / 9) % 2)); e->send(param(Param::ChComp, 1, 0.5));
         break;
     }
@@ -910,6 +913,21 @@ TEST(active_loop_sync_ratio_colour_types_limiter_new_fx) {
     CHECK(t.decks[0].loopActive && !t.decks[0].loopArmed && t.decks[0].position >= 24000 && t.decks[0].position < 33600,
           "active loop engaged at %.1f", t.decks[0].position);
   }
+  // an explicit loop on top of an armed one supersedes the arm: LOOP EXIT really leaves the loop
+  {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, sine(200, 20)));
+    e->send(cmd(Cmd::LoopArm, 0, 24000, 33600));
+    e->send(cmd(Cmd::Play, 0));
+    e->send(cmd(Cmd::LoopSet, 0, 24000, 33600));
+    run(*e, 2400);
+    Telemetry t; e->readTelemetry(t);
+    CHECK(t.decks[0].loopActive && !t.decks[0].loopArmed, "explicit loop active (%d) and the arm is cleared (%d)", t.decks[0].loopActive, t.decks[0].loopArmed);
+    e->send(cmd(Cmd::LoopExit, 0));
+    run(*e, 4800);
+    e->readTelemetry(t);
+    CHECK(!t.decks[0].loopActive && t.decks[0].position > 24000, "loop exit stays exited (active %d, position %.0f)", t.decks[0].loopActive, t.decks[0].position);
+  }
   // SYNC ×2: the synced deck runs at twice the master's beat rate
   {
     std::unique_ptr<Engine> e(stereoEngine());
@@ -960,14 +978,34 @@ TEST(active_loop_sync_ratio_colour_types_limiter_new_fx) {
     CHECK(held > 1e-3, "freeze %.4f", held);
     std::unique_ptr<Engine> b(stereoEngine());
     b->send(load(0, sine(300, 6)));
-    for (auto p : {param(Param::BeatFxType, 0, 25), param(Param::BeatFxTime, 0, 1.0), param(Param::BeatFxDepth, 0, 1.0),
+    for (auto p : {param(Param::BeatFxType, 0, int(fx::OneShotSpin)), param(Param::BeatFxTime, 0, 1.0), param(Param::BeatFxDepth, 0, 1.0),
                    param(Param::BeatFxTarget, 0, 64)}) b->send(p);
     b->send(cmd(Cmd::Play, 0));
     run(*b, 24000);
     b->send(param(Param::BeatFxOn, 0, 1));
     const double after = rms(run(*b, 48000), 0, 2, 36000);
-    CHECK(after < 1e-3, "back spin ends silent %.4f", after);
+    CHECK(after < 1e-3, "one-shot spin ends silent %.4f", after);  // (BACK SPIN itself is cyclic since ADR-092)
   }
+}
+
+// ADR-092: ONE-SHOT SPIN ends silent and stays so; BACK SPIN repeats every cycle (so it sounds again in the next beat)
+TEST(one_shot_spin_and_cyclic_back_spin) {
+  auto render = [](int type) {
+    std::unique_ptr<Engine> b(stereoEngine());
+    b->send(load(0, sine(300, 6)));
+    for (auto p : {param(Param::BeatFxType, 0, type), param(Param::BeatFxTime, 0, 1.0), param(Param::BeatFxDepth, 0, 1.0),
+                   param(Param::BeatFxTarget, 0, 64)}) b->send(p);
+    b->send(cmd(Cmd::Play, 0));
+    run(*b, 24000);
+    b->send(param(Param::BeatFxOn, 0, 1));
+    return run(*b, 96000);
+  };
+  const auto one = render(int(fx::OneShotSpin)), cyc = render(int(fx::BackSpin)), brk = render(int(fx::OneShotBrake));
+  const double oneEnd = rms(one, 0, 2, 40000), cycNext = rms(std::vector<float>(cyc.begin() + 2 * 24000, cyc.begin() + 2 * 48000), 0, 2, 0);
+  const double brakeEnd = rms(brk, 0, 2, 40000);
+  std::printf("    ONE-SHOT SPIN after its time %.4f, BACK SPIN in the next cycle %.3f, ONE-SHOT BRAKE after its time %.4f\n", oneEnd, cycNext, brakeEnd);
+  CHECK(oneEnd < 1e-3 && brakeEnd < 1e-3, "one-shot ends silent %.4f %.4f", oneEnd, brakeEnd);
+  CHECK(cycNext > 0.05, "cyclic back spin sounds again %.3f", cycNext);
 }
 
 TEST(two_fx_units_timewarp_beat_break_stretch) {
@@ -1010,9 +1048,10 @@ TEST(two_fx_units_timewarp_beat_break_stretch) {
       for (size_t i = 48000; i < 96000; ++i) { const bool h = std::fabs(out[i * 2]) > 0.2f; if (h && !high) ++n; high = h; }
       return n;
     };
-    const int plain = clicks(0x1111), all = clicks(0xFFFF);
-    std::printf("    BEAT BREAK: clicks in 1 s, main beats %d, every 16th %d\n", plain, all);
+    const int plain = clicks(0x1111), all = clicks(0xFFFF), none = clicks(0);
+    std::printf("    BEAT BREAK: clicks in 1 s, main beats %d, every 16th %d, empty pattern %d\n", plain, all, none);
     CHECK(all >= 3 * plain && plain >= 1, "beat break %d vs %d", all, plain);
+    CHECK(none == plain, "the four main beats always strike, even in an empty pattern (%d vs %d)", none, plain);
   }
   // STRETCH plays the captured beat slower (stays audible and bounded)
   {
@@ -1025,6 +1064,287 @@ TEST(two_fx_units_timewarp_beat_break_stretch) {
     const double r = rms(out, 0, 2, 12000);
     CHECK(r > 0.05 && r < 1.0, "stretch rms %.3f", r);
   }
+}
+
+// ---- ADR-092 effects ----
+static PcmBuffer* ramp(double beatFrames, double seconds, uint32_t rate = 48000, double amp = 0.5) {  // sawtooth, one rise per beat
+  const size_t n = size_t(seconds * rate);
+  std::vector<float> v(n * 2);
+  for (size_t i = 0; i < n; ++i) v[i * 2] = v[i * 2 + 1] = float(amp * std::fmod(double(i), beatFrames) / beatFrames);
+  return PcmBuffer::fromInterleaved(std::move(v), rate);
+}
+static PcmBuffer* noise(double seconds, uint32_t rate = 48000, double amp = 0.3) {
+  const size_t n = size_t(seconds * rate);
+  std::vector<float> v(n * 2);
+  uint32_t r = 12345;
+  for (size_t i = 0; i < n; ++i) { r ^= r << 13; r ^= r >> 17; r ^= r << 5; v[i * 2] = v[i * 2 + 1] = float(amp * (double(r) / 4294967295.0 * 2.0 - 1.0)); }
+  return PcmBuffer::fromInterleaved(std::move(v), rate);
+}
+static std::vector<float> fxRun(PcmBuffer* src, std::vector<Command> setup, size_t frames, int deck = 0) {
+  std::unique_ptr<Engine> e(stereoEngine());
+  e->send(load(deck, src));
+  for (auto& c : setup) e->send(c);
+  e->send(cmd(Cmd::Play, deck));
+  return run(*e, frames);
+}
+static std::vector<Command> fx0(int type, double time, double depth, std::vector<Command> more = {}, int unit = 0) {
+  std::vector<Command> v = {param(Param::BeatFxType, unit, type), param(Param::BeatFxTime, unit, time), param(Param::BeatFxDepth, unit, depth),
+                            param(Param::BeatFxTarget, unit, 64), param(Param::BeatFxOn, unit, 1)};
+  for (auto& c : more) v.push_back(c);
+  return v;
+}
+static int countCycles(const std::vector<float>& out, double hz, size_t from, size_t to, double thresh) {  // gate openings of one tone
+  int n = 0; bool open = false;
+  for (size_t i = from; i + 480 <= to; i += 480) {
+    const bool o = tonePower(out.data(), 2, i, i + 480, hz) > thresh;
+    if (o && !open) ++n;
+    open = o;
+  }
+  return n;
+}
+
+TEST(beat_fx_adr068_scratch_pumper_kill_fader_pitch_synth) {
+  const double beat = 24000;  // 120 BPM free-running
+  // SCRATCH: the second half of each beat is the first half played backwards
+  {
+    const auto out = fxRun(ramp(beat, 3), fx0(int(fx::Scratch), 1.0, 1.0), 72000);
+    const size_t b = 24000;  // second beat
+    const double fwd = out[(b + 6000) * 2], back = out[(b + 12000 + 6000) * 2];  // 1/4 and 3/4 of the beat
+    std::printf("    SCRATCH: ramp at 1/4 beat %.3f (live), at 3/4 beat %.3f (reversed half; expect %.3f)\n", fwd, back, 0.5 * (12000.0 - 6000.0 - 1.0) / 24000.0);
+    CHECK(std::fabs(fwd - 0.5 * 6000.0 / 24000.0) < 0.03 && std::fabs(back - 0.5 * 5999.0 / 24000.0) < 0.03, "scratch %.3f %.3f", fwd, back);
+  }
+  // PUMPER: the level drops on the beat by DUCK dB and recovers
+  {
+    const auto out = fxRun(sine(1000, 3), fx0(int(fx::Pumper), 0.0, 1.0, {param(Param::BeatFxParam, 0, 1.0)}), 96000);
+    const double at = tonePower(out.data(), 2, 48000 + 100, 48000 + 400, 1000), later = tonePower(out.data(), 2, 48000 + 17000, 48000 + 22000, 1000);
+    const double db = 20 * std::log10(at / later);
+    std::printf("    PUMPER duck -20 dB: on the beat %.1f dB vs recovered\n", db);
+    CHECK(db < -14 && db > -24, "pumper %.1f dB", db);
+    // OFFSET -1/4 beat: the duck starts a quarter beat before the beat
+    const auto o2 = fxRun(sine(1000, 3), fx0(int(fx::Pumper), -0.25, 1.0, {param(Param::BeatFxParam, 0, 1.0)}), 96000);
+    const double pre = tonePower(o2.data(), 2, 48000 - 6000 + 100, 48000 - 6000 + 400, 1000), plain = tonePower(o2.data(), 2, 48000 - 6000 - 5000, 48000 - 6000 - 3000, 1000);
+    CHECK(20 * std::log10(pre / plain) < -14, "pumper offset %.1f dB", 20 * std::log10(pre / plain));
+  }
+  // KILL: attenuates gradually, then mutes
+  {
+    const auto out = fxRun(sine(1000, 4), fx0(int(fx::Kill), 1.0, 1.0), 96000);
+    const double early = tonePower(out.data(), 2, 600, 3000, 1000), mid = tonePower(out.data(), 2, 12000, 14000, 1000), late = tonePower(out.data(), 2, 30000, 40000, 1000);
+    std::printf("    KILL 1 beat: %.3f -> %.3f -> %.4f\n", early, mid, late);
+    CHECK(early > 0.4 && mid < early * 0.9 && mid > 0.02 && late < 0.01, "kill %.3f %.3f %.4f", early, mid, late);
+  }
+  // FADER PITCH: the channel fader sets the pitch (and no longer the level)
+  {
+    const auto out = fxRun(sine(440, 3), fx0(int(fx::FaderPitch), 1.0, 1.0, {param(Param::BeatFxTarget, 0, 1), param(Param::ChFader, 0, 0.5), param(Param::BeatFxScale, 0, 0)}), 72000);
+    const double p622 = tonePower(out.data(), 2, 24000, 72000, 622.25), p440 = tonePower(out.data(), 2, 24000, 72000, 440);
+    std::printf("    FADER PITCH +1 oct, fader 1/2: 622 Hz %.3f, 440 Hz %.3f (level not reduced by the fader)\n", p622, p440);
+    CHECK(p622 > 0.3 && p440 < 0.1, "fader pitch %.3f %.3f", p622, p440);
+    const auto q = fxRun(sine(440, 3), fx0(int(fx::FaderPitch), 1.0, 1.0, {param(Param::BeatFxTarget, 0, 1), param(Param::ChFader, 0, 0.5), param(Param::BeatFxScale, 0, 2)}), 72000);
+    const double p587 = tonePower(q.data(), 2, 24000, 72000, 587.33);  // +6 semitones snaps to the major scale's nearest note (+5 or +7)
+    const double p523 = tonePower(q.data(), 2, 24000, 72000, 440 * std::pow(2.0, 5.0 / 12.0)), p659 = tonePower(q.data(), 2, 24000, 72000, 440 * std::pow(2.0, 7.0 / 12.0));
+    std::printf("    FADER PITCH scale MAJOR: +5 st %.3f, +7 st %.3f, between %.3f\n", p523, p659, p587 * 0 + tonePower(q.data(), 2, 24000, 72000, 622.25));
+    CHECK(std::max(p523, p659) > 0.3, "major scale quantisation %.3f %.3f", p523, p659);
+  }
+  // FADER SYNTH: the fader sets the synth's pitch; base level -3..+3 shifts it; the input keeps the fader-independent level
+  {
+    auto synth = [&](double fader, double level, int scale) {
+      return fxRun(sine(100, 3), fx0(int(fx::FaderSynth), level, 1.0, {param(Param::BeatFxTarget, 0, 1), param(Param::ChFader, 0, fader), param(Param::BeatFxShape, 0, 0.1), param(Param::BeatFxScale, 0, scale)}), 96000);
+    };
+    const auto top = synth(1.0, 0, 0), half = synth(0.5, 0, 0), low = synth(1.0, -2, 0);
+    const double f523 = tonePower(top.data(), 2, 48000, 96000, 523.25), f261 = tonePower(half.data(), 2, 48000, 96000, 261.63);
+    const double lowHz = 130.81 * std::pow(2.0, -1.0) * 4.0;  // level -2 = -12 semitones, fader at the top = +24 semitones
+    const double fl = tonePower(low.data(), 2, 48000, 96000, lowHz);
+    std::printf("    FADER SYNTH: fader top 523 Hz %.3f, half 262 Hz %.3f, level -2 (%.0f Hz) %.3f\n", f523, f261, lowHz, fl);
+    CHECK(f523 > 0.15 && f261 > 0.15 && fl > 0.15, "fader synth %.3f %.3f %.3f", f523, f261, fl);
+  }
+}
+
+TEST(beat_fx_adr068_mobius_falling_hp_fine_reso_pitch_verb_distortion_hold_lpf) {
+  // MOBIUS falling: a negative time runs the sweep downwards. Two tones an octave apart (400/800 Hz) show the direction:
+  // when the band rises it reaches 800 Hz after 400 Hz (0.15 of a cycle later), when it falls it reaches 800 Hz first.
+  {
+    auto twoTones = [] {
+      const size_t n = 48000 * 5;
+      std::vector<float> v(n * 2);
+      for (size_t i = 0; i < n; ++i) v[i * 2] = v[i * 2 + 1] = float(0.25 * std::sin(2 * dsp::kPi * 400.0 * double(i) / 48000) + 0.25 * std::sin(2 * dsp::kPi * 800.0 * double(i) / 48000));
+      return PcmBuffer::fromInterleaved(std::move(v), 48000);
+    };
+    // time +-4 beats at 120 BPM: cycle 96000 frames; the Shepard pair repeats every half cycle (48000), so fold into that
+    auto peakAt = [](const std::vector<float>& o, double hz) {
+      std::vector<double> fold(40, 0.0);
+      for (size_t a = 0; a + 2400 <= 192000; a += 1200) fold[(a / 1200) % 40] += tonePower(o.data(), 2, a, a + 2400, hz);
+      return int(std::max_element(fold.begin(), fold.end()) - fold.begin());
+    };
+    auto dist = [&](double t) {
+      const auto o = fxRun(twoTones(), fx0(int(fx::Mobius), t, 1.0, {param(Param::BeatFxShape, 0, 0.1)}), 192000);
+      const int d = ((peakAt(o, 800) - peakAt(o, 400)) % 40 + 40) % 40;  // in 1200-frame steps of the 40-step half cycle
+      return d / 40.0;
+    };
+    const double up = dist(4.0), down = dist(-4.0);
+    std::printf("    MOBIUS: 400 Hz -> 800 Hz peak distance as a fraction of the half cycle: rising %.3f (expect ~0.30), falling %.3f (expect ~0.70)\n", up, down);
+    CHECK(up < 0.5 && down > 0.5, "mobius direction %.3f %.3f", up, down);
+  }
+  // HP FILTER: the fine-fluctuation cycle changes the sweep
+  {
+    const auto a = fxRun(noise(3), fx0(int(fx::HpFilter), 2.0, 1.0), 96000), b = fxRun(noise(3), fx0(int(fx::HpFilter), 2.0, 1.0, {param(Param::BeatFxFine, 0, 0.5)}), 96000);
+    double d = 0, r = 0; for (size_t i = 24000; i < a.size(); ++i) { d += double(a[i] - b[i]) * (a[i] - b[i]); r += double(a[i]) * a[i]; }
+    std::printf("    HP FILTER fine fluctuation: change %.1f dB\n", 10 * std::log10(d / r));
+    CHECK(d / r > 0.01 && std::isfinite(d), "fine fluctuation changes the sweep %.4f", d / r);
+  }
+  // RESO GATE: a click excites a resonator at the FOCUS frequency (0.5 -> 640 Hz, 0.9 -> ~3.4 kHz), heard after the beat-delay offset
+  {
+    auto click = [] {
+      std::vector<float> v(48000 * 3 * 2, 0.f); v[1000 * 2] = v[1000 * 2 + 1] = 0.9f;
+      return PcmBuffer::fromInterleaved(std::move(v), 48000);
+    };
+    auto ring = [&](double focus) {  // 25 ms right after the delayed click (delay 0.25 beat = 6000 frames -> click at 7000)
+      const auto o = fxRun(click(), fx0(int(fx::ResoGate), 0.25, 1.0, {param(Param::BeatFxFocus, 0, focus), param(Param::BeatFxParam, 0, 0.8)}), 24000);
+      return std::pair<double, double>(tonePower(o.data(), 2, 7010, 8200, 640), tonePower(o.data(), 2, 7010, 8200, 3400));
+    };
+    const auto lo = ring(0.5), hi = ring(0.9);
+    std::printf("    RESO GATE ring after a click: focus 0.5 -> 640 Hz %.5f / 3.4 kHz %.5f; focus 0.9 -> 640 Hz %.5f / 3.4 kHz %.5f\n", lo.first, lo.second, hi.first, hi.second);
+    CHECK(lo.first > 4 * lo.second && hi.second > 4 * hi.first && lo.first > 1e-4, "reso gate");
+  }
+  // PITCH VERB: +12 semitones moves the reverb tail up an octave
+  {
+    auto tail = [&](double st) {
+      std::unique_ptr<Engine> e(stereoEngine());
+      e->send(load(0, sine(440, 6)));
+      for (auto c : fx0(int(fx::PitchVerb), 0.8, 1.0, {param(Param::BeatFxPitch, 0, st)})) e->send(c);
+      e->send(cmd(Cmd::Play, 0));
+      run(*e, 24000);
+      e->send(cmd(Cmd::Pause, 0));
+      return run(*e, 96000);
+    };
+    const auto flat = tail(0), up = tail(12);
+    const double r0 = tonePower(flat.data(), 2, 12000, 60000, 880) / std::max(1e-9, tonePower(flat.data(), 2, 12000, 60000, 440));
+    const double r1 = tonePower(up.data(), 2, 12000, 60000, 880) / std::max(1e-9, tonePower(up.data(), 2, 12000, 60000, 440));
+    std::printf("    PITCH VERB tail 880/440 Hz ratio: 0 st %.3f, +12 st %.3f\n", r0, r1);
+    CHECK(r1 > 3.0 * r0, "pitch verb %.3f vs %.3f", r1, r0);
+  }
+  // DISTORTION: harmonics rise with the drive; the LPF removes them
+  {
+    auto h3 = [&](double drive, double lpf) {
+      const auto out = fxRun(sine(500, 2, 48000, 0.3), fx0(int(fx::Distortion), 0.5, 1.0, {param(Param::BeatFxParam, 0, drive), param(Param::BeatFxLpf, 0, lpf)}), 48000);
+      return tonePower(out.data(), 2, 12000, 48000, 1500) / tonePower(out.data(), 2, 12000, 48000, 500);
+    };
+    const double clean = h3(0.0, 0.0), dist = h3(1.0, 0.0), lp = h3(1.0, 0.8);
+    std::printf("    DISTORTION 3rd harmonic / fundamental: drive 0 %.3f, drive 1 %.3f, drive 1 + LPF %.3f\n", clean, dist, lp);
+    CHECK(dist > 3 * clean && dist > 0.05 && lp < dist * 0.5, "distortion %.3f %.3f %.3f", clean, dist, lp);
+  }
+  // ECHO HOLD at 100 % feedback recirculates for ever (no decay between 4 s and 8 s); the normal echo dies away
+  {
+    auto tailAmp = [&](bool hold, double fromSec) {
+      std::vector<float> v(48000 * 12 * 2, 0.f); v[2000 * 2] = v[2000 * 2 + 1] = 0.1f;
+      std::unique_ptr<Engine> e(stereoEngine());
+      e->send(load(0, PcmBuffer::fromInterleaved(std::move(v), 48000)));
+      for (auto c : fx0(int(fx::Echo), 0.5, 1.0, {param(Param::BeatFxParam, 0, 1.0), param(Param::BeatFxFreeze, 0, hold ? 1 : 0)})) e->send(c);
+      e->send(cmd(Cmd::Play, 0));
+      run(*e, 24000);
+      e->send(param(Param::BeatFxOn, 0, 0));  // off: the repeats keep going
+      const auto out = run(*e, 48000 * 9);
+      float m = 0; for (size_t i = size_t(48000 * (fromSec - 0.5)); i < size_t(48000 * (fromSec + 0.5)); ++i) m = std::max(m, std::fabs(out[i * 2]));
+      return double(m);
+    };
+    const double h4 = tailAmp(true, 4.0), h8 = tailAmp(true, 8.0), n8 = tailAmp(false, 8.0);
+    std::printf("    ECHO repeats (peak, input 0.1): HOLD at 4 s %.3f / 8 s %.3f, normal at 8 s %.4f\n", h4, h8, n8);
+    CHECK(h8 > 0.04 && h8 > 0.85 * h4 && n8 < 0.4 * h8, "echo hold %.3f %.3f vs %.4f", h4, h8, n8);
+  }
+  // wet LPF removes the highs of the echo repeat
+  {
+    auto repeat = [&](double lpf) {
+      std::vector<float> v(48000 * 3 * 2, 0.f);
+      for (size_t i = 0; i < 9600; ++i) v[i * 2] = v[i * 2 + 1] = float(0.5 * std::sin(2 * dsp::kPi * 5000.0 * double(i) / 48000));
+      const auto out = fxRun(PcmBuffer::fromInterleaved(std::move(v), 48000), fx0(int(fx::Echo), 1.0, 1.0, {param(Param::BeatFxLpf, 0, lpf)}), 48000 * 2);
+      return rms(std::vector<float>(out.begin() + 2 * 25000, out.begin() + 2 * 33000), 0, 2, 0);
+    };
+    const double open = repeat(0.0), closed = repeat(1.0);
+    std::printf("    wet LPF: 5 kHz echo repeat %.3f -> %.4f with the LPF closed\n", open, closed);
+    CHECK(open > 0.05 && closed < 0.2 * open, "wet lpf %.3f %.4f", open, closed);
+  }
+  // scale quantiser
+  {
+    CHECK(std::fabs(fx::quantiseSemitones(1.4, 2, 24) - 2.0) < 1e-9 && std::fabs(fx::quantiseSemitones(11.6, 2, 24) - 12.0) < 1e-9 &&
+          std::fabs(fx::quantiseSemitones(13.5, 5, 24) - 14.0) < 1e-9 && std::fabs(fx::quantiseSemitones(7.3, 0, 24) - 7.3) < 1e-9,
+          "scales");
+  }
+}
+
+TEST(beat_fx_chain_of_units_per_unit_tempo_time_gater) {
+  // three units chained on channel 1: PUMPER ducks of -6 dB each multiply (-18 dB); channel 2 is untouched
+  {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, sine(1000, 3)));
+    e->send(load(1, sine(3000, 3)));
+    for (int u : {0, 1, 2})
+      for (auto c : {param(Param::BeatFxType, u, int(fx::Pumper)), param(Param::BeatFxTime, u, 0.0), param(Param::BeatFxDepth, u, 1.0), param(Param::BeatFxParam, u, 0.2222),
+                     param(Param::BeatFxTarget, u, 1), param(Param::BeatFxOn, u, 1)}) e->send(c);
+    e->send(cmd(Cmd::Play, 0)); e->send(cmd(Cmd::Play, 1));
+    const auto out = run(*e, 96000);
+    const double on = tonePower(out.data(), 2, 48000 + 100, 48000 + 400, 1000), rec = tonePower(out.data(), 2, 48000 + 17000, 48000 + 22000, 1000);
+    const double other = tonePower(out.data(), 2, 48000 + 17000, 48000 + 22000, 3000);
+    std::printf("    chain of 3 PUMPER (-6 dB each): %.1f dB on the beat; channel 2 %.3f (0.5 = untouched)\n", 20 * std::log10(on / rec), other);
+    CHECK(20 * std::log10(on / rec) < -14 && other > 0.45, "chain %.1f dB, other %.3f", 20 * std::log10(on / rec), other);
+  }
+  // own tempo per unit: TRANS 1/4 beat at 60 BPM (unit 0 on ch 1) and 120 BPM (unit 1 on ch 2)
+  {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, sine(300, 5)));
+    e->send(load(1, sine(2000, 5)));
+    for (int u : {0, 1})
+      for (auto c : {param(Param::BeatFxType, u, 10), param(Param::BeatFxTime, u, 0.25), param(Param::BeatFxDepth, u, 1.0),
+                     param(Param::BeatFxTarget, u, u == 0 ? 1 : 2), param(Param::BeatFxUnitBpm, u, u == 0 ? 60 : 120), param(Param::BeatFxOn, u, 1)}) e->send(c);
+    e->send(cmd(Cmd::Play, 0)); e->send(cmd(Cmd::Play, 1));
+    const auto out = run(*e, 96000);
+    const int slow = countCycles(out, 300, 12000, 96000, 0.25), fast = countCycles(out, 2000, 12000, 96000, 0.25);
+    std::printf("    gate openings in 1.75 s: unit 0 at 60 BPM %d, unit 1 at 120 BPM %d\n", slow, fast);
+    CHECK(slow >= 5 && fast >= 2 * slow - 3 && fast <= 2 * slow + 3, "per-unit tempo %d %d", slow, fast);
+  }
+  // a unit that follows deck 2's grid (90 BPM) while FX 1 follows the master (120 BPM)
+  {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, sine(300, 8), BeatGrid::constant(0, 24000, 200)));
+    e->send(load(1, sine(2000, 8), BeatGrid::constant(0, 32000, 200)));
+    e->send(cmd(Cmd::SetMaster, 0));
+    for (int u : {0, 1})
+      for (auto c : {param(Param::BeatFxType, u, 10), param(Param::BeatFxTime, u, 0.25), param(Param::BeatFxDepth, u, 1.0),
+                     param(Param::BeatFxTarget, u, u == 0 ? 1 : 2), param(Param::BeatFxOn, u, 1)}) e->send(c);
+    e->send(param(Param::BeatFxTempoDeck, 1, 1));
+    e->send(cmd(Cmd::Play, 0)); e->send(cmd(Cmd::Play, 1));
+    const auto out = run(*e, 48000 * 4);
+    const int m = countCycles(out, 300, 12000, 48000 * 4, 0.25), d = countCycles(out, 2000, 12000, 48000 * 4, 0.25);
+    std::printf("    gate openings in 3.75 s: master 120 BPM %d, unit following deck 2 (90 BPM) %d\n", m, d);
+    CHECK(m > 20 && d > 15 && double(m) / d > 1.2 && double(m) / d < 1.5, "tempo from deck %d %d", m, d);
+  }
+  // TIME GATER sound colour: a gate on the channel plus the filter flavour of the knob direction
+  {
+    auto lvl = [&](int fxType) {
+      const auto out = fxRun(sine(5000, 4), {param(Param::ColorFx, 0, fxType), param(Param::ChColor, 0, 0.5)}, 96000);
+      return rms(out, 0, 2, 24000);
+    };
+    const double plain = lvl(0), gated = lvl(9);
+    std::printf("    TIME GATER: %.3f rms vs FILTER %.3f (open fraction ~0.45)\n", gated, plain);
+    CHECK(gated / plain > 0.5 && gated / plain < 0.85, "time gater %.3f", gated / plain);
+  }
+}
+
+// ABI 4 meters: the mix bus is tapped before the master level, the cue bus before the CUE/MIX blend and the phones level
+TEST(mix_bus_and_cue_bus_peaks_are_independent_of_master_and_cue_mix) {
+  auto peaks = [](double masterDb, double cueMix, double cueDb) {
+    std::unique_ptr<Engine> e(stereoEngine());
+    e->send(load(0, sine(1000, 4)));
+    e->send(param(Param::MasterDb, 0, masterDb)); e->send(param(Param::CueMix, 0, cueMix)); e->send(param(Param::CueDb, 0, cueDb));
+    e->send(param(Param::ChCue, 0, 1));
+    e->send(cmd(Cmd::Play, 0));
+    run(*e, 144000);  // long enough for the peak meters to fall to the new level
+    Telemetry t; e->readTelemetry(t);
+    return t;
+  };
+  const Telemetry a = peaks(0, 0, 0), b = peaks(-20, 1, -12);
+  std::printf("    master peak %.3f / mix bus %.3f / cue bus %.3f  ->  master -20 dB, cue/mix 1, phones -12 dB: %.3f / %.3f / %.3f\n",
+              a.masterPeakL, a.mixPeakL, a.cueBusPeakL, b.masterPeakL, b.mixPeakL, b.cueBusPeakL);
+  CHECK(a.mixPeakL > 0.1 && std::fabs(a.mixPeakL - a.masterPeakL) < 0.02 * a.mixPeakL + 1e-4, "mix bus equals the master peak at 0 dB: %.3f %.3f", a.mixPeakL, a.masterPeakL);
+  CHECK(std::fabs(b.mixPeakL - a.mixPeakL) < 0.02 * a.mixPeakL && b.masterPeakL < 0.15 * b.mixPeakL, "mix bus ignores the master level: %.3f vs %.3f (master %.3f)", b.mixPeakL, a.mixPeakL, b.masterPeakL);
+  CHECK(a.cueBusPeakL > 0.1 && std::fabs(b.cueBusPeakL - a.cueBusPeakL) < 0.02 * a.cueBusPeakL, "cue bus ignores CUE/MIX and the phones level: %.3f vs %.3f", b.cueBusPeakL, a.cueBusPeakL);
 }
 
 TEST(key_shift_and_vinyl_brake) {

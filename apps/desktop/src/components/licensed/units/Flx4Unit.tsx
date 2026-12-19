@@ -4,7 +4,9 @@
 // and cross-checked against the operating instructions' "Top panel" drawing; the right deck is the left deck
 // translated (as drawn in the manual). Colours sampled from the same render. No manufacturer or software logos.
 // Behaviour follows the operating instructions (rekordbox for Mac/Windows functions, Serato extras where rekordbox has
-// none). Everything the app can honour is bound; the rest stays drawn but disabled with the reason.
+// none). Everything the app can honour is bound; the rest stays drawn but disabled with the reason. Pad FX (one engine FX
+// unit per deck: units 1 and 2), Release FX (unit 3) and the Smart Fader edge echo (unit 4) run on their own beat FX units
+// beside the BEAT FX section (unit 0), so they no longer borrow and restore it and can sound together with it.
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { api, CueInfo, DeckView, errText, TrackDetail, TrackSummary } from "../../../api";
 import { useApp } from "../../../ctx";
@@ -600,7 +602,7 @@ function Deck({ n, ox, d, tr, color, shift, consume, v, set, hud, override, sync
         const sampler = mode === "sampler";
         return (
           <Key key={i} aria={`Deck ${n + 1} pad ${i + 1}: ${padLabel(i)}`} on={lit}
-            {...(sampler ? dead("sampler slots (the app has no sampler)") : { onPress: (k: boolean) => padDown(i, k), onRelease: padUp })}>
+            {...(sampler ? dead("sampler slots (the engine has no sample playback and the app no sample library — SAMPLER mode is software-only in the manual)") : { onPress: (k: boolean) => padDown(i, k), onRelease: padUp })}>
             <rect x={x - 9.05} y={y - 9.05} width={18.1} height={18.1} rx={1.3} fill="#101010" stroke={pr ? "#ffd2a0" : lit ? OR : ORD} strokeWidth={0.9} filter={lit || pr ? "url(#glow)" : undefined} />
             <rect x={x - 8.1} y={y - 8.1} width={16.2} height={16.2} rx={0.8} fill={pr ? "#2a221b" : "#1a1a1a"} />
           </Key>
@@ -706,20 +708,23 @@ export function Flx4Unit({ n: _n, v, set, t, profile, decks, tr, colors }: Contr
   const chSel = tgt === 1 || tgt === 2 || tgt === 3 ? tgt : 3;
   useEffect(() => { if (tgt !== chSel) set("beat_fx_target", 0, chSel); }, [tgt]);
 
-  // ── beat FX unit (shared with Pad FX / Release FX / Smart Fader echo, which borrow it and restore it) ──
+  // ── beat FX: the BEAT FX section drives unit 0; Pad FX (decks 1 / 2 → units 1 / 2), Release FX (unit 3) and the Smart Fader
+  //    echo (unit 4) use their own engine FX units (ADR-092, eight chainable units) and stay independent of it ──
   const fxOn = v("beat_fx_on", 0, 0) > 0.5, fxType = Math.round(v("beat_fx_type", 0, 1)), fxTime = v("beat_fx_time", 0, 0.5);
   const fxDepth = v("beat_fx_depth", 0, 0.5), fxBpm = v("beat_fx_bpm", 0, 0);
-  const borrowed = useRef<{ owner: string; saved: FxCfg } | null>(null);
+  const fxEngaged = useRef(new Set<number>());   // engine FX units this skin switched on (released on unmount)
+  const unitOf = (owner: string) => (owner === "release" ? 3 : owner === "smart" ? 4 : 1 + Number(owner.slice(3)));
   const override: Override = (owner, cfg) => {
+    const u = unitOf(owner);
     if (cfg) {
-      if (!borrowed.current) borrowed.current = { owner, saved: { type: fxType, time: fxTime, target: chSel, on: fxOn ? 1 : 0 } };
-      else borrowed.current.owner = owner;
-      set("beat_fx_type", 0, cfg.type); set("beat_fx_time", 0, cfg.time); set("beat_fx_target", 0, cfg.target); set("beat_fx_on", 0, cfg.on);
-    } else if (borrowed.current?.owner === owner) {
-      const s = borrowed.current.saved; borrowed.current = null;
-      set("beat_fx_type", 0, s.type); set("beat_fx_time", 0, s.time); set("beat_fx_target", 0, s.target); set("beat_fx_on", 0, s.on);
+      set("beat_fx_type", u, cfg.type); set("beat_fx_time", u, cfg.time); set("beat_fx_bands", u, 7);
+      set("beat_fx_depth", u, fxDepth); set("beat_fx_target", u, cfg.target); set("beat_fx_on", u, cfg.on);
+      fxEngaged.current.add(u);
+    } else {   // unit off and un-routed again
+      set("beat_fx_on", u, 0); set("beat_fx_target", u, 0); fxEngaged.current.delete(u);
     }
   };
+  useEffect(() => () => { fxEngaged.current.forEach((u) => { set("beat_fx_on", u, 0); set("beat_fx_target", u, 0); }); }, []);
   const masterBpm = fxBpm > 0 ? fxBpm : (decks.find((x) => x?.is_master)?.bpm || 120);
   const fxInfo = (type = fxType, time = fxTime, bpm = masterBpm, auto = fxBpm <= 0) =>
     `BEAT FX ${FX_NAMES[type] ?? type} · ${fxParam(type, time)} · ${auto ? "AUTO" : "TAP"} ${bpm.toFixed(1)} BPM · CH ${chSel === 3 ? "1&2" : chSel}`;
@@ -754,9 +759,10 @@ export function Flx4Unit({ n: _n, v, set, t, profile, decks, tr, colors }: Contr
     if (s) { // Release FX: Beat FX off and a short vinyl-brake release applied to the selected channel(s)
       consume();
       const beat = 60 / masterBpm;
+      set("beat_fx_on", 0, 0);   // manual: "Beat FX is turned off, and Release FX is applied"
       override("release", { type: 14, time: 1, target: chSel, on: 1 });
       if (releaseT.current) window.clearTimeout(releaseT.current);
-      releaseT.current = window.setTimeout(() => { override("release", null); set("beat_fx_on", 0, 0); releaseT.current = null; }, beat * 2000);
+      releaseT.current = window.setTimeout(() => { override("release", null); releaseT.current = null; }, beat * 2000);
       hud("RELEASE FX: VINYL BRAKE"); return;
     }
     set("beat_fx_on", 0, fxOn ? 0 : 1); if (!fxOn) hud(fxInfo());
@@ -977,7 +983,7 @@ export function Flx4Unit({ n: _n, v, set, t, profile, decks, tr, colors }: Contr
         {[1, 2, 3].map((k, i) => {
           const x = [295.2, 299.4, 304.4][i];
           return (
-            <Key key={k} aria={`Beat FX channel ${k === 3 ? "1&2" : k}`} on={chSel === k} onPress={() => { set("beat_fx_target", 0, k); if (borrowed.current) borrowed.current.saved.target = k; hud(`BEAT FX CH ${k === 3 ? "1&2" : k}`); }}>
+            <Key key={k} aria={`Beat FX channel ${k === 3 ? "1&2" : k}`} on={chSel === k} onPress={() => { set("beat_fx_target", 0, k); hud(`BEAT FX CH ${k === 3 ? "1&2" : k}`); }}>
               <rect x={x - 2.2} y={108.6} width={4.4} height={7} fill="transparent" />
               {chSel === k && <><rect x={x - 2} y={109.3} width={4} height={5.6} rx={0.6} fill="#3a3a3a" stroke="#0a0a0a" strokeWidth={0.3} /><path d={`M${x} 110.1V114.1`} stroke="#9a9a9a" strokeWidth={0.4} /></>}
             </Key>

@@ -6,11 +6,14 @@
 // scratchpad behaviour/lic-reloopelite.md): GAIN / 3-band EQ (active EQ profile), TWEAK FX (FILTER / BITCRUSH / WHITE NOISE
 // on the colour-FX engine, FLANGER on the beat-FX engine) with MODE, line faders with curve + REVERSE, crossfader with curve
 // + REVERSE (always acts on both channels), MASTER, BOOTH (+ STEREO/MONO), CUE VOL / CUE MIX / cue channel slider / SPLIT;
-// the two FX units (FX 1–3 arm, hold + BEATS = effect select, BEATS, LEVEL/DEPTH, ON / HOLD, SHIFT: BANK A/B presets, SAVE,
-// MODE view, TAP, FX BPM) on SUBMOTIF's beat-FX engine; the LOOP section (size / set, IN/OUT, KEY / KEY SYNC); the pads in
+// the two FX units (FX 1–3 arm — several at once in the Multi view, one in the Advanced view — hold + BEATS = effect select,
+// BEATS, LEVEL/DEPTH, ON / HOLD, SHIFT: BANK A/B presets, SAVE, MODE view, TAP, FX BPM per unit) on SUBMOTIF's beat-FX engine
+// (ADR-092: unit 1 → engine FX units 0…2, unit 2 → units 3…5, one per slot, chained in slot order; the TweakFX flangers use
+// units 6 / 7); the setup utility (SHIFT + BACK; MASTER OUTPUT, MASTER LIMITER, FX FADER CONTROL); the LOOP section (size / set, IN/OUT, KEY / KEY SYNC); the pads in
 // every buildable mode (hot cue, pitch play, loop roll, saved loop, transport, slicer, slicer loop) through api.transport /
 // api.setHotcue / api.addMemoryCue (saved loops = the track's memory loops) / api.deleteCue on the matching deck; BROWSE / LOAD / BACK. Mic, aux, sampler, input selectors, Flip, user
-// pad pages, RP-8000 Platter Play, second-computer focus and the setup utility are drawn but disabled with the reason.
+// pad pages, RP-8000 Platter Play, second-computer focus and the setup-utility items that need the hardware are drawn but
+// disabled with the reason.
 // No manufacturer logos or wordmarks are reproduced; the model name is plain text.
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { api, CueInfo, errText, TrackDetail, TrackSummary } from "../../../api";
@@ -354,8 +357,14 @@ const FX_BEATS = [1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 2, 4, 8, 16, 32];
 const frac = (b: number) => (b >= 1 ? `${b}` : b === 0.75 ? "3/4" : `1/${Math.round(1 / b)}`);
 const fxTime = (type: number, i: number) => (type === 4 || type === 5 ? i / (FX_BEATS.length - 1) : type === 13 ? -1 + (2 * i) / (FX_BEATS.length - 1) : FX_BEATS[i]);
 const fxTimeText = (type: number, i: number) => (type === 29 || type === 31 ? "—" : type === 4 || type === 5 ? `SIZE ${Math.round(fxTime(type, i) * 100)}%` : type === 13 ? `${fxTime(type, i) > 0 ? "+" : ""}${Math.round(fxTime(type, i) * 100)}%` : `${frac(FX_BEATS[i])} BEAT`);
-type Unit = { types: number[]; armed: number; beat: number; on: boolean; hold: boolean; at: number; adv: boolean; depth: number };
-const UNIT0: Unit = { types: [1, 4, 6], armed: -1, beat: 5, on: false, hold: false, at: 0, adv: false, depth: 0.5 };
+/** One FX unit: three slots (effect, armed flag, beat length, level) — several armed slots sound together in the Multi view (`adv` false). */
+type Unit = { types: number[]; armed: boolean[]; beats: number[]; depths: number[]; foc: number; on: boolean; hold: boolean; adv: boolean };
+const UNIT0: Unit = { types: [1, 4, 6], armed: [false, false, false], beats: [5, 5, 5], depths: [0.5, 0.5, 0.5], foc: 0, on: false, hold: false, adv: false };
+/** Sub-parameters of the engine's beat FX the unit has no controls for: held at the engine defaults on every unit it drives. */
+const FX_SUB_DEF: Record<string, number> = { beat_fx_param: -1, beat_fx_hpf: 0, beat_fx_swing: 0, beat_fx_rate: -1, beat_fx_mod_depth: -1, beat_fx_mute: -1, beat_fx_shape: -1, beat_fx_freeze: 0,
+  beat_fx_polarity: 0, beat_fx_lpf: 0, beat_fx_fine: -1, beat_fx_scale: 0, beat_fx_pitch: 0, beat_fx_cue: 0, beat_fx_pattern: 4369 };
+const ATT_DB = [0, -3, -6, -12];   // setup utility MASTER LIMITER: reduction of the master output
+const FXF_KEY = "elite.fxFaderControl";
 const PRESET_B = [0, 7, 8];
 // Loop lengths (LOOP encoder, bar LEDs 1…32 top row, 1…1/32 bottom row).
 const LOOPS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32];
@@ -479,11 +488,10 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
     if (tel) for (const c of [0, 1]) if (live(c) && !flg[c] && (chFx(c) < 0 || chFx(c) > 2)) set("color_fx_ch", c, 0);
   }, [fxKey, !!tel]);
   const [flgPos, setFlgPos] = useState([0, 0]);                 // knob positions while in FLANGER mode (colour FX off)
-  const [flgAt, setFlgAt] = useState([0, 0]);
   const twVal = (c: number) => (twMode(c) === 3 ? flgPos[c] : v("color", c, 0));
   const setTw = (c: number, x: number) => {
     const y = Math.abs(x) < 0.02 ? 0 : x;
-    if (twMode(c) === 3) { setFlgPos((a) => a.map((q, i) => (i === c ? y : q))); if (y !== 0 && flgPos[c] === 0) setFlgAt((a) => a.map((q, i) => (i === c ? Date.now() : q))); }
+    if (twMode(c) === 3) { setFlgPos((a) => a.map((q, i) => (i === c ? y : q))); }
     else set("color", c, y);
   };
   const tweakMode = (c: number) => {
@@ -491,7 +499,7 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
     const cur = twMode(c), next = (cur + 1) % TW.length;
     const setFlgC = (on: boolean) => setFlg((a) => a.map((q, i) => (i === c ? on : q)));
     if (next === 3) {   // FILTER/CRUSH/NOISE → FLANGER: keep the knob position, colour FX off on this channel
-      setFlgPos((a) => a.map((q, i) => (i === c ? v("color", c, 0) : q))); setFlgAt((a) => a.map((q, i) => (i === c ? Date.now() : q)));
+      setFlgPos((a) => a.map((q, i) => (i === c ? v("color", c, 0) : q)));
       if (live(c)) { set("color", c, 0); set("color_fx_ch", c, 0); }
       setFlgC(true);
     } else if (cur === 3) {
@@ -501,7 +509,10 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
     flash(c, "TWEAK FX", TW[next].name);
   };
 
-  // ---- FX units (unit 1 → deck 1, unit 2 → deck 2) on the engine's two beat-FX units ----
+  // ---- FX units (unit 1 → deck 1, unit 2 → deck 2; manual p. 20: "this assignment cannot be changed") ----
+  // Engine mapping (ADR-092): FX unit c, slot k → engine beat-FX unit 3c + k, target bit c. Slots of one FX unit share the same
+  // target bits, so every armed slot chains in slot order (FX 1 → FX 2 → FX 3) = Serato's Multi mode, up to three effects per
+  // module. The channel's TweakFX flanger is engine unit 6 + c, after the FX unit's chain.
   const [units, setUnits] = useState<Unit[]>([UNIT0, UNIT0]);
   const [presets, setPresets] = useState<number[][][]>([[UNIT0.types, PRESET_B], [UNIT0.types, PRESET_B]]);   // BANK A / BANK B per unit
   const uUpd = (c: number, fn: (u: Unit) => Unit) => setUnits((a) => a.map((u, i) => (i === c ? fn(u) : u)));
@@ -510,16 +521,21 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
   // another FX key is pressed or 5 s pass without turning.
   const [selecting, setSelecting] = useState<{ c: number; k: number; at: number } | null>(null);
   useEffect(() => { if (!selecting) return; const id = window.setTimeout(() => setSelecting(null), 5000 - (Date.now() - selecting.at)); return () => window.clearTimeout(id); }, [selecting]);
-  const tapTimes = useRef<number[]>([]);
-  const bpmSet = v("beat_fx_bpm", 0, 0);
-  const masterDeck = tel?.decks?.find((d) => d?.is_master);
-  const autoBpm = (masterDeck?.bpm ?? 0) * (masterDeck?.rate || 1) || 120;
-  const fxBpm = bpmSet > 0 ? bpmSet : autoBpm;
-  const tap = () => {
-    const now = performance.now(), a = tapTimes.current.filter((x) => now - x < 2500);
-    a.push(now); tapTimes.current = a.slice(-5);
-    if (a.length >= 2) { const iv = (a[a.length - 1] - a[0]) / (a.length - 1); if (iv > 150 && iv < 2000) set("beat_fx_bpm", 0, Math.round((60000 / iv) * 10) / 10); }
+  // Effect bank BPM per FX unit (manual p. 20: "usually the loaded track's BPM", TAP / SHIFT + BEATS set it by hand): 0 = AUTO =
+  // the unit's deck (`beat_fx_tempo_deck` c), otherwise the unit's own tempo (`beat_fx_unit_bpm`).
+  const [mBpm, setMBpm] = useState([0, 0]);
+  const setBpmOf = (c: number, x: number) => setMBpm((a) => a.map((q, i) => (i === c ? x : q)));
+  const tapTimes = useRef<number[][]>([[], []]);
+  const autoBpm = (c: number) => { const d = dk(c); const own = (d?.has_track && d.bpm ? d.bpm * (d.rate || 1) : 0); const m = tel?.decks?.find((x) => x?.is_master); return own || (m?.bpm ?? 0) * (m?.rate || 1) || 120; };
+  const fxBpm = (c: number) => (mBpm[c] > 0 ? mBpm[c] : autoBpm(c));
+  const tap = (c: number) => {
+    const now = performance.now(), a = tapTimes.current[c].filter((x) => now - x < 2500);
+    a.push(now); tapTimes.current[c] = a.slice(-5);
+    if (a.length >= 2) { const iv = (a[a.length - 1] - a[0]) / (a.length - 1); if (iv > 150 && iv < 2000) setBpmOf(c, clampN(Math.round((60000 / iv) * 10) / 10, 40, 300)); }
   };
+  // FX FADER CONTROL (setup utility): does the LEVEL/DEPTH slider move slot 1 only, or slots 1–3 together? (manual p. 18)
+  const [fxFader, setFxFader] = useState<number>(() => { try { return localStorage.getItem(FXF_KEY) === "0" ? 0 : 1; } catch { return 1; } });
+  const fxAll = fxFader === 1;
   const fxKeyDown = (c: number, k: number) => {
     if (sh()) {
       used();
@@ -533,50 +549,51 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
   const fxKeyUp = (c: number, k: number) => {
     const h = held.current; held.current = null;
     if (!h || h.c !== c || h.k !== k || h.turned) return;
-    if (Date.now() - h.at >= 500) { setSelecting({ c, k, at: Date.now() }); flash(c, `SELECT FX ${k + 1}`, FXN[units[c].types[k]]); return; }
-    uUpd(c, (u) => ({ ...u, armed: u.armed === k ? -1 : k, at: u.on || u.hold ? Date.now() : u.at }));
+    if (Date.now() - h.at >= 500) { setSelecting({ c, k, at: Date.now() }); uUpd(c, (u) => ({ ...u, foc: k })); flash(c, `SELECT FX ${k + 1}`, FXN[units[c].types[k]]); return; }
+    // Multi view: every key arms / disarms its own slot (up to three effects at once); Advanced view: one effect, the keys select it
+    uUpd(c, (u) => ({ ...u, foc: k, armed: u.armed.map((a, i) => (i === k ? !a : u.adv ? false : a)) }));
   };
   const beats = (c: number, d: number) => {
     const h = held.current ?? (selecting?.c === c ? selecting : null);
     if (h && h.c === c) {   // hold FX 1–3 + turn = select the slot's effect
       if (held.current) held.current.turned = true; else setSelecting({ c, k: h.k, at: Date.now() });
       const ty = (units[c].types[h.k] + d + FXN.length) % FXN.length;
-      uUpd(c, (u) => ({ ...u, types: u.types.map((x, i) => (i === h.k ? ty : x)) }));
+      uUpd(c, (u) => ({ ...u, foc: h.k, types: u.types.map((x, i) => (i === h.k ? ty : x)) }));
       flash(c, `FX ${h.k + 1}`, FXN[ty]);
       return;
     }
-    if (sh()) { set("beat_fx_bpm", 0, clampN(Math.round(fxBpm) + d, 40, 300)); return; }   // SHIFT + turn = FX BPM ±1
-    uUpd(c, (u) => ({ ...u, beat: clampN(u.beat + d, 0, FX_BEATS.length - 1) }));
+    if (sh()) { const x = clampN(Math.round(fxBpm(c)) + d, 40, 300); setBpmOf(c, x); return; }   // SHIFT + turn = FX BPM ±1
+    uUpd(c, (u) => ({ ...u, beats: u.beats.map((b, i) => (i === u.foc ? clampN(b + d, 0, FX_BEATS.length - 1) : b)) }));   // the last-used slot's beat length
   };
-  // engine claims: each FX unit with an armed slot while ON / HOLD, and the TweakFX flanger per channel. The engine has
-  // two beat-FX units: claims are placed newest first (identical effects share a unit, target bits OR-ed); an FX-unit
-  // effect goes before the channel's TweakFX flanger (stacked on FX 2). A third different claim waits (display: WAIT).
-  type Claim = { c: number; type: number; time: number; depth: number; at: number; k: number };
-  const claims: Claim[] = [];
-  for (const c of [0, 1]) {
-    const u = units[c];
-    if (live(c) && (u.on || u.hold) && u.armed >= 0) claims.push({ c, type: u.types[u.armed], time: fxTime(u.types[u.armed], u.beat), depth: u.depth, at: u.at, k: 0 });
-    if (live(c) && twMode(c) === 3 && flgPos[c] !== 0) claims.push({ c, type: 6, time: flgPos[c] < 0 ? 16 : 2, depth: Math.abs(flgPos[c]), at: flgAt[c], k: 1 });
-  }
-  const eng: (Claim & { key: string; target: number; from: number })[] = [];
-  for (const q of [...claims].sort((a, b) => b.at - a.at)) {
-    const key = `${q.type}|${q.time}|${q.depth.toFixed(3)}`, u = eng.find((x) => x.key === key);
-    if (u) { u.target |= 1 << q.c; u.from |= 1 << (q.c * 2 + q.k); } else if (eng.length < 2) eng.push({ ...q, key, target: 1 << q.c, from: 1 << (q.c * 2 + q.k) });
-  }
-  eng.sort((a, b) => a.k - b.k || a.c - b.c);
-  /** Is channel c's FX-unit effect (k 0) / TweakFX flanger (k 1) on an engine unit? */
-  const sounding = (c: number, k = 0) => eng.some((x) => x.from & (1 << (c * 2 + k)));
-  const engKey = eng.map((x) => `${x.key}|${x.target}`).join("/");
-  const lastKey = useRef(["off", "off"]);
-  useEffect(() => {
-    for (const n of [0, 1]) {
-      const x = eng[n], key = x ? `${x.key}|${x.target}` : "off";
-      if (key === lastKey.current[n]) continue;
-      lastKey.current[n] = key;
-      if (!x) { set("beat_fx_on", n, 0); continue; }
-      set("beat_fx_type", n, x.type); set("beat_fx_time", n, x.time); set("beat_fx_depth", n, x.depth);
-      set("beat_fx_bands", n, 7); set("beat_fx_target", n, x.target); set("beat_fx_on", n, 1);
+  /** SHIFT + ON = MODE: Multi ⇄ Advanced view. Advanced is the single-effect view: only the last-used armed slot stays on. */
+  const toggleView = (c: number) => uUpd(c, (q) => {
+    if (q.adv) return { ...q, adv: false };
+    const keep = q.armed[q.foc] ? q.foc : q.armed.indexOf(true);
+    return { ...q, adv: true, armed: q.armed.map((_, i) => i === keep) };
+  });
+  const armedAny = (u: Unit) => u.armed.some(Boolean);
+  // engine state per beat-FX unit 0…7: slots of FX unit 1 (0…2) and 2 (3…5), TweakFX flangers (6, 7)
+  type Want = { on: boolean; type: number; time: number; depth: number; target: number; bpm: number; deck: number };
+  const wants: Want[] = Array.from({ length: 8 }, (_, e): Want => {
+    if (e < 6) {
+      const c = Math.floor(e / 3), k = e % 3, u = units[c];
+      return { on: live(c) && (u.on || u.hold) && u.armed[k], type: u.types[k], time: fxTime(u.types[k], u.beats[k]), depth: u.depths[k], target: 1 << c, bpm: mBpm[c], deck: c };
     }
+    const c = e - 6;
+    return { on: live(c) && twMode(c) === 3 && flgPos[c] !== 0, type: 6, time: flgPos[c] < 0 ? 16 : 2, depth: Math.abs(flgPos[c]), target: 1 << c, bpm: 0, deck: -1 };
+  });
+  const lastKey = useRef<string[]>(Array(8).fill("off"));
+  const engKey = JSON.stringify(wants.map((w) => (w.on ? w : null)));
+  useEffect(() => {
+    wants.forEach((w, e) => {
+      const key = w.on ? JSON.stringify(w) : "off";
+      if (key === lastKey.current[e]) return;
+      lastKey.current[e] = key;
+      if (!w.on) { set("beat_fx_on", e, 0); return; }
+      for (const [id, x] of Object.entries(FX_SUB_DEF)) set(id, e, x);
+      set("beat_fx_type", e, w.type); set("beat_fx_time", e, w.time); set("beat_fx_depth", e, w.depth); set("beat_fx_bands", e, 7); set("beat_fx_target", e, w.target);
+      set("beat_fx_unit_bpm", e, w.bpm); set("beat_fx_tempo_deck", e, w.deck); set("beat_fx_on", e, 1);
+    });
   }, [engKey]);
 
   // ---- LOOP section ----
@@ -828,7 +845,34 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
   const fetchTracks = () => api.listTracks("").then((l) => setTracks(Array.isArray(l) ? l : [])).catch((e) => notify(errText(e), "err"));
   useEffect(() => { fetchTracks(); }, []);
   const [browsing, setBrowsing] = useState(false);
+  // ---- SETUP UTILITY (manual p. 18; on the unit: power on while holding SHIFT + BACK). Here SHIFT + BACK opens it on the FX
+  // displays: BROWSE turn = item, push = edit / confirm, turn while editing = value, BACK = leave. ----
+  type UItem = { name: string; opts?: string[]; get?: () => number; put?: (i: number) => void; na?: string };
+  const [ut, setUt] = useState({ open: false, item: 0, edit: false });
+  const UTIL: UItem[] = [
+    { name: "MASTER OUTPUT", opts: ["STEREO", "MONO"], get: () => (v("master_mono", 0, 0) > 0.5 ? 1 : 0), put: (i) => set("master_mono", 0, i) },
+    { name: "MASTER LIMITER", opts: ATT_DB.map((a) => `${a} dB`), get: () => Math.max(0, ATT_DB.findIndex((a) => Math.abs(a - v("master_att", 0, 0)) < 0.5)), put: (i) => set("master_att", 0, ATT_DB[i]) },
+    { name: "FADER SETTINGS", na: "fader cut-in (0.0–3.2 mm): the engine's faders have no cut-in setting" },
+    { name: "FX FADER CONTROL", opts: ["SLOT 1", "SLOTS 1-3"], get: () => fxFader, put: (i) => { setFxFader(i); try { localStorage.setItem(FXF_KEY, String(i)); } catch { /* */ } } },
+    { name: "USB OUT SETTINGS", na: "the unit's USB audio routing: SUBMOTIF uses its own audio outputs" },
+    { name: "FILTER RESO", na: "the engine's single colour parameter is shared with BITCRUSH and WHITE NOISE" },
+    { name: "TLKOVR L", na: "microphone talkover" }, { name: "ISO XOVR", na: "the channel-EQ crossovers are fixed by the active EQ profile" },
+    { name: "SHIFT LOCK", na: "the on-screen SHIFT key already latches" }, { name: "VELOCITY SENS", na: "pads of the on-screen unit have no pressure" }, { name: "PAD SENS", na: "pads of the on-screen unit have no pressure" },
+    { name: "MIC BTH", na: "microphone input" }, { name: "MIC LOW CUT", na: "microphone input" }, { name: "AUX GAIN COMP", na: "AUX input" },
+    { name: "LED CHECK", na: "hardware LEDs" }, { name: "FACTORY RESET", na: "hardware settings memory" }, { name: "FW UPDATE", na: "hardware firmware" }, { name: "ABOUT", na: "hardware firmware" },
+  ];
+  const utStep = (d: number) => {
+    if (!ut.edit) { setUt((q) => ({ ...q, item: clampN(q.item + d, 0, UTIL.length - 1) })); return; }
+    const it = UTIL[ut.item];
+    if (it.opts && it.get && it.put) it.put(clampN(it.get() + d, 0, it.opts.length - 1));
+  };
+  const utPress = () => {
+    const it = UTIL[ut.item];
+    if (!ut.edit && it.na) { notify(NA(it.na), "warn"); return; }
+    setUt((q) => ({ ...q, edit: !q.edit }));
+  };
   const browseTurn = (d: number) => {
+    if (ut.open) { utStep(d); return; }
     const s = sh();
     if (s) used();
     const i = clampN(sel + d * (s ? 10 : 1), 0, Math.max(0, tracks.length - 1));
@@ -844,34 +888,35 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
     setBrowsing(false);
   };
   const back = () => {
-    if (sh()) { used(); notify(NA("the mixer's setup utility (device menu)"), "warn"); return; }
+    if (sh()) { used(); setBrowsing(false); setOv([null, null]); setUt((q) => ({ open: !q.open, item: 0, edit: false })); return; }
+    if (ut.open) { setUt((q) => (q.edit ? { ...q, edit: false } : { ...q, open: false })); return; }
     setBrowsing(false); setOv([null, null]);
   };
 
   // ---- rendering helpers ----
   const pk = (c: number) => (live(c) ? dk(c)?.peak ?? 0 : 0);
   const fxUnit = (c: number) => {
-    const o = (p: number) => (c ? MP(p) : p), u = units[c], tick = sounding(c) && (u.on || u.hold);
+    const o = (p: number) => (c ? MP(p) : p), u = units[c];
     const fxKeys = [402, 492, 585];
     return (
       <g key={`fx${c}`} role="group" aria-label={`FX unit ${c + 1}`}>
         {fxKeys.map((px, k) => (
           <Btn key={k} x={X(px + (c ? 813 : 0)) - L(22)} y={Y(286)} w={L(44)} h={L(44)} col={CYAN} lines={["FX", `${k + 1}`]} size={2.7} aria={`FX unit ${c + 1} FX ${k + 1}`}
-            lit={u.armed === k || (selecting?.c === c && selecting.k === k)} blink={selecting?.c === c && selecting.k === k}
-            note={`FX ${k + 1} (${FXN[u.types[k]]}): press to arm / disarm, hold + turn BEATS (or long-press, then turn BEATS; push BEATS to finish) to choose the effect; SHIFT: ${["BANK A preset", "BANK B preset", "SAVE to BANK A"][k]}`}
+            lit={u.armed[k] || (selecting?.c === c && selecting.k === k)} blink={selecting?.c === c && selecting.k === k}
+            note={`FX ${k + 1} (${FXN[u.types[k]]}): press to arm / disarm (Multi view: up to three slots at once; Advanced view: one), hold + turn BEATS (or long-press, then turn BEATS; push BEATS to finish) to choose the effect; SHIFT: ${["BANK A preset", "BANK B preset", "SAVE to BANK A"][k]}`}
             onDown={() => fxKeyDown(c, k)} onUp={() => fxKeyUp(c, k)} />
         ))}
         <SFader x={X(o(426)) - 0.8} y={Y(388)} w={1.6} h={L(108)} tickSide="none" capw={L(66)} caph={L(26)} capFill="url(#rel-fcap)" capLine="#e8eaec" slotFill="#050506"
-          aria={`FX unit ${c + 1} level / depth`} value={u.depth} min={0} max={1} def={0.5} format={(y) => `${Math.round(y * 100)}%`}
-          onChange={(y) => uUpd(c, (q) => ({ ...q, depth: y }))} />
-        <Encoder x={X(o(558))} y={Y(440)} r={L(30)} aria={`FX unit ${c + 1} beats`} text={`${fxTimeText(u.types[Math.max(0, u.armed)], u.beat)} · ${fxBpm.toFixed(1)} BPM${bpmSet > 0 ? " (TAP)" : " (AUTO)"}`}
-          onStep={(d) => beats(c, d)} onPress={() => { if (selecting?.c === c) { setSelecting(null); setOv((o) => o.map((x, i) => (i === c ? null : x))); return; } if (sh()) { used(); set("beat_fx_bpm", 0, 0); flash(c, "FX BPM", "AUTO"); } }} />
-        <Btn x={X(o(428)) - L(32)} y={Y(564)} w={L(64)} h={L(48)} col={CYAN} label="ON" size={3} lit={u.on} blink={u.on && u.armed >= 0 && !tick}
-          aria={`FX unit ${c + 1} on`} note="ON: FX unit on / off (an armed FX 1–3 sounds); SHIFT + ON: MODE — multi / advanced display view"
-          onClick={() => { if (sh()) { used(); uUpd(c, (q) => ({ ...q, adv: !q.adv })); return; } uUpd(c, (q) => ({ ...q, on: !q.on, at: Date.now() })); }} />
+          aria={`FX unit ${c + 1} level / depth`} value={u.depths[0]} min={0} max={1} def={0.5} format={(y) => `${Math.round(y * 100)}%${fxAll ? " (slots 1–3)" : " (slot 1)"}`}
+          onChange={(y) => uUpd(c, (q) => ({ ...q, depths: q.depths.map((d, i) => (fxAll || i === 0 ? y : d)) }))} />
+        <Encoder x={X(o(558))} y={Y(440)} r={L(30)} aria={`FX unit ${c + 1} beats`} text={`${fxTimeText(u.types[u.foc], u.beats[u.foc])} (FX ${u.foc + 1}) · ${fxBpm(c).toFixed(1)} BPM${mBpm[c] > 0 ? " (TAP)" : " (AUTO)"}`}
+          onStep={(d) => beats(c, d)} onPress={() => { if (selecting?.c === c) { setSelecting(null); setOv((o) => o.map((x, i) => (i === c ? null : x))); return; } if (sh()) { used(); setBpmOf(c, 0); tapTimes.current[c] = []; flash(c, "FX BPM", "AUTO"); } }} />
+        <Btn x={X(o(428)) - L(32)} y={Y(564)} w={L(64)} h={L(48)} col={CYAN} label="ON" size={3} lit={u.on}
+          aria={`FX unit ${c + 1} on`} note="ON: FX unit on / off (every armed FX 1–3 sounds, chained in slot order); SHIFT + ON: MODE — Multi / Advanced view (Advanced = one effect)"
+          onClick={() => { if (sh()) { used(); toggleView(c); return; } uUpd(c, (q) => ({ ...q, on: !q.on })); }} />
         <Btn x={X(o(556)) - L(32)} y={Y(564)} w={L(64)} h={L(48)} col={CYAN} label="HOLD" size={3} lit={u.hold}
-          aria={`FX unit ${c + 1} hold`} note="HOLD: the FX unit is on while held; SHIFT + HOLD: TAP the FX tempo"
-          onDown={() => { if (sh()) { used(); tap(); return; } uUpd(c, (q) => ({ ...q, hold: true, at: Date.now() })); }} onUp={() => uUpd(c, (q) => (q.hold ? { ...q, hold: false } : q))} />
+          aria={`FX unit ${c + 1} hold`} note="HOLD: the FX unit is on while held; SHIFT + HOLD: TAP this FX unit's tempo"
+          onDown={() => { if (sh()) { used(); tap(c); return; } uUpd(c, (q) => ({ ...q, hold: true })); }} onUp={() => uUpd(c, (q) => (q.hold ? { ...q, hold: false } : q))} />
         {/* loop section */}
         {[0, 1, 2, 3, 4, 5].map((i) => {
           const xs = [422, 450, 478, 506, 534, 562], L0 = LOOPS[loopIdx[c]], top = L0 >= 1, idx = top ? Math.round(Math.log2(L0)) : Math.round(-Math.log2(L0));
@@ -941,20 +986,26 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
 
   const display = (c: number) => {
     const u = units[c], o = ov[c], x0 = c ? MP(593) : 392;
-    const name = u.armed >= 0 ? FXN[u.types[u.armed]] : "—";
+    const arm = u.armed.indexOf(true), name = arm >= 0 ? FXN[u.types[arm]] : "—", running = (u.on || u.hold) && armedAny(u);
+    const uit = UTIL[ut.item], uval = uit.opts && uit.get ? uit.opts[uit.get()] : "—";
     const S = { row: { display: "flex", justifyContent: "space-between", alignItems: "baseline", whiteSpace: "nowrap" } as const };
     const sel0 = tracks[sel];
     let body: ReactNode;
     if (o) body = <><div style={{ fontSize: 4.4, fontWeight: 700 }}>{o.a}</div><div style={{ fontSize: 4.4 }}>{o.b}</div></>;
+    else if (ut.open) body = c === 0
+      ? <><div style={{ ...S.row, fontSize: 2.6, color: "#9aa3a8" }}><span>SETUP {ut.item + 1}/{UTIL.length}</span><span>{ut.edit ? "EDIT" : ""}</span></div>
+        <div style={{ fontSize: 3.6, fontWeight: 700, whiteSpace: "nowrap" }}>{uit.name}</div>
+        <div style={{ fontSize: 3.2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={uit.na ? NA(uit.na) : undefined}>{uit.na ? "n/a (hardware)" : `${ut.edit ? "◀ " : ""}${uval}${ut.edit ? " ▶" : ""}`}</div></>
+      : <><div style={{ fontSize: 2.6, color: "#9aa3a8" }}>SETUP UTILITY</div><div style={{ fontSize: 2.6 }}>BROWSE: item · push: edit</div><div style={{ fontSize: 2.6 }}>BACK: leave</div></>;
     else if (browsing) body = <><div style={{ fontSize: 2.6, color: "#9aa3a8" }}>BROWSE {tracks.length ? `${sel + 1}/${tracks.length}` : ""}</div>
       <div style={{ fontSize: 3.6, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sel0?.title ?? "NO TRACKS"}</div>
       <div style={{ ...S.row, fontSize: 2.6 }}><span style={{ overflow: "hidden", textOverflow: "ellipsis", maxWidth: "70%" }}>{sel0?.artist ?? ""}</span><span>{sel0?.bpm ? sel0.bpm.toFixed(1) : ""} {sel0?.camelot ?? ""}</span></div></>;
-    else if (u.adv) body = <><div style={{ ...S.row, fontSize: 2.6, color: "#9aa3a8" }}><span>ADVANCED · FX {u.armed >= 0 ? u.armed + 1 : "–"}</span><span>{u.on || u.hold ? (sounding(c) ? "ON" : "WAIT") : "OFF"}</span></div>
+    else if (u.adv) body = <><div style={{ ...S.row, fontSize: 2.6, color: "#9aa3a8" }}><span>ADVANCED · FX {arm >= 0 ? arm + 1 : "–"}</span><span>{u.on || u.hold ? (running ? "ON" : "—") : "OFF"}</span></div>
       <div style={{ fontSize: 4.2, fontWeight: 700, whiteSpace: "nowrap" }}>{name}</div>
-      <div style={{ ...S.row, fontSize: 3 }}><span>{fxBpm.toFixed(1)}{bpmSet > 0 ? "T" : ""}</span><span>{fxTimeText(u.types[Math.max(0, u.armed)], u.beat)}</span></div></>;
-    else body = <><div style={{ ...S.row, fontSize: 3.3, fontWeight: 700 }}>{u.types.map((ty, k) => <span key={k} style={{ padding: "0 0.4px", background: u.armed === k ? "#e8ecef" : "transparent", color: u.armed === k ? "#050506" : "#e8ecef" }}>{FXA[ty]}</span>)}</div>
-      <div style={{ ...S.row, fontSize: 3 }}><span>{fxBpm.toFixed(1)}{bpmSet > 0 ? "T" : ""} BPM</span><span>{fxTimeText(u.types[Math.max(0, u.armed)], u.beat)}</span></div>
-      <div style={{ ...S.row, fontSize: 2.5, color: "#9aa3a8" }}><span>{MODE_NAME[mode[c]]}</span><span>{u.on || u.hold ? (sounding(c) ? "FX ON" : "FX WAIT") : `D ${Math.round(u.depth * 100)}`}</span></div></>;
+      <div style={{ ...S.row, fontSize: 3 }}><span>{fxBpm(c).toFixed(1)}{mBpm[c] > 0 ? "T" : ""}</span><span>{fxTimeText(u.types[u.foc], u.beats[u.foc])}</span></div></>;
+    else body = <><div style={{ ...S.row, fontSize: 3.3, fontWeight: 700 }}>{u.types.map((ty, k) => <span key={k} style={{ padding: "0 0.4px", background: u.armed[k] ? "#e8ecef" : "transparent", color: u.armed[k] ? "#050506" : "#e8ecef" }}>{FXA[ty]}</span>)}</div>
+      <div style={{ ...S.row, fontSize: 3 }}><span>{fxBpm(c).toFixed(1)}{mBpm[c] > 0 ? "T" : ""} BPM</span><span>{fxTimeText(u.types[u.foc], u.beats[u.foc])}</span></div>
+      <div style={{ ...S.row, fontSize: 2.5, color: "#9aa3a8" }}><span>{MODE_NAME[mode[c]]}</span><span>{u.on || u.hold ? (running ? "FX ON" : "FX —") : `D ${Math.round(u.depths[0] * 100)}`}</span></div></>;
     return (
       <SScreen x={X(x0)} y={Y(128)} w={L(201)} h={L(112)}>
         <div role="status" aria-label={`FX unit ${c + 1} display`} style={{ width: "100%", height: "100%", boxSizing: "border-box", padding: "1.4px 1.8px", color: "#e8ecef", fontFamily: "'Courier New',ui-monospace,monospace",
@@ -1023,9 +1074,9 @@ export function ReloopEliteUnit({ n, v, set, t: tel, profile }: MixerProps) {
         <EKnob x={X(900)} y={Y(300)} r={L(31)} aria="Booth volume" value={v("booth_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt} onChange={(x) => set("booth_db", 0, x)}
           title={`Booth volume: ${dbFmt(v("booth_db", 0, 0))} — Booth output: interface outputs 5/6`} />
         <Encoder x={X(900)} y={Y(452)} r={L(32)} aria="Browse" text={tracks[sel]?.title ?? "library empty"} onStep={browseTurn}
-          onPress={() => { if (sh()) used(); go("library"); }} />
+          onPress={() => { if (ut.open) { utPress(); return; } if (sh()) used(); go("library"); }} />
         <Btn x={X(900) - L(24)} y={Y(533)} w={L(48)} h={L(48)} col="#f2f4f6" lines={["⮌", "BACK"]} size={2.5} lit={browsing} aria="Back"
-          note="BACK: leave the browse view on the FX displays; SHIFT + BACK: UTILITY (setup menu, not available)" onClick={back} />
+          note="BACK: leave the browse view / the setup utility; SHIFT + BACK: open the setup utility on the FX displays (on the unit it opens at power-on; BROWSE = item, push = edit)" onClick={back} />
         {/* cue channel select slider */}
         <SFader x={X(839)} y={Y(643)} w={L(121)} h={L(4)} horizontal tickSide="none" capw={L(44)} caph={L(63)} capFill="url(#rel-xcap)" capLine="#eceef0" slotFill="transparent"
           aria="Cue channel select" value={cuePos} min={-1} max={1} def={0} centerDetent

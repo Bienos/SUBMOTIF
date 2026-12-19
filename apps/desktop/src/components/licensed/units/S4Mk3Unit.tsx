@@ -24,12 +24,16 @@ const OFF = 1485; // right deck = left deck + 1485 px
 const BLUE = "#2f7dff", ORANGE = "#ff8a1c", RED = "#ff3a32", LEG = "#c9cacb";
 const deckLed = (deck: number) => (deck < 2 ? BLUE : ORANGE); // Decks A/B blue, C/D orange (manual 7.16)
 const LETTER = ["A", "B", "C", "D"];
-const MFX = [ // FX SELECT: FILTER + four preselected slots → engine sound-colour FX
+/** FX SELECT: FILTER + the four slots the manual preselects (1 Reverb, 2 Dual Delay, 3 Noise, 4 Time Gater) → engine sound-colour FX.
+ *  The manual gives no description of the Time Gater's behaviour: the engine's TIME GATER (colour FX 9) is modelled on the
+ *  published Traktor Gater wording (a beat-synchronised gate; the filter flavour LPF left / HPF right is the manual's own
+ *  sentence for every Mixer FX). Its gate size (`color_res`) stays at the engine default (a 1/2-beat cell): the manual names none. */
+const MFX = [
   { key: "FILTER", fx: 0, col: "#f3a531", name: "FILTER" },
   { key: "1", fx: 4, col: "#e8402e", name: "REVERB (SPACE)" },
   { key: "2", fx: 5, col: "#3ec84a", name: "DUAL DELAY (DUB ECHO)" },
   { key: "3", fx: 2, col: "#3f8fe8", name: "NOISE" },
-  { key: "4", fx: 1, col: "#f0d030", name: "CRUSH" },
+  { key: "4", fx: 9, col: "#f0d030", name: "TIME GATER" },
 ];
 /** Engine beat FX second parameter per type: name, engine control, the type's default position (the engine's −1 /
  *  0 default) and whether the control is a speed (0..1 = ×0.25 … ×4, centre ×1). */
@@ -396,10 +400,14 @@ function DeckSide({ side, n, decks, tr, v, set, ds, setDs, quant, snap, lib, cra
       return <SKnob key={k} {...common} aria={`FX ${u + 1} knob 4 ${fp.name.toLowerCase()}`} value={val} min={0} max={1} def={fp.def} format={ft}
         title={`${FX_TYPES[type]} ${ft(val)} (SHIFT + knob 4 = FX tempo)`} onChange={(x) => { set(fp.id, u, x); flash(`FX${u + 1} ${ft(x)}`); }} />;
     }
-    const bpm = v("beat_fx_bpm", 0, 0);
+    // FX tempo: each FX unit has its own (`beat_fx_unit_bpm`, 0 = AUTO = the shared tempo of the master deck). The manual describes
+    // no FX tempo control: SHIFT + knob 4 is this app's own extension.
+    const bpm = v("beat_fx_unit_bpm", u, 0);
     const bv = bpm <= 0 ? 0 : clamp((bpm - 60) / 140, 0.02, 1);
     const bt = (x: number) => (x < 0.02 ? "TEMPO AUTO" : `${Math.round(60 + x * 140)} BPM`);
-    return <SKnob key={k} {...common} aria={`FX ${u + 1} SHIFT + knob 4 tempo`} value={bv} min={0} max={1} def={0} format={bt} onChange={(x) => { set("beat_fx_bpm", 0, x < 0.02 ? 0 : Math.round(60 + x * 140)); flash(`FX${u + 1} ${bt(x)}`); }} />;
+    return <SKnob key={k} {...common} aria={`FX ${u + 1} SHIFT + knob 4 tempo`} value={bv} min={0} max={1} def={0} format={bt}
+      title={`FX ${u + 1} own tempo (${bt(bv)}; fully anticlockwise = AUTO, the master deck's tempo) — this app's extension, the manual has no FX tempo control`}
+      onChange={(x) => { set("beat_fx_unit_bpm", u, x < 0.02 ? 0 : Math.round(60 + x * 140)); flash(`FX${u + 1} ${bt(x)}`); }} />;
   };
   const [acc, setAcc] = useState({ type: 1, time: 0.3 }); // fractional positions of the stepped FX knobs (keyboard steps smaller than one detent)
   const fxOn = (k: number) => {
@@ -717,7 +725,7 @@ export function S4Mk3Unit({ n, v, set, t, profile, decks, tr, colors: _colors }:
         const pos = i === 0 ? { x: X(1363), y: Y(882), w: L(90), h: L(34) } : { x: X([1363, 1420][(i - 1) % 2]), y: Y(i <= 2 ? 758 : 816), w: L(34), h: L(34) };
         return <g key={m.key}>
           <SPush {...pos} rx={0.6} label={i === 0 ? "" : m.key} size={2.4} fill="#1b1c1d" ring="#3a3b3d" color={m.col} textColor={m.col} lit={colorFx === m.fx} aria={`FX SELECT ${m.key}: ${m.name}`}
-            title={`FX SELECT ${m.name}: press = Mixer FX of all channels; hold + a channel's ON = that channel only`}
+            title={`FX SELECT ${m.name}: press = Mixer FX of all channels; hold + a channel's ON = that channel only${m.fx === 9 ? " — the manual gives no description of the Time Gater: engine TIME GATER (a beat-synchronised gate), modelled on the published Traktor Gater wording" : ""}`}
             onDown={() => { setMfxSel(i); mfxAssigned.current = false; }}
             onUp={() => {
               setMfxSel(null);

@@ -2,8 +2,10 @@
 // light-grey panel, black legends and section lines, black knurled knobs with printed scales, round push buttons with
 // illuminated rings, 3-position lever switches. Geometry measured from the top-down product photo (339 mm wide).
 // Bound to the engine where SUBMOTIF has the function (channels 1–4, both VCF filters, crossfader, curves, MASTER 1,
-// MONITOR); everything else (stereo channels A/B, returns C/D, sends, input select, MIDI/USB, booth, MASTER 2,
-// PHONES 2, POST EQ) is drawn but disabled with the reason. No manufacturer logo artwork is reproduced.
+// MONITOR, BOOTH level/EQ/mono/MUTE, POST EQ, SPLIT CUE); everything else is drawn but disabled with the reason, and
+// every remaining reason is hardware (stereo channels A/B and returns C/D have no engine channel, external SEND 1/2
+// and input selectors, MIDI/USB, MASTER 2 and PHONES 2 second outputs). The meters use the best engine telemetry
+// (see the MIX/MONITOR meter block). No manufacturer logo artwork is reproduced.
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { EqProfile, Telemetry } from "../../../api";
 import { SFader, SKnob, SPush, Unit } from "../../rig/Svg";
@@ -344,7 +346,6 @@ const CH_TH = CH_LEDS.map((d) => d + REF), CH_COL = CH_LEDS.map((d) => (d >= 6 ?
 const MS_LEDS = [6, 3, 0, -3, -6, -10, -15, -20, -25, -35];
 const MS_TH = [-1, ...MS_LEDS.map((d) => d + REF)], MS_COL = ["#ff3b30", ...MS_LEDS.map((d) => (d >= 6 ? "#ff3b30" : d >= 0 ? "#14b0ff" : "#b4ffbf"))];
 const PK_LIN = 10 ** (-1 / 20);
-const gain = (db: number) => (db <= -59.5 ? 0 : 10 ** (db / 20));
 const LS_LATCH = "submotif.x96.latchingCue", LS_TYPE = "submotif.x96.vcfType";
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, val: string) => { try { localStorage.setItem(k, val); } catch { /* private mode */ } } };
 const BOOTH = "Booth output: interface outputs 5/6";
@@ -364,6 +365,7 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
   const [setup, setSetup] = useState(false);
   const held = useRef<[Set<number>, Set<number>]>([new Set(), new Set()]);
   const holdT = useRef<number | null>(null);
+  const [splitMix, setSplitMix] = useState(0);   // CUE/MST knob position kept while SPLIT CUE overrides the engine mix (user guide)
   useEffect(() => { if (!setup) return; const id = window.setTimeout(() => setSetup(false), 3000); return () => window.clearTimeout(id); }, [setup]);
   useEffect(() => {
     // a key release lands on whichever element has focus: release keyboard-held type keys globally (and on blur)
@@ -490,13 +492,13 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
     <RB key={`midi${k}`} cx={x} cy={42.8} R={7.6} aria={`MIDI ${k + 1}`} title={setup ? "CUE setup mode: press a channel CUE to toggle AUTO-CUE / LATCHING-CUE" : NA("MIDI output to USB 1/2")} disabled inner="#2c2c2c" innerBlink={setup}>
       <text x={x} y={44.1} fontSize={3.6} fontWeight={800} fill="#7fd07c" textAnchor="middle">{k + 1}</text>
     </RB>));
-  // MIX/MONITOR meters: LR MIX at pre-MASTER 1 level; summed CUE level when any CUE is on; SPLIT CUE: L = CUE, R = PRG.
+  // MIX/MONITOR meters: LR MIX at pre-MASTER 1 level; CUE level when any CUE is on; SPLIT CUE: L = CUE, R = PRG (both mono).
+  // Telemetry (implemented, not fully verified): mix_peak = the mix bus before MASTER level / attenuator / balance / limiter /
+  // mono; cue_bus_peak = the cue bus before the CUE/MST blend and the headphone level (channel CUEs, FX/send/master cue).
   const split = v("output_mode", 0, 0) === 3;
-  const mg = gain(v("master_db", 0, 0)), cg = gain(v("cue_db", 0, 0));
-  const pre = (side: number) => (mg > 0 ? (t?.master_peak?.[side] ?? 0) / mg : 0);
-  const cueSum = CH.reduce((a, _, ch) => a + (ch < n && v("cue", ch, 0) > 0.5 ? t?.decks?.[ch]?.peak ?? 0 : 0), 0);
-  const cueLvl = (side: number) => (!split && v("cue_mix", 0, 0) < 0.02 && cg > 0 && t?.cue_peak ? t.cue_peak[side] / cg : cueSum);
-  const meterL = split ? cueLvl(0) : anyCue ? cueLvl(0) : pre(0), meterR = split ? Math.max(pre(0), pre(1)) : anyCue ? cueLvl(1) : pre(1);
+  const pre = (side: number) => t?.mix_peak?.[side] ?? 0;
+  const cueLvl = (side: number) => t?.cue_bus_peak?.[side] ?? 0;
+  const meterL = split ? Math.max(cueLvl(0), cueLvl(1)) : anyCue ? cueLvl(0) : pre(0), meterR = split ? Math.max(pre(0), pre(1)) : anyCue ? cueLvl(1) : pre(1);
   [meterL, meterR].forEach((pk, side) => add(<LedMeter key={`mm${side}`} x={side ? 283.8 : 264.1} y0={87.4} step={5.55} th={MS_TH} col={MS_COL} peak={pk}
     label={side ? "Master level right" : "Master level"} />));
 
@@ -524,9 +526,14 @@ export function XoneUnit({ n, v, set, t, profile }: { n: number; v: V; set: S; t
   add(<circle key="act" cx={305.2} cy={240.1} r={1.9} fill={anyCue ? "#ff2a1a" : "#3a1414"} stroke="#5a2020" strokeWidth={0.5} filter={anyCue ? "url(#glow)" : undefined}><title>Cue ACTIVE: lights red when one or more CUE is on</title></circle>);
   const postEq = v("cue_pre_eq", 0, 0) < 0.5;
   add(<SB key="posteq" cx={310.9} cy={252.8} aria="Cue post EQ" lit={postEq} onClick={() => set("cue_pre_eq", 0, postEq ? 1 : 0)} title={`POST EQ: channel CUE source is ${postEq ? "post-EQ" : "pre-EQ"}`} />);
-  add(<SB key="split" cx={310.9} cy={266.1} aria="Split cue" lit={split} onClick={() => set("output_mode", 0, split ? 0 : 3)} title="SPLIT CUE: CUE to the left headphone side, LR MIX to the right; overrides CUE/MST" />);
-  add(<K key="cmix" x={MC} y={283.4} aria="Cue/master mix" value={v("cue_mix", 0, 0)} min={0} max={1} def={0} format={(x) => (split ? "SPLIT CUE" : x < 0.02 ? "CUE" : x > 0.98 ? "MST" : `${Math.round(x * 100)}%`)} onChange={(x) => set("cue_mix", 0, x)}
-    title={split ? "CUE/MST mix (overridden while SPLIT CUE is on)" : undefined} />);
+  // SPLIT CUE overrides CUE/MST: the engine mix is held at 0 (pure cue bus, cue left / LR MIX right) while split is on and the
+  // knob position is restored when it goes off.
+  add(<SB key="split" cx={310.9} cy={266.1} aria="Split cue" lit={split} onClick={() => {
+    if (split) { set("output_mode", 0, 0); set("cue_mix", 0, splitMix); } else { setSplitMix(v("cue_mix", 0, 0)); set("output_mode", 0, 3); set("cue_mix", 0, 0); }
+  }} title="SPLIT CUE: CUE to the left headphone side, LR MIX to the right; overrides CUE/MST" />);
+  add(<K key="cmix" x={MC} y={283.4} aria="Cue/master mix" value={split ? splitMix : v("cue_mix", 0, 0)} min={0} max={1} def={0} format={(x) => (split ? "SPLIT CUE" : x < 0.02 ? "CUE" : x > 0.98 ? "MST" : `${Math.round(x * 100)}%`)}
+    onChange={(x) => (split ? setSplitMix(x) : set("cue_mix", 0, x))}
+    title={split ? "CUE/MST mix (overridden while SPLIT CUE is on; the position is kept and applies again when SPLIT CUE goes off)" : undefined} />);
   add(<K key="clvl" x={MC} y={311.4} aria="Headphone level" value={v("cue_db", 0, 0)} min={-60} max={6} def={0} format={dbFmt} onChange={(x) => set("cue_db", 0, x)} />);
 
   // ---- crossfader

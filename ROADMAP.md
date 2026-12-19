@@ -33,6 +33,10 @@ all feasible advanced functionality sequentially; external verification gaps are
 9. **A9 Design/UX** — DONE: plain-language transition notes, accepted-set development + reasons, getting-started (ADR-058).
 10. **A10 Cross-platform** — DONE as far as practical here: Windows (GNU) cross-build of engine, host, tests and
     desktop crate; manual-dispatch CI matrix (ADR-059). Pending: first CI dispatch, macOS/Windows runtime.
+11. **Licensed replica skins (ADR-064…068)** — 38 units behind `SUBMOTIF_LICENSED_SKINS=1`, not licensed. ADR-092 (14 Dec 2026): Beat FX 43 types,
+    8 chainable FX units with own tempo, TIME GATER, telemetry ABI 4, all units re-wired; real-app checks green. Open: factory BEAT BREAK patterns
+    (unpublished), DJM-S7 / DDJ-FLX10 manuals, the engine/host "needs" list in ADR-092 (cue-bus library preview, more than 4 channels,
+    per-channel pre-EQ/LR telemetry, gated reverb, second phones system), licences, comparison against hardware.
 
 11. **A11 Expectation Engine** — v1 (E1–E5) IMPLEMENTED (not fully verified); v2: reveal timing (ADR-103), refresh layers (ADR-104), surprise-it-well discovery (ADR-105), inspector map (ADR-106), expectation lessons (ADR-107) IMPLEMENTED (refresh-layer lesson not built: needs a multi-deck preview); product name Anticipation (ADR-099, SPECIFICATIONS/EXPECTATION_ENGINE.md): listener-expectation
     model (surprise, uncertainty, saturation, release). v1 = Booth first (waveform lanes, best entry moment, next-track ranking), Anticipation view, drawn target line with

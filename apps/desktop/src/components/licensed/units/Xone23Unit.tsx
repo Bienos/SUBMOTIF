@@ -186,9 +186,10 @@ export function Xone23Unit({ n, v, set, t, profile }: MixerProps) {
   const mode = v("filter_mode", 0, 0) & 5;  // HPF (4) or LPF (1); press the lit key again for off
   const pickType = (m: number) => set("filter_mode", 0, mode === m ? 0 : m);
   const cued = [0, 1].filter((c) => c < n && v("cue", c, 0) > 0.5), anyCue = cued.length > 0;
-  // meter: MIX L/R, or the (pre-fader) cue signal of the cued channels while a CUE key is on
-  const cuePk = Math.max(0, ...cued.map((c) => t?.decks?.[c]?.peak ?? 0));
-  const meter = anyCue ? [cuePk, cuePk] : t?.master_peak ?? [0, 0];
+  // meter: MIX L/R, or the (pre-fader) cue signal while a CUE key is on. Telemetry (implemented, not fully verified): the user
+  // guide does not say whether the MIX meter is taken before or after MASTER, so it shows the engine's master_peak as measured
+  // (post-master). The cue reading is cue_bus_peak: the cue bus before the CUE/MIX blend and the headphone level.
+  const meter = anyCue ? [t?.cue_bus_peak?.[0] ?? 0, t?.cue_bus_peak?.[1] ?? 0] : t?.master_peak ?? [0, 0];
   // CUE/MIX: left = cue, right = mix, centre = both; with no CUE key on the phones hear the mix (user guide p. 8)
   const [cueMix, setCueMix] = useState(() => savedCueMix ?? v("cue_mix", 0, 0));
   useEffect(() => { savedCueMix = cueMix; set("cue_mix", 0, anyCue ? cueMix : 1); }, [cueMix, anyCue]);  // eslint-disable-line react-hooks/exhaustive-deps
