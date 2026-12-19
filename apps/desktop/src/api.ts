@@ -107,6 +107,7 @@ export interface FreeTrack { provider: string; external_id: string; title: strin
 export interface FreeRelease { provider: string; id: string; title: string; artist: string; year: string | null; licence: Licence; page_url: string }
 export interface FreeLibrary { id: string; name: string; ready: boolean; needs: string | null; downloads: boolean }
 export interface FreeMusicView { enabled: boolean; jamendo_client_id_set: boolean; libraries: FreeLibrary[] }
+export interface SecretsView { available: boolean; error: string | null; items: { name: string; label: string; set: boolean }[] }
 export interface Discovery { id: string; title: string; artist: string | null; score: number; similarity: number; rate: number; key_relation: string; reasons: string[] }
 
 export const api = {
@@ -169,6 +170,10 @@ export const api = {
   freeReleaseTracks: (provider: string, id: string) => invoke<FreeTrack[]>("free_release_tracks", { provider, id }),
   freeAdd: (track: FreeTrack) => invoke<{ asset_id: string; title: string; already_in_library: boolean }>("free_add", { track }),
   freeSource: (id: string) => invoke<FreeTrack | null>("free_source", { id }),
+  secretsStatus: () => invoke<SecretsView>("secrets_status"),
+  setSecret: (name: string, value: string) => invoke<SecretsView>("set_secret", { name, value }),
+  deleteSecret: (name: string) => invoke<SecretsView>("delete_secret", { name }),
+  openverseRegister: (name: string, description: string, email: string) => invoke<SecretsView>("openverse_register", { name, description, email }),
   discoverMode: (seed_id: string, mode: "familiar" | "complement" | "fresh", max_rate_change: number) => invoke<Discovery[]>("discover_mode", { seed_id, mode, max_rate_change }),
   saveProfile: (base_version: number, profile: Profile) => invoke<ProfileView>("save_profile", { base_version, profile }),
   tasteExport: (dest: string) => invoke<void>("taste_export", { dest }),

@@ -2,6 +2,20 @@
 Branch `claude/lucid-wright-pldyhj`. Environment: fresh Linux x86_64 container (installed here: libasound2-dev,
 WebKitGTK/GTK dev packages, webkit2gtk-driver, tauri-driver), null audio device, network to the music libraries.
 
+## 19 Dec 2026 (later) — key storage, Freesound, Openverse (ADR-110)
+- `host/src/secrets.rs`: OS keychain via keyring-core + native stores (macOS/Windows/Secret Service), allowlisted
+  names, values never returned/logged/stored elsewhere. Settings → Online services → "Keys" (save/replace/remove,
+  shows "(saved)" only); Openverse registration form (e-mail goes to Openverse only).
+- Freesound (`/apiv2/search/`, `Authorization: Token`, HQ MP3 previews) and Openverse (client credentials → bearer
+  token, cached in memory; only Wikimedia files playable) added as credential-gated libraries.
+- Verified: unit 9 (freemusic/providers/secrets), real GNOME Keyring round trip + no-keychain message, real app 23/23
+  incl. key never in the data folder or IPC and clear wrong-key messages. SBOM 378 (21 new, all MIT/Apache).
+- Not verified: Freesound with a real key; Openverse registration/token/search (rate-limited address); macOS and
+  Windows keychains at runtime.
+- Owner: Freesound API key (freesound.org/apiv2/apply) → Settings; optionally add it as an environment network
+  secret for freesound.org (`Authorization: Token <key>`) so a session can run the live test; Freesound commercial
+  agreement before release.
+
 ## 19 Dec 2026 (later) — more free libraries (ADR-109)
 - Added Wikimedia Commons (CC MP3s, opt-in) and Audius (CC tracks; only ungated artist-enabled downloads play,
   others "Open on Audius"; downloads redirect to independent content nodes → public-DNS-only rule for Audius).

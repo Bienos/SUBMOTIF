@@ -162,6 +162,36 @@ try:
         check("Jamendo provenance and licence recorded", sj and sj["provider"] == "jamendo" and sj["licence"]["name"].startswith("CC"), sj and f"{sj['licence']['name']} · {sj['page_url']}")
         invoke("transport", {"deck": 0, "command": {"action": "pause"}})
 
+    # Keys in the system keychain (ADR-110): saved via Settings, never returned to the UI, never in the database
+    nav("Settings")
+    find("//section[@aria-label='Keys in your system keychain']")
+    st = invoke("secrets_status")
+    check("system keychain available to the app", st["available"], st.get("error") or "")
+    dummy = "e2eDummyKey" + str(int(time.time()))
+    set_value("//input[@aria-label='Freesound API key']", dummy)
+    click("//section[@aria-label='Keys in your system keychain']//label[contains(., 'Freesound API key')]/following-sibling::button[normalize-space()='Save']")
+    saved = wait(lambda: any(i["name"] == "freesound_api_key" and i["set"] for i in invoke("secrets_status")["items"]), 10)
+    check("Freesound key saved from Settings and shown only as saved", saved and dummy not in json.dumps(invoke("secrets_status")) and exists("//label[contains(., 'Freesound API key (saved)')]"))
+    data_files = [os.path.join(r, f) for base in [os.environ.get("XDG_DATA_HOME", "")] if base for r, _, fs in os.walk(base) for f in fs]
+    leaked = [f for f in data_files if dummy.encode() in open(f, "rb").read()]
+    check("key is not written to the app's data folder (database, settings)", not leaked, f"{len(data_files)} files checked; leaked in: {leaked}")
+    fs_lib = next(l for l in invoke("free_music_status")["libraries"] if l["id"] == "freesound")
+    check("Freesound becomes searchable once a key is saved", fs_lib["ready"])
+    try: invoke("free_search", {"provider": "freesound", "query": "kick"}); msg = "accepted a dummy key?"
+    except RuntimeError as e: msg = str(e)
+    check("a wrong Freesound key gets a clear message", "refused your key" in msg, msg[:160])
+    set_value("//input[@aria-label='Openverse client ID']", "e2eDummyClient")
+    click("//label[contains(., 'Openverse client ID')]/following-sibling::button[normalize-space()='Save']")
+    set_value("//input[@aria-label='Openverse client secret']", dummy)
+    click("//label[contains(., 'Openverse client secret')]/following-sibling::button[normalize-space()='Save']")
+    wait(lambda: all(i["set"] for i in invoke("secrets_status")["items"] if i["name"].startswith("openverse_")), 10)
+    try: invoke("free_search", {"provider": "openverse", "query": "techno"}); msg = "accepted a dummy client?"
+    except RuntimeError as e: msg = str(e)
+    check("a wrong Openverse client gets a clear message", "refused the client" in msg or "limiting requests" in msg, msg[:160])
+    shot("free-06-keys")
+    for n in ["freesound_api_key", "openverse_client_id", "openverse_client_secret"]: invoke("delete_secret", {"name": n})
+    check("keys removed from the keychain", not any(i["set"] for i in invoke("secrets_status")["items"]))
+
     errs = js("return window.__errs")
     check("no uncaught UI errors", not errs, "; ".join(errs or []))
 except Exception as e:

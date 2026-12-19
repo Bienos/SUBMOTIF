@@ -18,6 +18,19 @@ uuid = { version = "1", features = ["v4"] }
 midir = "=0.11.2"
 # HTTPS for permitted metadata providers (MIT OR Apache-2.0); OS trust store via platform verifier. ADR-055.
 ureq = { version = "=3.6.0", default-features = false, features = ["rustls", "platform-verifier", "json"] }
+# OS credential stores for secrets (API keys, client secrets) — never the database or logs. ADR-110.
+# MIT OR Apache-2.0. keyring-core + one native store per platform, as the keyring project recommends for apps.
+keyring-core = "=1.1.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "=1.0.3", features = ["keychain"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = { version = "=1.1.0", default-features = false }
+
+# Linux/BSD: freedesktop Secret Service (GNOME Keyring, KWallet) over D-Bus in pure Rust (zbus), Rust crypto.
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
+zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["crypto-rust"] }
 
 [features]
 # Research-only: import source-separation stems as derived assets (ADR-056/060). Never in release builds.
@@ -27,3 +40,5 @@ research-stems = []
 cmake = "0.1.54"
 
 [dev-dependencies]
+# in-memory credential store for unit tests (ADR-110)
+keyring-core = { version = "=1.1.0", features = ["sample"] }

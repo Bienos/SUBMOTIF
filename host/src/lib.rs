@@ -21,6 +21,7 @@ pub mod project;
 pub mod providers;
 pub mod retrieval;
 pub mod schedule;
+pub mod secrets;
 pub mod transitions;
 pub mod util;
 

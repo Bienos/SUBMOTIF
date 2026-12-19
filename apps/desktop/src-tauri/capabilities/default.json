@@ -44,6 +44,12 @@
         },
         {
           "url": "https://audius.co/*"
+        },
+        {
+          "url": "https://freesound.org/people/*"
+        },
+        {
+          "url": "https://openverse.org/*"
         }
       ]
     }

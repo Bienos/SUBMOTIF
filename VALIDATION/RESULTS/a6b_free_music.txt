@@ -71,3 +71,39 @@ PASS Jamendo provenance and licence recorded  [CC BY-NC-ND 3.0 · https://www.ja
 PASS no uncaught UI errors
 
 16 passed, 0 failed
+
+## ADR-110 — real keychain: dbus-run-session + gnome-keyring-daemon; cargo test --test secrets_live -- --ignored
+running 1 test
+system keychain: set, read, re-open, delete OK
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.11s
+without a session bus: reported: no system keychain is running (on Linux: GNOME Keyring, KWallet or another Secret Service)
+
+## ADR-110 — real app under GNOME Keyring (e2e/free_music.py)
+PASS free libraries are off by default and searches are refused (default deny)
+PASS Jamendo without a client ID is marked and not searchable
+PASS ccMixter search lists licensed tracks with a link to the track page (no app download)  [CC BY 4.0]
+PASS ccMixter download is refused by the host as well
+PASS Internet Archive releases expand into playable tracks
+PASS Play on deck 1 downloads, imports, analyses and plays the track  [0.8 MB, 2.1s, deck 1: Monster Cymbals]
+PASS track is in the library, analysed, with the provider's title  [Monster Cymbals · 133.1964 BPM]
+PASS source and licence recorded as provenance  [CC BY-SA 3.0 · https://archive.org/details/Torley_Wong_-_The_Final_Selection]
+PASS Library inspector shows source and licence
+PASS Audius lists gated Creative Commons tracks with a link only
+PASS Audius: Play on deck 1 downloads, imports, analyses and plays the track  [6.2s, deck 1: Extinction - Frost (epische orchestrale Musik | CC BY-SA 3.0)]
+PASS Wikimedia Commons search lists licensed MP3s  [15 tracks]
+PASS Jamendo client ID saved in Settings
+PASS Jamendo: Play on deck 1 downloads, imports, analyses and plays the track  [14 s track, 2.1s, deck 1: Dark Techno (15s)]
+PASS Jamendo provenance and licence recorded  [CC BY-NC-ND 3.0 · https://www.jamendo.com/track/2243146]
+PASS system keychain available to the app
+PASS Freesound key saved from Settings and shown only as saved
+PASS key is not written to the app's data folder (database, settings)  [16 files checked; leaked in: []]
+PASS Freesound becomes searchable once a key is saved
+PASS a wrong Freesound key gets a clear message  [free_search: {'retryable': False, 'code': 'invalid_input', 'message': 'the library refused your key or token; check it in Settings → Online services'}]
+PASS a wrong Openverse client gets a clear message  [free_search: {'retryable': False, 'code': 'unavailable', 'message': 'Openverse is limiting requests from your connection; try again later'}]
+PASS keys removed from the keychain
+PASS no uncaught UI errors
+
+23 passed, 0 failed
+
+tools/sbom.py: components 378: allow 373 review 5 block 0; research-only guard PASS (21 added, all MIT OR Apache-2.0)

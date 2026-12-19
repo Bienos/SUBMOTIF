@@ -1,6 +1,7 @@
 //! Free, openly licensed music libraries (ADR-108, ADR-109): Internet Archive (audio items with a Creative
 //! Commons or public-domain licence), Wikimedia Commons, Audius (Creative Commons tracks the artist released
-//! for free download), ccMixter (search only) and Jamendo (with the user's own client ID). Search, then download
+//! for free download), Freesound (the user's API key, from the system keychain; ADR-110), Openverse (the
+//! user's registered client, from the keychain), ccMixter (search only) and Jamendo (the user's client ID). Search, then download
 //! one permitted file into the app's data folder and import it as an ordinary local asset, so it plays,
 //! analyses and mixes through the same engine as every other track. The source, licence and attribution
 //! are recorded as confirmed provenance in `external_metadata`.
@@ -21,7 +22,7 @@ use std::time::Duration;
 
 /// Client identity: generic, no personal data (a contact is configured before release; see providers.rs).
 pub const USER_AGENT: &str = "SUBMOTIF/0.1.0 ( development build; contact not configured )";
-pub const PROVIDERS: &[&str] = &["internet_archive", "wikimedia_commons", "audius", "jamendo", "ccmixter"];
+pub const PROVIDERS: &[&str] = &["internet_archive", "wikimedia_commons", "audius", "freesound", "jamendo", "openverse", "ccmixter"];
 /// Audius asks API clients to identify themselves with an app name (no personal data).
 const AUDIUS_APP: &str = "SUBMOTIF";
 /// Upper bound for one downloaded file (a long lossless track is well below this).
@@ -295,13 +296,73 @@ pub fn parse_audius(v: &Value) -> SearchResults {
     out
 }
 
+/// Freesound licence field: the API documents names ("Attribution", "Attribution NonCommercial",
+/// "Creative Commons 0"); a licence URL is also accepted. Sampling+ and anything else → None.
+pub fn freesound_licence_url(l: &str) -> Option<String> {
+    let l = l.trim();
+    if l.starts_with("http") { return classify_licence(l).map(|x| x.url); }
+    match l.to_ascii_lowercase().as_str() {
+        "attribution" => Some("https://creativecommons.org/licenses/by/".into()),
+        "attribution noncommercial" | "attribution non-commercial" => Some("https://creativecommons.org/licenses/by-nc/".into()),
+        "creative commons 0" | "cc0" => Some("https://creativecommons.org/publicdomain/zero/1.0/".into()),
+        _ => None,
+    }
+}
+
+/// Freesound `/apiv2/search/`. Downloads are the HQ MP3 preview (originals need a Freesound login / OAuth2).
+pub fn parse_freesound(v: &Value) -> SearchResults {
+    let mut out = SearchResults::default();
+    for r in v["results"].as_array().into_iter().flatten() {
+        let Some(id) = r["id"].as_u64() else { continue };
+        let Some(licence) = s(&r["license"]).and_then(|l| freesound_licence_url(&l)).and_then(|u| classify_licence(&u)) else { out.skipped_unlicensed += 1; continue };
+        let Some(preview) = s(&r["previews"]["preview-hq-mp3"]) else { continue };
+        out.tracks.push(FreeTrack {
+            provider: "freesound".into(), external_id: id.to_string(), title: s(&r["name"]).unwrap_or_else(|| format!("Freesound {id}")), artist: s(&r["username"]).unwrap_or_default(),
+            duration_s: r["duration"].as_f64().filter(|d| *d > 0.0), licence, page_url: s(&r["url"]).unwrap_or_else(|| format!("https://freesound.org/s/{id}/")),
+            download_url: preview, format: "mp3".into(), bytes: None, link_only: false,
+        });
+    }
+    out
+}
+
+/// Openverse `/v1/audio/`. Openverse indexes several sources; only Wikimedia files can be added here (the
+/// others have their own terms: use their own library in SUBMOTIF, or open the page).
+pub fn parse_openverse(v: &Value) -> SearchResults {
+    let mut out = SearchResults::default();
+    for r in v["results"].as_array().into_iter().flatten() {
+        let Some(id) = s(&r["id"]) else { continue };
+        let lic_url = s(&r["license_url"]).or_else(|| s(&r["license"]).map(|l| match l.as_str() {
+            "cc0" => "https://creativecommons.org/publicdomain/zero/1.0/".to_string(),
+            "pdm" => "https://creativecommons.org/publicdomain/mark/1.0/".to_string(),
+            l => format!("https://creativecommons.org/licenses/{l}/{}/", s(&r["license_version"]).unwrap_or_default()),
+        }));
+        let Some(licence) = lic_url.and_then(|u| classify_licence(&u)) else { out.skipped_unlicensed += 1; continue };
+        let source = s(&r["source"]).unwrap_or_default();
+        let ext = s(&r["filetype"]).map(|f| f.to_ascii_lowercase()).unwrap_or_default();
+        let url = s(&r["url"]).unwrap_or_default();
+        let page = s(&r["foreign_landing_url"]).unwrap_or_else(|| format!("https://openverse.org/audio/{id}"));
+        let playable = source == "wikimedia_audio" && crate::library::SUPPORTED.contains(&ext.as_str()) && url.starts_with("https://upload.wikimedia.org/");
+        out.tracks.push(FreeTrack {
+            provider: "openverse".into(), external_id: id.clone(), title: s(&r["title"]).unwrap_or_else(|| "Untitled".into()),
+            artist: s(&r["creator"]).unwrap_or_default(), duration_s: r["duration"].as_f64().filter(|d| *d > 0.0).map(|ms| ms / 1000.0), licence,
+            page_url: page, download_url: if playable { url } else { String::new() }, format: if playable { ext } else { "mp3".into() },
+            bytes: r["filesize"].as_u64(), link_only: !playable,
+        });
+    }
+    out.tracks.sort_by_key(|t| t.link_only);
+    out
+}
+
 // ---------------------------------------------------------------- network
 
 fn host_allowed(provider: &str, host: &str) -> bool {
     let h = host.to_ascii_lowercase();
     let under = |d: &str| h == d || h.ends_with(&format!(".{d}"));
     match provider { "internet_archive" => under("archive.org"), "ccmixter" => under("ccmixter.org"), "jamendo" => under("jamendo.com"),
-        "wikimedia_commons" => under("wikimedia.org"), "audius" => under("audius.co"), _ => false }
+        "wikimedia_commons" => under("wikimedia.org"), "audius" => under("audius.co"), "freesound" => under("freesound.org"),
+        // Openverse pages live at its sources; files are only fetched from Wikimedia (see parse_openverse)
+        "openverse" => under("openverse.org") || under("wikimedia.org") || under("jamendo.com") || under("freesound.org") || under("ccmixter.org"),
+        _ => false }
 }
 
 /// Where a download may end up after redirects. Audius serves files from content nodes run by independent
@@ -330,10 +391,16 @@ fn agent(timeout: Duration) -> ureq::Agent {
         .proxy(ureq::Proxy::try_from_env()).build().into()
 }
 
-fn get_json(url: &str) -> Result<Value> {
-    agent(Duration::from_secs(25)).get(url).call()
+fn get_json(url: &str) -> Result<Value> { get_json_auth(url, None) }
+
+/// GET with an optional `Authorization` header value (credentials never go into URLs).
+fn get_json_auth(url: &str, authorization: Option<&str>) -> Result<Value> {
+    let mut req = agent(Duration::from_secs(25)).get(url);
+    if let Some(a) = authorization { req = req.header("Authorization", a); }
+    req.call()
         .map_err(|e| match e {
             ureq::Error::StatusCode(429) => HostError::unavailable("the library is limiting requests from your connection; try again in a minute"),
+            ureq::Error::StatusCode(401) | ureq::Error::StatusCode(403) => HostError::invalid("the library refused your key or token; check it in Settings → Online services"),
             e => HostError::unavailable(format!("request failed: {e}")),
         })?
         .body_mut().with_config().limit(8 * 1024 * 1024).read_json::<Value>()
@@ -350,7 +417,8 @@ fn check_query(q: &str) -> Result<String> {
     Ok(q)
 }
 
-/// Searches one provider (network). `client_id` is needed for Jamendo only.
+/// Searches one provider (network). `client_id` is the provider credential where one is needed: Jamendo
+/// client ID, Freesound API key, Openverse access token (from `openverse_token`).
 pub fn search(provider: &str, query: &str, client_id: Option<&str>) -> Result<SearchResults> {
     let q = check_query(query)?;
     match provider {
@@ -395,11 +463,68 @@ pub fn search(provider: &str, query: &str, client_id: Option<&str>) -> Result<Se
             Ok(parse_commons(&get_json(&format!("https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit={MAX_RESULTS}&gsrsearch={}&prop=imageinfo&iiprop=url%7Cmime%7Csize%7Cextmetadata&iiextmetadatafilter=LicenseUrl%7CLicenseShortName%7CArtist%7CObjectName", enc_q(&sr)))?))
         }
         "audius" => Ok(parse_audius(&get_json(&format!("https://api.audius.co/v1/tracks/search?query={}&app_name={AUDIUS_APP}&limit=50", enc_q(&q)))?)),
+        "freesound" => {
+            let key = client_id.filter(|k| valid_token(k)).ok_or_else(|| HostError::invalid("Freesound needs your API key (Settings → Online services)"))?;
+Ok(parse_freesound(&get_json_auth(&format!("https://freesound.org/apiv2/search/?query={}&page_size={MAX_RESULTS}&fields=id,name,username,license,duration,previews,url", enc_q(&q)), Some(&format!("Token {key}")))?))
+        }
+        "openverse" => {
+            let tok = client_id.filter(|k| valid_token(k)).ok_or_else(|| HostError::invalid("Openverse needs your registered client (Settings → Online services)"))?;
+            Ok(parse_openverse(&get_json_auth(&format!("https://api.openverse.org/v1/audio/?q={}&page_size=20", enc_q(&q)), Some(&format!("Bearer {tok}")))?))
+        }
         "jamendo" => {
             let id = client_id.filter(|c| valid_client_id(c)).ok_or_else(|| HostError::invalid("Jamendo needs your client ID (Settings → Online services)"))?;
             parse_jamendo(&get_json(&format!("https://api.jamendo.com/v3.0/tracks/?client_id={id}&format=json&limit={MAX_RESULTS}&search={}&audiodlformat=mp32&include=licenses", enc_q(&q)))?)
         }
         _ => Err(HostError::invalid("unknown music library")),
+    }
+}
+
+/// API keys and access tokens: one line of URL-safe characters (they go into a header).
+pub fn valid_token(k: &str) -> bool { !k.is_empty() && k.len() <= 512 && k.chars().all(|c| c.is_ascii_alphanumeric() || "-_.~+/=".contains(c)) }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct OpenverseClient { pub client_id: String, pub client_secret: String }
+
+fn post_agent() -> ureq::Agent {
+    ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(25))).user_agent(USER_AGENT).https_only(true).max_redirects(0)
+        .http_status_as_error(false).proxy(ureq::Proxy::try_from_env()).build().into()
+}
+
+fn read_answer(mut r: ureq::http::Response<ureq::Body>) -> Result<(u16, Value)> {
+    let code = r.status().as_u16();
+    if code == 429 { return Err(HostError::unavailable("Openverse is limiting requests from your connection; try again later")); }
+    let v = r.body_mut().with_config().limit(1024 * 1024).read_json::<Value>().unwrap_or(Value::Null);
+    Ok((code, v))
+}
+
+/// Registers an Openverse API client (network). Name, description and e-mail go to Openverse only; it mails a
+/// verification link (until verified, anonymous rate limits apply). The returned secret is shown once by
+/// Openverse: the caller stores it in the system keychain.
+pub fn openverse_register(name: &str, description: &str, email: &str) -> Result<OpenverseClient> {
+    let (n, d, e) = (name.trim(), description.trim(), email.trim());
+    if n.is_empty() || n.len() > 150 || d.is_empty() || d.len() > 2000 || e.len() > 254 || !e.contains('@') || e.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(HostError::invalid("give a unique name, a short description and your e-mail address"));
+    }
+    let r = post_agent().post("https://api.openverse.org/v1/auth_tokens/register/").send_json(serde_json::json!({ "name": n, "description": d, "email": e }))
+        .map_err(|e| HostError::unavailable(format!("Openverse registration failed: {e}")))?;
+    let (code, v) = read_answer(r)?;
+    match (s(&v["client_id"]), s(&v["client_secret"])) {
+        (Some(client_id), Some(client_secret)) if code < 300 && valid_token(&client_id) && valid_token(&client_secret) => Ok(OpenverseClient { client_id, client_secret }),
+        _ => Err(HostError::invalid(format!("Openverse did not register the client: {}",
+            v.as_object().map(|o| o.iter().map(|(k, x)| format!("{k}: {}", s(x).unwrap_or_else(|| x.to_string()))).collect::<Vec<_>>().join("; ")).unwrap_or_else(|| format!("HTTP {code}")).chars().take(300).collect::<String>()))),
+    }
+}
+
+/// Exchanges client credentials for a bearer token (network). Returns (token, seconds valid).
+pub fn openverse_token(c: &OpenverseClient) -> Result<(String, u64)> {
+    let r = post_agent().post("https://api.openverse.org/v1/auth_tokens/token/")
+        .send_form([("grant_type", "client_credentials"), ("client_id", c.client_id.as_str()), ("client_secret", c.client_secret.as_str())])
+        .map_err(|e| HostError::unavailable(format!("Openverse token request failed: {e}")))?;
+    let (code, v) = read_answer(r)?;
+    match s(&v["access_token"]) {
+        Some(t) if code < 300 && valid_token(&t) => Ok((t, v["expires_in"].as_u64().unwrap_or(3600).clamp(60, 86_400))),
+        _ if code == 401 || code == 400 => Err(HostError::invalid("Openverse refused the client ID/secret; check them in Settings → Online services")),
+        _ => Err(HostError::unavailable(format!("Openverse token request failed (HTTP {code})"))),
     }
 }
 
@@ -427,6 +552,7 @@ pub fn validate(t: &FreeTrack) -> Result<FreeTrack> {
     if t.external_id.is_empty() || t.external_id.len() > 400 || t.title.len() > 400 || t.artist.len() > 400 || t.page_url.len() > 1000 { return Err(HostError::invalid("track fields")); }
     let licence = classify_licence(&t.licence.url).ok_or_else(|| HostError::invalid("no recognised open licence; not downloaded"))?;
     if t.link_only { return Err(HostError::invalid("the artist has not released this track for free download; open its page instead")); }
+    if t.provider == "openverse" && !t.download_url.starts_with("https://upload.wikimedia.org/") { return Err(HostError::invalid("from Openverse only Wikimedia files are added; open the page for the others")); }
     if t.provider == "audius" && !t.download_url.starts_with("https://api.audius.co/v1/tracks/") { return Err(HostError::invalid("Audius downloads go through api.audius.co")); }
     let mut v = t.clone();
     v.download_url = checked_url(&t.provider, &t.download_url)?;
@@ -517,7 +643,8 @@ pub fn source(db: &Db, asset_id: &str) -> Result<Option<FreeTrack>> {
 }
 
 pub fn provider_name(p: &str) -> &'static str {
-    match p { "internet_archive" => "Internet Archive", "wikimedia_commons" => "Wikimedia Commons", "audius" => "Audius", "ccmixter" => "ccMixter", "jamendo" => "Jamendo", _ => "?" }
+    match p { "internet_archive" => "Internet Archive", "wikimedia_commons" => "Wikimedia Commons", "audius" => "Audius", "freesound" => "Freesound",
+              "openverse" => "Openverse", "ccmixter" => "ccMixter", "jamendo" => "Jamendo", _ => "?" }
 }
 
 /// Credits and licence conditions for the given assets (cue sheets, set exports). Empty if none came
@@ -654,6 +781,34 @@ mod tests {
         for bad in ["127.0.0.1", "localhost", "router.local", "[::1]", "10.0.0.8", "x.internal"] { assert!(!final_host_allowed("audius", bad), "{bad}"); }
         assert!(!final_host_allowed("internet_archive", "audius-content-4.figment.io"));
         assert_eq!((audio_format(b"RIFF\0\0\0\0WAVE"), audio_format(b"OggS\0\x02")), (Some("wav"), None));
+    }
+
+    #[test]
+    fn freesound_and_openverse_results() {
+        // documented /apiv2/search/ shape (licence names per the API docs)
+        let v: Value = serde_json::from_str(r#"{"count":3,"next":null,"results":[
+          {"id":1234,"name":"Kick 909","username":"drummer","license":"Creative Commons 0","duration":0.6,"url":"https://freesound.org/people/drummer/sounds/1234/","previews":{"preview-hq-mp3":"https://cdn.freesound.org/previews/1/1234_5-hq.mp3"}},
+          {"id":5,"name":"Loop","username":"u","license":"Attribution NonCommercial","duration":8.0,"url":"https://freesound.org/people/u/sounds/5/","previews":{"preview-hq-mp3":"https://cdn.freesound.org/previews/0/5_1-hq.mp3"}},
+          {"id":6,"name":"Old","license":"Sampling+","previews":{"preview-hq-mp3":"https://cdn.freesound.org/x.mp3"}}]}"#).unwrap();
+        let r = parse_freesound(&v);
+        assert_eq!((r.tracks.len(), r.skipped_unlicensed), (2, 1));
+        assert_eq!((r.tracks[0].licence.name.as_str(), r.tracks[1].licence.name.as_str()), ("CC0", "CC BY-NC"));
+        assert!(validate(&r.tracks[0]).is_ok());
+        assert_eq!(freesound_licence_url("http://creativecommons.org/licenses/by/4.0/").as_deref(), Some("http://creativecommons.org/licenses/by/4.0/"));
+        // documented /v1/audio/ shape: only Wikimedia files are playable; other sources link out
+        let o: Value = serde_json::from_str(r#"{"result_count":3,"page_count":1,"results":[
+          {"id":"a1","title":"Jam","creator":"X","license":"by-nc","license_version":"3.0","license_url":"https://creativecommons.org/licenses/by-nc/3.0/","source":"jamendo","filetype":"mp32","url":"https://prod-1.storage.jamendo.com/?trackid=1","foreign_landing_url":"https://www.jamendo.com/track/1","duration":180000},
+          {"id":"w1","title":"Wiki","creator":"Y","license":"by","license_version":"3.0","license_url":null,"source":"wikimedia_audio","filetype":"mp3","url":"https://upload.wikimedia.org/wikipedia/commons/a/ab/x.mp3","foreign_landing_url":"https://commons.wikimedia.org/w/index.php?curid=9","duration":61000,"filesize":900000},
+          {"id":"n1","title":"No","license":"unknown","source":"jamendo"}]}"#).unwrap();
+        let r = parse_openverse(&o);
+        assert_eq!((r.tracks.len(), r.skipped_unlicensed), (2, 1));
+        assert_eq!((r.tracks[0].external_id.as_str(), r.tracks[0].link_only, r.tracks[0].duration_s), ("w1", false, Some(61.0)), "playable first, ms → s");
+        assert_eq!(r.tracks[0].licence.name, "CC BY 3.0", "licence built from name + version when no URL");
+        assert!(validate(&r.tracks[0]).is_ok() && r.tracks[1].link_only && validate(&r.tracks[1]).is_err());
+        let mut forged = r.tracks[0].clone();
+        forged.download_url = "https://prod-1.storage.jamendo.com/?trackid=1".into();
+        assert!(validate(&forged).is_err(), "Openverse downloads only from Wikimedia");
+        assert!(valid_token("abcDEF123_-.") && !valid_token("a b") && !valid_token("x\nAuthorization: y") && !valid_token(""));
     }
 
     #[test]
