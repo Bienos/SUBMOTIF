@@ -51,7 +51,7 @@ export default function App() {
   return (
     <AppCtx.Provider value={ctx}>
       <header className="topbar">
-        <div className="brand">SUBMOTIF<small>Beyond the next track · provisional</small></div>
+        <div className="brand"><img className="brand-logo" src="/logo.svg" alt="" width={32} height={32} /><div>SUBMOTIF<small>Beyond the next track · provisional</small></div></div>
         <nav className="tabs" aria-label="Main">
           {TABS.map(([id, label]) => <button key={id} aria-current={screen === id ? "page" : undefined} onClick={() => go(id)}>{label}</button>)}
         </nav>
