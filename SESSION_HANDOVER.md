@@ -70,7 +70,7 @@ passed on rerun; worth hardening); SBOM release-exclusion guard PASS; no product
 Not verified: the licensed faces in WebKit on macOS/Windows; behaviour against real hardware; licences (none).
 
 ### 19 Dec 2026 — Set Maker research-spec build (branch `claude/laughing-bell-nwewoy`)
-Implemented (see FEATURE_STATUS F19–F25, ADR-070): Keep the landing (all four editable techniques, level-matched mode, repeat guard), transfer step + unheard-pair repeat, five controlled lessons, upper-accent repeat descriptor, chapters + planner re-rank, bounded repair, drum marks + "Why this moment?", personalisation hold-out fixes, validation tooling, gated generation architecture.
+Implemented (see FEATURE_STATUS F19–F25, ADR-097): Keep the landing (all four editable techniques, level-matched mode, repeat guard), transfer step + unheard-pair repeat, five controlled lessons, upper-accent repeat descriptor, chapters + planner re-rank, bounded repair, drum marks + "Why this moment?", personalisation hold-out fixes, validation tooling, gated generation architecture.
 Verified: `cargo test --lib` 51 passed; `set_maker` end-to-end passed (~104 s; needs `engine/build` fixtures built with cmake); `tsc` and `npm run build` pass; Tauri `cargo check` passes.
 Not verified: nothing was run in the live app, no listening, no human study, no real provider. Since built: chapter editor, repair panel with steering, marks panel, learning versioning/shadow/events. Not built: real generation provider.
 No PR was opened.
