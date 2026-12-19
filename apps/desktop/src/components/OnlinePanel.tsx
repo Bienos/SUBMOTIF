@@ -51,7 +51,7 @@ export default function OnlinePanel() {
         <label className="field">Jamendo client ID{free?.jamendo_client_id_set ? " (saved)" : ""}<input value={jid} maxLength={64} placeholder={free?.jamendo_client_id_set ? "••••••" : "from devportal.jamendo.com"} onChange={(e) => setJid(e.target.value)} /></label>
         <button className="btn small" disabled={!jid.trim()} onClick={() => api.setFreeMusic(!!free?.enabled, jid).then((v) => { setFree(v); setJid(""); notify("Jamendo client ID saved"); }).catch((x) => notify(errText(x), "err"))}>Save</button>
         {free?.jamendo_client_id_set && <button className="btn small" onClick={() => api.setFreeMusic(!!free?.enabled, "").then(setFree).catch((x) => notify(errText(x), "err"))}>Remove</button>}
-        <span className="muted">Jamendo's API is free for non-commercial use with your own client ID (no secret is needed or stored).</span>
+        <span className="muted">Jamendo's API is free for non-commercial use with a client ID (no secret is needed or stored).{free?.builtin_keys?.includes("jamendo") ? " This build includes SUBMOTIF's own, so yours is optional." : ""}</span>
       </div>
       <div className="row" style={{ marginTop: 4 }} aria-label="Funkwhale pod">
         <label className="field">Funkwhale pod{free?.funkwhale_pod ? ` (now: ${free.funkwhale_pod})` : ""}<input value={pod} maxLength={253} placeholder="e.g. open.audio" onChange={(e) => setPod(e.target.value)} aria-label="Funkwhale pod address" /></label>
@@ -63,10 +63,10 @@ export default function OnlinePanel() {
         <h3 style={{ margin: "6px 0" }}>Keys (kept in your system keychain)</h3>
         {sec && !sec.available && <p className="notice warn">No system keychain is available: {sec.error}. Keys cannot be saved; SUBMOTIF never stores them anywhere else.</p>}
         {secretField("freesound_api_key", "Freesound API key", "from freesound.org/apiv2/apply")}
-        <p className="muted" style={{ margin: "2px 0 8px" }}>Freesound: free for non-commercial use with your own key. Sounds are added as HQ MP3 previews (original files need a Freesound login).</p>
+        <p className="muted" style={{ margin: "2px 0 8px" }}>Freesound: free for non-commercial use with your own key. Sounds are added as HQ MP3 previews (original files need a Freesound login).{free?.builtin_keys?.includes("freesound") ? " This build includes SUBMOTIF's own key, so yours is optional." : ""}</p>
         {secretField("europeana_api_key", "Europeana API key", "free at pro.europeana.eu/page/get-api")}
         <p className="muted" style={{ margin: "2px 0 8px" }}>Europeana: openly licensed recordings from European archives and broadcasters. Items with a direct audio file play; others open their page.
-          {free?.europeana_builtin_key ? " This build includes SUBMOTIF's Europeana key, so yours is optional." : ""}</p>
+          {free?.builtin_keys?.includes("europeana") ? " This build includes SUBMOTIF's own key, so yours is optional." : ""}</p>
         {secretField("dogmazic_api_key", "Dogmazic API key", "from your Dogmazic account settings")}
         <p className="muted" style={{ margin: "2px 0 8px" }}>Dogmazic: freely licensed music (play.dogmazic.net). Make a free account, then copy the API key from your account settings.</p>
         {secretField("openverse_client_id", "Openverse client ID", "from your Openverse registration")}
