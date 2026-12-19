@@ -5,16 +5,16 @@ no Windows host (Wine broken here).
 ## 15 Dec 2026 — landing page and downloadable beta
 - `site/` (index.html, style.css, page.js, assets, downloads.json): honest landing page for the Linux and macOS (Apple silicon) betas. Hero schematic is generated
   (`tools/landing_transition_svg.py`); screenshots come from the installed package (`apps/desktop/e2e/landing_shots.py`, generated test tracks);
-  the download card is generated from the real `.deb` by `tools/make_download_manifest.py` (`--check` detects drift). ADR-068, `site/README.md`.
+  the download card is generated from the real `.deb` by `tools/make_download_manifest.py` (`--check` detects drift). ADR-077, `site/README.md`.
 - The `.deb` did not exist anywhere (never committed, no release/CI artifact), so it was rebuilt: default build, 6.62 MiB (was 4.33), tested as installed
   (smoke 47/47), removed cleanly. Licensed skins/research stems confirmed absent. Installer is gitignored: decide between committing it, a GitHub release,
   or another host, then deploy `site/`.
-- macOS (owner: "we also need this for macOS", ADR-069): this container cannot build a Mac app, so `.github/workflows/cross-platform.yml` gained `tests` and `bundle`
+- macOS (owner: "we also need this for macOS", ADR-078): this container cannot build a Mac app, so `.github/workflows/cross-platform.yml` gained `tests` and `bundle`
   inputs. Dispatch it on a branch with `bundle=true tests=false`: macOS builds `SUBMOTIF_<ver>_aarch64.dmg`, Linux a `.deb`, each uploaded as artifact
   `submotif-beta-<OS>` (14 days) with SHA256SUMS. Run 49568694957 succeeded on all three systems; the `.dmg` was downloaded, its checksum matched CI, and it was
   inspected (UDIF, arm64 Mach-O, plist, no licensed strings). To refresh the page: download both artifacts and run
   `python3 -I tools/make_download_manifest.py <deb> <dmg> --built YYYY-MM-DD`, then `--check` (`site/README.md`).
-- Windows (owner: "do it then and add to that landing page", ADR-070): the same workflow now builds `SUBMOTIF_<ver>_x64-setup.exe` (NSIS) on `windows-2022` and uploads `submotif-beta-Windows`;
+- Windows (owner: "do it then and add to that landing page", ADR-080): the same workflow now builds `SUBMOTIF_<ver>_x64-setup.exe` (NSIS) on `windows-2022` and uploads `submotif-beta-Windows`;
   new input `only` runs one runner (`-f 'inputs[only]=windows-2022'`, macOS minutes cost 10x). Run 49572055234 succeeded, including a 7z check that the analyser sidecar is inside. The `.exe` was downloaded, checksum
   matched CI, and inspected here (PE x86-64, no signature, no licensed strings). `tools/make_download_manifest.py` now renders a Windows card and works for any mix of the three platforms; the page was
   regenerated from the real file and driven in Chromium (3 cards, no overflow, 0 external requests, download hash matches). Never installed or run on Windows; unsigned (needs a certificate, owner).

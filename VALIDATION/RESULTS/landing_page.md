@@ -1,6 +1,6 @@
 # Landing page and beta packages (Linux, macOS) — results (15 Dec 2026)
 Environment: fresh Linux x86_64 container (Ubuntu 24.04-class), no audio/MIDI hardware, no Mac. The macOS package was built by GitHub Actions, not here.
-Decision records: ADR-068 (page, Linux package), ADR-069 (macOS package).
+Decision records: ADR-077 (page, Linux package), ADR-078 (macOS package).
 Fixtures are generated test signals (`engine/build/sm_fixture`), not music.
 
 ## Package (default build)
@@ -39,7 +39,7 @@ The installers are gitignored. The `.dmg` is in this session's `site/downloads/`
   Epsilon 129 C-major, Far 150 F-minor, Zeta 127 A-minor, Eta 127 B-minor; seeds 1–8.
 - `apt-get remove submotif` → `/usr/bin/submotif-*`, `/usr/lib/SUBMOTIF` and the desktop entry gone; package deregistered.
 
-## Windows package (built in CI, inspected here; ADR-070)
+## Windows package (built in CI, inspected here; ADR-080)
 | Step | Command / source | Result |
 |---|---|---|
 | Build | `cross-platform` workflow dispatched on `claude/serene-goldberg-hn8xqf` with `bundle=true, tests=false, only=windows-2022` — run 49572055234 | **success**: `tauri build --bundles nsis` (default build, no licensed skins, no `research-stems`), checksums, upload and the 7z content step all passed |

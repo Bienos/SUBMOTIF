@@ -4,7 +4,7 @@ A static page: `index.html`, `style.css`, `page.js`, `assets/`, `downloads.json`
 framework, no web fonts, no analytics, and no request to any other site (the page's Content-Security-Policy forbids
 it). Copy the folder to any static host, or open `index.html` in a browser.
 
-Not deployed anywhere. Putting it on a public host is the owner's decision (see ADR-068 and
+Not deployed anywhere. Putting it on a public host is the owner's decision (see ADR-077 and
 `COMMERCIAL/RELEASE_READINESS.md`: provisional name, placeholder icon, counsel review of MPL components).
 
 ## Preview
@@ -32,8 +32,8 @@ The tool copies the packages to `site/downloads/`, writes `site/downloads.json` 
 `index.html` (the `gen:` regions: buttons, notes, status lists), so do not edit those by hand. Before publishing a build, run the installed-package smoke
 (`apps/desktop/e2e/smoke.py`) and `python3 tools/sbom.py` (release-exclusion guard), and update the "Checked" numbers on the
 page by hand if they changed. Never build with `SUBMOTIF_LICENSED_SKINS=1` or `--features research-stems` for this page. The macOS .dmg is
-unsigned and not notarised unless the repository holds the Apple secrets named in the workflow (ADR-069). The Windows installer is never
-signed (no code-signing certificate; ADR-070).
+unsigned and not notarised unless the repository holds the Apple secrets named in the workflow (ADR-078). The Windows installer is never
+signed (no code-signing certificate; ADR-080).
 
 To host an installer elsewhere (for example a GitHub release), change the `path` prefix `downloads/` in
 `tools/make_download_manifest.py`; keep the SHA-256 on the page.

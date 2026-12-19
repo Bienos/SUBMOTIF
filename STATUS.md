@@ -18,7 +18,7 @@ Production build in progress on branch `claude/serene-wright-27agbu`. Verified o
 
 Engine fix this session: denormal flush-to-zero guard in `Engine::process` (offline set render 66 s → 6 s for 8.4 min; also protects live callback from CPU spikes).
 
-Landing page (15 Dec 2026, ADR-068/069/070): static site in `site/` offering three beta installers listed in `site/downloads.json` with their sha256: the Linux x86_64 `.deb` (rebuilt from current code, 6.62 MiB), the macOS Apple-silicon `.dmg` (5.35 MiB, built by the `cross-platform` workflow, run 49568694957, unsigned and not notarised) and the Windows x64 NSIS `.exe` (4.03 MiB, run 49572055234, unsigned).
+Landing page (15 Dec 2026, ADR-077/069/070): static site in `site/` offering three beta installers listed in `site/downloads.json` with their sha256: the Linux x86_64 `.deb` (rebuilt from current code, 6.62 MiB), the macOS Apple-silicon `.dmg` (5.35 MiB, built by the `cross-platform` workflow, run 49568694957, unsigned and not notarised) and the Windows x64 NSIS `.exe` (4.03 MiB, run 49572055234, unsigned).
 Installed-package smoke 47/47, engine 38/38, `.deb` removes cleanly, release-exclusion guard PASS, no licensed skins in the package (`VALIDATION/RESULTS/landing_page.md`).
 macOS package inspected from the CI artifact: valid UDIF, `SUBMOTIF.app` with arm64 app and analyser executables, bundle id/version correct, no licensed-skin or stem strings.
 Windows package inspected from the CI artifact: NSIS-3 installer with `submotif-desktop.exe` and `submotif-analyze.exe`, both PE x86-64, no signature, no licensed-skin or stem strings. Never installed or run on Windows.
