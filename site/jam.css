@@ -160,9 +160,3 @@
 }
 
 /* ADR-110 · compare the same pattern without restarting the transport */
-.j-feel:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:10px 18px; margin:0 0 18px; }
-.j-feel > div { display:flex; flex-wrap:wrap; gap:4px; background:var(--carbon); border:1px solid var(--line); padding:4px; border-radius:14px; }
-.j-feel button { background:none; border:0; border-radius:10px; padding:10px 12px; color:var(--ink-2); cursor:pointer; font:650 .85rem/1.2 var(--sans); }
-.j-feel button[aria-pressed="true"] { background:var(--go); color:var(--carbon); }
-.j-feel p { flex:1 1 270px; margin:0; color:var(--ink-2); font-size:.9rem; line-height:1.45; }
-@media (max-width:400px) { .j-feel button { padding:10px 7px; font-size:.78rem; } }
