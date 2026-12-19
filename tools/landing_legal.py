@@ -22,8 +22,17 @@ SITE = ROOT / "site"
 UPDATED = {"en": "19 December 2026", "pl": "19 grudnia 2026"}
 REPO = "https://github.com/Bienos/SUBMOTIF"
 # The operator's details. Required before a public or commercial release (GDPR Art. 13(1)(a); Polish Act on providing
-# services by electronic means, Art. 5: name, address and e-mail of the provider). Fill in all four, then re-run this tool.
-OPERATOR = {"name": None, "address": None, "email": None, "law_en": None, "law_pl": None}
+# services by electronic means, Art. 5: name, address and e-mail of the provider). Fill in all three, then re-run this tool.
+# Applicable law, owner's choice (19 Dec 2026): "no country, Europe". A contract still needs one national law behind
+# EU law, so the clause names EU law plus the law of the EU member state where the operator is established, and keeps
+# the consumer's own mandatory protections and courts.
+LAW_EN = ("These terms are governed by European Union law and, where a national law is needed, by the law of the EU member state "
+          "in which the operator of SUBMOTIF is established. If you are a consumer, nothing here removes the protection of the "
+          "mandatory consumer law of the country where you live, and you can bring a claim before the courts there.")
+LAW_PL = ("Te warunki podlegają prawu Unii Europejskiej, a tam, gdzie potrzebne jest prawo krajowe, prawu państwa członkowskiego UE, "
+          "w którym ma siedzibę wydawca SUBMOTIF. Jeśli jesteś konsumentem, nic tutaj nie odbiera Ci ochrony wynikającej z bezwzględnie "
+          "obowiązujących przepisów konsumenckich kraju, w którym mieszkasz, i możesz dochodzić roszczeń przed tamtejszymi sądami.")
+OPERATOR = {"name": None, "address": None, "email": None}
 
 T = {
     "en": {
@@ -239,23 +248,20 @@ def operator_bits():
             "NOTICE_EN": f'<p>SUBMOTIF is published by <strong>{who}</strong>. E-mail: {mail}. Bug reports can also go to {issues}.</p>',
             "NOTICE_PL": f'<p>SUBMOTIF publikuje <strong>{who}</strong>. E-mail: {mail}. Błędy można też zgłaszać przez {issues_pl}.</p>',
             "CONTACT_EN": f"by e-mail at {mail}", "CONTACT_PL": f"e-mailem na adres {mail}",
-            "LAW_EN": html.escape(o["law_en"]), "LAW_PL": html.escape(o["law_pl"]),
             "CONTROLLER_EN": f'<p>The controller of personal data for this site and the app is <strong>{who}</strong>, e-mail {mail}.</p>',
             "CONTROLLER_PL": f'<p>Administratorem danych osobowych dla tej strony i aplikacji jest <strong>{who}</strong>, e-mail {mail}.</p>',
         }
     return {
-        "NOTICE_EN": f'<p class="gap"><strong>Still to come:</strong> the name, postal address and e-mail of the person or company responsible for SUBMOTIF, and the law that governs these terms, will be published here before any public or commercial release. Until then, contact us through {issues}.</p>',
-        "NOTICE_PL": f'<p class="gap"><strong>Jeszcze do uzupełnienia:</strong> imię i nazwisko lub nazwa, adres i e-mail osoby albo firmy odpowiedzialnej za SUBMOTIF oraz prawo właściwe dla tych warunków zostaną opublikowane tutaj przed publicznym lub komercyjnym wydaniem. Do tego czasu kontaktuj się przez {issues_pl}.</p>',
+        "NOTICE_EN": f'<p class="gap"><strong>Still to come:</strong> the name, postal address and e-mail of the person or company responsible for SUBMOTIF will be published here before any public or commercial release. Until then, contact us through {issues}.</p>',
+        "NOTICE_PL": f'<p class="gap"><strong>Jeszcze do uzupełnienia:</strong> imię i nazwisko lub nazwa, adres i e-mail osoby albo firmy odpowiedzialnej za SUBMOTIF zostaną opublikowane tutaj przed publicznym lub komercyjnym wydaniem. Do tego czasu kontaktuj się przez {issues_pl}.</p>',
         "CONTACT_EN": f"through {issues}", "CONTACT_PL": f"przez {issues_pl}",
-        "LAW_EN": "The applicable law will be stated here with the operator&rsquo;s details; it will not take away the protection your own country&rsquo;s consumer law gives you.",
-        "LAW_PL": "Prawo właściwe zostanie podane tutaj razem z danymi wydawcy; nie odbierze Ci ochrony, jaką daje prawo konsumenckie Twojego kraju.",
         "CONTROLLER_EN": f'<p class="gap">The developers of SUBMOTIF are responsible for this site and the app. Our name, postal address and e-mail will be published here and in the <a href="terms.html#notice">legal notice</a> before any public or commercial release; until then, reach us through {issues} (do not post personal details there, as issues are public).</p>',
         "CONTROLLER_PL": f'<p class="gap">Za tę stronę i aplikację odpowiadają twórcy SUBMOTIF. Nasze dane, adres i e-mail zostaną opublikowane tutaj i w <a href="terms.html#notice">nocie prawnej</a> przed publicznym lub komercyjnym wydaniem; do tego czasu pisz przez {issues_pl} (nie podawaj tam danych osobowych, bo zgłoszenia są publiczne).</p>',
     }
 
 
 def page(name, loc, title, desc, body):
-    for k, v in operator_bits().items():
+    for k, v in {**operator_bits(), "LAW_EN": html.escape(LAW_EN), "LAW_PL": html.escape(LAW_PL)}.items():
         body = body.replace("{" + k + "}", v)
     t = T[loc]
     pre = "" if loc == "en" else "../"
