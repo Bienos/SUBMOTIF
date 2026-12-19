@@ -4,32 +4,36 @@
 import sys
 T = {
  "en": dict(kicker="DJ booth · runs in your browser", h="Two decks of hard techno. <em>Mix them.</em>",
-   intro="Sixteen original tracks, synthesised live in four styles of today&rsquo;s fast techno: hard groove, rave, dark raw and hypnotic. Load one on each deck, press play, line them up with <strong>Sync</strong> and blend with the EQ, the filter and the faders. Or press <strong>Auto-mix</strong> and watch a bass swap happen on the controls.",
+   intro="Twenty-four original tracks, synthesised live in four styles of today&rsquo;s fast techno: hard groove, rave, dark raw and hypnotic. Load one on each deck, press play, line them up with <strong>Sync</strong> and blend with the EQ, the filter and the faders. Or press <strong>Auto-mix</strong> and watch a bass swap happen on the controls.",
    nojs="The DJ booth needs JavaScript and sound in your browser.",
    view="View", vjam="Loop maker", vbooth="DJ booth", new="new", deck="Deck", hot="Hot cues: jump to a section on deck", secs=["Intro","Build","Main","Break","Drop","Outro"], remain="elapsed", play="Play", cue="Cue: back to the start", sync="Sync", loop="Loop (beats)", tempo="Tempo",
    trim="Trim", hi="Hi", mid="Mid", low="Low", filter="Filter", kill="Kill", fader="channel fader", level="Master", fx="Beat FX",
    fxs=["Echo","Reverb","Flanger","Roll","Trans","Crush"], depth="Depth", on="FX on", src="FX source", beat="FX length in beats", master="M",
    xf="Crossfader", curve="Crossfader curve", power="Smooth", smooth="Club", cut="Cut", auto="Auto-mix", phase="Phase",
-   crate="Crate", ttl="Title", sty="Style", bpm="BPM", key="Key", load="Load", ovl="Track overview: click to jump to that phrase",
+   crate="Crate", cfl="Show style", cfall="All", ttl="Title", sty="Style", bpm="BPM", key="Key", load="Load", ovl="Track overview: click to jump to that phrase",
    styles=dict(groove="Hard groove", rave="Rave", raw="Dark raw", hypnotic="Hypnotic"),
    fine="Made with your browser&rsquo;s own sound engine (Web Audio): every sound is synthesised live, nothing is downloaded, and the tracks and patterns are original. The styles were studied from production interviews and tutorials about hard techno; no artist&rsquo;s track is copied. It is not SUBMOTIF&rsquo;s audio engine. Start with your volume low.",
    aria=dict(eq="{d} {b} EQ", killa="Kill deck {d} {b}", trima="Deck {d} trim", filta="Deck {d} filter: left low-pass, right high-pass", fadera="Deck {d} channel fader", tempoa="Deck {d} tempo", wave="Deck {d} waveform", lvl="Master level", dep="Beat FX depth", loadd="Load {t} on deck {d}")),
  "pl": dict(kicker="Kabina DJ · działa w przeglądarce", h="Dwa decki hard techno. <em>Zmiksuj je.</em>",
-   intro="Szesnaście autorskich utworów syntezowanych na żywo w czterech stylach dzisiejszego szybkiego techno: hard groove, rave, mroczny raw i hipnotyczny. Załaduj po jednym na każdy deck, naciśnij odtwarzanie, zgraj je przyciskiem <strong>Sync</strong> i połącz korektorem, filtrem i suwakami. Albo naciśnij <strong>Auto-mix</strong> i zobacz zamianę basu na kontrolkach.",
+   intro="Dwadzieścia cztery autorskie utwory syntezowane na żywo w czterech stylach dzisiejszego szybkiego techno: hard groove, rave, mroczny raw i hipnotyczny. Załaduj po jednym na każdy deck, naciśnij odtwarzanie, zgraj je przyciskiem <strong>Sync</strong> i połącz korektorem, filtrem i suwakami. Albo naciśnij <strong>Auto-mix</strong> i zobacz zamianę basu na kontrolkach.",
    nojs="Kabina DJ wymaga JavaScriptu i dźwięku w przeglądarce.",
    view="Widok", vjam="Pętle", vbooth="Kabina DJ", new="nowość", deck="Deck", hot="Hot cue: skok do sekcji na decku", secs=["Intro","Wejście","Główna","Przerwa","Drop","Outro"], remain="upłynęło", play="Odtwórz", cue="Cue: powrót na początek", sync="Sync", loop="Pętla (bity)", tempo="Tempo",
    trim="Gain", hi="Góra", mid="Środek", low="Dół", filter="Filtr", kill="Wytnij", fader="suwak kanału", level="Master", fx="Efekty",
    fxs=["Echo","Pogłos","Flanger","Roll","Trans","Crush"], depth="Głębia", on="Efekt wł.", src="Źródło efektu", beat="Długość efektu w bitach", master="M",
    xf="Crossfader", curve="Krzywa crossfadera", power="Łagodna", smooth="Klub", cut="Ostra", auto="Auto-mix", phase="Faza",
-   crate="Skrzynka", ttl="Tytuł", sty="Styl", bpm="BPM", key="Tonacja", load="Załaduj", ovl="Podgląd utworu: kliknij, aby przeskoczyć do frazy",
+   crate="Skrzynka", cfl="Pokaż styl", cfall="Wszystkie", ttl="Tytuł", sty="Styl", bpm="BPM", key="Tonacja", load="Załaduj", ovl="Podgląd utworu: kliknij, aby przeskoczyć do frazy",
    styles=dict(groove="Hard groove", rave="Rave", raw="Mroczny raw", hypnotic="Hipnotyczny"),
    fine="Zrobione na silniku dźwięku przeglądarki (Web Audio): każdy dźwięk jest syntezowany na żywo, nic nie jest pobierane, a utwory i wzory są autorskie. Style opracowano na podstawie wywiadów i poradników produkcji hard techno; żaden utwór artysty nie jest kopiowany. To nie jest silnik dźwięku SUBMOTIF. Zacznij od niskiej głośności.",
    aria=dict(eq="Deck {d}: korektor, {b}", killa="Wytnij {b} na decku {d}", trima="Deck {d}: gain", filta="Deck {d}: filtr, w lewo dolnoprzepustowy, w prawo górnoprzepustowy", fadera="Deck {d}: suwak kanału", tempoa="Deck {d}: tempo", wave="Deck {d}: przebieg", lvl="Głośność master", dep="Głębia efektu", loadd="Załaduj {t} na deck {d}")),
 }
 TRACKS = [("t1","Pressure Valve","groove",146,"8A"),("t2","Back Room Ritual","groove",148,"9A"),("t9","Sweat Lodge Loop","groove",147,"7A"),("t10","Copper Shuffle","groove",145,"6A"),
+          ("t17","Tin Roof Tribal","groove",147,"10A"),("t18","Dust Machine","groove",148,"4A"),
           ("t3","Siren Cell","rave",142,"6A"),("t4","Night Shift Signal","rave",144,"7A"),("t11","Pirate Frequency","rave",143,"5A"),("t12","Strobe Ritual","rave",145,"11A"),
+          ("t19","Hoover Season","rave",144,"8A"),("t20","Last Train Rave","rave",145,"9A"),
           ("t5","Concrete Mass","raw",145,"4A"),("t6","Iron Lung","raw",147,"5A"),("t13","Pressure Chamber","raw",146,"3A"),("t14","Black Asphalt","raw",148,"1A"),
-          ("t7","Slow Orbit","hypnotic",140,"10A"),("t8","Glass Corridor","hypnotic",142,"8A"),("t15","Deep Field","hypnotic",141,"12A"),("t16","Night Swim","hypnotic",143,"2A")]
+          ("t21","Undercroft","raw",148,"7A"),("t22","Static Pulse","raw",146,"6A"),
+          ("t7","Slow Orbit","hypnotic",140,"10A"),("t8","Glass Corridor","hypnotic",142,"8A"),("t15","Deep Field","hypnotic",141,"12A"),("t16","Night Swim","hypnotic",143,"2A"),
+          ("t23","Long Exposure","hypnotic",139,"9A"),("t24","Tidal Lock","hypnotic",142,"11A")]
 def knob(w, d, k, label, aria, val=500):
     return f'<label class="kn"><input type="range" min="0" max="1000" value="{val}" data-ch="{d}" data-k="{k}" aria-label="{aria}"><span class="kn-f" aria-hidden="true"></span><small>{label}</small></label>'
 def strip(w, d):
@@ -56,7 +60,8 @@ def section(lang):
     fx_types = "".join(f'<button type="button" data-fx="{k}" aria-pressed="false">{n}</button>' for k, n in zip(["echo","reverb","flanger","roll","trans","crush"], w["fxs"]))
     beats = "".join(f'<button type="button" data-beat="{v}" aria-pressed="false">{n}</button>' for v, n in [(0.25,"¼"),(0.5,"½"),(0.75,"¾"),(1,"1"),(2,"2")])
     tg = "".join(f'<button type="button" data-tgt="{k}" aria-pressed="false">{n}</button>' for k, n in [("A","A"),("M",w["master"]),("B","B")])
-    rows = "".join(f'<tr data-track="{i}"><th scope="row">{t}</th><td class="bx-tstyle">{w["styles"][s]}</td><td>{b}</td><td>{k}</td><td class="bx-ld"><button type="button" class="bx-load" data-deck="A" aria-pressed="false" aria-label="{a["loadd"].format(t=t, d="A")}">A</button><button type="button" class="bx-load" data-deck="B" aria-pressed="false" aria-label="{a["loadd"].format(t=t, d="B")}">B</button></td></tr>' for i, t, s, b, k in TRACKS)
+    cf = '<button type="button" data-cf="all" aria-pressed="true">' + w["cfall"] + '</button>' + "".join(f'<button type="button" data-cf="{k}" aria-pressed="false">{v}</button>' for k, v in w["styles"].items())
+    rows = "".join(f'<tr data-track="{i}" data-style="{s}"><th scope="row">{t}</th><td class="bx-tstyle">{w["styles"][s]}</td><td>{b}</td><td>{k}</td><td class="bx-ld"><button type="button" class="bx-load" data-deck="A" aria-pressed="false" aria-label="{a["loadd"].format(t=t, d="A")}">A</button><button type="button" class="bx-load" data-deck="B" aria-pressed="false" aria-label="{a["loadd"].format(t=t, d="B")}">B</button></td></tr>' for i, t, s, b, k in TRACKS)
     return f'''<div class="booth-view" id="booth" role="region" aria-labelledby="booth-h" hidden>
     <p class="kicker">{w["kicker"]}</p>
     <h3 class="bv-h" id="booth-h">{w["h"]}</h3>
@@ -92,7 +97,7 @@ def section(lang):
         {deck(w, "B")}
       </div>
       <p class="bx-cap" aria-live="polite"></p>
-      <div class="bx-crate"><table><caption>{w["crate"]}</caption><thead><tr><th scope="col">{w["ttl"]}</th><th scope="col">{w["sty"]}</th><th scope="col">{w["bpm"]}</th><th scope="col">{w["key"]}</th><th scope="col">{w["load"]}</th></tr></thead><tbody>{rows}</tbody></table></div>
+      <div class="bx-crate"><div class="bx-cf" role="group" aria-label="{w["cfl"]}">{cf}</div><table><caption>{w["crate"]}</caption><thead><tr><th scope="col">{w["ttl"]}</th><th scope="col">{w["sty"]}</th><th scope="col">{w["bpm"]}</th><th scope="col">{w["key"]}</th><th scope="col">{w["load"]}</th></tr></thead><tbody>{rows}</tbody></table></div>
     </div>
     <p class="fine">{w["fine"]}</p>
     </div>

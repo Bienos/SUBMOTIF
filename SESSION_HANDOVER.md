@@ -7,7 +7,7 @@ no Windows host (Wine broken here).
 - Branch fast-forwarded to `claude/funny-ramanujan-q83dqw` (720e01b, the commit production serves), then: `site/booth.js` + `site/booth.css`, a two-deck booth
   as a second view of `#jam` ("Loop maker | DJ booth"; owner: "added as extra view, not replace"; the loop maker is unchanged and stays the default).
   Markup from `tools/landing_booth.py` (EN/PL). Research `RESEARCH/R45_HARD_TECHNO_REFERENCES.md` (Chlär, Yanamaste, Dax J, Alarico, "phill beerg" = Phil Berg).
-- Sixteen original tracks in four styles; mixer after Xone/DJM conventions; beat FX; auto bass swap. `tools/booth_render.js` renders tracks offline;
+- Twenty-four original tracks in four styles (crate filter by style); mixer after Xone/DJM conventions; beat FX; auto bass swap. `tools/booth_render.js` renders tracks offline;
   `tools/jam_compare.py` now also reads booth renders. 16 CC reference tracks (R45 section 5) were downloaded to the session scratchpad for analysis only.
 - Checked: headless Chromium EN 1440 / PL 390, no console errors or page overflow; sync phase, loops, hot cues, kills, crossfader curves, all six FX,
   track loading, a full auto-mix (swap exactly on the bar line), switching views stops the other view's audio; `landing_graphics.py --check`,

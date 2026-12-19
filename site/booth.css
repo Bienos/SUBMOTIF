@@ -161,6 +161,11 @@
 .bx-cap { margin: 0; min-height: 1.5em; text-align: center; font: 600 0.92rem/1.5 var(--sans); color: var(--go); }
 
 /* crate */
+.bx-cf { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 14px 0; }
+.bx-cf button { min-height: 36px; padding: 0 14px; border-radius: 999px; background: #181a18; border: 1px solid var(--line); font: 650 0.82rem/1 var(--sans) !important; color: var(--ink-2) !important; }
+.bx-cf button:hover { border-color: var(--line-strong); color: var(--ink) !important; }
+.bx-cf button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--carbon) !important; }
+.bx-crate tr[hidden] { display: none; }
 .bx-crate { overflow-x: auto; border-radius: 14px; border: 1px solid var(--line); background: #111211; }
 .bx-crate table { width: 100%; border-collapse: collapse; font-size: 0.9rem; min-width: 520px; }
 .bx-crate caption { text-align: left; padding: 10px 14px 4px; font: 700 0.64rem/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }

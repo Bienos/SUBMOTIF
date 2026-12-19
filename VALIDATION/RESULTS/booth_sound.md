@@ -263,3 +263,23 @@ RAW (8 reference excerpts)
 > final:raw-t6                  146 |  -15.6  -17.9  -24.9  -34.4  -28.2  -28.9  -32.5   0.38  -22.6     51     21    8.4     13    0.5   -9.9   -8.6   outside: sub,mid,hmid,kHz,wMid
 
 ```
+
+## Eight more tracks (t17-t24), same method
+```
+booth-groove-t17-main.wav {"seconds":28.6,"peakDb":-0.4,"rmsDb":-12.7,"clipped":0}
+booth-groove-t18-main.wav {"seconds":28.4,"peakDb":-0.5,"rmsDb":-13.4,"clipped":0}
+booth-rave-t19-main.wav {"seconds":29.2,"peakDb":-0.5,"rmsDb":-14.1,"clipped":0}
+booth-rave-t20-main.wav {"seconds":29,"peakDb":-0.3,"rmsDb":-13.1,"clipped":0}
+booth-raw-t21-main.wav {"seconds":28.4,"peakDb":-0.6,"rmsDb":-11,"clipped":0}
+booth-raw-t22-main.wav {"seconds":28.8,"peakDb":-0.4,"rmsDb":-11.8,"clipped":0}
+booth-hypnotic-t23-main.wav {"seconds":30.1,"peakDb":-1.3,"rmsDb":-15.2,"clipped":0}
+booth-hypnotic-t24-main.wav {"seconds":29.5,"peakDb":-0.7,"rmsDb":-15.1,"clipped":0}
+> renders8:groove-t17           146 |  -16.1  -19.2  -23.0  -25.1  -25.3  -26.5  -26.6   0.44  -20.9     48     22    8.3     21   -0.6  -10.3  -10.3   outside: sub,low,flat,lowGap,kHz,hatC,offb
+> renders8:groove-t18           150 |  -18.4  -16.5  -22.1  -26.1  -25.5  -27.2  -27.2   0.39  -26.4     67     31    7.9     22    0.2  -11.3   -9.3   outside: flat,kHz
+> renders8:hypnotic-t23         140 |  -17.9  -16.2  -22.0  -29.8  -29.1  -30.3  -35.4   0.35  -23.9     57     22    8.2     12    1.9   -9.6   -9.0   outside: -
+> renders8:hypnotic-t24         143 |  -16.5  -17.4  -23.2  -30.0  -26.3  -29.6  -31.2   0.38  -19.4     57     23    7.7     12    0.9   -9.9  -10.2   outside: -
+> renders8:rave-t19             143 |  -19.6  -17.3  -20.3  -22.1  -24.6  -28.2  -32.0   0.33  -23.2     59     18    8.1     13    1.4  -11.2  -11.2   outside: -
+> renders8:rave-t20             146 |  -17.0  -18.7  -20.9  -23.4  -25.7  -29.6  -33.6   0.33  -19.3     57     20    8.0     14   -1.2  -11.3  -11.3   outside: lowGap
+> renders8:raw-t21              146 |  -15.3  -18.4  -25.4  -35.3  -28.2  -30.0  -33.5   0.33  -18.4     51     22    7.9     13   -0.3  -10.1   -8.8   outside: sub,mid,hmid,kHz,wMid
+> renders8:raw-t22              146 |  -17.1  -16.3  -24.4  -33.8  -27.0  -29.1  -32.5   0.32  -17.7     67     21    7.8     13   -0.2  -10.4   -8.8   outside: mid,hmid,wMid
+```
