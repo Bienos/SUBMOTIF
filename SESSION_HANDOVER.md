@@ -22,7 +22,7 @@ Environment: Linux x86_64 container, no audio/MIDI hardware, no microphone, no G
   broken by re-sorting automation.
 - Verified: host lib 64, all integration suites incl. new `takes.rs`, E2E smoke 55/55. Not verified: Google edits.
 
-## 19 Dec 2026 (latest) — Talk follow-ups (ADR-070)
+## 19 Dec 2026 (latest) — Talk follow-ups (ADR-087; numbered 070 before merging laughing-bell 91b5d7c4, whose ADR-070 is the Set Maker spec)
 - Reuse before buying (similar takes on the draft), local darker/brighter with measured change and Keep/Undo,
   "bring it back near the end", "Show me what that means" → Return lesson, EN/PL evaluation corpus + live runner.
 - Verified: host lib 66, talk_eval 33/33 local and 0 unasked paid actions, takes.rs tone −5.7 dB, smoke 58/58.
@@ -170,3 +170,9 @@ full Booth rigs screenshot-reviewed; default build smoke 46/46 (first run had on
 taste-profile step, "filter-assisted avoided", which waits 5 s for the profile to save — unrelated to the faces,
 passed on rerun; worth hardening); SBOM release-exclusion guard PASS; no product names in the default bundle.
 Not verified: the licensed faces in WebKit on macOS/Windows; behaviour against real hardware; licences (none).
+
+### 19 Dec 2026 — Set Maker research-spec build (branch `claude/laughing-bell-nwewoy`)
+Implemented (see FEATURE_STATUS F19–F25, ADR-070): Keep the landing (all four editable techniques, level-matched mode, repeat guard), transfer step + unheard-pair repeat, five controlled lessons, upper-accent repeat descriptor, chapters + planner re-rank, bounded repair, drum marks + "Why this moment?", personalisation hold-out fixes, validation tooling, gated generation architecture.
+Verified: `cargo test --lib` 51 passed; `set_maker` end-to-end passed (~104 s; needs `engine/build` fixtures built with cmake); `tsc` and `npm run build` pass; Tauri `cargo check` passes.
+Not verified: nothing was run in the live app, no listening, no human study, no real provider. Since built: chapter editor, repair panel with steering, marks panel, learning versioning/shadow/events. Not built: real generation provider.
+No PR was opened.

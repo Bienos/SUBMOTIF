@@ -56,6 +56,9 @@ pub struct Brief {
     /// None = no pacing preference (monotony and abrupt jumps are still discouraged).
     #[serde(default)]
     pub novelty_target: Option<f64>,
+    /// Optional chapters (intent + lane corridors on the output clock). Empty = the classic planner path, unchanged.
+    #[serde(default)]
+    pub chapters: Vec<crate::chapters::Chapter>,
 }
 
 /// Preference bonus per favourite track / preferred technique. Small on purpose: it reorders
@@ -122,6 +125,9 @@ pub struct Candidate {
     pub transition_mean: f64,
     pub worst_transition: f64,
     pub journey_penalty: f64,
+    /// chapter lane results for this candidate (empty without chapters) and the penalty used to re-rank alternatives
+    pub chapter_lanes: Vec<crate::chapters::LaneResult>,
+    pub chapter_penalty: f64,
     pub score: f64,
     pub schedule: Schedule,
     pub issues: Vec<Issue>,
@@ -264,6 +270,7 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
     let mut diag = Vec::new();
     if !(brief.duration_s >= 60.0 && brief.duration_s <= 6.0 * 3600.0) { return Err(HostError::invalid("duration must be 1 min to 6 h")); }
     if !(0.0..=0.16).contains(&brief.max_rate_change) { return Err(HostError::invalid("max rate change must be 0..16%")); }
+    crate::chapters::validate(&brief.chapters, ((brief.duration_s + brief.tolerance_s) * brief.project_rate as f64) as i64)?;
     let pool: Vec<usize> = (0..models.len()).filter(|&i| {
         let t = &models[i];
         let in_pool = brief.pool.as_ref().is_none_or(|p| p.contains(&t.id)) || brief.start.as_deref() == Some(&t.id) || brief.end.as_deref() == Some(&t.id)
@@ -403,9 +410,28 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
         beam = next;
     }
     complete.sort_by(|a, b| q(b).partial_cmp(&q(a)).unwrap());
+    let mut order_hint: Vec<usize> = Vec::new();
+    // With chapters, build the best few complete sequences, re-rank them by score minus the chapter penalty and keep the
+    // usual distinctness rule. This re-ranks the beam's alternatives; it does not change the search itself.
+    let mut pre: HashMap<usize, Candidate> = HashMap::new();
+    if !brief.chapters.is_empty() {
+        complete.truncate(12);
+        for (i, c) in complete.iter().enumerate() { if let Ok(cd) = build_candidate(&cx, c, i, brief) { pre.insert(i, cd); } }
+        let mut idx: Vec<usize> = (0..complete.len()).collect();
+        idx.sort_by(|&a, &b| {
+            let key = |i: usize| q(&complete[i]) - pre.get(&i).map_or(f64::INFINITY, |c| c.chapter_penalty);
+            key(b).partial_cmp(&key(a)).unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let mut reordered = Vec::new();
+        let mut taken: Vec<Option<St>> = complete.into_iter().map(Some).collect();
+        for i in idx { if let Some(c) = taken[i].take() { reordered.push((i, c)); } }
+        order_hint = reordered.iter().map(|(i, _)| *i).collect();
+        complete = reordered.into_iter().map(|(_, c)| c).collect();
+    }
     // alternatives must differ in at least a third of their tracks
     let mut chosen: Vec<St> = Vec::new();
-    for c in complete {
+    let mut chosen_src: Vec<usize> = Vec::new();
+    for (pos, c) in complete.into_iter().enumerate() {
         let set_c: Vec<usize> = c.steps.iter().map(|s| s.0).collect();
         let distinct = chosen.iter().all(|o| {
             let so: Vec<usize> = o.steps.iter().map(|s| s.0).collect();
@@ -413,12 +439,15 @@ pub fn plan_with_prefix(models: &[TrackModel], brief: &Brief, prefix: &[(String,
             let uni = (set_c.len() + so.len()) as f64 - inter;
             1.0 - inter / uni >= 0.33 || so != set_c
         });
-        if distinct { chosen.push(c); }
+        if distinct { chosen.push(c); chosen_src.push(order_hint.get(pos).copied().unwrap_or(usize::MAX)); }
         if chosen.len() >= brief.alternatives.max(1) { break; }
     }
     let mut candidates = Vec::new();
     for (k, s) in chosen.iter().enumerate() {
-        candidates.push(build_candidate(&cx, s, k, brief)?);
+        // reuse the candidate built for re-ranking (ids renumbered), otherwise build it now
+        let mut cd = match pre.remove(&chosen_src[k]) { Some(c) => c, None => build_candidate(&cx, s, k, brief)? };
+        cd.id = format!("cand-{k}");
+        candidates.push(cd);
     }
     let status = if !candidates.is_empty() { "estimated" } else { "no_solution_within_budget" };
     if candidates.is_empty() { diag.push("no sequence met duration/anchor/tempo constraints; widen tolerance, tempo range or pool".into()); }
@@ -458,10 +487,16 @@ fn build_candidate(cx: &Ctx, s: &St, k: usize, brief: &Brief) -> Result<Candidat
         (x.1, exit)
     }).collect();
     let development = crate::models::development(&tracks, &played);
+    let (lanes, cpen) = if brief.chapters.is_empty() { (vec![], 0.0) } else {
+        let pl: Vec<(String, &TrackModel)> = s.steps.iter().enumerate().map(|(i, x)| (format!("p{i}"), &m[x.0])).collect();
+        let r = crate::chapters::evaluate(&brief.chapters, &sched, &pl);
+        let p = crate::chapters::penalty(&r);
+        (r, p)
+    };
     Ok(Candidate {
         id: format!("cand-{k}"), status: if schedule::has_errors(&issues) { "failed" } else { "estimated" },
         duration_s: sched.total_frames as f64 / fs, master_bpm: cx.master,
-        transition_mean: s.tsum / n, worst_transition: s.worst, journey_penalty: jp, score: q(s), schedule: sched, issues, steps, development, layers,
+        transition_mean: s.tsum / n, worst_transition: s.worst, journey_penalty: jp, chapter_lanes: lanes, chapter_penalty: cpen, score: q(s), schedule: sched, issues, steps, development, layers,
     })
 }
 
@@ -537,7 +572,7 @@ pub(crate) mod tests {
         let brief = Brief {
             duration_s: 300.0, tolerance_s: 10.0, pool: None, start: Some("A".into()), end: Some("Z".into()), exclude: vec![], master_bpm: None,
             max_rate_change: 0.06, recipes: Some(vec![Recipe::BassSwap, Recipe::Blend]), energy_corridor: vec![], seed: 7, beam_width: 1,
-            alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8,
+            alternatives: 3, min_play_bars: 32, time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8, chapters: vec![],
         };
         (vec![a, b, z], brief)
     }
@@ -550,6 +585,31 @@ pub(crate) mod tests {
         t.groove = Some(crate::features::Groove { low_pattern: low, high_pattern: high, recurrence: [0.9; 5], ..Default::default() });
         t.bars.bark_db = vec![[40.0; 24]; n];
         t
+    }
+
+    #[test]
+    fn chapters_rerank_alternatives_without_breaking_the_classic_path() {
+        use crate::chapters::{Chapter, Goal, Intent};
+        let segs: &[(i64, i64, &str)] = &[(0, 16, "intro"), (16, 48, "core"), (48, 64, "outro")];
+        let cues: &[(i64, &str, f64)] = &[(0, "entry", 0.9), (48, "exit", 0.9)];
+        let mut ms = Vec::new();
+        for (k, name) in ["A", "B", "C", "D", "E"].iter().enumerate() {
+            let mut t = synth(name, 64, segs, cues);
+            t.bars.low_db = (0..64).map(|i| 40.0 + ((i + k * 7) % 16) as f64).collect();
+            ms.push(t);
+        }
+        let mut brief = counterexample().1;
+        brief.end = None; brief.start = None; brief.duration_s = 230.0; brief.tolerance_s = 40.0; brief.beam_width = 8; brief.alternatives = 3; brief.recipes = None;
+        let classic = plan(&ms, &brief).unwrap();
+        assert!(classic.candidates.iter().all(|c| c.chapter_lanes.is_empty() && c.chapter_penalty == 0.0), "no chapters: classic path unchanged");
+        brief.chapters = vec![Chapter { id: "c1".into(), from_frame: 0, until_frame: 44100 * 100, intent: Intent::Hold,
+            goals: [("low_pulse".to_string(), Goal { min: 0.4, max: 0.6, weight: 1.0 })].into(), reference_placement_id: None, fixed_landing_frame: None }];
+        let r = plan(&ms, &brief).unwrap();
+        assert!(!r.candidates.is_empty());
+        assert!(r.candidates.iter().all(|c| !c.chapter_lanes.is_empty() && c.chapter_penalty.is_finite()));
+        let key = |c: &Candidate| c.score - c.chapter_penalty;
+        assert!(r.candidates.windows(2).all(|w| key(&w[0]) >= key(&w[1]) - 1e-12), "ordered by score minus chapter penalty");
+        assert_eq!(r.candidates.iter().map(|c| c.id.clone()).collect::<Vec<_>>(), (0..r.candidates.len()).map(|k| format!("cand-{k}")).collect::<Vec<_>>());
     }
 
     #[test]

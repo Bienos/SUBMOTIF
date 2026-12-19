@@ -39,7 +39,7 @@ all feasible advanced functionality sequentially; external verification gaps are
     Save to crate. Live test with the owner's key: `host/tests/google_live.rs`.
 12. **A12 Takes in use** — IMPLEMENTED (ADR-069): usable span, take as a layer (compare/keep/undo), editable takes with
     versioned edits.
-13. **A13 Talk follow-ups** — IMPLEMENTED (ADR-070): reuse before buying, local darker/brighter, bring it back near the
+13. **A13 Talk follow-ups** — IMPLEMENTED (ADR-087): reuse before buying, local darker/brighter, bring it back near the
     end, lesson link, EN/PL evaluation corpus. Remaining: live corpus run with the owner's key, Gemini Live
     conversation, MRT3 play-along (Apple Silicon Mac), hands-free allowance after a noisy-room evaluation.
 

@@ -247,6 +247,101 @@ async fn keep_landing(app: State<'_, App>, project_id: String, base_rev: String,
     }).await
 }
 
+/// Alternatives for replacing placements from..=to (0-based) of the saved head; nothing is changed.
+#[tauri::command(rename_all = "snake_case")]
+async fn repair_options(app: State<'_, App>, project_id: String, from: usize, to: usize, spec: Option<submotif_host::repair::RepairSpec>) -> R<(String, Vec<submotif_host::repair::RepairSummary>)> {
+    let db = app.db.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        let (head, snap) = submotif_host::project::head(&db.lock().unwrap(), &project_id)?;
+        let o = submotif_host::repair::repair_options(&snap, &ms, from, to, 6, &spec.unwrap_or_default())?;
+        Ok((head, o.iter().map(Into::into).collect()))
+    }).await
+}
+
+/// Applies one listed alternative as a new revision (options are recomputed on the host; CAS against `base_rev`).
+#[tauri::command(rename_all = "snake_case")]
+async fn apply_repair(app: State<'_, App>, project_id: String, base_rev: String, from: usize, to: usize, option_id: String, spec: Option<submotif_host::repair::RepairSpec>) -> R<String> {
+    let db = app.db.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        let d = db.lock().unwrap();
+        let r = submotif_host::repair::apply(&d, &ms, &project_id, &base_rev, from, to, &option_id, &spec.unwrap_or_default())?;
+        let _ = learning::record_event(&d, "edit_apply", &option_id);
+        Ok(r)
+    }).await
+}
+
+/// Target-vs-achieved for the chapters of a saved set (computational, relative, approximate).
+#[tauri::command(rename_all = "snake_case")]
+async fn evaluate_chapters(app: State<'_, App>, project_id: String) -> R<Vec<submotif_host::chapters::LaneResult>> {
+    let db = app.db.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        let (_, snap) = submotif_host::project::head(&db.lock().unwrap(), &project_id)?;
+        Ok(submotif_host::chapters::evaluate_snapshot(&snap, &ms))
+    }).await
+}
+
+/// Typed, sourced claims about the transition into placement `idx`.
+#[tauri::command(rename_all = "snake_case")]
+async fn why_this_moment(app: State<'_, App>, project_id: String, idx: usize) -> R<Vec<submotif_host::why::Claim>> {
+    let db = app.db.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        let g = db.lock().unwrap();
+        let (_, snap) = submotif_host::project::head(&g, &project_id)?;
+        let chapters = snap.brief.as_ref().map(|b| b.chapters.clone()).unwrap_or_default();
+        Ok(submotif_host::why::explain(&snap, &ms, &|t| submotif_host::evidence::marks_for(&g, t).unwrap_or_default(), &chapters, idx))
+    }).await
+}
+
+/// A person's mark of what they hear in a source span (bars of the track's own grid are converted to frames by the UI).
+#[tauri::command(rename_all = "snake_case")]
+async fn add_drum_mark(app: State<'_, App>, asset_id: String, start_frame: i64, end_frame: i64, label: String) -> R<submotif_host::evidence::DrumMark> {
+    let db = app.db.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        let m = ms.iter().find(|t| t.id == asset_id).ok_or_else(|| submotif_host::error::HostError::invalid("unknown track"))?;
+        submotif_host::evidence::add_mark(&db.lock().unwrap(), m, start_frame, end_frame, &label)
+    }).await
+}
+
+/// Same, addressed in bars of the track's own grid (the host converts to source frames).
+#[tauri::command(rename_all = "snake_case")]
+async fn add_drum_mark_bars(app: State<'_, App>, asset_id: String, from_bar: usize, to_bar: usize, label: String) -> R<submotif_host::evidence::DrumMark> {
+    let db = app.db.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        let m = ms.iter().find(|t| t.id == asset_id).ok_or_else(|| submotif_host::error::HostError::invalid("unknown track"))?;
+        let st = &m.bars.start_frame;
+        if from_bar >= to_bar || to_bar > st.len() { return Err(submotif_host::error::HostError::invalid("bar range")); }
+        let end = if to_bar < st.len() { st[to_bar] } else { st[to_bar - 1] + 4.0 * m.frames_per_beat.unwrap_or(0.0) };
+        submotif_host::evidence::add_mark(&db.lock().unwrap(), m, st[from_bar] as i64, end as i64, &label)
+    }).await
+}
+
+/// A track's marks in bars of its current grid, for review.
+#[tauri::command(rename_all = "snake_case")]
+async fn list_drum_marks(app: State<'_, App>, asset_id: String) -> R<Vec<submotif_host::evidence::MarkView>> {
+    let db = app.db.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        let m = ms.iter().find(|t| t.id == asset_id).ok_or_else(|| HostError::invalid("unknown track"))?;
+        submotif_host::evidence::mark_views(&db.lock().unwrap(), m)
+    }).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn delete_drum_mark(app: State<'_, App>, asset_id: String, id: String) -> R<()> {
+    let db = app.db.clone();
+    blocking(move || {
+        let ms = models(&db)?;
+        let m = ms.iter().find(|t| t.id == asset_id).ok_or_else(|| HostError::invalid("unknown track"))?;
+        submotif_host::evidence::delete_mark_for(&db.lock().unwrap(), m, &id)
+    }).await
+}
+
 /// Real transitions in the library where the Return lesson's idea can be tried.
 #[tauri::command]
 async fn transfer_candidates(app: State<'_, App>) -> R<Vec<submotif_host::landing::TransferCandidate>> {
@@ -322,7 +417,7 @@ fn store_plan(app: &App, project_id: String, base_rev: String, brief: Brief, res
     let shown: Vec<serde_json::Value> = result.candidates.iter().map(|c| serde_json::json!({ "id": c.id, "score": c.score,
         "features": learning::candidate_features(c), "tracks": c.steps.iter().map(|s| s.asset_id.clone()).collect::<Vec<_>>() })).collect();
     let _ = profile::observe(&app.db.lock().unwrap(), "set_exposure",
-        serde_json::json!({ "project_id": project_id, "token": token, "planner": result.planner, "profile_version": applied.as_ref().map(|a| a.version), "neutral": applied.as_ref().map(|a| a.neutral), "candidates": shown }),
+        serde_json::json!({ "fv": learning::FEATURE_VERSION, "project_id": project_id, "token": token, "planner": result.planner, "profile_version": applied.as_ref().map(|a| a.version), "neutral": applied.as_ref().map(|a| a.neutral), "candidates": shown }),
         serde_json::Value::Null);
     let mut plans = app.plans.lock().unwrap();
     if plans.len() > 16 { plans.clear(); }
@@ -377,6 +472,7 @@ fn accept_candidate(app: State<'_, App>, token: String, candidate_id: String) ->
     let rev = project::commit(&d, &p.project_id, Some(&p.base_rev), &snap, "user", "accept generated set")?;
     let order: Vec<&str> = p.result.candidates.iter().map(|c| c.id.as_str()).collect();
     let _ = profile::observe(&d, "set_accept", serde_json::json!({ "project_id": p.project_id, "token": token, "shown": order }), serde_json::json!({ "chosen": candidate_id, "revision": rev }));
+    learning::shadow_set_accept(&d, &token, &candidate_id);
     let _ = learning::retrain(&d, learning::Kind::Set);
     Ok(rev)
 }
@@ -814,11 +910,14 @@ async fn lessons(app: State<'_, App>) -> R<Vec<submotif_host::education::Lesson>
 // ------------------------------------------------------------------ taste profile (explicit only)
 
 #[derive(Serialize)]
-struct ProfileView { profile: Profile, observations: i64, learned_transition: Option<learning::Model>, learned_set: Option<learning::Model> }
+struct ProfileView { profile: Profile, observations: i64, learned_transition: Option<learning::Model>, learned_set: Option<learning::Model>,
+    shadow_transition: learning::Shadow, shadow_set: learning::Shadow, events: std::collections::BTreeMap<String, i64>, legacy_observations: i64 }
 
 fn profile_view(d: &Db) -> R<ProfileView> {
     Ok(ProfileView { profile: profile::load(d), observations: profile::observation_count(d)?,
-                     learned_transition: learning::load_model(d, learning::Kind::Transition), learned_set: learning::load_model(d, learning::Kind::Set) })
+                     learned_transition: learning::load_model(d, learning::Kind::Transition), learned_set: learning::load_model(d, learning::Kind::Set),
+                     shadow_transition: learning::shadow(d, learning::Kind::Transition), shadow_set: learning::shadow(d, learning::Kind::Set),
+                     events: learning::event_counts(d)?, legacy_observations: learning::legacy_observations(d)? })
 }
 
 #[tauri::command]
@@ -873,7 +972,16 @@ fn unlock_all(app: State<'_, App>, project_id: String, base_rev: String) -> R<St
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn undo(app: State<'_, App>, project_id: String, base_rev: String) -> R<String> { project::undo(&app.db.lock().unwrap(), &project_id, &base_rev) }
+fn undo(app: State<'_, App>, project_id: String, base_rev: String) -> R<String> {
+    let d = app.db.lock().unwrap();
+    let r = project::undo(&d, &project_id, &base_rev)?;
+    let _ = learning::record_event(&d, "set_undo", &base_rev);
+    Ok(r)
+}
+
+/// The user discarded a proposal without accepting it (a skip is an event, never preference evidence).
+#[tauri::command(rename_all = "snake_case")]
+fn record_skip(app: State<'_, App>, token: String) -> R<()> { learning::record_event(&app.db.lock().unwrap(), "set_skip", &token) }
 
 #[tauri::command(rename_all = "snake_case")]
 async fn render_set(window: tauri::Window, app: State<'_, App>, project_id: String, dest: String) -> R<project::RenderReport> {
@@ -1138,7 +1246,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, transfer_candidates, record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, controlled_lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding,
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, record_skip, repair_options, apply_repair, evaluate_chapters, why_this_moment, add_drum_mark, add_drum_mark_bars, list_drum_marks, delete_drum_mark, transfer_candidates, record_transfer_trial, transfer_progress, transfer_reset, repeat_candidate, controlled_lessons, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding,
             talk_begin, talk_cancel, talk_text, talk_choose, compare_tone, keep_tone, talk_listen_start, talk_listen_stop, talk_set_input,
             google_status, google_set_key, google_forget_key, google_set_capability, music_set_budget,
             music_quote, music_quote_edit, music_similar, music_generate, music_jobs, music_discard, music_audition, music_import, music_span, music_mark_span, compare_take_layer, keep_take_layer

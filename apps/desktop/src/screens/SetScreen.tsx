@@ -11,6 +11,11 @@ import { Talk } from "../components/Talk";
 import { TakeInbox } from "../components/TakeInbox";
 import { TakeLayer } from "../components/TakeLayer";
 import { ToneCompare } from "../components/ToneCompare";
+import { ChaptersPanel } from "../components/ChaptersPanel";
+import { ChapterEditor } from "../components/ChapterEditor";
+import { RepairPanel } from "../components/RepairPanel";
+import { MarksPanel } from "../components/MarksPanel";
+import { WhyPanel } from "../components/WhyPanel";
 
 const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["open", "Open (no energy goal)"]];
 
@@ -92,7 +97,9 @@ function Project({ id }: { id: string }) {
 
   const generate = async (regen: boolean) => {
     if (!pv) return;
-    setBusy(regen ? "Regenerating after locked tracks…" : "Planning set…"); setPlan(null); setCand(null);
+    setBusy(regen ? "Regenerating after locked tracks…" : "Planning set…");
+    if (plan) api.recordSkip(plan.token).catch(() => {});
+    setPlan(null); setCand(null);
     try {
       const b = { ...brief, pool: crate ? crates.find((c) => c.id === crate)?.members ?? null : null };
       const r = regen ? await api.regenerateAfterLocks(id, pv.revision_id, brief.seed + 1) : await api.generateSet(id, pv.revision_id, b, journey);
@@ -238,6 +245,12 @@ function Project({ id }: { id: string }) {
             onKept={() => { setTakeReq(null); load(); }} onClose={() => setTakeReq(null)} />}
           <TakeInbox refresh={takes} projectBpm={snap.master_bpm ?? null} maxRateChange={snap.brief?.max_rate_change ?? 0.06}
             canLayer={!!selP} onTryLayer={(asset_id) => selP && setTakeReq({ asset_id, placement_id: selP.id, nonce: Date.now() })} />
+          <ChapterEditor brief={brief} setBrief={setBrief} rate={brief.project_rate} />
+          {snap && <RepairPanel projectId={id} titles={snap.placements.map((p) => p.title)} tracks={tracks} usedIds={snap.placements.map((p) => p.asset_id)} locked={new Set(snap.placements.map((p, i) => (locked.has(p.id) ? i : -1)).filter((i) => i >= 0))}
+            onApplied={() => { load(); notify("Repaired as a new revision"); }} onError={(e) => notify(errText(e), "err")} />}
+          <ChaptersPanel projectId={id} revision={pv.revision_id} />
+          {selP && <MarksPanel assetId={selP.asset_id} title={selP.title} maxBar={(() => { const t = tracks.find((x) => x.id === selP.asset_id); return t?.duration_s && t.bpm ? Math.floor(t.duration_s * t.bpm / 240) : 999; })()} onError={(e) => notify(errText(e), "err")} />}
+          {selP?.junction && selIdx > 0 && <WhyPanel projectId={id} idx={selIdx} revision={pv.revision_id} outgoingAssetId={snap.placements[selIdx - 1].asset_id} exitBar={selP.junction.exit_bar} overlapBars={selP.junction.overlap_bars} />}
           {selP?.junction && selP.junction.recipe !== "filter_out" && selIdx > 0 && !locked.has(selP.id) && !locked.has(snap.placements[selIdx - 1].id) &&
             <KeepLanding master={master} resetKey={`${pv.revision_id}|${selP.id}`} run={(b, m) => api.compareLandingInSet(id, selP.id, b, m)}
               keep={(b, base) => api.keepLanding(id, base, selP.id, b).then(() => { load(); notify("Kept as a new revision"); })} request={landReq} onExplain={() => go("learn", { lesson: "return" })} />}

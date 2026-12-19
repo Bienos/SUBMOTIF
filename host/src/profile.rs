@@ -93,7 +93,7 @@ pub fn apply(p: &Profile, brief: &mut Brief) -> Applied {
 
 /// kind: "set_exposure" (candidates shown), "set_accept", "transition_audition", "transition_render".
 pub fn observe(db: &Db, kind: &str, context: Value, choice: Value) -> Result<()> {
-    const KINDS: &[&str] = &["set_exposure", "set_accept", "transition_audition", "transition_render", "transition_compare"];
+    const KINDS: &[&str] = &["set_exposure", "set_accept", "transition_audition", "transition_render", "transition_compare", "set_undo", "set_skip", "edit_apply"];
     if !KINDS.contains(&kind) { return Err(HostError::invalid("observation kind")); }
     let ctx = json!({ "kind": kind, "context": context });
     db.conn.execute("INSERT INTO preference_observations(id, context_json, choice_json, created_at) VALUES (?1,?2,?3,?4)",

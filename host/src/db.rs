@@ -193,6 +193,18 @@ CREATE INDEX music_jobs_created ON music_jobs(created_at);
 ALTER TABLE music_jobs ADD COLUMN editable INTEGER NOT NULL DEFAULT 0 CHECK(editable IN (0,1));
 ALTER TABLE music_jobs ADD COLUMN parent_id TEXT REFERENCES music_jobs(id);
 ALTER TABLE music_jobs ADD COLUMN instruction TEXT;
+"#), (9, r#"
+-- drum marks (from claude/laughing-bell-nwewoy, where it was migration 7; renumbered after music_jobs shipped in a test build)
+CREATE TABLE IF NOT EXISTS drum_marks(
+  id TEXT PRIMARY KEY,
+  asset_sha256 TEXT NOT NULL,
+  grid_id TEXT NOT NULL,
+  start_frame INTEGER NOT NULL,
+  end_frame INTEGER NOT NULL CHECK(end_frame > start_frame),
+  label TEXT NOT NULL CHECK(label IN ('kick','no_kick','clap','hat','bass_only')),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS drum_marks_asset ON drum_marks(asset_sha256, grid_id);
 "#)];
 
 pub struct Db {

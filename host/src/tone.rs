@@ -1,4 +1,4 @@
-//! "Make it darker / brighter" as a local mix change (ADR-070): a high-shelf offset on the selected track's solo part,
+//! "Make it darker / brighter" as a local mix change (ADR-087): a high-shelf offset on the selected track's solo part,
 //! ramped in over one bar and out over the last bar. Handovers keep their own EQ moves. The automation is owned by
 //! `tone{placement}`, so other tracks' locked material is untouched and asking again replaces the earlier change.
 //! Compare renders the same window before/after and measures the high-frequency change; Keep commits one revision.
