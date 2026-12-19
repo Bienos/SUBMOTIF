@@ -17,11 +17,12 @@ Then open http://127.0.0.1:8000/. Opening `index.html` straight from disk also w
 
 ## Using it
 
-* Click through the flow, or use the **Jump to a screen or state** menu in the bar to reach any screen (sign-in, create account,
-  verify email, recover, no license, activation limit, offline, dashboard, open).
+* Click through the flow, or use the **Jump to a screen or state** menu in the bar to reach any screen (sign-in pop-up, create account,
+  verify email, recover, no license, **buy a license (checkout)**, order confirmed, activation limit, offline, dashboard, open).
 * The numbered ruler shows the seven steps; **Reset** returns to the start; **About** explains what is simulated.
-* Sample verification code: `123456`. Sign-in accepts anything. In the installer, drag the SUBMOTIF icon onto Applications
-  (or focus it and press Enter).
+* In the app, sign-in is a **pop-up over a dimmed, locked app**. The checkout is a website page; on it, "Simulate: next payment is declined" shows the failure path.
+* Sample verification code: `123456`. Sign-in accepts anything. Please do not type real card numbers or passwords: nothing is read or sent, but the page is only a drawing.
+* In the installer, drag the SUBMOTIF icon onto Applications (or focus it and press Enter).
 * Each screen ends with a strip: what it does, what is simulated here, what a real version needs.
 * Dashboard has working-looking Deactivate and Replacement flows; they only change prototype state.
 

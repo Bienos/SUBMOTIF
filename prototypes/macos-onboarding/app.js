@@ -28,7 +28,7 @@ const THIS_MAC = () => MAC({ id: "this", name: "MacBook Pro 14″", isThis: true
 const D_IMAC = () => MAC({ id: "d1", name: "Studio iMac", os: "macOS 14", added: "2 Mar 2026", seen: "3 days ago" });
 const D_MBP16 = () => MAC({ id: "d2", name: "Travel MacBook Pro 16″", os: "macOS 14", added: "2 Mar 2026", seen: "2 days ago" });
 const D_MINI = () => MAC({ id: "d3", name: "Booth Mac mini", os: "macOS 13", added: "30 Jun 2026", seen: "41 days ago", stale: true });
-const seedDevices = (scn) => (scn === "limit" ? [D_MBP16(), D_MINI()] : scn === "active" ? [D_IMAC()] : []);
+const seedDevices = (scn) => (scn === "limit" ? [D_MBP16(), D_MINI()] : scn === "active" ? (S.justBought ? [] : [D_IMAC()]) : []);
 
 const fresh = () => ({
   scenario: "active",           // active | none | limit | down  (which sample account is signed in)
@@ -43,6 +43,7 @@ const fresh = () => ({
   twoStep: false, passkeys: 1, otherSessions: 1,
   openFrom: "app", openPhase: "launching",
   actStep: 0,
+  justBought: false, buy: { decline: false, busy: false }, buyFrom: "welcome",
 });
 let S = fresh();
 const freeSlots = () => S.limit - S.devices.length;
@@ -61,6 +62,8 @@ const ROUTES = {
   verify: { step: 4, label: "Verify email" },
   recover: { step: 4, label: "Password recovery" },
   nolicense: { step: 5, label: "State: account has no license yet" },
+  buy: { step: 5, label: "Buy a license (website checkout)" },
+  purchased: { step: 5, label: "Order confirmed (website)" },
   activating: { step: 5, label: "State: activating this Mac", hidden: true },
   active: { step: 5, label: "State: license active on this Mac" },
   limit: { step: 5, label: "State: activation limit reached" },
@@ -83,6 +86,7 @@ function ensure(name) {
     case "account": if (!S.signedIn) { S.signedIn = true; S.scenario = "active"; S.devices = seedDevices("active"); activateThisMac(); } break;
     case "limit": S.signedIn = true; if (S.activated || S.devices.length < S.limit) { S.scenario = "limit"; S.devices = seedDevices("limit"); S.activated = false; } S.limitPick = null; break;
     case "offline": case "offlinefirst": S.signedIn = true; break;
+    case "purchased": S.justBought = true; S.scenario = "active"; if (!S.activated) S.devices = []; break;
     default: break;
   }
 }
@@ -92,7 +96,10 @@ const lights = `<span class="lights" aria-hidden="true"><i></i><i></i><i></i></s
 const browser = (url, inner, extra = "") => `<section class="win ${extra}" aria-label="Browser window (simulated)"><div class="win-bar">${lights}<div class="url">${ic("lock")}<span>${esc(url)}</span></div></div><div class="win-body">${inner}</div></section>`;
 const appWin = (inner, { title = "SUBMOTIF", cls = "narrow" } = {}) => `<section class="win ${cls}" aria-label="SUBMOTIF app window (simulated)"><div class="win-bar">${lights}<span class="win-title">${esc(title)}</span></div><div class="win-body">${inner}</div></section>`;
 const desk = (inner) => `<section class="win narrow" aria-label="macOS desktop (simulated)"><div class="desk"><div class="menubar" aria-hidden="true"><b>SUBMOTIF</b><span>File</span><span>Edit</span><span>View</span><span class="sp"></span><span>Fri 19 Dec</span></div>${inner}</div></section>`;
-const rail = (h2, p, extra = "") => `<div class="rail"><div class="brand">${mark()}<span class="word">SUBMOTIF</span></div><h2>${h2}</h2><p>${p}</p>${extra}<svg class="wave" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60C50 8 100 8 150 60s100 52 150 0 70-40 100-10"/></svg></div>`;
+const APP_TABS = ["Library", "Discover", "Set", "Lab", "Booth", "Learn", "Settings"];
+const lockedBg = () => `<div class="appmock locked" aria-hidden="true" inert><div class="top"><span class="word">SUBMOTIF</span><span class="tabs">${APP_TABS.map((t, i) => `<span${i === 0 ? ' class="on"' : ""}>${t}</span>`).join("")}</span><span class="chip warn stat">${ic("lock")} Locked</span></div><div class="skel"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>`;
+/* A pop-up dialog from the app: the app window sits dimmed and locked behind it. */
+const gate = (inner, { center = false, wide = false } = {}) => appWin(`<div class="gate">${lockedBg()}<section class="popup${wide ? " wide" : ""}" role="dialog" aria-modal="false" aria-label="SUBMOTIF dialog (simulated pop-up from the app)"><div class="pop-brand">${mark()}<span class="word">SUBMOTIF</span>${tag("Simulated pop-up")}</div><div class="pane${center ? " center" : ""}">${inner}</div></section></div>`);
 const pnote = (t) => `<p class="pnote"><b>Prototype</b>${t}</p>`;
 
 /* ---------------------------------------------------------------- reviewer captions */
@@ -100,12 +107,14 @@ const NOTES = {
   download: ["Sets expectations before anything is downloaded: what the file is, what to do next, requirements, help.", "The button runs a fake progress bar. No file exists; links are placeholders.", "A signed, notarised DMG on a CDN, a published checksum, real release notes and help pages."],
   install: ["A familiar DMG window: drag the app to Applications. Keyboard and button alternatives are included.", "A browser mock of a Finder window. The copy is fake.", "A real DMG (hdiutil/create-dmg) built in CI from a signed .app, with background art and icon layout."],
   gatekeeper: ["Shows the normal macOS check on first open so customers know what to expect.", "Drawn by us; macOS decides what the real dialog says.", "Developer ID signing, notarisation and stapling. Not done yet (COMMERCIAL/RELEASE_READINESS.md, gate G6). Current CI builds are unsigned."],
-  welcome: ["Three clear paths and a short reason for the account. No dead ends.", "Buttons only move between mock screens.", "A first-run route in the Tauri app that gates only licensed features until activation."],
-  signin: ["Sign in with email or a passkey. Recovery is one click away.", "Nothing typed is read or sent. The sample-account chooser decides which license state you see next.", "Hosted auth opened in the system browser (OAuth + PKCE), passkeys, rate limits. The form should not live inside the app."],
+  welcome: ["First launch: the app opens locked, with a pop-up asking you to sign in with the account that has your license. A short reason for the account is one click away.", "The pop-up is drawn by us over a dimmed app mock. Buttons only move between mock screens; nothing typed is read or sent.", "A first-run route in the Tauri app that keeps licensed features locked until activation. The pop-up is an app dialog that sends the sign-in to the account service; the token is stored in the macOS Keychain."],
+  signin: ["Sign in inside the app with the account that has the license. Passkey and password recovery are one click away.", "Nothing typed is read or sent. The sample-account chooser under the window decides which license state you see next.", "A first-party sign-in API over TLS with rate limits, passkeys through the system sheet and optional 2-step. The Rust host handles the credentials, the password is never stored or logged, only a token goes to the Keychain."],
   create: ["Create an account with an email and a strong passphrase; says plainly what is (not) collected.", "No account is created. The next screen is a mock email check.", "Hosted sign-up, email verification, breached-password check, terms and privacy pages from counsel."],
   verify: ["Proves the email is real before a license can be attached.", "Accepts the sample code 123456. Wrong codes show a calm error and a retry counter.", "Server-issued one-time codes or links, short expiry, attempt and resend limits."],
   recover: ["Reset a password without touching licenses or activations.", "No email is sent. The reply is worded so it never reveals whether an address has an account.", "Single-use, short-lived reset links; sessions signed out; notification email to the owner."],
   nolicense: ["A signed-in account with no license is a normal state, not an error. Clear next steps.", "Purchase and plan screens are mock. 'Simulate a purchase' is a reviewer control.", "Payments provider, verified purchase webhook, entitlement written server-side."],
+  buy: ["The website checkout: what you get, your email, billing details, payment. One page, no account needed first; the license attaches to your email.", "Every field is prefilled sample data. Nothing you type is read, stored or sent, and no payment exists. Pay runs a timer; 'declined' is a reviewer control.", "A payment provider's hosted checkout so card details never reach our servers, tax calculation, a verified purchase webhook that creates the entitlement, a receipt, and refund terms written with counsel."],
+  purchased: ["Confirms the order, says exactly what happens next and gets the customer to the app.", "No email is sent and no license is created. The order number and receipt are sample data.", "A webhook-created entitlement on the account, a receipt email, and a set-password or passkey step for a new account."],
   activating: ["Short, honest progress while this Mac is registered.", "Timed animation only.", "Authenticated call that records this install and returns a signed entitlement."],
   active: ["Confirms the license is active here, which Mac, and that offline use is fine.", "Sample license and device. 'Open SUBMOTIF' continues inside the prototype.", "A signed, short-lived entitlement stored locally and verified by the app on each launch."],
   limit: ["Explains the limit without blame and lets the customer free a slot, even for a Mac they no longer have.", "Deactivation only changes prototype state.", "Server-side device records, swap rate limit, audit trail, support override."],
@@ -191,23 +200,6 @@ SCREENS.gatekeeper = () => desk(`
   </div>
   <p class="pnote float"><b>Simulated macOS dialog</b>This is what a signed and notarised app shows. SUBMOTIF is not signed or notarised yet, so today’s builds would show a stronger warning.</p>`);
 
-SCREENS.welcome = () => appWin(`<div class="app">
-  ${rail("Welcome to <em>SUBMOTIF</em>.", "Local-first DJ set preparation and mixing. Your music and library stay on this Mac.")}
-  <div class="pane">
-    <div class="miniflow" aria-label="Three short steps"><span class="on">1 Account</span><i></i><span>2 License</span><i></i><span>3 Open</span></div>
-    <h1 tabindex="-1">Let’s get you set up</h1>
-    <p class="lead">Sign in to unlock SUBMOTIF on this Mac. It takes about a minute.</p>
-    <div class="actions">
-      <button class="btn primary" type="button" data-act="go" data-arg="signin" data-k="w1">Sign in</button>
-      <button class="btn" type="button" data-act="go" data-arg="create" data-k="w2">Create an account</button>
-      <button class="btn ghost" type="button" data-act="plans" data-k="w3">View license options</button>
-    </div>
-    <details class="why" open><summary>Why do I need an account?</summary><ul>
-      <li>${ic("check")}<span><b>Your license, not your files.</b> Your music, library and projects never leave this Mac. The account only holds your email, your license and which Macs use it.</span></li>
-      <li>${ic("check")}<span><b>Moving Macs is easy.</b> Deactivate the old one from any browser and activate the new one in a minute.</span></li>
-      <li>${ic("check")}<span><b>It works offline.</b> After you activate, SUBMOTIF keeps working without internet for a while and quietly re-checks when you are back online.</span></li></ul></details>
-  </div></div>`);
-
 const sampleChooser = () => `<fieldset class="samples"><legend>Prototype · sample account</legend>
   ${[["active", "Has a license, one Mac slot free"], ["none", "Signed up, no license yet"], ["limit", "License already on 2 Macs"], ["down", "License service unreachable"]]
     .map(([v, l]) => `<label><input type="radio" name="scn" value="${v}" data-change="scn"${S.scenario === v ? " checked" : ""}> ${esc(l)}</label>`).join("")}
@@ -215,41 +207,45 @@ const sampleChooser = () => `<fieldset class="samples"><legend>Prototype · samp
 
 const authTabs = (on) => `<div class="seg" role="group" aria-label="Sign in or create account"><button type="button" data-act="go" data-arg="signin" aria-pressed="${on === "signin"}" data-k="tabIn">Sign in</button><button type="button" data-act="go" data-arg="create" aria-pressed="${on === "create"}" data-k="tabNew">Create account</button></div>`;
 
-SCREENS.signin = () => appWin(`<div class="app">
-  ${rail("Your license, <em>your Mac</em>.", "Sign in with the account you bought SUBMOTIF with. Your files are never uploaded.")}
-  <div class="pane">${authTabs("signin")}
-    <h1 tabindex="-1">Sign in</h1><p class="lead">Welcome back.</p>
-    <form data-form="signin" novalidate>
-      <div class="field"><label for="si-email">Email</label><input id="si-email" type="email" value="${EMAIL}" autocomplete="off" spellcheck="false" aria-describedby="si-note"></div>
-      <div class="field"><label for="si-pw">Password</label><input id="si-pw" type="password" value="sample-password" autocomplete="off" aria-describedby="si-note"></div>
-      <div class="rowend"><span></span><button class="linkbtn" type="button" data-act="go" data-arg="recover" data-k="forgot">Forgot password?</button></div>
-      <button class="btn primary block" type="submit" data-k="submit">Sign in</button>
-    </form>
-    <div class="divider">or</div>
-    <button class="btn block" type="button" data-act="passkey" data-arg="signin" data-k="pk">${ic("key")} Continue with a passkey</button>
-    <p class="muted fine" id="si-note">Sample values. This prototype ignores whatever you type; please do not enter a real password.</p>
-    ${sampleChooser()}
-  </div></div>`);
+const signForm = () => `<form data-form="signin" novalidate>
+    <div class="field"><label for="si-email">Email</label><input id="si-email" type="email" value="${EMAIL}" autocomplete="off" spellcheck="false" aria-describedby="si-note"></div>
+    <div class="field"><label for="si-pw">Password</label><input id="si-pw" type="password" value="sample-password" autocomplete="off" aria-describedby="si-note"></div>
+    <div class="rowend"><span></span><button class="linkbtn" type="button" data-act="go" data-arg="recover" data-k="forgot">Forgot password?</button></div>
+    <button class="btn primary block" type="submit" data-k="submit">Sign in</button>
+  </form>
+  <div class="divider">or</div>
+  <button class="btn block" type="button" data-act="passkey" data-arg="signin" data-k="pk">${ic("key")} Continue with a passkey</button>
+  <p class="muted fine" id="si-note">Sample values. This prototype ignores whatever you type; please do not enter a real password.</p>`;
+SCREENS.welcome = () => gate(`
+  <div class="miniflow" aria-label="Three short steps"><span class="on">1 Account</span><i></i><span>2 License</span><i></i><span>3 Open</span></div>
+  <h1 tabindex="-1">Welcome to SUBMOTIF</h1>
+  <p class="lead">Sign in with the account that has your license. Your music and library stay on this Mac.</p>
+  ${signForm()}
+  <p class="pop-links"><span>New here? <button class="linkbtn" type="button" data-act="go" data-arg="create" data-k="w2">Create an account</button></span><span>No license yet? <button class="linkbtn" type="button" data-act="plans" data-k="w3">Buy one on our website</button></span></p>
+  <details class="why"><summary>Why do I need an account?</summary><ul>
+    <li>${ic("check")}<span><b>Your license, not your files.</b> Your music, library and projects never leave this Mac. The account only holds your email, your license and which Macs use it.</span></li>
+    <li>${ic("check")}<span><b>Moving Macs is easy.</b> Deactivate the old one from any browser and activate the new one in a minute.</span></li>
+    <li>${ic("check")}<span><b>It works offline.</b> After you activate, SUBMOTIF keeps working without internet for a while and quietly re-checks when you are back online.</span></li></ul></details>`) + sampleChooser();
 
-SCREENS.create = () => appWin(`<div class="app">
-  ${rail("Make an account, <em>keep your files</em>.", "The account only stores your email, your license and the Macs using it. No audio, no library, no listening history.")}
-  <div class="pane">${authTabs("create")}
-    <h1 tabindex="-1">Create your account</h1><p class="lead">You will confirm your email next.</p>
-    <form data-form="create" novalidate>
-      <div class="field"><label for="ca-email">Email</label><input id="ca-email" type="email" value="${EMAIL}" autocomplete="off" spellcheck="false" aria-describedby="ca-note"></div>
-      <div class="field"><label for="ca-pw">Password</label><input id="ca-pw" type="password" value="sample-passphrase-here" autocomplete="off" aria-describedby="ca-hint ca-note"><span class="hint" id="ca-hint">At least 12 characters. A few random words make a strong, easy passphrase. You can add a passkey later.</span></div>
-      <label class="check"><input type="checkbox" checked> <span>I agree to the Terms and Privacy Policy ${tag("Placeholder")}</span></label>
-      <button class="btn primary block" type="submit" data-k="submit">Create account</button>
-    </form>
-    <p class="muted fine" id="ca-note">No account is created. Sample values only; please do not enter a real password.</p>
-    ${pnote("Production sign-up would open in your browser (so password managers and passkeys work) and return here.")}
-  </div></div>`);
 
-SCREENS.verify = () => appWin(`<div class="app">
-  ${rail("One quick <em>check</em>.", "We confirm your email so only you can attach a license or move it between Macs.")}
-  <div class="pane">
+
+SCREENS.signin = () => gate(`${authTabs("signin")}
+  <h1 tabindex="-1">Sign in</h1><p class="lead">Use the account that has your license. Your files are never uploaded.</p>
+  ${signForm()}`) + sampleChooser();
+
+SCREENS.create = () => gate(`${authTabs("create")}
+  <h1 tabindex="-1">Create your account</h1><p class="lead">The account only stores your email, your license and the Macs using it. You will confirm your email next.</p>
+  <form data-form="create" novalidate>
+    <div class="field"><label for="ca-email">Email</label><input id="ca-email" type="email" value="${EMAIL}" autocomplete="off" spellcheck="false" aria-describedby="ca-note"></div>
+    <div class="field"><label for="ca-pw">Password</label><input id="ca-pw" type="password" value="sample-passphrase-here" autocomplete="off" aria-describedby="ca-hint ca-note"><span class="hint" id="ca-hint">At least 12 characters. A few random words make a strong, easy passphrase. You can add a passkey later.</span></div>
+    <label class="check"><input type="checkbox" checked> <span>I agree to the Terms and Privacy Policy ${tag("Placeholder")}</span></label>
+    <button class="btn primary block" type="submit" data-k="submit">Create account</button>
+  </form>
+  <p class="muted fine" id="ca-note">No account is created. Sample values only; please do not enter a real password.</p>`) + sampleChooser();
+
+SCREENS.verify = () => gate(`
     <h1 tabindex="-1">Check your email</h1>
-    <p class="lead">We sent a 6-digit code to <b>${EMAIL}</b>. ${tag("Nothing was sent")}</p>
+    <p class="lead">We sent a 6-digit code to <b>${EMAIL}</b>, so only you can attach a license or move it between Macs. ${tag("Nothing was sent")}</p>
     <form data-form="verify" novalidate>
       <div class="codes${S.codeBad ? " bad" : ""}" role="group" aria-label="6-digit code">${[0, 1, 2, 3, 4, 5].map((i) => `<input inputmode="numeric" maxlength="1" pattern="[0-9]" autocomplete="off" aria-label="Digit ${i + 1} of 6" data-digit="${i}">`).join("")}</div>
       ${S.codeBad ? `<p class="err-msg" role="alert">${ic("x")}<span>${S.attempts > 0 ? `That code doesn’t match. ${S.attempts} ${S.attempts === 1 ? "try" : "tries"} left. Check the latest email, or send a new code.` : "Too many tries for this code. Send a new code to keep going. Your account is fine."}</span></p>` : ""}
@@ -257,7 +253,7 @@ SCREENS.verify = () => appWin(`<div class="app">
     </form>
     <p class="text2 t14"><button class="linkbtn" type="button" id="resend" data-act="resend" data-k="resend"${S.resendIn > 0 ? " disabled" : ""}>${S.resendIn > 0 ? `Send a new code in ${S.resendIn}s` : "Send a new code"}</button> · <button class="linkbtn" type="button" data-act="go" data-arg="create" data-k="wrong">Wrong email?</button></p>
     ${pnote("Production would also allow a magic link. Codes expire quickly and tries are limited, which is what the counter above shows.")}
-  </div></div>`);
+  `);
 
 SCREENS.recover = () => {
   const st = S.recover;
@@ -270,43 +266,96 @@ SCREENS.recover = () => {
     <form data-form="recover2" novalidate><div class="field"><label for="rc-pw">New password</label><input id="rc-pw" type="password" value="sample-new-passphrase" autocomplete="off"></div><button class="btn primary block" type="submit" data-k="submit">Save password</button></form>`;
   else body = `<div class="bigstate ok">${ic("check")}</div><h1 tabindex="-1">Password updated</h1><p class="lead">You’re all set. We signed you out of other sessions for safety. Your license and activated Macs are exactly as you left them.</p>
     <div class="actions"><button class="btn primary" type="button" data-act="go" data-arg="signin" data-k="back">Sign in</button></div>`;
-  return appWin(`<div class="app">${rail("Locked out? <em>Not for long.</em>", "Recovering your password never deactivates a Mac or touches your license.")}<div class="pane">${body}<p class="mt"><button class="linkbtn" type="button" data-act="go" data-arg="signin" data-k="tosign">Back to sign in</button></p></div></div>`);
+  return gate(`${body}<p class="mt"><button class="linkbtn" type="button" data-act="go" data-arg="signin" data-k="tosign">Back to sign in</button></p>`);
 };
 
-SCREENS.nolicense = () => appWin(`<div class="app">
-  ${rail("Almost there.", "Your account is ready. It just needs a license to open SUBMOTIF on this Mac.")}
-  <div class="pane">
+SCREENS.nolicense = () => gate(`
     <div class="bigstate info">${ic("key")}</div>
     <h1 tabindex="-1">No license on this account yet</h1>
     <p class="lead">You’re signed in as <b>${EMAIL}</b>. SUBMOTIF can’t open until this account has a license. Nothing has been installed or removed.</p>
-    <div class="actions"><button class="btn primary" type="button" data-act="plans" data-k="opts">View license options</button>
+    <div class="actions"><button class="btn primary" type="button" data-act="plans" data-k="opts">Buy a license on our website</button>
       <button class="btn" type="button" data-act="linkbuy" data-k="link">I bought with a different email</button></div>
     <p class="text2 t14">Checkout opens in your browser, so you never enter payment details inside the app. <button class="linkbtn" type="button" data-act="signout" data-k="out">Sign out</button></p>
     <div class="ctrl"><span class="eyebrow mute">Prototype control</span><button class="btn small" type="button" data-act="purchase" data-k="buy">Simulate: purchase completed</button></div>
+  `);
+
+/* ---- buy a license (website) */
+const PRICE = 99, money = (n) => `€${n.toFixed(2)}`, ORDER_NO = "SAMPLE-0001";
+const payLabel = () => `${ic("lock")} Pay ${money(PRICE)} (simulated)`;
+const buyNav = (sub, back) => `<div class="site-nav"><div class="brand">${mark()}<div><span class="word">SUBMOTIF</span><small>${sub}</small></div></div>
+  <ul aria-label="Page">${back ? `<li><button class="linkbtn" type="button" data-act="buy-back" data-k="back">← Back</button></li>` : ""}<li><button class="linkbtn" type="button" data-act="placeholder" data-arg="Help center">Help</button></li></ul></div><div class="ticks" aria-hidden="true"></div>`;
+
+SCREENS.buy = () => browser("submotif.example/buy", `<div class="site">${buyNav("Checkout · provisional name", true)}
+  <div class="buy-head"><p class="eyebrow">Buy a license ${tag("Simulated checkout")}</p><h1 tabindex="-1">Get your SUBMOTIF license</h1>
+    <p class="lead">One license for you, on up to 2 Macs at a time. Your music and library stay on your Mac.</p></div>
+  <div class="buy">
+    <form data-form="buy" novalidate autocomplete="off">
+      <p class="pnote buy-warn"><b>Sample details</b>Everything below is prefilled sample data. Nothing is charged, stored or sent, and no real payment exists. Please do not type a real card number or password.</p>
+      <fieldset class="fs"><legend>1 · Your license</legend>
+        <div class="opt"><b>SUBMOTIF license</b><span>One person · up to 2 Macs at a time · move it any time · 12 months of updates ${tag("Sample terms")}</span></div>
+        <p class="muted fine13 padt">Need a third Mac later? You will be able to add one from your account.</p></fieldset>
+      <fieldset class="fs"><legend>2 · Your email</legend>
+        <div class="field"><label for="b-email">Email</label><input id="b-email" type="email" value="${EMAIL}" autocomplete="off" spellcheck="false" aria-describedby="b-email-h"><span class="hint" id="b-email-h">Your license is attached to this email and the receipt goes here. No password needed yet: you set a password or passkey when you first sign in to SUBMOTIF.</span></div></fieldset>
+      <fieldset class="fs"><legend>3 · Billing details</legend>
+        <div class="field"><label for="b-name">Full name</label><input id="b-name" type="text" value="Sample Customer" autocomplete="off"></div>
+        <div class="row2"><div class="field"><label for="b-country">Country or region</label><select id="b-country" autocomplete="off"><option>Poland</option><option>Germany</option><option>United Kingdom</option><option>United States</option><option>Other country or region</option></select></div>
+          <div class="field"><label for="b-zip">Postal code</label><input id="b-zip" type="text" value="00-000" autocomplete="off"></div></div>
+        <p class="muted fine13">Tax is worked out from this at payment ${tag("Sample")}</p></fieldset>
+      <fieldset class="fs"><legend>4 · Payment</legend>
+        <p class="pnote">In production this part is the payment provider’s own hosted form, so card details never reach SUBMOTIF’s servers. Here it is a drawing with sample values.</p>
+        <div class="field padt"><label for="b-card">Card number</label><input id="b-card" type="text" inputmode="numeric" value="4242 4242 4242 4242" autocomplete="off"></div>
+        <div class="row2"><div class="field"><label for="b-exp">Expiry</label><input id="b-exp" type="text" value="12 / 30" autocomplete="off"></div>
+          <div class="field"><label for="b-cvc">Security code</label><input id="b-cvc" type="text" inputmode="numeric" value="123" autocomplete="off"></div></div></fieldset>
+      <label class="check"><input type="checkbox" checked> <span>I agree to the Terms and the Refund policy ${tag("Placeholder")}</span></label>
+      <p class="err-msg" id="buy-err" role="alert" tabindex="-1" hidden>${ic("x")}<span></span></p>
+      <button class="btn primary xl block" type="submit" data-k="pay">${payLabel()}</button>
+      <p class="muted fine">Payment would be handled by a payment provider (none chosen). SUBMOTIF would never store card numbers.</p>
+      <div class="ctrl"><span class="eyebrow mute">Prototype control</span><button class="btn small" type="button" data-act="buy-decline" aria-pressed="false" data-k="dec">Simulate: next payment is declined</button></div>
+    </form>
+    <aside class="card order" aria-labelledby="h-ord"><h2 id="h-ord">Order summary ${tag("Sample price")}</h2>
+      <div class="line"><span>SUBMOTIF license</span><span>${money(PRICE)}</span></div>
+      <div class="line"><span>Tax</span><span class="muted">Calculated at payment</span></div>
+      <div class="line total"><span>Total today</span><span>${money(PRICE)}</span></div>
+      <p class="muted fine13 padt">The price is a placeholder. The real price has not been decided.</p>
+      <ul class="get" aria-label="What you get">${["Active on up to 2 Macs, and you can move it yourself", "Keeps working offline after you activate", "Your music and library are never uploaded", "A receipt by email"].map((t) => `<li>${ic("check")}<span>${t}</span></li>`).join("")}</ul></aside>
   </div></div>`);
 
+SCREENS.purchased = () => browser("submotif.example/buy/complete", `<div class="site">${buyNav("Order confirmed · provisional name", false)}
+  <div class="done-wrap"><div class="bigstate ok">${ic("check")}</div>
+    <p class="eyebrow">Order confirmed ${tag("Simulated")}</p>
+    <h1 tabindex="-1">Thank you. Your license is ready.</h1>
+    <p class="lead">It is attached to <b>${EMAIL}</b>. Nothing was charged and nothing was emailed: this is a sample order.</p>
+    <div class="two">
+      <section class="card" aria-labelledby="h-next"><h2 id="h-next">What happens next</h2>
+        <ol class="steps-list"><li>Open SUBMOTIF on your Mac. Not installed yet? Download it first.</li><li>Sign in with <b>${EMAIL}</b>. If this is your first time you set a password or passkey after a quick email check.</li><li>The license activates on that Mac by itself. You can use a second Mac the same way.</li></ol>
+        <div class="btns"><button class="btn primary" type="button" data-act="purchase-continue" data-k="cont">${S.signedIn ? "Back to SUBMOTIF" : "Sign in to SUBMOTIF"} ${ic("arrow")}</button><button class="btn" type="button" data-act="go" data-arg="download" data-k="dl3">${ic("dl")} Download for Mac</button></div></section>
+      <section class="card" aria-labelledby="h-rcpt"><h2 id="h-rcpt">Receipt ${tag("Sample")}</h2>
+        <dl class="facts"><dt>Order</dt><dd>${ORDER_NO}</dd><dt>Date</dt><dd>19 Dec 2026</dd><dt>Item</dt><dd>SUBMOTIF license</dd><dt>Total</dt><dd>${money(PRICE)}</dd><dt>Paid with</dt><dd>Sample card ending 4242</dd><dt>Status</dt><dd>Simulated, no charge</dd></dl>
+        <p class="muted fine13">A real receipt would be emailed to you and kept on your account page.</p></section>
+    </div></div></div>`);
+
 const ACT_STEPS = ["Verifying your account", "Checking your license", "Registering this Mac"];
-SCREENS.activating = () => appWin(`<div class="app single"><div class="pane center">
+SCREENS.activating = () => gate(`
   <div class="bigstate info">${ic("spin", "")}</div>
   <h1 tabindex="-1">Activating this Mac</h1><p class="lead">This only takes a moment. Your files aren’t touched. ${tag("Simulated")}</p>
   <div role="status"><ul class="proglist">${ACT_STEPS.map((t, i) => `<li class="${S.actStep > i ? "done" : S.actStep === i ? "now" : ""}">${S.actStep > i ? ic("check") : S.actStep === i ? ic("spin") : `<span class="gap"></span>`}<span>${t}</span></li>`).join("")}</ul></div>
-</div></div>`);
+`, { center: true });
 
 SCREENS.active = () => {
   const mac = S.devices.find((d) => d.isThis) || THIS_MAC();
-  return appWin(`<div class="app single"><div class="pane center">
+  return gate(`
     <div class="bigstate ok">${ic("check")}</div>
     <h1 tabindex="-1">License active on this Mac</h1>
     <p class="lead">You’re all set. SUBMOTIF will keep working offline and quietly re-check when you’re online.</p>
     <dl class="facts"><dt>License</dt><dd>SUBMOTIF license ${tag("Sample")}</dd><dt>Account</dt><dd>${EMAIL}</dd><dt>This Mac</dt><dd>${esc(mac.name)} · ${esc(mac.chip)}</dd><dt>Macs using it</dt><dd>${S.devices.length} of ${S.limit}</dd><dt>Offline use</dt><dd>Up to 14 days between check-ins ${tag("Sample")}</dd></dl>
     <div class="actions row"><button class="btn primary xl" type="button" data-act="open-app" data-k="openapp">Open SUBMOTIF</button><button class="btn" type="button" data-act="go" data-arg="account" data-k="manage">Manage license &amp; Macs ${ic("ext")}</button></div>
     <details class="why slim"><summary>How is this Mac identified?</summary><p class="text2 t14 padb">With a random ID created when you activate, stored in the macOS Keychain. No serial numbers, no hardware fingerprint, no scanning. Deactivating or reinstalling simply retires the ID.</p></details>
-  </div></div>`);
+  `, { center: true });
 };
 
 SCREENS.limit = () => {
   const rows = S.devices.map((d) => `<label class="dev pick${S.limitPick === d.id ? " sel" : ""}" for="pick-${d.id}"><span class="glyph">${ic("mac")}</span><div><strong class="dname">${esc(d.name)} ${d.stale ? `<span class="chip warn">Not used in a while</span>` : ""}</strong><p>${esc(d.chip)} · ${esc(d.os)} · Last seen ${esc(d.seen)}</p></div><input type="radio" id="pick-${d.id}" name="pickdev" value="${d.id}" data-change="pick"${S.limitPick === d.id ? " checked" : ""} aria-label="Deactivate ${esc(d.name)}"></label>`).join("");
-  return appWin(`<div class="app single"><div class="pane center">
+  return gate(`
     <div class="bigstate warn">${ic("mac")}</div>
     <h1 tabindex="-1">Your license is on ${S.limit} Macs already</h1>
     <p class="lead">One license works on ${S.limit} Macs at a time. Choose one to deactivate and this Mac takes its place. Don’t have that Mac any more? That’s fine, you don’t need it.</p>
@@ -314,11 +363,11 @@ SCREENS.limit = () => {
     <p class="muted fine13 swaps">Swaps used in the last 30 days: ${S.swapsUsed} of ${S.swapsMax} ${tag("Sample")}</p>
     <div class="actions row"><button class="btn primary" type="button" data-act="limit-go" data-k="lgo"${S.limitPick ? "" : ' aria-disabled="true"'}>Deactivate selected &amp; activate this Mac</button><button class="btn" type="button" data-act="go" data-arg="account" data-k="lman">Manage on the web ${ic("ext")}</button></div>
     <p class="text2 t14">Need more than ${S.limit} Macs? <button class="linkbtn" type="button" data-act="plans" data-k="lmore">See options</button> or <button class="linkbtn" type="button" data-act="placeholder" data-arg="Contact support">contact support</button>.</p>
-  </div></div>`);
+  `, { center: true, wide: true });
 };
 
 const graceBar = (used) => `<div class="days" aria-hidden="true">${Array.from({ length: 14 }, (_, i) => `<i class="${i < used ? "used" : ""}"></i>`).join("")}</div>`;
-SCREENS.offline = () => appWin(`<div class="app single"><div class="pane center">
+SCREENS.offline = () => gate(`
   <div class="bigstate warn">${ic("wifi-off")}</div>
   <h1 tabindex="-1">Can’t reach the license service</h1>
   <p class="lead">That’s usually temporary, and it doesn’t affect your music or projects. This Mac was activated earlier, so you can keep working.</p>
@@ -326,9 +375,9 @@ SCREENS.offline = () => appWin(`<div class="app single"><div class="pane center"
   <div class="actions row"><button class="btn primary" type="button" data-act="continue-offline" data-k="cont">Continue offline</button><button class="btn${S.tryBusy ? " spin" : ""}" type="button" data-act="retry" data-k="retry"${S.tryBusy ? " disabled" : ""}>${S.tryBusy ? ic("spin") + " Trying…" : "Try again"}</button></div>
   <p id="retrymsg" class="text2 t14 retrymsg" role="status">${S.tries ? "Still can’t connect. We’ll keep trying in the background." : ""}</p>
   <div class="ctrl"><span class="eyebrow mute">Prototype control</span><button class="btn small" type="button" data-act="restore" data-k="restore">Simulate: connection restored</button></div>
-</div></div>`);
+`, { center: true });
 
-SCREENS.offlinefirst = () => appWin(`<div class="app single"><div class="pane center">
+SCREENS.offlinefirst = () => gate(`
   <div class="bigstate warn">${ic("wifi-off")}</div>
   <h1 tabindex="-1">We need a connection, just once</h1>
   <p class="lead">Activating this Mac needs a quick check with the license service, and it can’t be reached right now. Your account and license are safe.</p>
@@ -336,7 +385,7 @@ SCREENS.offlinefirst = () => appWin(`<div class="app single"><div class="pane ce
   <div class="actions row"><button class="btn primary${S.tryBusy ? " spin" : ""}" type="button" data-act="retry" data-k="retry"${S.tryBusy ? " disabled" : ""}>${S.tryBusy ? ic("spin") + " Trying…" : "Try again"}</button><button class="btn" type="button" data-act="offlinefile" data-k="file">Use an offline activation file</button><button class="btn ghost" type="button" data-act="placeholder" data-arg="Service status page" data-k="status">Check service status</button></div>
   <p id="retrymsg" class="text2 t14 retrymsg" role="status">${S.tries ? "Still can’t connect. Nothing has changed on your account." : ""}</p>
   <div class="ctrl"><span class="eyebrow mute">Prototype control</span><button class="btn small" type="button" data-act="restore" data-k="restore">Simulate: connection restored</button></div>
-</div></div>`);
+`, { center: true });
 
 /* ---- account dashboard (web) */
 const devRow = (d) => `<li class="dev${d.isThis ? " this" : ""}"><span class="glyph">${ic("mac")}</span><div><h3>${esc(d.name)} ${d.isThis ? `<span class="chip ok">This Mac</span>` : ""}${d.stale ? `<span class="chip warn">Not used in a while</span>` : ""}</h3><p>${esc(d.chip)} · ${esc(d.os)} · Activated ${esc(d.added)} · Last seen ${esc(d.seen)}</p></div><button class="btn small danger" type="button" data-act="deact" data-arg="${esc(d.id)}" data-k="deact-${esc(d.id)}">Deactivate<span class="sr-only"> ${esc(d.name)}</span></button></li>`;
@@ -356,7 +405,7 @@ SCREENS.account = () => {
       <section class="card lic c7" aria-labelledby="h-lic"><div class="lic-top"><div><p class="eyebrow mute">License</p><h2 id="h-lic">SUBMOTIF license</h2><p class="text2">Single user · up to ${S.limit} Macs at a time</p></div><span class="chip ok">${ic("check")} Active</span></div>
         <dl><div><dt>Purchased</dt><dd>12 Nov 2026</dd></div><div><dt>Order</dt><dd class="mono fine13">SMX-SAMPLE-0001</dd></div><div><dt>Type</dt><dd>Perpetual ${tag("Sample")}</dd></div></dl>
         <div class="slotline"><span class="slots" role="img" aria-label="${S.devices.length} of ${S.limit} Mac slots in use">${slots}</span><strong>${S.devices.length} of ${S.limit} Macs in use</strong><span class="text2">${free > 0 ? `${free} slot free` : "No free slots"}</span></div></section>
-      <section class="card c5" aria-labelledby="h-up"><h2 id="h-up">Upgrade or add a license ${tag("Mock")}</h2><p class="sub">Need more Macs, or a license for someone else?</p><button class="btn" type="button" data-act="plans" data-k="upg">View options</button><p class="muted fine">Nonfunctional. No checkout, prices or payments exist in this prototype.</p></section>
+      <section class="card c5" aria-labelledby="h-up"><h2 id="h-up">Upgrade or add a license ${tag("Mock")}</h2><p class="sub">Need more Macs, or a license for someone else?</p><button class="btn" type="button" data-act="plans" data-k="upg">View options</button><p class="muted fine">Opens the sample checkout. Nothing is charged.</p></section>
       <section class="card c12" aria-labelledby="h-dev"><h2 id="h-dev">Your Macs</h2><p class="sub">Deactivate any Mac, even one you no longer have. It frees a slot straight away.</p>
         ${S.devices.length ? `<ul class="devs" aria-label="Activated Macs">${S.devices.map(devRow).join("")}</ul>` : `<p class="empty text2">No Macs are activated yet.</p>`}
         <div class="ctrl"><button class="btn primary" type="button" data-act="replace" data-k="repl">Activate a replacement Mac</button><span class="muted fine13">Self-service swaps in the last 30 days: ${S.swapsUsed} of ${S.swapsMax} ${tag("Sample")}</span></div></section>
@@ -416,12 +465,6 @@ function toast(msg, kind = "") {
   setTimeout(() => el.remove(), 5000);
 }
 
-const plansModal = () => openModal(`<p class="eyebrow">License options ${tag("Mock")}</p><h2 id="mt">Choose a license</h2>
-  <p>Nonfunctional preview. No prices, no checkout and no payment exist in this prototype.</p>
-  <div class="plans"><div class="plan"><h3>SUBMOTIF license</h3><span class="price">Price to be decided</span><p>One person, up to 2 Macs at a time. Move it any time.</p></div><div class="plan"><h3>Extra Mac</h3><span class="price">Price to be decided</span><p>Add a third Mac to an existing license.</p></div></div>
-  <p class="muted fine13">In production, checkout opens in your browser with a payment provider. The app never sees card details.</p>
-  <div class="btns"><button class="btn ghost" type="button" data-act="close" data-autofocus>Close</button><button class="btn" type="button" data-act="checkout-mock">Continue to checkout</button></div>`);
-
 const passkeyModal = (mode) => openModal(`<div class="sys-modal"><span class="eyebrow">${tag("Simulated macOS sheet")}</span><svg class="fp ic" aria-hidden="true"><use href="#i-fp"/></svg>
   <h2 id="mt">${mode === "create" ? "Save a passkey for submotif.example?" : "Sign in to submotif.example?"}</h2>
   <p>${mode === "create" ? "A passkey lets you sign in with Touch ID instead of a password." : "Use Touch ID to sign in with your passkey."} Nothing is stored in this prototype.</p>
@@ -480,6 +523,7 @@ function show(name) {
   if (name === "install") S.dmg = { phase: "idle", pct: 0 };
   if (name === "verify") { S.attempts = 5; S.codeBad = false; S.resendIn = 0; }
   if (name === "recover") S.recover = "email";
+  if (name === "buy") S.buy = { decline: false, busy: false };
   if (name === "offline" || name === "offlinefirst") { S.tries = 0; S.tryBusy = false; }
   if (name === "open") { S.openPhase = S.openFrom === "web" ? "prompt" : "launching"; S.openFrom = "app"; if (S.openPhase === "launching") later(() => { S.openPhase = "running"; render(null); focusHeading(); }, 2100); }
   if (name === "activating") runActivation();
@@ -565,15 +609,17 @@ function act(name, arg, el) {
     case "copy": startCopy(); break;
     case "eject": toast("Disk image ejected (simulated)."); el.disabled = true; break;
     case "gk-cancel": toast("Cancelled. Open SUBMOTIF again from Applications when you’re ready.", "warn"); go("install"); break;
-    case "plans": plansModal(); break;
-    case "checkout-mock": toast("Mock only: checkout isn’t connected. No payment can happen here.", "warn"); break;
+    case "plans": if (current !== "buy" && current !== "purchased") S.buyFrom = current; go("buy"); break;
+    case "buy-back": go(S.buyFrom && S.buyFrom !== "buy" && S.buyFrom !== "purchased" ? S.buyFrom : "welcome"); break;
+    case "buy-decline": S.buy.decline = !S.buy.decline; el.setAttribute("aria-pressed", String(S.buy.decline)); toast(S.buy.decline ? "The next payment will be declined (simulated)." : "The next payment will go through (simulated)."); break;
+    case "purchase-continue": go(S.signedIn ? "activating" : "signin"); break;
     case "passkey": passkeyModal(arg); break;
     case "passkey-ok": closeModal(); if (arg === "create") { S.passkeys += 1; render(null); toast("Passkey saved (simulated)."); } else { toast("Signed in with a passkey (simulated)."); afterAuth(); } break;
     case "fillcode": $$(".codes input").forEach((b, i) => { b.value = "123456"[i]; }); $$(".codes input")[5]?.focus(); break;
     case "resend": S.attempts = 5; S.codeBad = false; toast("A new sample code is ready: 123456. Nothing was emailed."); startResendTimer(); render("resend"); break;
     case "rc-open": S.recover = "reset"; render(null); focusHeading(); break;
     case "rc-resend": toast("Sample reset link sent again. Nothing was emailed."); break;
-    case "purchase": toast("Purchase simulated. Your account now has a license."); S.scenario = "active"; S.devices = seedDevices("active"); go("activating"); break;
+    case "purchase": toast("Purchase simulated. Your account now has a license."); S.justBought = true; S.scenario = "active"; S.devices = seedDevices("active"); go("activating"); break;
     case "linkbuy": openModal(`<p class="eyebrow">Link a purchase ${tag("Mock")}</p><h2 id="mt">Bought with a different email?</h2><p>In production you would enter your order number and confirm by email, and the purchase would move to this account. Here we just pretend it was found.</p><div class="btns"><button class="btn ghost" type="button" data-act="close" data-autofocus>Cancel</button><button class="btn primary" type="button" data-act="purchase-found">Simulate: purchase found</button></div>`); break;
     case "purchase-found": closeModal(); act("purchase"); break;
     case "signout": S.signedIn = false; S.activated = false; S.devices = []; toast("Signed out (simulated)."); go("welcome"); break;
@@ -628,6 +674,23 @@ document.addEventListener("submit", (e) => {
       if (code === "123456") { S.signedIn = true; S.scenario = "none"; S.devices = []; toast("Email verified (simulated)."); go("nolicense"); }
       else if (code.length < 6) { toast("Enter all 6 digits.", "warn"); }
       else { S.attempts = Math.max(0, S.attempts - 1); S.codeBad = true; render(null); $("#live").textContent = "That code doesn’t match."; $$(".codes input")[0]?.focus(); }
+      break; }
+    case "buy": {
+      if (S.buy.busy) break;
+      const btn = $("[data-k=pay]", stage), err = $("#buy-err");
+      S.buy.busy = true; err.hidden = true;
+      btn.disabled = true; btn.classList.add("spin"); btn.innerHTML = `${ic("spin")} Processing…`;
+      $("#live").textContent = "Processing payment (simulated)";
+      later(() => {
+        S.buy.busy = false;
+        if (S.buy.decline) {
+          S.buy.decline = false;
+          const d = $("[data-act=buy-decline]", stage); if (d) d.setAttribute("aria-pressed", "false");
+          btn.disabled = false; btn.classList.remove("spin"); btn.innerHTML = payLabel();
+          err.querySelector("span").textContent = "The payment didn’t go through (simulated). No money was taken. Check the details or try another card. Your order is still here.";
+          err.hidden = false; err.focus();
+        } else { S.justBought = true; S.scenario = "active"; S.devices = []; S.activated = false; toast("Payment accepted (simulated)."); go("purchased"); }
+      }, 1500);
       break; }
     case "recover": S.recover = "sent"; render(null); focusHeading(); break;
     case "recover2": S.recover = "done"; render(null); focusHeading(); break;
