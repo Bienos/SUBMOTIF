@@ -29,7 +29,7 @@ code, kbd, .mono { font-family: var(--mono); font-size: 0.875em; }
 @supports (backdrop-filter: blur(8px)) { .top { background: rgba(16, 17, 16, 0.82); backdrop-filter: blur(10px); } }
 .top .bar { display: flex; align-items: center; gap: 1.25rem; padding-block: 0.8rem; }
 .top .bar .nav { margin-left: auto; }
-.brand { font-weight: 800; letter-spacing: 0.24em; font-size: 0.95rem; text-decoration: none; }
+.brand { display: inline-flex; align-items: center; gap: 0.6em; font-weight: 800; letter-spacing: 0.24em; font-size: 0.95rem; text-decoration: none; }
 .nav { display: flex; align-items: center; gap: clamp(1rem, 3vw, 2rem); font-size: 0.95rem; }
 .nav a { color: var(--ink-2); text-decoration: none; }
 .nav a:hover { color: var(--ink); text-decoration: underline; }
@@ -149,3 +149,5 @@ code, kbd, .mono { font-family: var(--mono); font-size: 0.875em; }
 .foot a { color: var(--ink-2); }
 
 @media print { body { background: #fff; color: #000; } .nav, .copy, .skip { display: none; } }
+
+.brand-logo { display: block; flex: none; width: 1.9em; height: 1.9em; border-radius: 22%; }
