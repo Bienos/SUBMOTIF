@@ -1,0 +1,9 @@
+/* website embed: transparent page, no app chrome; the booth fills the iframe width */
+html, body.embed { background: transparent; overflow: hidden; height: auto; }
+body.embed #root { height: auto; display: block; }
+.embed-stage { position: relative; padding: 0 12px; }
+.embed-stage .hb { height: auto; padding-top: 24px; }
+.embed-stage .pioneer-credit { margin: 4px 0 0; text-align: center; color: #7b8178; }
+
+.embed-stage .hl { width: 34%; margin-bottom: -20%; }
+.embed-stage .pioneer-credit { margin-top: 18px; }
