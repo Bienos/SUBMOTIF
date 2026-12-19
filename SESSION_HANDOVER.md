@@ -3,13 +3,24 @@ Branch `claude/serene-wright-27agbu`. Environment: Linux x86_64 container, no au
 no Windows host (Wine broken here).
 
 
-## 19 Dec 2026 — landing page realism pass (ADR-085), branch `claude/funny-ramanujan-q83dqw`
+## 19 Dec 2026 — landing page realism pass (ADR-087), branch `claude/funny-ramanujan-q83dqw`
 - Fast-forwarded from `pensive-cray-raea1d` (the latest landing work), then: `site/wave.js` + `site/real.js` + `site/real.css` (generated waveforms,
   invented example library, hero decks, tiles, explorer deck view + mixer, set planner table), loop-maker controls in `jam.js`/`jam.css`, new header
   and footer, legal pages from `tools/landing_legal.py` (EN/PL). Old hero HUD, orbit words, marquee and journeys demo removed.
 - Checked: `landing_graphics.py --check`, `make_download_manifest.py --check`, `landing_legal.py --check` pass; headless Chromium 1440/390 px EN/PL with
-  no errors or overflow; planner, explorer and loop-maker interactions scripted (results in ADR-085).
-- Open for the owner: operator name/address and governing law for the legal pages; lawyer review; real track names now in use (sourced from SongBPM, ADR-085 addendum) need a lawyer's view; deploy (Vercel project `submotif`).
+  no errors or overflow; planner, explorer and loop-maker interactions scripted (results in ADR-087).
+- Open for the owner: operator name/address and governing law for the legal pages; lawyer review; real track names now in use (sourced from SongBPM, ADR-087 addendum) need a lawyer's view; deploy (Vercel project `submotif`).
+## 19 Dec 2026 — landing techno sketch: sound rebuilt (ADR-085)
+- Branch `claude/hopeful-gates-zsjjf3`, fast-forwarded onto `claude/pensive-cray-raea1d` (the latest landing work, ADR-084) before this change.
+- `site/jam.js` voices, mix and arrangement rewritten part by part after techno production tutorials; new Perc lane (EN/PL markup, CSS); Drop builds 4 bars.
+  Bugs fixed: zero-length dub delay (comb ring on every stab), light-pad low-pass muffling the drums, kick tail that never decayed, swing at half strength.
+- New `tools/jam_render.js`: renders each vibe and the Drop offline via `?jamdebug` and prints levels/bands; results in `VALIDATION/RESULTS/jam_sound.md`.
+- Verified: offline renders (no clipping, mono low end, balanced bands, spectrograms as intended); live run EN 1440 px and PL 390 px without errors or overflow.
+- Not verified: listening on real speakers/headphones, Safari/Firefox, phones (CPU). The owner was sent MP3 renders to judge by ear.
+- Owner: "still something is a bit off, do further research". Research `RESEARCH/R44_TECHNO_SOUND_REFERENCES.md` (reference tracks and Attack Magazine /
+  Beatportal / MusicRadar recipes per style) led to ADR-086: seven styles with their own kits, straight timing except Detroit, 6-bit hats,
+  bit-crushed clap/perc where recipes use it, 909 knock in the kick, synth lane voice per style, tape-wobble echo, per-style loudness trim.
+  New MP3s were sent. Next step depends on the owner's ears: which style still sounds off, and how.
 
 ## 16 Dec 2026 — branch consolidation (landing page)
 - Seven `claude/*` branches existed with no `main`; the default branch is `claude/serene-wright-27agbu` (ADR-067 head). The two landing-page branches

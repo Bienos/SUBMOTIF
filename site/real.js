@@ -1,4 +1,4 @@
-// SUBMOTIF landing page: the realistic views (ADR-085). Deck waveforms in the hero, the six feature tiles, the deck
+// SUBMOTIF landing page: the realistic views (ADR-087). Deck waveforms in the hero, the six feature tiles, the deck
 // view and mixer of the transition explorer, and the set planner. Everything is drawn from wave.js (an example
 // library of real tracks with their published tempo and key, waveforms generated from each track's beat structure, not decoded audio)
 // and from the app's own transition curves, which tools/landing_graphics.py writes into the page from host/src.

@@ -83,7 +83,6 @@
 .foot::before { content: ""; display: block; height: 1px; background: linear-gradient(90deg, transparent, var(--deck-a), var(--go), var(--deck-b), transparent); opacity: 0.6; }
 .foot-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 2rem; padding-block: clamp(2.5rem, 6vh, 4rem) 2rem; border-bottom: 1px solid var(--line); }
 .foot-brand .brand { font-size: clamp(1.8rem, 4vw, 3rem); letter-spacing: 0.22em; color: var(--ink); }
-.foot-brand .brand::before { width: 0.6em; height: 0.6em; }
 .foot-brand p { margin: 0.8rem 0 0; max-width: 28em; color: var(--ink-2); font-size: 1rem; }
 .foot-nav { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .foot-nav a { padding: 0.6rem 1rem; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-2); text-decoration: none; font-size: 0.92rem; transition: border-color 0.2s, color 0.2s, background-color 0.2s; }

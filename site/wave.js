@@ -1,4 +1,4 @@
-// SUBMOTIF landing page: realistic track waveforms and the example library (ADR-085).
+// SUBMOTIF landing page: realistic track waveforms and the example library (ADR-087).
 // Every picture of "a track" on the page comes from here, so they all look like what DJ software shows: a peak
 // waveform split into three frequency bands (low blue, mid amber, high white), drawn beat by beat from a musical
 // structure (kick on every beat, off-beat bass, hats, claps on 2 and 4, pads, stabs, fills before each phrase).
@@ -6,7 +6,7 @@
 (() => {
   "use strict";
   // ------------------------------------------------------------------------------------------- example library
-  // Real techno tracks used as examples (ADR-085 addendum). Tempo, key (major/minor, written in the app's wheel
+  // Real techno tracks used as examples (ADR-087 addendum). Tempo, key (major/minor, written in the app's wheel
   // notation) and length are as SongBPM (songbpm.com, data from Spotify) lists them for the streaming versions, read on
   // 19 Dec 2026; DJ or vinyl versions can differ. Energy (1-10) and the waveforms are illustrative, not measured: the
   // waveform is generated from a beat pattern, never from the recording. None of these artists is involved with SUBMOTIF.

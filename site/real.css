@@ -1,4 +1,4 @@
-/* SUBMOTIF landing page: realistic views (ADR-085). Loaded last. Waveform colours follow DJ-software convention:
+/* SUBMOTIF landing page: realistic views (ADR-087). Loaded last. Waveform colours follow DJ-software convention:
    low blue, mid amber, high white. */
 :root { --lo: #2c6cff; --mi: #ffa63d; --hiw: #f6f3ea; --mono-s: 600 0.72rem/1.2 var(--mono); }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the landing page's legal pages in English and Polish (ADR-085):
+"""Writes the landing page's legal pages in English and Polish (ADR-087):
 
     site/terms.html      site/pl/terms.html      terms of use, with the legal notice (#notice)
     site/privacy.html    site/pl/privacy.html    privacy policy, with the cookie notice (#cookies)
@@ -228,7 +228,7 @@ def page(name, loc, title, desc, body):
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#101110">
 <link rel="alternate" hreflang="{"pl" if loc == "en" else "en"}" href="{other}">
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/svg+xml" href="{pre}assets/logo.svg">
 <link rel="stylesheet" href="{pre}style.css">
 <link rel="stylesheet" href="{pre}legal.css">
 </head>
@@ -236,7 +236,7 @@ def page(name, loc, title, desc, body):
 <a class="skip" href="#main">{t["skip"]}</a>
 <header class="top">
   <div class="wrap bar">
-    <a class="brand" href="index.html">SUBMOTIF</a>
+    <a class="brand" href="index.html"><img class="brand-logo" src="{pre}assets/logo.svg" alt="" width="28" height="28">SUBMOTIF</a>
     <nav class="nav" aria-label="{t["navl"]}">{nav}</nav>
     {lang}
   </div>
