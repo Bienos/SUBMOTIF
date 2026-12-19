@@ -1,72 +1,118 @@
 <!DOCTYPE html>
-<!-- Share card template (ADR-083). Rendered to site/assets/og.png and og.pl.png by tools/og/render.js at 1200x630. -->
+<!-- Share card template (ADR-083). Rendered to site/assets/og.png and og.pl.png by tools/og/render.js at 1200x630.
+     A poster of one handover: track A (blue) gives way to track B (amber) across a lime playhead, the moment of the drop.
+     Waveforms are drawn from a seeded generator, not from audio. -->
 <html><head><meta charset="utf-8"><style>
-:root { --carbon:#101110; --ink:#e9ebe4; --ink2:#adb4a9; --a:#9ebeff; --b:#ffcb78; --go:#c9fa36; --sans: system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif; --mono: ui-monospace,"SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace; }
+:root { --carbon:#0b0c0b; --ink:#eef0e8; --ink2:#a9b0a5; --a:#9ebeff; --b:#ffcb78; --go:#c9fa36;
+  --sans: "Inter", system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif; --mono: ui-monospace,"SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace; }
 * { box-sizing: border-box; margin: 0; }
 body { width: 1200px; height: 630px; overflow: hidden; background: var(--carbon); color: var(--ink); font-family: var(--sans); }
 .card { position: relative; width: 1200px; height: 630px; overflow: hidden; }
-canvas { position: absolute; inset: 0; }
-.veil { position: absolute; inset: 0; background: radial-gradient(70% 70% at 34% 56%, rgba(16,17,16,.9), rgba(16,17,16,.35) 60%, transparent 85%), linear-gradient(180deg, rgba(16,17,16,.5), transparent 25%, transparent 75%, rgba(16,17,16,.8)); }
-.ring { position: absolute; right: -150px; top: 50%; width: 640px; height: 640px; margin-top: -320px; border-radius: 50%; border: 1px dashed rgba(201,250,54,.22); }
-.ring::before { content:""; position:absolute; inset: 70px; border-radius: 50%; border: 1px solid rgba(233,235,228,.08); }
-.disc { position: absolute; right: 70px; top: 50%; width: 200px; height: 200px; margin-top: -100px; border-radius: 50%; background: repeating-radial-gradient(circle, #151715 0 2px, #1e211e 2px 3.5px); box-shadow: 0 30px 80px rgba(0,0,0,.8), 0 0 0 1px rgba(255,255,255,.07), 0 0 80px rgba(201,250,54,.12); }
-.disc::before { content:""; position:absolute; inset:0; border-radius:50%; background: conic-gradient(from 20deg, transparent 0 10%, rgba(255,255,255,.12) 14%, transparent 20% 60%, rgba(255,255,255,.08) 64%, transparent 70%); }
-.disc::after { content:""; position:absolute; left:50%; top:50%; width:64px; height:64px; margin:-32px 0 0 -32px; border-radius:50%; background: conic-gradient(var(--a) 0 50%, var(--b) 50% 100%); box-shadow: 0 0 40px rgba(255,203,120,.4); }
-.arm { position: absolute; right: 52px; top: 150px; width: 8px; height: 150px; border-radius: 4px; background: linear-gradient(180deg,#d8dcd2,#8d9289); transform-origin: 50% 8px; transform: rotate(26deg); box-shadow: 0 8px 20px rgba(0,0,0,.6); }
-.content { position: absolute; left: 72px; top: 64px; right: 380px; }
-.brand { display:flex; align-items:center; gap:14px; font-weight: 800; letter-spacing: .28em; font-size: 22px; }
-.brand i { width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(var(--a) 0 50%, var(--b) 50% 100%); box-shadow: 0 0 20px rgba(158,190,255,.5); }
-.chip { display:inline-flex; align-items:center; gap:10px; margin-top: 70px; padding: 9px 16px 9px 12px; border: 1px solid rgba(233,235,228,.18); border-radius: 999px; background: rgba(27,29,27,.6); font: 700 15px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); }
-.chip b { width: 11px; height: 11px; border-radius: 50%; background: var(--go); box-shadow: 0 0 0 6px rgba(201,250,54,.15), 0 0 20px var(--go); }
-h1 { margin-top: 22px; font-size: 112px; line-height: .88; letter-spacing: -.065em; font-weight: 800; }
-h1 .hl { background: linear-gradient(100deg, var(--b), #f5ef9c 55%, var(--go)); -webkit-background-clip: text; color: transparent; }
-h1 em { position: relative; font-style: italic; color: var(--go); text-shadow: 0 0 50px rgba(201,250,54,.45); }
-h1 em::after { content:""; position:absolute; left: 4px; right: 18px; bottom: 2px; height: 8px; border-radius: 8px; background: linear-gradient(90deg, var(--a), var(--go), var(--b)); }
-.foot { position: absolute; left: 72px; right: 72px; bottom: 54px; display: flex; align-items: center; justify-content: space-between; }
-.sub { font-size: 25px; color: var(--ink2); letter-spacing: -.01em; }
-.sub strong { color: var(--ink); font-weight: 650; }
-.url { padding: 13px 22px; border-radius: 999px; background: var(--go); color: var(--carbon); font: 800 22px/1 var(--sans); letter-spacing: -.01em; box-shadow: 0 10px 40px -8px rgba(201,250,54,.6); }
-.hud { position: absolute; right: 60px; top: 56px; display:flex; align-items:center; gap: 12px; padding: 10px 12px; border: 1px solid rgba(233,235,228,.14); border-radius: 14px; background: rgba(16,17,16,.6); font: 700 15px/1 var(--mono); color: var(--ink); }
-.hud .d { display:flex; align-items:center; gap:8px; padding: 6px 9px; border-radius: 9px; background: rgba(37,40,37,.8); }
-.hud .d b { display:grid; place-items:center; width: 26px; height: 26px; border-radius: 50%; color: var(--carbon); font: 800 14px/1 var(--sans); }
-.hud .x { position: relative; width: 80px; height: 5px; border-radius: 3px; background: linear-gradient(90deg, var(--a), var(--b)); }
-.hud .x::after { content:""; position:absolute; left: 58%; top: -8px; width: 12px; height: 20px; border-radius: 3px; background: var(--ink); box-shadow: 0 0 12px rgba(233,235,228,.6); }
+canvas { position: absolute; inset: 0; width: 1200px; height: 630px; }
+.grain { position: absolute; inset: 0; opacity: .09; mix-blend-mode: overlay; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+.top { position: absolute; left: 56px; right: 56px; top: 44px; display: flex; justify-content: space-between; align-items: center; }
+.brand { display:flex; align-items:center; gap:14px; font-weight: 800; letter-spacing: .32em; font-size: 21px; }
+.brand i { width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(var(--a) 0 50%, var(--b) 50% 100%); box-shadow: 0 0 22px rgba(158,190,255,.6); }
+.chip { display:inline-flex; align-items:center; gap:10px; padding: 9px 16px 9px 12px; border: 1px solid rgba(238,240,232,.18); border-radius: 999px; background: rgba(20,22,20,.7); font: 700 14px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink2); }
+.chip b { width: 10px; height: 10px; border-radius: 50%; background: var(--go); box-shadow: 0 0 0 5px rgba(201,250,54,.15), 0 0 18px var(--go); }
+h1 { position: absolute; left: 0; right: 0; top: 152px; text-align: center; font-size: 138px; line-height: .86; letter-spacing: -.07em; font-weight: 900;
+  text-shadow: 0 6px 40px rgba(0,0,0,.85), 0 0 2px rgba(0,0,0,.6); }
+h1 .l2 { display: block; }
+h1 .hl { background: linear-gradient(100deg, #c3d4ff 10%, #fff1d6 55%, #ffcb78 100%); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; }
+h1 em { position: relative; font-style: italic; color: var(--go); padding-right: .06em; text-shadow: 0 0 60px rgba(201,250,54,.55), 0 6px 40px rgba(0,0,0,.8); }
+.deck { position: absolute; top: 452px; font: 700 15px/1 var(--mono); letter-spacing: .06em; display: flex; align-items: center; gap: 10px; color: var(--ink2); }
+.deck b { display:grid; place-items:center; width: 28px; height: 28px; border-radius: 50%; color: #0b0c0b; font: 900 14px/1 var(--sans); }
+.deck.a { left: 56px; } .deck.a b { background: var(--a); box-shadow: 0 0 18px rgba(158,190,255,.6); }
+.deck.b { right: 56px; flex-direction: row-reverse; } .deck.b b { background: var(--b); box-shadow: 0 0 18px rgba(255,203,120,.6); }
+.tag { position: absolute; left: 672px; top: 118px; padding: 6px 10px; border-radius: 6px; background: var(--go); color: #0b0c0b; font: 800 13px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; box-shadow: 0 0 30px rgba(201,250,54,.5); }
+.foot { position: absolute; left: 56px; right: 56px; bottom: 42px; display: flex; align-items: center; justify-content: space-between; }
+.steps { display: flex; gap: 22px; font: 700 16px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); }
+.steps span { display: inline-flex; align-items: center; gap: 9px; }
+.steps span::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: var(--c); box-shadow: 0 0 12px var(--c); }
+.url { padding: 14px 24px; border-radius: 999px; background: var(--go); color: #0b0c0b; font: 850 22px/1 var(--sans); letter-spacing: -.01em; box-shadow: 0 10px 50px -6px rgba(201,250,54,.7); }
 </style></head><body><div class="card">
-<canvas id="c" width="2400" height="1260"></canvas><div class="veil"></div>
-<div class="ring"></div><div class="disc"></div><div class="arm"></div>
-<div class="hud"><span class="d"><b style="background:var(--a)">A</b>128.0 8A</span><span class="x"></span><span class="d"><b style="background:var(--b)">B</b>128.0 9A</span></div>
-<div class="content">
-  <div class="brand"><i></i>SUBMOTIF</div>
-  <div class="chip"><b></b><span id="chip"></span></div>
-  <h1 id="h"></h1>
-</div>
-<div class="foot"><p class="sub" id="sub"></p><span class="url">submotif.vercel.app</span></div>
+<canvas id="c" width="2400" height="1260"></canvas>
+<div class="grain"></div>
+<div class="top"><div class="brand"><i></i>SUBMOTIF</div><div class="chip"><b></b><span id="chip"></span></div></div>
+<span class="tag" id="tag"></span>
+<h1 id="h"></h1>
+<div class="deck a"><b>A</b><span id="da"></span></div>
+<div class="deck b"><b>B</b><span id="db"></span></div>
+<div class="foot"><div class="steps" id="steps"></div><span class="url">submotif.vercel.app</span></div>
 </div>
 <script>
 const pl = location.search.includes("pl");
-const T = pl ? { chip: "Beta · macOS i Windows", h: 'Dalej niż<br><span class="hl">następny</span> <em>drop.</em>', sub: "<strong>Zbuduj set z własnej muzyki.</strong><br>Usłysz każde przejście, zanim je zaakceptujesz." }
-             : { chip: "Beta · macOS & Windows", h: 'Beyond the<br><span class="hl">next</span> <em>drop.</em>', sub: "<strong>Build a set from your own music.</strong><br>Hear every handover before you accept it." };
-document.getElementById("chip").textContent = T.chip; document.getElementById("h").innerHTML = T.h; document.getElementById("sub").innerHTML = T.sub;
-// one still frame of the hero's motif field (same maths as site/motion.js)
-const cv = document.getElementById("c"), ctx = cv.getContext("2d"); ctx.scale(2, 2);
-const w = 1200, h = 630, A = [158,190,255], B = [255,203,120], t = 7.3, head = 0.62, hx = head * w, kick = 0.8;
-ctx.globalCompositeOperation = "lighter";
-for (let i = 0; i < 30; i++) {
-  const f1 = 1.2 + ((i*7)%5)*.35, f2 = 3.1 + ((i*3)%7)*.5, ph = i*.73, sp = .18 + (i%4)*.05, am = .55 + ((i*5)%9)/14;
-  const base = h*.08 + (i/29)*h*.84, depth = .35 + .65*Math.sin((i/29)*Math.PI);
-  ctx.beginPath();
-  for (let x = -6; x <= w + 6; x += 5) {
-    const u = x / w, env = Math.sin(Math.PI*Math.min(1, Math.max(0, u*1.05)));
-    const near = Math.exp(-((x-hx)**2)/(2*(w*.09)**2));
-    const y = base + (Math.sin(u*6.283*f1 + t*sp*6 + ph) + .45*Math.sin(u*6.283*f2 - t*sp*4 + ph*2)) * h*.03*am*depth*(1 + kick*.9 + near*1.6)*env;
-    x === -6 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-  }
-  const g = ctx.createLinearGradient(0, 0, w, 0), al = (.12 + .34*depth);
-  g.addColorStop(0, `rgba(${A},0)`); g.addColorStop(head-.25, `rgba(${A},${al})`); g.addColorStop(head, `rgba(220,200,190,${al*1.3})`); g.addColorStop(head+.22, `rgba(${B},${al})`); g.addColorStop(1, `rgba(${B},0)`);
-  ctx.strokeStyle = g; ctx.lineWidth = .6 + depth*1.2; ctx.stroke();
+const T = pl
+  ? { chip: "Beta · macOS i Windows", tag: "wymiana basu", h: 'Dalej niż<span class="l2"><span class="hl">następny</span> <em>drop.</em></span>',
+      da: "128 BPM · 8A · WYCHODZI", db: "WCHODZI · 9A · 128 BPM", steps: ["Zaplanuj", "Odsłuchaj", "Przećwicz"] }
+  : { chip: "Beta · macOS & Windows", tag: "bass exchange", h: 'Beyond the<span class="l2"><span class="hl">next</span> <em>drop.</em></span>',
+      da: "128 BPM · 8A · LEAVING", db: "ARRIVING · 9A · 128 BPM", steps: ["Plan", "Preview", "Rehearse"] };
+const $ = (id) => document.getElementById(id);
+$("chip").textContent = T.chip; $("tag").textContent = T.tag; $("h").innerHTML = T.h; $("da").textContent = T.da; $("db").textContent = T.db;
+$("steps").innerHTML = T.steps.map((s, i) => `<span style="--c:${["#9ebeff", "#c9fa36", "#ffcb78"][i]}">${s}</span>`).join("");
+
+const cv = $("c"), ctx = cv.getContext("2d"); ctx.scale(2, 2);
+const W = 1200, H = 630, MID = 300, PX = 660; // waveform centre line and the playhead (the drop)
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+// atmosphere: two coloured glows meeting at the playhead
+let g = ctx.createRadialGradient(260, MID, 0, 260, MID, 620); g.addColorStop(0, "rgba(158,190,255,.20)"); g.addColorStop(1, "rgba(158,190,255,0)");
+ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+g = ctx.createRadialGradient(1000, MID, 0, 1000, MID, 620); g.addColorStop(0, "rgba(255,203,120,.17)"); g.addColorStop(1, "rgba(255,203,120,0)");
+ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+g = ctx.createRadialGradient(PX, MID, 0, PX, MID, 300); g.addColorStop(0, "rgba(201,250,54,.16)"); g.addColorStop(1, "rgba(201,250,54,0)");
+ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+// shockwave rings from the drop
+for (let r = 1; r <= 7; r++) {
+  ctx.beginPath(); ctx.arc(PX, MID, r * 92, 0, 6.283);
+  ctx.strokeStyle = `rgba(201,250,54,${0.22 / r})`; ctx.lineWidth = r === 1 ? 1.6 : 1; ctx.setLineDash(r % 2 ? [] : [3, 7]); ctx.stroke();
 }
-const col = ctx.createLinearGradient(hx-70, 0, hx+70, 0); col.addColorStop(0,"rgba(201,250,54,0)"); col.addColorStop(.5,"rgba(201,250,54,.12)"); col.addColorStop(1,"rgba(201,250,54,0)");
-ctx.fillStyle = col; ctx.fillRect(hx-70, 0, 140, h); ctx.fillStyle = "rgba(201,250,54,.75)"; ctx.fillRect(hx-.5, 20, 1.2, h-40);
-for (let k = 0; k < 60; k++) { const yy = (k*0.137)%1, xx = hx + Math.sin(k*1.7)*(30 + (k%7)*16), c = xx < hx ? A : B; ctx.fillStyle = `rgba(${c},${.3+.5*Math.sin(yy*Math.PI)})`; ctx.beginPath(); ctx.arc(xx, 20 + yy*(h-40), 1 + (k%3)*.6, 0, 6.283); ctx.fill(); }
+ctx.setLineDash([]);
+
+// beat grid: 16 bars, bar lines stronger every 4
+const X0 = 56, X1 = W - 56, GY0 = 150, GY1 = 440;
+for (let k = 0; k <= 64; k++) {
+  const x = X0 + (X1 - X0) * k / 64;
+  ctx.fillStyle = k % 16 === 0 ? "rgba(238,240,232,.16)" : k % 4 === 0 ? "rgba(238,240,232,.07)" : "rgba(238,240,232,.025)";
+  ctx.fillRect(x, GY0, 1, GY1 - GY0);
+}
+
+// mirrored waveforms: A fades out, B fades in, with a kick on every beat
+ctx.globalCompositeOperation = "lighter";
+const bars = 230, bw = (X1 - X0) / bars;
+for (let i = 0; i < bars; i++) {
+  const x = X0 + i * bw, u = i / (bars - 1);
+  const beat = (i % 14.375) / 14.375; const kick = Math.exp(-beat * 5);
+  const body = 0.35 + 0.65 * rnd() ** 1.4;
+  const fadeA = 1 / (1 + Math.exp((u - 0.58) * 16)), fadeB = 1 / (1 + Math.exp(-(u - 0.5) * 14));
+  const hA = (40 + 95 * kick) * body * fadeA, hB = (40 + 95 * kick) * (0.35 + 0.65 * rnd() ** 1.4) * fadeB;
+  ctx.shadowBlur = 14;
+  if (hA > 1) { ctx.shadowColor = "rgba(158,190,255,.9)"; ctx.fillStyle = `rgba(158,190,255,${0.35 + 0.55 * fadeA})`; ctx.fillRect(x, MID - hA, bw * 0.55, hA * 2); }
+  if (hB > 1) { ctx.shadowColor = "rgba(255,203,120,.9)"; ctx.fillStyle = `rgba(255,203,120,${0.35 + 0.55 * fadeB})`; ctx.fillRect(x + bw * 0.2, MID - hB * 0.92, bw * 0.55, hB * 1.84); }
+}
+ctx.shadowBlur = 0;
+// centre line
+g = ctx.createLinearGradient(X0, 0, X1, 0); g.addColorStop(0, "rgba(158,190,255,.0)"); g.addColorStop(.5, "rgba(238,240,232,.5)"); g.addColorStop(1, "rgba(255,203,120,.0)");
+ctx.fillStyle = g; ctx.fillRect(X0, MID - 0.5, X1 - X0, 1);
+ctx.globalCompositeOperation = "source-over";
+
+// darken the band behind the headline so it reads like a poster title
+g = ctx.createLinearGradient(0, 150, 0, 420); g.addColorStop(0, "rgba(11,12,11,0)"); g.addColorStop(.45, "rgba(11,12,11,.45)"); g.addColorStop(1, "rgba(11,12,11,0)");
+ctx.fillStyle = g; ctx.fillRect(0, 150, W, 270);
+
+// the playhead
+g = ctx.createLinearGradient(PX - 40, 0, PX + 40, 0); g.addColorStop(0, "rgba(201,250,54,0)"); g.addColorStop(.5, "rgba(201,250,54,.18)"); g.addColorStop(1, "rgba(201,250,54,0)");
+ctx.fillStyle = g; ctx.fillRect(PX - 40, 110, 80, 360);
+ctx.shadowColor = "#c9fa36"; ctx.shadowBlur = 24; ctx.fillStyle = "#c9fa36"; ctx.fillRect(PX - 1, 110, 2, 360);
+ctx.beginPath(); ctx.moveTo(PX - 7, 110); ctx.lineTo(PX + 7, 110); ctx.lineTo(PX, 120); ctx.fill(); ctx.shadowBlur = 0;
+
+// bar numbers under the grid
+ctx.font = "700 12px ui-monospace, Menlo, monospace"; ctx.fillStyle = "rgba(238,240,232,.35)";
+for (let b = 0; b < 16; b += 4) ctx.fillText(String(b + 1), X0 + (X1 - X0) * b / 16 + 4, GY1 + 18);
+
+// vignette
+g = ctx.createRadialGradient(W / 2, H / 2, 200, W / 2, H / 2, 760); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.6)");
+ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 document.body.dataset.ready = "1";
 </script></body></html>
