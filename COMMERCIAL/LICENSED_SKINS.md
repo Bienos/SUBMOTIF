@@ -52,3 +52,5 @@ fader, EQ, trim, channel cue, crossfader and master level: 344/349 checks pass, 
 SYNC or hot cues). A per-control sweep of every enabled control is recorded in `VALIDATION/RESULTS/skins/realapp_sweep.md`.
 Not verified: comparison against physical units (no hardware here); exact audio character of the effects versus the
 originals.
+
+**Landing page (19 Dec 2026, ADR-069 addendum):** licensed builds also show two CDJ-3000X and a DJM-900NXS2 in the landing-page hero. Marketing use of the replicas needs the same written licences (and likely explicit marketing/trademark permission) before any release; the default build shows SUBMOTIF's own units there.

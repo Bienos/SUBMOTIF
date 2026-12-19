@@ -442,7 +442,7 @@ td.loadbtns .btn { margin-right: 3px; min-width: 26px; }
 
 /* ===================== landing (ADR-069) ===================== */
 .landing { gap: 28px; }
-.hero-stage { position: relative; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(320px, 0.95fr); gap: 24px; align-items: center; padding: 28px 28px 24px;
+.hero-stage { position: relative; display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(360px, 1.15fr); gap: 24px; align-items: center; padding: 28px 28px 24px;
   border-radius: 22px; border: 1px solid #2c302b; overflow: hidden; background: linear-gradient(160deg, #171a16 0%, #121412 60%, #10120f 100%); min-height: 420px; }
 @media (max-width: 1150px) { .hero-stage { grid-template-columns: 1fr; } .scene { max-width: 520px; justify-self: center; } }
 .blob { position: absolute; border-radius: 50%; filter: blur(60px); opacity: .5; pointer-events: none; animation: float 14s ease-in-out infinite; }
@@ -601,3 +601,92 @@ label.filebtn { display: inline-flex; align-items: center; cursor: pointer; font
 .arrangement .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 8px #fff; transition: left .1s linear; }
 .btn.keep { justify-content: center; }
 .kept { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
+
+/* ===================== realistic hero booth (ADR-069 addendum) ===================== */
+.hb { position: relative; z-index: 1; width: 100%; height: 500px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+.hb-beam { position: absolute; top: -60px; width: 220px; height: 520px; background: linear-gradient(180deg, #c9fa3640, #c9fa3600 80%); clip-path: polygon(45% 0, 55% 0, 100% 100%, 0 100%);
+  mix-blend-mode: screen; filter: blur(6px); opacity: .55; transform-origin: 50% 0; pointer-events: none; }
+.hb-beam.l { left: 4%; animation: beamL 7s ease-in-out infinite; } .hb-beam.r { right: 4%; background: linear-gradient(180deg, #7d6bff55, #7d6bff00 80%); animation: beamR 8s ease-in-out infinite; }
+@keyframes beamL { 0%, 100% { transform: rotate(-18deg); } 50% { transform: rotate(10deg); } }
+@keyframes beamR { 0%, 100% { transform: rotate(16deg); } 50% { transform: rotate(-12deg); } }
+.hb-haze { position: absolute; inset: 0; background: radial-gradient(60% 40% at 50% 30%, #ffffff0a, transparent 70%); pointer-events: none; }
+.hb-laptop { position: relative; width: 40%; min-width: 210px; margin-bottom: -150px; z-index: 2; filter: drop-shadow(0 18px 14px #000e); }
+.hb-scrtxt { font: 600 7px system-ui; fill: #cfd3cb; letter-spacing: .02em; }
+.hb-blk { opacity: 0; animation: blkIn 9s ease-out infinite; }
+.hb-blk.k0 { animation-delay: -3.5s; }
+.hb-blk.k1 { animation-delay: -2.8s; }
+.hb-blk.k2 { animation-delay: -2.1s; }
+.hb-blk.k3 { animation-delay: -1.4s; }
+
+.hb-energy { stroke-dasharray: 300; stroke-dashoffset: 300; animation: draw 9s ease-in-out infinite; animation-delay: -0.9s; }
+.hb-phead { stroke: #fff; stroke-width: 1.2; opacity: .85; animation: hbph 9s linear infinite; animation-delay: -3.5s; }
+@keyframes hbph { 0%, 30% { transform: translateX(0); opacity: 0; } 32% { opacity: .9; } 95% { transform: translateX(262px); opacity: .9; } 100% { opacity: 0; } }
+.hb-chip { opacity: 0; animation: chipIn 9s ease-out infinite; } .hb-chip.c1 { animation-delay: -0.3s; } .hb-chip.c2 { animation-delay: 0.4s; }
+.hb-chip rect { fill: #252825; stroke: #c9fa3670; } .hb-chip text { fill: #e9ebe4; font: 7px system-ui; text-anchor: middle; }
+.hb-table { position: relative; z-index: 1; width: 104%; transform: perspective(1200px) rotateX(32deg); transform-origin: 50% 100%; padding: 92px 18px 30px;
+  background: radial-gradient(120% 90% at 50% 0%, #2a2c2a 0%, #171817 55%, #0f100f 100%); border-radius: 14px 14px 6px 6px;
+  box-shadow: inset 0 1px 0 #ffffff12, 0 30px 40px -10px #000; }
+.hb-table::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: repeating-linear-gradient(90deg, #ffffff03 0 2px, transparent 2px 7px); pointer-events: none; }
+.hb-gear { position: relative; width: 100%; display: block; filter: drop-shadow(0 10px 8px #000d) drop-shadow(0 2px 1px #000); overflow: visible; }
+.hb-edge { position: absolute; left: 0; right: 0; bottom: -10px; height: 12px; border-radius: 0 0 8px 8px; background: linear-gradient(180deg, #0b0c0b, #050505);
+  box-shadow: 0 0 22px 2px #c9fa3655, 0 6px 0 -3px #c9fa36; animation: edgePulse 2.2s ease-in-out infinite; }
+@keyframes edgePulse { 0%, 100% { box-shadow: 0 0 18px 1px #c9fa3640, 0 6px 0 -3px #c9fa36cc; } 50% { box-shadow: 0 0 34px 6px #c9fa3666, 0 6px 0 -3px #c9fa36; } }
+.hb-spin { transform-box: fill-box; transform-origin: center; animation: spin 1.8s linear infinite; } .hb-spin.slow { animation-duration: 1.8s; animation-delay: -.6s; }
+.hb-twist { transform-box: fill-box; transform-origin: center; animation: twist 4s ease-in-out infinite; } .hb-twist.slow { animation-duration: 6s; } .hb-twist.rev { animation-direction: reverse; }
+@keyframes twist { 0%, 100% { transform: rotate(-40deg); } 50% { transform: rotate(35deg); } }
+.hb-fader.f0 { animation: fad 5s ease-in-out infinite; } .hb-fader.f1 { animation: fad 5s ease-in-out infinite reverse; }
+@keyframes fad { 0%, 100% { transform: translateY(-12px); } 50% { transform: translateY(18px); } }
+.hb-xf { animation: hbxf 6s ease-in-out infinite; }
+@keyframes hbxf { 0%, 30% { transform: translateX(-24px); } 50%, 80% { transform: translateX(24px); } 100% { transform: translateX(-24px); } }
+.hb-pitch { animation: pitch 9s ease-in-out infinite; } @keyframes pitch { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+.hb-cue { fill: #3a2a14; stroke: #000; } .hb-cue.on { fill: #ff9a3d; filter: drop-shadow(0 0 4px #ff9a3d); }
+.hb-led { fill: #1d201d; } .hb-led.m0 { animation: hbled0 .85s steps(1) infinite; } .hb-led.m1 { animation: hbled1 1.05s steps(1) infinite; }
+.hb-led.l0.m0 { animation-delay: -0.00s; } .hb-led.l0.m1 { animation-delay: -0.00s; }
+.hb-led.l1.m0 { animation-delay: -0.06s; } .hb-led.l1.m1 { animation-delay: -0.05s; }
+.hb-led.l2.m0 { animation-delay: -0.12s; } .hb-led.l2.m1 { animation-delay: -0.10s; }
+.hb-led.l3.m0 { animation-delay: -0.18s; } .hb-led.l3.m1 { animation-delay: -0.15s; }
+.hb-led.l4.m0 { animation-delay: -0.24s; } .hb-led.l4.m1 { animation-delay: -0.20s; }
+.hb-led.l5.m0 { animation-delay: -0.30s; } .hb-led.l5.m1 { animation-delay: -0.25s; }
+.hb-led.l6.m0 { animation-delay: -0.36s; } .hb-led.l6.m1 { animation-delay: -0.30s; }
+.hb-led.l7.m0 { animation-delay: -0.42s; } .hb-led.l7.m1 { animation-delay: -0.35s; }
+.hb-led.l8.m0 { animation-delay: -0.48s; } .hb-led.l8.m1 { animation-delay: -0.40s; }
+.hb-led.l9.m0 { animation-delay: -0.54s; } .hb-led.l9.m1 { animation-delay: -0.45s; }
+.hb-led.l10.m0 { animation-delay: -0.60s; } .hb-led.l10.m1 { animation-delay: -0.50s; }
+.hb-led.l11.m0 { animation-delay: -0.66s; } .hb-led.l11.m1 { animation-delay: -0.55s; }
+.hb-led.l12.m0 { animation-delay: -0.72s; } .hb-led.l12.m1 { animation-delay: -0.60s; }
+.hb-led.l13.m0 { animation-delay: -0.78s; } .hb-led.l13.m1 { animation-delay: -0.65s; }
+
+@keyframes hbled0 { 0% { fill: var(--on); } 35% { fill: #1d201d; } 60% { fill: var(--on); } }
+@keyframes hbled1 { 0% { fill: #1d201d; } 25% { fill: var(--on); } 70% { fill: #1d201d; } }
+.hb-led.l12, .hb-led.l13 { animation-duration: 3.1s !important; }
+.hb-led.l0, .hb-led.l1, .hb-led.l2, .hb-led.l3 { animation: none !important; fill: var(--on); }
+.hb-glow { filter: drop-shadow(0 0 4px currentColor); }
+.hb-lbl { font: 800 7px system-ui; fill: #fff; letter-spacing: .14em; } .hb-lbl.small { font-size: 5px; font-weight: 600; letter-spacing: .08em; opacity: .85; }
+.hb-tiny { font: 600 5.6px system-ui; fill: #b7bcc1; letter-spacing: .08em; } .hb-tiny.dark { fill: #1a1b1c; }
+.hb-brand { font: 800 7px system-ui; fill: #e9ecef; letter-spacing: .22em; }
+
+.hb-rigwrap { position: relative; width: 100%; filter: drop-shadow(0 14px 10px #000d) drop-shadow(0 2px 1px #000); }
+.hb-rig { width: max-content; pointer-events: none; user-select: none; }
+.hb-rig .hw-rig { align-items: end; }
+
+/* ===================== hero laptop (DJ laptop on a stand, live SUBMOTIF screen) ===================== */
+.hl { position: relative; width: 37%; min-width: 220px; margin-bottom: -146px; z-index: 2; }
+.hl-svg { width: 100%; display: block; overflow: visible; filter: drop-shadow(0 18px 16px #000e) drop-shadow(0 0 28px #c9fa3622); }
+.hl-spill { position: absolute; left: 8%; right: 8%; bottom: -26px; height: 40px; background: radial-gradient(50% 60% at 50% 0%, #c9fa362e, transparent 70%); filter: blur(6px); pointer-events: none; animation: spill 3s ease-in-out infinite; }
+@keyframes spill { 0%, 100% { opacity: .7; } 50% { opacity: 1; } }
+.hl-t { font: 600 6.4px system-ui; fill: #d6dad2; letter-spacing: .02em; }
+.hl-t.b { font-weight: 800; fill: #f2f4ee; } .hl-t.dim { fill: #8a9086; font-weight: 500; } .hl-t.rec { fill: #ff8a80; font-variant-numeric: tabular-nums; }
+.hl-t.key { fill: #c9fa36; font-size: 5.6px; }
+.hl-badge.a { fill: #9ebeff; font-weight: 900; } .hl-badge.b { fill: #ffcb78; font-weight: 900; }
+.hl-count { font: 800 16px system-ui; fill: #c9fa36; font-variant-numeric: tabular-nums; }
+.hl-rec { animation: rec 1.2s ease-in-out infinite; } @keyframes rec { 50% { opacity: .25; } }
+.hl-scroll { animation: hlscroll 10s linear infinite; } .hl-scroll.b { animation-duration: 10.4s; }
+@keyframes hlscroll { from { transform: translateX(0); } to { transform: translateX(-345.6px); } }
+.hl-beat { fill: #2a2f2a; animation: hlbeat 1.92s steps(1) infinite; }
+.hl-beat.i0 { animation-delay: 0s; } .hl-beat.i1 { animation-delay: -1.44s; } .hl-beat.i2 { animation-delay: -.96s; } .hl-beat.i3 { animation-delay: -.48s; }
+@keyframes hlbeat { 0% { fill: #c9fa36; } 25% { fill: #2a2f2a; } }
+.hl-energy { stroke-dasharray: 420; stroke-dashoffset: 420; animation: hldraw 9s ease-in-out infinite; animation-delay: -4s; }
+@keyframes hldraw { 0% { stroke-dashoffset: 420; } 40%, 100% { stroke-dashoffset: 0; } }
+.hl-phead { stroke: #fff; stroke-width: 1.2; animation: hlph 30s linear infinite; }
+@keyframes hlph { from { transform: translateX(0); } to { transform: translateX(290px); } }
+.hl-card { animation: cardIn .5s cubic-bezier(.2,.9,.3,1.2); } @keyframes cardIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
