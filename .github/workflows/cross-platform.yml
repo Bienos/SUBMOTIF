@@ -107,6 +107,11 @@ jobs:
         if: inputs.bundle
         working-directory: apps/desktop
         shell: bash
+        env:
+          # Optional: SUBMOTIF's own project keys (ADR-125). Unset secrets are empty and the build simply has no default for that library.
+          SUBMOTIF_EUROPEANA_PROJECT_KEY: ${{ secrets.SUBMOTIF_EUROPEANA_PROJECT_KEY }}
+          SUBMOTIF_FREESOUND_PROJECT_KEY: ${{ secrets.SUBMOTIF_FREESOUND_PROJECT_KEY }}
+          SUBMOTIF_JAMENDO_CLIENT_ID: ${{ secrets.SUBMOTIF_JAMENDO_CLIENT_ID }}
         run: |
           npm ci
           if [ "$RUNNER_OS" = "macOS" ]; then npx tauri build --bundles dmg

@@ -69,3 +69,4 @@ ADR-001 … ADR-064: unchanged, common to all branches.
 | ADR-122 | One logo in app and site; Home hero returns to the SUBMOTIF scene | focused-lamport-36g2yt | new |
 | ADR-123 | Sign-in and licence mock-up in the app; Connections strip on Home | focused-lamport-36g2yt | new |
 | ADR-124 | Local prefill of music-library keys from keys.local.json | focused-lamport-36g2yt | new |
+| ADR-125 | Default music-library keys for every user (build-time project keys, user key wins) | focused-lamport-36g2yt | new |

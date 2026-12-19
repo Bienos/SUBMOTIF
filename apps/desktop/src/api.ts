@@ -145,7 +145,7 @@ export interface Licence { url: string; name: string; attribution: boolean; comm
 export interface FreeTrack { provider: string; external_id: string; title: string; artist: string; duration_s: number | null; licence: Licence; page_url: string; download_url: string; format: string; bytes: number | null; link_only?: boolean }
 export interface FreeRelease { provider: string; id: string; title: string; artist: string; year: string | null; licence: Licence; page_url: string; tags?: string[] }
 export interface FreeLibrary { id: string; name: string; ready: boolean; needs: string | null; downloads: boolean }
-export interface FreeMusicView { enabled: boolean; jamendo_client_id_set: boolean; funkwhale_pod: string | null; europeana_builtin_key: boolean; libraries: FreeLibrary[] }
+export interface FreeMusicView { enabled: boolean; jamendo_client_id_set: boolean; funkwhale_pod: string | null; europeana_builtin_key: boolean; builtin_keys: string[]; libraries: FreeLibrary[] }
 export interface Credit { title: string; creator: string; provider: string; licence_id: string; licence_label: string; licence_url: string; page_url: string; conditions?: string[] }
 export interface PrefillReport { file_found: boolean; applied: string[]; already_set: string[]; rejected: string[]; unknown: string[]; file_deleted: boolean }
 export interface SecretsView { available: boolean; error: string | null; items: { name: string; label: string; set: boolean }[] }
