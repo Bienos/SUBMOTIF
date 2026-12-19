@@ -71,7 +71,7 @@
       <p class="lede">SUBMOTIF turns a folder of your tracks into a DJ set, lets you hear every transition before you commit to it, and gives you a two- or four-deck booth to rehearse on. It runs on your computer, offline, with your own files.</p>
       <div class="cta">
         <!-- gen:hero-cta -->
-<a class="btn" href="#download">Download the beta</a>
+<a class="btn" href="#download" data-dl-mac="downloads/SUBMOTIF_0.1.0_aarch64.dmg">Download the beta</a>
         <p class="note">Beta for Macs with Apple silicon and for 64-bit Windows.</p>
 <!-- /gen:hero-cta -->
         <p class="cta-alt"><a href="#jam">Or make a techno loop in your browser first</a></p>
@@ -270,7 +270,7 @@
         <p class="scope">Not in this download.</p>
         <ul>
           <!-- gen:ledger-missing -->
-<li><strong>Signed packages.</strong> The .dmg is not signed or notarised, so macOS warns before it opens. The Windows installer is not signed, so SmartScreen warns before it runs.</li>
+<li><strong>A signed package.</strong> The Windows installer is not signed, so SmartScreen warns before it runs.</li>
           <li><strong>A final name.</strong> SUBMOTIF is a provisional name.</li>
           <li><strong>Streaming services.</strong> SUBMOTIF does not connect to any. Each one needs the provider's agreement first.</li>
 <!-- /gen:ledger-missing -->
@@ -292,14 +292,14 @@
         <div class="card" data-os="mac">
           <h3>SUBMOTIF 0.1.0 beta for macOS</h3>
           <p class="sub">For Macs with Apple silicon (M1 or newer).</p>
+          <p class="trust"><span>Signed and notarised</span></p>
           <a class="btn" href="downloads/SUBMOTIF_0.1.0_aarch64.dmg" download>Download the .dmg (7.2 MB)</a>
-          <p class="warn">Not signed by Apple yet, so macOS asks you to confirm the first time you open it. Steps are below.</p>
           <details class="more">
           <summary>Install steps and file details</summary>
           <dl class="facts">
             <div><dt>File</dt><dd><code>SUBMOTIF_0.1.0_aarch64.dmg</code></dd></div>
             <div><dt>Version</dt><dd>0.1.0, built 19 December 2026</dd></div>
-            <div><dt>SHA-256</dt><dd class="hash"><code id="sha-dmg"><span>2c2c444a69dbe8885d1951298394c457</span><span>406cf6f38d3c65d625a0ac4c000a661a</span></code><button class="copy" type="button" data-copy="sha-dmg" hidden>Copy</button></dd></div>
+            <div><dt>SHA-256</dt><dd class="hash"><code id="sha-dmg"><span>0fab9d2d4f80090d685eddf6897c33fa</span><span>d2a3f676e72e299da9ae13c0ea2005a9</span></code><button class="copy" type="button" data-copy="sha-dmg" hidden>Copy</button></dd></div>
             <div><dt>Needs</dt><dd>A Mac with Apple silicon. Intel Macs are not supported by this build.</dd></div>
           </dl>
           <div class="cmds">
@@ -308,9 +308,7 @@
             <h4>Install</h4>
             <p class="step-note">Open the .dmg and drag SUBMOTIF into Applications.</p>
             <h4>First launch</h4>
-            <p class="step-note">macOS will say it cannot verify SUBMOTIF. Open System Settings, then Privacy &amp; Security, scroll to Security, choose Open Anyway next to the note about SUBMOTIF, and confirm. On macOS 14 and earlier you can instead Control-click SUBMOTIF, choose Open, then Open again. We have not yet confirmed that this build starts on a Mac, so tell us if these steps differ.</p>
-            <p class="step-note">If macOS says SUBMOTIF is &ldquo;damaged&rdquo;, it is the same block, not a broken download (compare the SHA-256). Run this once in Terminal, then open the app:</p>
-            <div class="cmd"><code id="c-xattr">xattr -cr /Applications/SUBMOTIF.app</code><button class="copy" type="button" data-copy="c-xattr" hidden>Copy</button></div>
+            <p class="step-note">macOS asks once whether you want to open an app downloaded from the Internet. Choose Open.</p>
             <h4>Remove</h4>
             <p class="step-note">Drag SUBMOTIF to the Bin. Your library stays in <code>~/Library/Application Support/app.submotif.desktop</code> until you delete that folder.</p>
           </div>

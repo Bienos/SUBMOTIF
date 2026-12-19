@@ -1,6 +1,16 @@
 # Session handover — 19 Dec 2026
 Branch `claude/dreamy-tesla-ukxwq2`.
 
+## 19 Dec 2026 (night) — macOS DMG signed with Developer ID and notarised
+`cross-platform` run 50535102598 (commit 3dc93d4, `bundle=true tests=false only=macos-latest`) ran with the six Apple secrets set by the owner
+(Developer ID Application certificate, team VZL7T9RS76). The run's own gates passed: authority chain Developer ID Application -> Developer ID
+Certification Authority -> Apple Root CA, `stapler validate`, and `spctl --assess` = `accepted`, `source=Notarized Developer ID`. Checked here on the
+downloaded artifact: SHA-256 equals CI's (0fab9d2d...05a9, 7,231,939 bytes), team id in the signature, stapled ticket (`Contents/CodeResources`), no
+licensed-skin or research-stem strings. Published with `make_download_manifest.py <dmg> --built 2026-12-19 --notarised`; the page then drops the macOS
+warnings and shows a "Signed and notarised" badge. **Not verified:** opening the app on a Mac. The Windows `.exe` is still unsigned and from cb42a7a.
+The signing key was generated in a cloud session, so treat it as exposed to that session; the owner may revoke it in the Apple portal and issue a new
+one from Keychain Access. Download section: one main card for the visitor's system (`site/motion.js`); a "deck" button variant was tried and rejected.
+
 ## 19 Dec 2026 (evening) — macOS DMG rebuilt from the newest integration line
 Branch `claude/fervent-allen-irzbm1` merged `claude/dreamy-tesla-ukxwq2` (ef9aebe) and built the DMG with `cross-platform`
 (run 50533230134, commit 8626e3e, `bundle=true tests=false only=macos-latest`). Verified here: artifact SHA-256 equals CI's

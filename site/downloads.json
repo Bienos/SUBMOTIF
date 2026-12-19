@@ -10,10 +10,10 @@
       "built": "2026-12-19",
       "name": "SUBMOTIF_0.1.0_aarch64.dmg",
       "path": "downloads/SUBMOTIF_0.1.0_aarch64.dmg",
-      "bytes": 7224102,
-      "sha256": "2c2c444a69dbe8885d1951298394c457406cf6f38d3c65d625a0ac4c000a661a",
-      "signed": false,
-      "notarised": false
+      "bytes": 7231939,
+      "sha256": "0fab9d2d4f80090d685eddf6897c33fad2a3f676e72e299da9ae13c0ea2005a9",
+      "signed": true,
+      "notarised": true
     },
     {
       "platform": "windows-x86_64",

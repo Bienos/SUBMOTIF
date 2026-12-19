@@ -71,7 +71,7 @@
       <p class="lede">SUBMOTIF zamienia folder Twoich utworów w set, pozwala usłyszeć każde przejście, zanim się na nie zdecydujesz, i daje Ci kabinę z dwoma lub czterema deckami do ćwiczeń. Działa na Twoim komputerze, offline, na Twoich plikach.</p>
       <div class="cta">
         <!-- gen:hero-cta -->
-<a class="btn" href="#download">Pobierz betę</a>
+<a class="btn" href="#download" data-dl-mac="../downloads/SUBMOTIF_0.1.0_aarch64.dmg">Pobierz betę</a>
         <p class="note">Beta dla Maców z procesorem Apple silicon oraz dla 64-bitowego Windowsa.</p>
 <!-- /gen:hero-cta -->
         <p class="cta-alt"><a href="#jam">Albo najpierw zrób pętlę techno w przeglądarce</a></p>
@@ -270,7 +270,7 @@
         <p class="scope">Nie ma tego w tym pobraniu.</p>
         <ul>
           <!-- gen:ledger-missing -->
-<li><strong>Podpisane pakiety.</strong> Plik .dmg nie jest podpisany ani notaryzowany, więc macOS ostrzega przed jego otwarciem. Instalator na Windowsa nie jest podpisany, więc SmartScreen ostrzega przed jego uruchomieniem.</li>
+<li><strong>Podpisany pakiet.</strong> Instalator na Windowsa nie jest podpisany, więc SmartScreen ostrzega przed jego uruchomieniem.</li>
           <li><strong>Ostateczna nazwa.</strong> SUBMOTIF to nazwa robocza.</li>
           <li><strong>Serwisy streamingowe.</strong> SUBMOTIF z żadnym się nie łączy. Każdy wymaga najpierw zgody dostawcy.</li>
 <!-- /gen:ledger-missing -->
@@ -292,14 +292,14 @@
         <div class="card" data-os="mac">
           <h3>SUBMOTIF 0.1.0 beta na macOS</h3>
           <p class="sub">Dla Maców z procesorem Apple silicon (M1 i nowszych).</p>
+          <p class="trust"><span>Podpisana i notaryzowana</span></p>
           <a class="btn" href="../downloads/SUBMOTIF_0.1.0_aarch64.dmg" download>Pobierz plik .dmg (7,2 MB)</a>
-          <p class="warn">Jeszcze niepodpisana przez Apple, więc przy pierwszym otwarciu macOS poprosi o potwierdzenie. Kroki są niżej.</p>
           <details class="more">
           <summary>Instalacja i dane pliku</summary>
           <dl class="facts">
             <div><dt>Plik</dt><dd><code>SUBMOTIF_0.1.0_aarch64.dmg</code></dd></div>
             <div><dt>Wersja</dt><dd>0.1.0, zbudowana 19 grudnia 2026</dd></div>
-            <div><dt>SHA-256</dt><dd class="hash"><code id="sha-dmg"><span>2c2c444a69dbe8885d1951298394c457</span><span>406cf6f38d3c65d625a0ac4c000a661a</span></code><button class="copy" type="button" data-copy="sha-dmg" hidden>Kopiuj</button></dd></div>
+            <div><dt>SHA-256</dt><dd class="hash"><code id="sha-dmg"><span>0fab9d2d4f80090d685eddf6897c33fa</span><span>d2a3f676e72e299da9ae13c0ea2005a9</span></code><button class="copy" type="button" data-copy="sha-dmg" hidden>Kopiuj</button></dd></div>
             <div><dt>Wymaga</dt><dd>Mac z procesorem Apple silicon. Maców z procesorem Intel ta wersja nie obsługuje.</dd></div>
           </dl>
           <div class="cmds">
@@ -308,9 +308,7 @@
             <h4>Instalacja</h4>
             <p class="step-note">Otwórz plik .dmg i przeciągnij SUBMOTIF do folderu Programy.</p>
             <h4>Pierwsze uruchomienie</h4>
-            <p class="step-note">macOS napisze, że nie może zweryfikować SUBMOTIF. Otwórz Ustawienia systemowe, Prywatność i ochrona, przewiń do sekcji Zabezpieczenia, wybierz Otwórz mimo to przy informacji o SUBMOTIF i potwierdź. W macOS 14 i starszych możesz zamiast tego kliknąć SUBMOTIF z wciśniętym klawiszem Control, wybrać Otwórz, a potem jeszcze raz Otwórz. Nie potwierdziliśmy jeszcze, że ta wersja uruchamia się na Macu, więc daj znać, jeśli kroki się różnią.</p>
-            <p class="step-note">Jeśli macOS pisze, że SUBMOTIF jest &bdquo;uszkodzony&rdquo;, to ta sama blokada, a nie zepsuty plik (porównaj SHA-256). Uruchom raz to polecenie w Terminalu i otwórz aplikację:</p>
-            <div class="cmd"><code id="c-xattr">xattr -cr /Applications/SUBMOTIF.app</code><button class="copy" type="button" data-copy="c-xattr" hidden>Kopiuj</button></div>
+            <p class="step-note">macOS zapyta raz, czy otworzyć aplikację pobraną z internetu. Wybierz Otwórz.</p>
             <h4>Usuwanie</h4>
             <p class="step-note">Przeciągnij SUBMOTIF do Kosza. Twoja biblioteka zostaje w <code>~/Library/Application Support/app.submotif.desktop</code>, dopóki nie usuniesz tego folderu.</p>
           </div>
