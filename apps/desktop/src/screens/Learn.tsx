@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { api, errText, Lesson, LessonExample, Preview, RECIPE_NAMES, ReturnLessonManifest } from "../api";
+import { api, errText, Lesson, LessonExample, Preview, RECIPE_NAMES, ReturnLessonManifest, TransferCandidate } from "../api";
 import { BlindPair } from "../components/BlindPair";
+import { KeepLanding } from "../components/KeepLanding";
 import { useApp } from "../ctx";
 
 const fmt = (v: number | null) => (v == null ? "—" : v.toFixed(2));
@@ -71,6 +72,38 @@ function ListenAndCompare() {
   );
 }
 
+/** Transfer: the same idea on a real transition from the user's library, compared by ear. Preview only. */
+function TransferStep({ master }: { master: boolean }) {
+  const { notify, go } = useApp();
+  const [cs, setCs] = useState<TransferCandidate[] | null>(null);
+  const [open, setOpen] = useState<number>(-1);
+  useEffect(() => { api.transferCandidates().then(setCs).catch((e) => notify(errText(e), "err")); }, []);
+  if (cs == null) return <p className="muted">Looking for a transition in your library…</p>;
+  if (cs.length === 0) return <p className="muted">No suitable pair in your library yet: this needs two analysed tracks with confirmed grids and tempos within 6% of each other. Import and analyse more music to try the idea on your own tracks.</p>;
+  return (
+    <div>
+      <p style={{ marginBottom: 4 }}><b>Now try it on your own music.</b> These real transitions use a bass exchange, so the outgoing low end can leave earlier while the incoming track arrives at the same point.</p>
+      {cs.map((c, i) => {
+        const beats = (c.advance_beats.includes(4) ? 4 : 8) as 4 | 8;
+        return (
+          <div key={c.from_id + c.to_id} className="panel" style={{ marginBottom: 8 }}>
+            <div style={{ fontWeight: 600 }}>{c.from_title} → {c.to_title}</div>
+            <p className="text2" style={{ margin: "4px 0" }}>{c.mixer_action}</p>
+            <ul className="muted" style={{ margin: "0 0 6px", paddingLeft: 18 }}>{c.limits.map((l) => <li key={l}>{l}</li>)}</ul>
+            <div className="row">
+              <button className="btn" aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)}>{open === i ? "Hide comparison" : "Compare these two approaches"}</button>
+              <button className="btn" onClick={() => go("lab", { from: c.from_id, to: c.to_id })}>Open in Transition lab</button>
+            </div>
+            {open === i && <div style={{ marginTop: 8 }}><KeepLanding master={master} resetKey={c.from_id + c.to_id}
+              run={(b) => api.compareLanding(c.from_id, c.to_id, c.proposal, c.advance_beats.includes(b) ? b : beats).then((comparison) => ({ base_rev: null, comparison }))} /></div>}
+          </div>
+        );
+      })}
+      <p className="muted">To make it stick, repeat this later on a different pair without looking at the numbers.</p>
+    </div>
+  );
+}
+
 /** Controlled lesson on original synthetic audio: same arrival, two approaches. Needs no music library. */
 function ReturnLesson() {
   const { notify } = useApp();
@@ -101,6 +134,7 @@ function ReturnLesson() {
             ))}
             <p className="muted">Bars 5–8 are identical in both takes. {m.limit}</p>
             <p><b>Try it:</b> {m.transfer}</p>
+            <TransferStep master={master} />
           </div>)} />
       <p className="muted" style={{ marginTop: 8 }}>{skip ? m.explanation : <button className="btn small" onClick={() => setSkip(true)}>Read the explanation instead</button>}</p>
     </section>

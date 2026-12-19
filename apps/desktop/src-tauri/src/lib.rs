@@ -240,6 +240,13 @@ async fn keep_landing(app: State<'_, App>, project_id: String, base_rev: String,
     }).await
 }
 
+/// Real transitions in the library where the Return lesson's idea can be tried.
+#[tauri::command]
+async fn transfer_candidates(app: State<'_, App>) -> R<Vec<submotif_host::landing::TransferCandidate>> {
+    let db = app.db.clone();
+    blocking(move || Ok(submotif_host::landing::transfer_candidates(&models(&db)?, 3))).await
+}
+
 /// The controlled Return lesson: original synthetic audio, needs no library.
 #[tauri::command]
 async fn return_lesson(app: State<'_, App>) -> R<submotif_host::return_lesson::Manifest> {
@@ -749,7 +756,7 @@ pub fn run() {
             set_crate_members, discover, similar, propose_transitions, render_transition, audition, audition_stop, list_projects, create_project,
             get_project, generate_set, regenerate_after_locks, accept_candidate, lock_placements, unlock_all, undo, render_set, cancel_render,
             export_text, backup, telemetry, set_control, transport, load_deck, list_devices, select_device, panic_stop,
-            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, return_lesson, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
+            import_project, restore_backup, providers, set_online, identify_track, external_metadata, decide_match, store_links, discover_mode, lessons, compare_landing, compare_landing_in_set, keep_landing, transfer_candidates, return_lesson, set_insight, import_stems, get_profile, save_profile, compare_transitions, taste_export, taste_reset, midi_status, midi_rescan, midi_learn, midi_cancel_learn, midi_delete_binding
         ])
         .run(tauri::generate_context!())
         .expect("error while running SUBMOTIF");

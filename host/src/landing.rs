@@ -230,6 +230,55 @@ pub fn keep(db: &Db, models: &[TrackModel], project_id: &str, base_rev: &str, pl
     project::commit(db, project_id, Some(base_rev), &edit.snapshot, "user", &format!("keep_landing {placement_id} low exit {advance_beats} beats earlier"))
 }
 
+// ------------------------------------------------------------------ transfer to the user's own music
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TransferCandidate {
+    pub from_id: String, pub to_id: String, pub from_title: String, pub to_title: String,
+    pub proposal: Proposal,
+    /// advance sizes (beats) that fit inside this exchange
+    pub advance_beats: Vec<u32>,
+    pub mixer_action: String,
+    pub limits: Vec<String>,
+}
+
+const TRANSFER_MAX_TRACKS: usize = 24;
+const TRANSFER_MAX_PAIRS: usize = 60;
+
+/// Finds up to `limit` real transitions in the library where the Return lesson's idea can be tried: a two-deck bass
+/// exchange whose outgoing low-EQ move can start 4 (or 8) beats earlier without leaving the overlap. Closest tempo
+/// first; each outgoing track appears once. Empty when the library has no such pair.
+pub fn transfer_candidates(models: &[TrackModel], limit: usize) -> Vec<TransferCandidate> {
+    let ts: Vec<&TrackModel> = models.iter().filter(|m| m.bpm.is_some() && m.grid_qualified()).take(TRANSFER_MAX_TRACKS).collect();
+    let mut pairs: Vec<(&TrackModel, &TrackModel, f64)> = Vec::new();
+    for a in &ts { for b in &ts {
+        if a.id == b.id { continue; }
+        let r = a.bpm.unwrap() / b.bpm.unwrap();
+        if (r - 1.0).abs() <= 0.06 { pairs.push((a, b, r.ln().abs())); }
+    } }
+    pairs.sort_by(|x, y| x.2.partial_cmp(&y.2).unwrap().then_with(|| x.0.title.cmp(&y.0.title)).then_with(|| x.1.title.cmp(&y.1.title)));
+    let opt = transitions::ProposeOptions { max_rate_change: 0.06, recipes: Some(vec![Recipe::BassSwap]), limit: 6, ..Default::default() };
+    let mut out: Vec<TransferCandidate> = Vec::new();
+    for (a, b, _) in pairs.into_iter().take(TRANSFER_MAX_PAIRS) {
+        if out.len() >= limit { break; }
+        if out.iter().any(|c| c.from_id == a.id || c.to_id == b.id) { continue; }
+        for p in transitions::propose(a, b, &opt) {
+            let fits: Vec<u32> = [4u32, 8].into_iter().filter(|&k| variants(a, b, &p, 48000, k).is_ok()).collect();
+            if fits.is_empty() { continue; }
+            out.push(TransferCandidate {
+                from_id: a.id.clone(), to_id: b.id.clone(), from_title: a.title.clone(), to_title: b.title.clone(), proposal: p, advance_beats: fits,
+                mixer_action: "While both tracks play, bring the outgoing deck's low EQ down a bar or two before the incoming bass arrives, and leave the incoming deck's low EQ closed until the swap.".into(),
+                limits: vec![
+                    "On a stereo file the low EQ removes the whole low end of the outgoing track (kick and bass together), not the kick alone.".into(),
+                    "The two tracks differ in more than the kick, so what you hear is a property of this pair, not a controlled test.".into(),
+                ],
+            });
+            break;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,6 +303,11 @@ mod tests {
         // incoming ramp and unrelated controls untouched
         for e in before.iter().filter(|e| !moved(e)) { assert!(s.automation.contains(e)); }
         assert_eq!(s.automation.len(), before.len());
+    }
+
+    #[test]
+    fn no_candidates_without_tracks() {
+        assert!(transfer_candidates(&[], 3).is_empty());
     }
 
     #[test]
