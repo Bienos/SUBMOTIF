@@ -9,6 +9,13 @@ no Windows host (Wine broken here).
 - New `tools/jam_render.js`: renders each vibe and the Drop offline via `?jamdebug` and prints levels/bands; results in `VALIDATION/RESULTS/jam_sound.md`.
 - Verified: offline renders (no clipping, mono low end, balanced bands, spectrograms as intended); live run EN 1440 px and PL 390 px without errors or overflow.
 - Not verified: listening on real speakers/headphones, Safari/Firefox, phones (CPU). The owner was sent MP3 renders to judge by ear.
+- Owner: "still something is a bit off, do further research". Research `RESEARCH/R44_TECHNO_SOUND_REFERENCES.md` (reference tracks and Attack Magazine /
+  Beatportal / MusicRadar recipes per style) led to ADR-086: seven styles with their own kits, straight timing except Detroit, 6-bit hats,
+  bit-crushed clap/perc where recipes use it, 909 knock in the kick, synth lane voice per style, tape-wobble echo, per-style loudness trim.
+  New MP3s were sent. Next step depends on the owner's ears: which style still sounds off, and how.
+- Owner: Warehouse had "so much weird background". Measured: the rumble reverb filled every gap (quietest frames 9 dB under the hits). Fixed by a
+  shorter rumble reverb that rolls (silent on the kick, swells to the off-beat, falls away before the next kick) and less rumble in Warehouse and
+  Hard (ADR-086 addendum). A before/after MP3 pair was sent.
 
 ## 16 Dec 2026 — branch consolidation (landing page)
 - Seven `claude/*` branches existed with no `main`; the default branch is `claude/serene-wright-27agbu` (ADR-067 head). The two landing-page branches

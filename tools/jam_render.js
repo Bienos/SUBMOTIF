@@ -22,7 +22,7 @@ const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
   const p = await b.newPage();
   const errors = []; p.on("pageerror", (e) => errors.push(String(e))); p.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await p.goto(`http://127.0.0.1:${port}/index.html?jamdebug`); await p.waitForFunction(() => window.__jam);
-  const jobs = [["warehouse", 8, false], ["hypnotic", 8, false], ["acid", 8, false], ["peak", 8, false], ["peak", 2, true]];
+  const jobs = [["warehouse", 8, false], ["hypnotic", 8, false], ["dub", 8, false], ["acid", 8, false], ["detroit", 8, false], ["peak", 8, false], ["hard", 8, false], ["peak", 2, true]];
   for (const [vibe, bars, drop] of jobs) {
     const r = await p.evaluate(([v, n, d]) => window.__jam.render(v, n, d), [vibe, bars, drop]);
     const name = `jam-${vibe}${drop ? "-drop" : ""}.wav`;

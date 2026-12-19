@@ -18,14 +18,14 @@
 .jam-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .jam-ttl { margin: 2px 0 4px 2px; font: 700 0.7rem/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
 .vibes, .parts { display: grid; gap: 8px; }
-@media (max-width: 1050px) { .vibes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .parts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1050px) { .vibes { grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); } .parts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .parts { grid-template-columns: minmax(0, 1fr); } .vibe span { font-size: 0.76rem; } .jpad { min-height: 17rem; } }
 .vibe, .part { text-align: left; font: inherit; color: var(--ink); cursor: pointer; border-radius: 14px; background: var(--elev); border: 1px solid var(--line); transition: border-color 0.2s, background-color 0.2s, box-shadow 0.3s, transform 0.15s; }
 .vibe:hover, .part:hover { border-color: var(--line-strong); }
 .vibe:active, .part:active { transform: scale(0.98); }
-.vibe { display: grid; gap: 4px; padding: 0.85rem 1rem; }
-.vibe b { font-size: 1.08rem; letter-spacing: -0.02em; }
-.vibe span { font-size: 0.82rem; color: var(--muted); line-height: 1.35; }
+.vibe { display: grid; gap: 3px; padding: 0.6rem 0.85rem; }
+.vibe b { font-size: 1rem; letter-spacing: -0.02em; }
+.vibe span { font-size: 0.76rem; color: var(--muted); line-height: 1.35; }
 .vibe[aria-pressed="true"] { border-color: var(--go); background: linear-gradient(180deg, rgba(201, 250, 54, 0.14), rgba(201, 250, 54, 0.03)); box-shadow: 0 0 30px -8px rgba(201, 250, 54, 0.45); }
 .vibe[aria-pressed="true"] span { color: var(--ink-2); }
 .part { --cc: var(--deck-a); display: grid; grid-template-columns: 2.4rem minmax(0, 1fr) auto; grid-template-areas: "i b m" "i s m"; align-items: center; column-gap: 0.7rem; padding: 0.5rem 0.7rem; }
