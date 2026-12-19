@@ -118,25 +118,41 @@
            clap: { p: ["............x..."], on: "01" }, perc: { p: ["x..g.x..g.x..g..", "x..g..x.g..x.g.."], v: "loopA", sw: 1 }, perc2: { p: ["....x.....x...x.", "..x.....x.x.....", "......x...x.x..."], v: "loopB", alt: 1, sw: 1 },
            tex: { p: ["x..............."], v: "tex", on: "10000000" }, synth: { p: ["......x.........", "......x.......x.", "..x...x........."], v: "texstab", on: "01" } } },
   };
-  // Track crate: sixteen original titles, four per style; tempos and keys inside each style's range (R45 section 3). pv shifts the pattern
+  // Track crate: thirty-two original titles, eight per style; tempos and keys inside each style's range (R45 section 3). pv shifts the pattern
   // variants a track uses, rot rotates its notes, k overrides parts of the style's kit, so tracks of one style are not copies of each other.
   const TRACKS = [
     { id: "t1", title: "Pressure Valve", style: "groove", bpm: 146, key: 9, seed: 11 },
     { id: "t2", title: "Back Room Ritual", style: "groove", bpm: 148, key: 4, seed: 23, pv: 1, rot: 4 },
     { id: "t9", title: "Sweat Lodge Loop", style: "groove", bpm: 147, key: 2, seed: 83, pv: 2, rot: 8, k: { kStart: 245, rum: 0.32, hatDec: 0.009 } },
     { id: "t10", title: "Copper Shuffle", style: "groove", bpm: 145, key: 7, seed: 97, pv: 2, rot: 12, swing: 0.58, k: { shakLv: 1.1, rideLv: 1.3 } },
+    { id: "t17", title: "Tin Roof Tribal", style: "groove", bpm: 147, key: 11, seed: 157, pv: 1, rot: 6, k: { kStart: 235, clapLv: 1.2 } },
+    { id: "t18", title: "Dust Machine", style: "groove", bpm: 148, key: 5, seed: 163, pv: 0, rot: 10, swing: 0.56, k: { wide: 0.9, hatDec: 0.006 } },
+    { id: "t25", title: "Brass Knuckle Swing", style: "groove", bpm: 146, key: 1, seed: 197, pv: 1, rot: 14, swing: 0.58, k: { rideLv: 1.2, kStart: 225 } },
+    { id: "t26", title: "Factory Bongo", style: "groove", bpm: 145, key: 10, seed: 199, pv: 2, rot: 2, k: { shakLv: 1, clapLv: 1.1 } },
     { id: "t3", title: "Siren Cell", style: "rave", bpm: 142, key: 7, seed: 37 },
     { id: "t4", title: "Night Shift Signal", style: "rave", bpm: 144, key: 2, seed: 41, pv: 1, rot: 4 },
     { id: "t11", title: "Pirate Frequency", style: "rave", bpm: 143, key: 0, seed: 101, pv: 2, rot: 8, k: { echoFb: 0.45, rum: 0.16 } },
     { id: "t12", title: "Strobe Ritual", style: "rave", bpm: 145, key: 6, seed: 113, pv: 1, rot: 10, k: { kStart: 290, brkLv: 2 } },
+    { id: "t19", title: "Hoover Season", style: "rave", bpm: 144, key: 9, seed: 167, pv: 2, rot: 2, k: { echoFb: 0.5 } },
+    { id: "t20", title: "Last Train Rave", style: "rave", bpm: 145, key: 4, seed: 173, pv: 0, rot: 6, k: { brkLv: 2.2, kStart: 280 } },
+    { id: "t27", title: "Warehouse Sirens", style: "rave", bpm: 143, key: 11, seed: 211, pv: 1, rot: 12, k: { echoFb: 0.45, kStart: 270 } },
+    { id: "t28", title: "Bleep Assembly", style: "rave", bpm: 142, key: 3, seed: 223, pv: 2, rot: 7, k: { brkLv: 1.8 } },
     { id: "t5", title: "Concrete Mass", style: "raw", bpm: 145, key: 5, seed: 53 },
     { id: "t6", title: "Iron Lung", style: "raw", bpm: 147, key: 0, seed: 61, pv: 1, rot: 3 },
     { id: "t13", title: "Pressure Chamber", style: "raw", bpm: 146, key: 10, seed: 127, pv: 2, rot: 6, k: { kStart: 330, rumLen: 5, wireLv: 3.8 } },
     { id: "t14", title: "Black Asphalt", style: "raw", bpm: 148, key: 8, seed: 131, pv: 1, rot: 9, k: { tickLv: 3, tomLv: 2.1 } },
+    { id: "t21", title: "Undercroft", style: "raw", bpm: 148, key: 2, seed: 179, pv: 0, rot: 5, k: { rumLen: 4, tickLv: 2.6 } },
+    { id: "t22", title: "Static Pulse", style: "raw", bpm: 146, key: 7, seed: 181, pv: 2, rot: 1, k: { kStart: 310, wireLv: 2.6, pres: 10 } },
+    { id: "t29", title: "Ground Zero Hum", style: "raw", bpm: 147, key: 4, seed: 227, pv: 1, rot: 11, k: { rumLen: 5, tomLv: 2 } },
+    { id: "t30", title: "Rivet Gun", style: "raw", bpm: 145, key: 9, seed: 229, pv: 0, rot: 13, k: { tickLv: 2.8, kStart: 320 } },
     { id: "t7", title: "Slow Orbit", style: "hypnotic", bpm: 140, key: 11, seed: 67 },
     { id: "t8", title: "Glass Corridor", style: "hypnotic", bpm: 142, key: 9, seed: 79, pv: 1, rot: 5 },
     { id: "t15", title: "Deep Field", style: "hypnotic", bpm: 141, key: 1, seed: 137, pv: 2, rot: 7, k: { echoFb: 0.58, rum: 0.22 } },
     { id: "t16", title: "Night Swim", style: "hypnotic", bpm: 143, key: 3, seed: 149, pv: 1, rot: 11, swing: 0.55, k: { wide: 1, rideLv: 0.7 } },
+    { id: "t23", title: "Long Exposure", style: "hypnotic", bpm: 139, key: 4, seed: 191, pv: 0, rot: 3, k: { echoFb: 0.55 } },
+    { id: "t24", title: "Tidal Lock", style: "hypnotic", bpm: 142, key: 6, seed: 193, pv: 2, rot: 9, swing: 0.53, k: { rideLv: 0.6 } },
+    { id: "t31", title: "Satellite Drift", style: "hypnotic", bpm: 141, key: 0, seed: 233, pv: 1, rot: 1, k: { echoFb: 0.6 } },
+    { id: "t32", title: "Quiet Engine", style: "hypnotic", bpm: 143, key: 8, seed: 239, pv: 0, rot: 14, swing: 0.55, k: { wide: 0.95 } },
   ];
   const totalBars = (st) => st.bars.reduce((a, b) => a + b, 0);
   const secStart = (st) => st.bars.reduce((a, b, i) => (a.push(i ? a[i - 1] + st.bars[i - 1] : 0), a), []);
@@ -191,7 +207,7 @@
   let ctx = null, M = null, offline = false;
   const gainN = (v = 1) => { const n = ctx.createGain(); n.gain.value = v; return n; };
   const filt = (type, f, q = 0.707) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
-  const shaper = (curve) => { const n = ctx.createWaveShaper(); n.curve = curve; n.oversample = "4x"; return n; };
+  const shaper = (curve, os = "none") => { const n = ctx.createWaveShaper(); n.curve = curve; n.oversample = os; return n; }; // per-hit shapers: no oversampling (ADR-109 performance)
   const osc = (type, f) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; return o; };
   const g0 = () => gainN(0);
   const panner = (v) => { if (ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = v; return p; } return ctx.createGain(); };
@@ -225,7 +241,7 @@
       this.kbus.connect(kDip).connect(filt("highpass", 28)).connect(o);
       // low end: rumble = the kick into a dark mono reverb, then drive, then the low-pass (R45 2: reverb -> amp -> LPF), pumped by the kick
       this.bass = gainN(1); this.bassDuck = gainN(1); this.bass.connect(filt("highpass", 34)).connect(this.bassDuck).connect(o);
-      this.rumIn = gainN(0); this.rumRev = ctx.createConvolver(); this.rumSh = ctx.createWaveShaper(); this.rumLp = filt("lowpass", 120, 0.9); this.rumDuck = gainN(1);
+      this.rumIn = gainN(0); this.rumRev = ctx.createConvolver(); this.rumSh = ctx.createWaveShaper(); this.rumSh.oversample = "2x"; this.rumLp = filt("lowpass", 120, 0.9); this.rumDuck = gainN(1);
       this.rumIn.connect(this.rumRev).connect(this.rumSh).connect(this.rumLp).connect(filt("lowpass", 300, 0.5)).connect(filt("highpass", 30)).connect(this.rumDuck).connect(gainN(0.32)).connect(this.bass);
       // mid bass (hard groove): its own path, ducked by the kick
       this.mbass = gainN(1); this.mbDuck = gainN(1); this.mbass.connect(filt("highpass", 45)).connect(this.mbDuck).connect(o);
@@ -235,6 +251,15 @@
       this.topDuck = gainN(1); this.trackHp = filt("highpass", 20, 0.8);
       this.drums.connect(pres).connect(air).connect(glue).connect(this.topDuck).connect(this.trackHp).connect(o);
       this.lofi = gainN(1); this.crush = ctx.createWaveShaper(); this.lofi.connect(this.crush).connect(this.drums);
+      // shared filter buses: linear filters after the per-hit envelope sound the same as one per hit, at a fraction of the cost
+      const pk = (f, q, g) => { const n = filt("peaking", f, q); n.gain.value = g; return n; };
+      this.hatC = filt("highpass", 8000); this.hatC.connect(pk(9500, 1.2, 3)).connect(this.drums);
+      this.hatO = filt("highpass", 6500); this.hatO.connect(pk(9500, 1.2, 3)).connect(this.drums);
+      this.rideBus = filt("highpass", 2600); this.rideBus.connect(pk(5200, 0.8, 4)).connect(panner(-0.3)).connect(this.drums);
+      this.shakBus = filt("bandpass", 7500, 1.2); this.shakBus.connect(panner(0.4)).connect(this.drums);
+      this.clapBus = filt("bandpass", 1200, 1.5); this.clapBus.connect(filt("highpass", 650)).connect(this.lofi);
+      this.clickBus = filt("highpass", 2500); this.clickBus.connect(this.kbus);
+      this.sends = new Map();
       // synths: the arrangement's filter, ducked by the kick
       this.synth = gainN(1); this.synLp = filt("lowpass", 12000, 0.8); this.synDuck = gainN(1); this.synth.connect(this.synLp).connect(this.synDuck).connect(this.trackHp);
       // the deck's own reverb, short room and dotted-eighth ping-pong echo
@@ -245,15 +270,22 @@
       this.dIn.connect(filt("highpass", 300)).connect(this.dL); this.dL.connect(dLp).connect(this.dR); this.dR.connect(this.fb).connect(this.dL);
       this.dL.connect(panner(-0.7)).connect(this.fxDuck); this.dR.connect(panner(0.7)).connect(this.fxDuck);
       // acid: one persistent mono voice (saw, two resonant low-passes, accent, glides, drive after the filter, HPF 150 Hz: R45 3b)
-      this.aOsc = osc("sawtooth", 110); this.aF1 = filt("lowpass", 400, 12); this.aF2 = filt("lowpass", 400, 0); this.aVca = g0();
-      this.aOsc.connect(this.aF1).connect(this.aF2).connect(this.aVca).connect(gainN(3)).connect(shaper(hardCurve(1.5, 0.1))).connect(filt("highpass", 150)).connect(gainN(0.11)).connect(this.synth);
-      this.aOsc.start();
+      this.aOsc = null; // built by setAcid() only when the loaded track uses it
+    }
+    setAcid(on) {
+      if (on && !this.aOsc) {
+        this.aOsc = osc("sawtooth", 110); this.aF1 = filt("lowpass", 400, 12); this.aF2 = filt("lowpass", 400, 0); this.aVca = g0();
+        this.aOsc.connect(this.aF1).connect(this.aF2).connect(this.aVca).connect(gainN(3)).connect(shaper(hardCurve(1.5, 0.1), "2x")).connect(filt("highpass", 150)).connect(gainN(0.11)).connect(this.synth);
+        this.aOsc.start();
+      } else if (!on && this.aOsc) { this.aOsc.stop(); this.aOsc.disconnect(); this.aOsc = null; }
     }
     load(tr) {
       const st = STYLES[tr.style], K = { ...st.kit, ...(tr.k || {}) };
       this.track = tr; this.style = st; this.K = K; this.swing = tr.swing ?? st.swing; this.base = tr.bpm; this.total = totalBars(st); this.starts = secStart(st);
       this.rumRev.buffer = impulse(K.rumLen, 1, 420, 70, 0.004); this.rev.buffer = impulse(K.revLen, 2, 5000, 900);
       this.rumLp.frequency.value = K.rumLp; this.rumSh.curve = tanhCurve(K.rumDrive); this.crush.curve = crushCurve(K.crush);
+      this.hatC.frequency.value = K.hatTone; this.hatO.frequency.value = K.hatTone - 1500;
+      this.setAcid(st.L.synth?.v === "acid");
       this.pres.gain.value = K.pres || 4; this.fb.gain.value = K.echoFb; this.out.gain.value = 10 ** ((K.trim - 2) / 20);
       this.kCurves = K.kStages.map(([type, k]) => [type === "h" ? hardCurve(1, 0) : tanhCurve(k), type === "h" ? k : 1]);
       this.step = 0; this.loop = null; this.pendingJump = null; this.anchors = [];
@@ -306,7 +338,10 @@
       }
     }
     duck(node, t, depth, hold, rel) { const p = node.gain; holdAt(p, t); p.setTargetAtTime(1 - depth, t, 0.002); p.setTargetAtTime(1, t + hold, rel); }
-    send(from, to, v) { const g = gainN(v); from.connect(g).connect(to); }
+    send(from, to, v) { // one shared send gain per (bus, level), reused by every hit
+      let m = this.sends.get(to); if (!m) this.sends.set(to, (m = new Map()));
+      const k = Math.round(v * 100); let g = m.get(k); if (!g) { g = gainN(k / 100); g.connect(to); m.set(k, g); } from.connect(g);
+    }
     src(buf, t, dur, off = Math.random() * 0.4) { const s = ctx.createBufferSource(); s.buffer = buf; s.start(t, off); s.stop(t + dur); return s; }
     // ---------------------------------------------------------------- drums
     kick(t, acc) { // sine with a fast drop to the tuned fundamental (10-20 ms, R45 2), the style's drive stages, a separate click
@@ -315,10 +350,10 @@
       const lv = acc ? 1 : 0.94;
       vca.gain.setValueAtTime(0, t); vca.gain.linearRampToValueAtTime(lv, t + 0.0012); vca.gain.setValueAtTime(lv, t + K.kHold); vca.gain.setTargetAtTime(0, t + K.kHold, K.kTail);
       let node = o.connect(vca);
-      for (const [curve, g] of this.kCurves) { const sh = ctx.createWaveShaper(); sh.curve = curve; sh.oversample = "4x"; node = node.connect(gainN(g)).connect(sh); }
+      this.kCurves.forEach(([curve, g], i) => { const sh = ctx.createWaveShaper(); sh.curve = curve; sh.oversample = i === this.kCurves.length - 1 ? "2x" : "none"; node = node.connect(gainN(g)).connect(sh); }); // only the last stage oversamples
       node.connect(out).connect(this.kbus); o.start(t); o.stop(t + K.kHold + K.kTail * 8);
-      const n = this.src(this.SH.noise, t, 0.03), nf = filt("highpass", 2500), ng = g0(); // the transient survives the drive (R45 3c)
-      ng.gain.setValueAtTime(K.kClick, t); ng.gain.setTargetAtTime(0, t + 0.0005, 0.0025); n.connect(nf).connect(ng).connect(this.kbus);
+      const n = this.src(this.SH.noise, t, 0.03), ng = g0(); // the transient survives the drive (R45 3c)
+      ng.gain.setValueAtTime(K.kClick, t); ng.gain.setTargetAtTime(0, t + 0.0005, 0.0025); n.connect(ng).connect(this.clickBus);
       this.send(vca, this.rumIn, 1);
       const b = 60 / this.bpm;
       this.duck(this.bassDuck, t, 0.9, 0.02, b * 0.08); this.duck(this.mbDuck, t, 0.6, 0.02, b * 0.06); // mid bass ducked about 8 dB (R45 3a)
@@ -328,31 +363,30 @@
     hat(t, vel, open) {
       const K = this.K, env = g0(), wide = K.wide, buf = K.hatNoise ? this.SH.hatN : this.SH.hat;
       const tau = open ? K.openDec : K.hatDec, lv = (open ? 0.55 : 1.1) * vel * K.hatLv / (1 + wide * 0.4);
-      for (const side of [-1, 1]) { const s = this.src(buf, t, open ? 0.9 : 0.2), hp = filt("highpass", open ? K.hatTone - 1500 : K.hatTone), pk = filt("peaking", 9500, 1.2); pk.gain.value = 3;
-        s.connect(hp).connect(pk).connect(panner(clamp(side * 0.55 * wide + (open ? -0.1 : 0.15), -1, 1))).connect(env); }
+      for (const side of [-1, 1]) { const s = this.src(buf, t, open ? 0.9 : 0.2); s.connect(panner(clamp(side * 0.55 * wide + (open ? -0.1 : 0.15), -1, 1))).connect(env); }
       env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(lv, t + 0.001); env.gain.setTargetAtTime(0, t + 0.002, tau);
-      env.connect(this.drums); this.send(env, this.room, this.track.style === "raw" ? 0.1 : 0.25); // raw: nearly dry hats (R45 3c)
+      env.connect(open ? this.hatO : this.hatC); this.send(env, this.room, this.track.style === "raw" ? 0.1 : 0.25); // raw: nearly dry hats (R45 3c)
       if (this.lastOpen && this.lastOpen.until > t) { const p = this.lastOpen.env.gain; holdAt(p, t); p.setTargetAtTime(0, t, 0.006); }
       if (open) this.lastOpen = { env, until: t + tau * 8 };
     }
     ride(t, vel) { // ride ducked under the kick in hard groove: it sits on the quarters, so its attack is softened there
-      const K = this.K, s = this.src(this.SH.ride, t, 1.4, Math.random() * 0.8), hp = filt("highpass", 2600), bp = filt("peaking", 5200, 0.8), env = g0(); bp.gain.value = 4;
+      const K = this.K, s = this.src(this.SH.ride, t, 1.4, Math.random() * 0.8), env = g0();
       const lv = 0.45 * vel * K.rideLv;
       env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(lv, t + 0.0015); env.gain.setTargetAtTime(lv * 0.4, t + 0.003, 0.012); env.gain.setTargetAtTime(0, t + 0.03, K.rideTail);
-      s.connect(hp).connect(bp).connect(env).connect(panner(-0.3)).connect(this.drums); this.send(env, this.room, 0.25);
+      s.connect(env).connect(this.rideBus); this.send(env, this.room, 0.25);
     }
     shaker(t, vel) {
-      const s = this.src(this.SH.noise, t, 0.12, Math.random() * 2), bp = filt("bandpass", 7500, 1.2), env = g0();
+      const s = this.src(this.SH.noise, t, 0.12, Math.random() * 2), env = g0();
       env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(0.4 * vel * this.K.shakLv, t + 0.006); env.gain.setTargetAtTime(0, t + 0.008, 0.016);
-      s.connect(bp).connect(env).connect(panner(0.4)).connect(this.drums); this.send(env, this.room, 0.35);
+      s.connect(env).connect(this.shakBus); this.send(env, this.room, 0.35);
     }
     clap(t, vel, bursts = 4, side2 = 0) {
       const wide = this.K.wide, env = g0(), lv = 1.4 * vel * this.K.clapLv / (1 + wide * 0.4);
-      for (const side of [-1, 1]) { const s = this.src(this.SH.noise, t, 0.6, Math.random() * 2), bp = filt("bandpass", 1200 + side * 80 + side2 * 300, 1.5), hp = filt("highpass", 650);
-        s.connect(bp).connect(hp).connect(panner(side * 0.6 * wide)).connect(env); }
+      for (const side of [-1, 1]) { const s = this.src(this.SH.noise, t, 0.6, Math.random() * 2); s.connect(panner(side * 0.6 * wide)).connect(env); }
       env.gain.setValueAtTime(0, t);
       for (let k = 0; k < bursts; k++) { const tk = t + k * 0.0105, last = k === bursts - 1; env.gain.setValueAtTime(lv * (last ? 1 : 0.8), tk); env.gain.setTargetAtTime(last ? 0 : lv * 0.12, tk + 0.0008, last ? 0.07 : 0.0032); }
-      env.connect(this.lofi); this.send(env, this.revIn, this.K.revSend); this.send(env, this.room, 0.6);
+      if (side2) env.connect(filt("bandpass", 1500, 1.5)).connect(filt("highpass", 650)).connect(this.lofi); else env.connect(this.clapBus); // the looser second clap sits a little higher
+      this.send(env, this.revIn, this.K.revSend); this.send(env, this.room, 0.6);
     }
     snare(t, vel) { // crushed noise snare (raw)
       const o = osc("triangle", 240), oe = g0(), s = this.src(this.SH.noise, t, 0.5), bp = filt("bandpass", 2400, 0.7), hp = filt("highpass", 500), ne = g0();
@@ -514,7 +548,7 @@
         n.connect(m); env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(0.22 * lvl, t + 0.002); env.gain.setTargetAtTime(0, t + 0.01, 0.5);
         s.connect(hp); m.connect(hp); hp.connect(env).connect(panner(pan)).connect(this.drums); this.send(env, this.revIn, 0.25); }
     }
-    silence() { if (!ctx) return; const now = ctx.currentTime; holdAt(this.aVca.gain, now); this.aVca.gain.setTargetAtTime(0, now, 0.01); this.rumIn.gain.setTargetAtTime(0, now, 0.01); }
+    silence() { if (!ctx) return; const now = ctx.currentTime; if (this.aOsc) { holdAt(this.aVca.gain, now); this.aVca.gain.setTargetAtTime(0, now, 0.01); } this.rumIn.gain.setTargetAtTime(0, now, 0.01); }
   }
 
   // ------------------------------------------------------------------ the mixer: channels, crossfader, beat FX, master
@@ -607,6 +641,7 @@
       const tgt = X.target === id; set(send.gain, on && tgt ? 1 : 0); set(dry.gain, on && tgt && !additive ? 0 : 1);
     }
     const sel = (k) => (X.type === k ? 1 : 0);
+    if (M.fxFed !== X.type) { M.fxIn.disconnect(); M.fxIn.connect({ echo: M.E, reverb: M.R, flanger: M.F, roll: M.RO, trans: M.T, crush: M.C }[X.type].in); M.fxFed = X.type; } // idle effects get no input
     set(M.E.in.gain, sel("echo")); set(M.R.in.gain, sel("reverb")); set(M.F.in.gain, sel("flanger")); set(M.RO.in.gain, sel("roll")); set(M.T.in.gain, sel("trans")); set(M.C.in.gain, sel("crush"));
     const b = fxBeat();
     M.E.l.delayTime.setTargetAtTime(b, t, 0.02); M.E.r.delayTime.setTargetAtTime(b, t, 0.02); set(M.E.fb.gain, 0.25 + d * 0.5); set(M.E.wet.gain, 0.3 + d * 0.8);
@@ -635,8 +670,8 @@
   function nextBar(d, t, bars = 1) { const p = d.posAt(t), sd = d.sd(), q = bars * 16, next = Math.ceil(p / q - 1e-6) * q; return { t: t + (next - p) * sd, step: next }; }
 
   // ------------------------------------------------------------------ transport
-  let timer = 0;
-  function tick() { if (!M) return; for (const d of Object.values(M.deck)) if (d.playing) while (d.nextT < ctx.currentTime + 0.12) d.advance(); autoTick(); }
+  let timer = 0; const LOOKAHEAD = 0.25; // seconds of audio scheduled ahead; the main thread can stall this long without a gap
+  function tick() { if (!M) return; for (const d of Object.values(M.deck)) if (d.playing) while (d.nextT < ctx.currentTime + LOOKAHEAD) d.advance(); autoTick(); }
   async function ensure() {
     if (!ctx) { buildMixer(new AC()); for (const id of ["A", "B"]) { M.deck[id].load(TRACKS.find((x) => x.id === loaded[id])); applyChannel(id, true); } applyMaster(); applyFx(); timer = setInterval(tick, 25); }
     if (ctx.state === "suspended") await ctx.resume();
@@ -745,6 +780,10 @@
   $(".bx-fx-depth").addEventListener("input", (e) => { S.fx.depth = e.target.value / 1000; paintKnob(e.target); applyFx(); });
   $(".bx-fx-on").addEventListener("click", async () => { await ensure(); S.fx.on = !S.fx.on; applyFx(); render(); });
   $(".bx-auto").addEventListener("click", () => autoMix());
+  $$(".bx-cf button").forEach((b) => b.addEventListener("click", () => { // crate filter by style
+    $$(".bx-cf button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    $$("[data-track]").forEach((row) => { row.hidden = b.dataset.cf !== "all" && row.dataset.style !== b.dataset.cf; });
+  }));
   $$(".bx-load").forEach((b) => b.addEventListener("click", () => { userTouched(); loadTrack(b.dataset.deck, b.closest("[data-track]").dataset.track); }));
   $$(".bx-hc button").forEach((b) => b.addEventListener("click", async () => { // hot cue: jump to the section's first bar, on the next bar line
     await ensure(); const id = b.closest(".bx-deck").dataset.deck, d = M.deck[id], step = d.starts[+b.dataset.sec] * 16; userTouched();
@@ -763,7 +802,7 @@
     $(".bx-title", el).textContent = tr.title; $(".bx-style", el).textContent = $(`[data-track="${tr.id}"] .bx-tstyle`)?.textContent || tr.style;
     $(".bx-key", el).textContent = keyName(tr.key);
     $$("[data-track]").forEach((row) => row.querySelectorAll(".bx-load").forEach((b) => b.setAttribute("aria-pressed", String(loaded[b.dataset.deck] === row.dataset.track))));
-    staticMaps[id] = trackMap(tr); drawOverview(id);
+    staticMaps[id] = trackMap(tr); buildStrip(id); if (UI[id]) UI[id].last = {}; drawOverview(id);
   }
   const staticMaps = {};
   const idle = {}; for (const id of ["A", "B"]) Object.defineProperty(idle, id, { get() { const tr = TRACKS.find((x) => x.id === loaded[id]), st = STYLES[tr.style];
@@ -789,10 +828,26 @@
     box.classList.toggle("playing", !!(M && (M.deck.A.playing || M.deck.B.playing)));
   }
   const dpr = () => Math.min(2, window.devicePixelRatio || 1);
-  function fit(cv) { const r = cv.getBoundingClientRect(), k = dpr(); const w = Math.max(1, Math.round(r.width * k)), h = Math.max(1, Math.round(r.height * k)); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } return [w, h, k]; }
+  // Canvas sizes come from a ResizeObserver, never from layout reads inside the frame loop (those forced a layout every frame).
+  const size = new Map();
+  const ro = new ResizeObserver((es) => { for (const e of es) { const cv = e.target, k = dpr(), w = Math.max(1, Math.round(e.contentRect.width * k)), h = Math.max(1, Math.round(e.contentRect.height * k));
+    size.set(cv, { w, h, k, cw: e.contentRect.width }); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } if (cv.classList.contains("bx-ov")) drawOverview(cv.dataset.deck); } });
+  const fit = (cv) => { const z = size.get(cv); return z ? [z.w, z.h, z.k] : [cv.width, cv.height, dpr()]; };
   const COL = { low: [62, 120, 255], mid: [255, 166, 64], high: [236, 240, 230] };
+  // One strip per loaded track: the whole arrangement at one pixel per sub-step, drawn once. The frame loop only slides it.
+  const STRIP_H = 96;
+  function buildStrip(id) {
+    const mp = staticMaps[id], n = mp.low.length, cv = document.createElement("canvas"); cv.width = n; cv.height = STRIP_H;
+    const g = cv.getContext("2d"), mid = STRIP_H / 2;
+    for (const [arr, c, sc] of [[mp.low, COL.low, 0.95], [mp.mid, COL.mid, 0.6], [mp.high, COL.high, 0.32]]) {
+      g.fillStyle = `rgb(${c})`;
+      for (let i = 0; i < n; i++) { const v = arr[i] * sc * (STRIP_H * 0.48); if (v >= 0.5) g.fillRect(i, mid - v, 1, v * 2); }
+    }
+    strips[id] = cv;
+  }
+  const strips = {};
   function drawOverview(id) {
-    const cv = $(`.bx-ov[data-deck="${id}"]`), g = cv.getContext("2d"), [w, h, k] = fit(cv), mp = staticMaps[id]; g.clearRect(0, 0, w, h);
+    const cv = $(`.bx-ov[data-deck="${id}"]`), g = cv.getContext("2d"), [w, h, k] = fit(cv), mp = staticMaps[id]; if (!mp) return; g.clearRect(0, 0, w, h);
     const n = mp.low.length, per = n / w;
     for (let x = 0; x < w; x++) {
       let lo = 0, mi = 0, hi = 0; const a = Math.floor(x * per), b = Math.floor((x + 1) * per);
@@ -800,53 +855,66 @@
       const draw = (v, c, s) => { const bh = v * (h - 14 * k) * s; g.fillStyle = `rgb(${c})`; g.fillRect(x, (h - 14 * k) / 2 - bh / 2 + 14 * k, 1, bh); };
       draw(lo, COL.low, 1); draw(mi, COL.mid, 0.7); draw(hi, COL.high, 0.4);
     }
-    // section labels
     g.font = `${10 * k}px ui-monospace, monospace`; g.fillStyle = "rgba(233,235,228,0.55)"; let b0 = 0;
     SECS.forEach((s, i) => { const x = (b0 / mp.total) * w; g.fillRect(x, 0, Math.max(1, k), h); const seg = (mp.bars[i] / mp.total) * w; if (g.measureText(L.sec[s]).width + 8 * k < seg) g.fillText(L.sec[s], x + 4 * k, 10 * k); b0 += mp.bars[i]; });
   }
+  // Elements the frame loop touches, looked up once; each value is written only when it changes.
+  const UI = {};
+  for (const id of ["A", "B"]) {
+    const el = $(`.bx-deck[data-deck="${id}"]`), cv = $(`.bx-wave[data-deck="${id}"]`), ov = $(`.bx-ov[data-deck="${id}"]`);
+    UI[id] = { el, cv, g: cv.getContext("2d"), ov, ovw: ov.parentElement, jog: $(".bx-jog", el), jt: $(".bx-jt", el), pos: $(".bx-pos", el), sec: $(".bx-sec", el),
+               beats: $$(".bx-beats i", el), hc: $$(".bx-hc button", el), meter: $(`.bx-meter[data-ch="${id}"]`), last: {} };
+    ro.observe(cv); ro.observe(ov);
+  }
+  const phaseEl = $(".bx-phase"), phaseBar = $(".bx-phase span"), mL = $(".bx-meter[data-ch='L']"), mR = $(".bx-meter[data-ch='R']"); ro.observe(phaseBar);
+  const setText = (u, k, el, v) => { if (u.last[k] !== v) { u.last[k] = v; el.textContent = v; } };
+  const setVar = (u, k, el, name, v) => { if (u.last[k] !== v) { u.last[k] = v; el.style.setProperty(name, v); } };
+  // The loop runs only while the booth is on screen (an IntersectionObserver, not a layout read per frame).
+  let onScreen = false; new IntersectionObserver((es) => { onScreen = es.some((e) => e.isIntersecting); }).observe(box);
   function frame() {
     requestAnimationFrame(frame);
-    if (!box.offsetParent) return;
+    if (!onScreen) return;
     const t = M ? ctx.currentTime : 0;
     if (M && S.auto) autoTick();
     for (const id of ["A", "B"]) {
-      const d = M ? M.deck[id] : idle[id], pos = d.playing ? d.posAt(t) : d.step;
-      // the scrolling waveform: 3 bands, playhead at 40%, 4 bars visible each side scaled to width, beat grid and bar numbers
-      const cv = $(`.bx-wave[data-deck="${id}"]`), g = cv.getContext("2d"), [w, h, k] = fit(cv), mp = staticMaps[id], n = mp.low.length;
-      g.clearRect(0, 0, w, h);
-      const span = 16 * 6, px = w / (span * 4), head = w * 0.4, startQ = pos * 4 - head / px;
-      g.fillStyle = "rgba(255,255,255,0.05)";
-      for (let s = Math.ceil(startQ / 16); s * 16 < startQ + w / px; s++) { const x = (s * 16 - startQ) * px; g.fillRect(x, 0, s % 4 === 0 ? 1.5 * k : 0.6 * k, h); }
-      const mid = h / 2;
-      for (let x = 0; x < w; x += Math.max(1, Math.round(k))) {
-        const q = Math.floor(startQ + x / px); if (q < 0) continue; const i = q % n;
-        const past = x < head, a = past ? 0.55 : 1;
-        for (const [arr, c, s] of [[mp.low, COL.low, 0.95], [mp.mid, COL.mid, 0.6], [mp.high, COL.high, 0.32]]) { const v = arr[i] * s * (h * 0.48); if (v < 0.5) continue; g.fillStyle = `rgba(${c},${a})`; g.fillRect(x, mid - v, Math.max(1, Math.round(k)), v * 2); }
+      const d = M ? M.deck[id] : idle[id], pos = d.playing ? d.posAt(t) : d.step, u = UI[id], mp = staticMaps[id], strip = strips[id];
+      // the scrolling waveform: the strip slid under a fixed playhead at 40 %, six bars across, beat grid on top
+      const [w, h, k] = fit(u.cv), g = u.g, n = mp.low.length, span = 16 * 6 * 4, px = w / span, head = w * 0.4, startQ = pos * 4 - head / px;
+      g.clearRect(0, 0, w, h); g.imageSmoothingEnabled = false;
+      if (strip) {
+        const draw = (from, x0) => { const sx = Math.max(0, from), dx = x0 + (sx - from) * px, sw = Math.min(n - sx, span - (sx - from) - (x0 / px)); if (sw > 0) g.drawImage(strip, sx, 0, sw, STRIP_H, dx, 0, sw * px, h); return sw; };
+        const drawn = draw(startQ, 0); if (startQ + span > n) { const rest = (n - Math.max(0, startQ)) * px; draw(d.starts ? d.starts[2] * 64 : 0, Math.max(0, rest)); } void drawn;
+        g.fillStyle = "rgba(9,10,9,0.45)"; g.fillRect(0, 0, head, h); // the part already played, dimmed
       }
+      g.fillStyle = "rgba(255,255,255,0.07)";
+      for (let s = Math.ceil(startQ / 16); s * 16 < startQ + span; s++) { const x = (s * 16 - startQ) * px; g.fillRect(x, 0, s % 4 === 0 ? 1.5 * k : 0.6 * k, h); }
       if (d.loop) { const x0 = (d.loop.start * 4 - startQ) * px, x1 = (d.loop.end * 4 - startQ) * px; g.fillStyle = "rgba(201,250,54,0.14)"; g.fillRect(x0, 0, x1 - x0, h); g.fillStyle = "rgba(201,250,54,0.8)"; g.fillRect(x0, 0, 2 * k, h); g.fillRect(x1 - 2 * k, 0, 2 * k, h); }
       g.fillStyle = "#fff"; g.fillRect(head - k, 0, 2 * k, h);
-      // overview position and readouts
-      const ov = $(`.bx-ov[data-deck="${id}"]`); ov.parentElement.style.setProperty("--p", `${((pos / (mp.total * 16)) * 100).toFixed(2)}%`);
-      const bar = Math.floor(pos / 16), beat = Math.floor((pos % 16) / 4) + 1, el = $(`.bx-deck[data-deck="${id}"]`);
-      const jog = $(".bx-jog", el), secs = (pos * d.sd()); jog.style.setProperty("--r", ((pos / 16) * 360 * 0.55 % 360).toFixed(1)); jog.style.setProperty("--t", `${((pos / (mp.total * 16)) * 100).toFixed(2)}%`);
-      $(".bx-jt", el).textContent = `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")}`;
-      $(".bx-pos", el).textContent = `${bar + 1}.${beat}`; const sname = sectionAt(d.style, bar % d.total).s; $(".bx-sec", el).textContent = L.sec[sname]; $$(".bx-hc button", el).forEach((b, j) => b.classList.toggle("cur", SECS[j] === sname));
-      $$(".bx-beats i", el).forEach((b, j) => b.classList.toggle("now", d.playing && j === beat - 1));
+      // overview playhead and jog: transforms (composited); the progress ring repaints only every 0.25 %
+      const frac = pos / (mp.total * 16), ovz = size.get(u.ov);
+      if (ovz) setVar(u, "ovx", u.ovw, "--px", `${Math.round(frac * ovz.cw)}px`);
+      setVar(u, "ovf", u.ovw, "--pf", (Math.round(frac * 400) / 400).toFixed(4));
+      setVar(u, "jr", u.jog, "--r", ((pos / 16) * 360 * 0.55 % 360).toFixed(1));
+      setVar(u, "jt", u.jog, "--t", `${(Math.round(frac * 400) / 4).toFixed(2)}%`);
+      const secs = pos * d.sd(), bar = Math.floor(pos / 16), beat = Math.floor((pos % 16) / 4) + 1, sname = sectionAt(d.style, bar % d.total).s;
+      setText(u, "time", u.jt, `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")}`);
+      setText(u, "pos", u.pos, `${bar + 1}.${beat}`); setText(u, "sec", u.sec, L.sec[sname]);
+      if (u.last.sname !== sname) { u.last.sname = sname; u.hc.forEach((b, j) => b.classList.toggle("cur", SECS[j] === sname)); }
+      const nb = d.playing ? beat - 1 : -1; if (u.last.beat !== nb) { u.last.beat = nb; u.beats.forEach((b, j) => b.classList.toggle("now", j === nb)); }
       if (!M) continue;
-      // channel meter
       const c = M.ch[id]; c.an.getFloatTimeDomainData(c.buf); let pk = 0; for (const v of c.buf) pk = Math.max(pk, Math.abs(v)); c.peak = Math.max(pk, c.peak * 0.9);
-      meter($(`.bx-meter[data-ch="${id}"]`), c.peak);
+      meter(u.meter, c.peak, u, "m");
     }
     if (!M) return;
     M.anL.getFloatTimeDomainData(M.bufL); M.anR.getFloatTimeDomainData(M.bufR);
     let l = 0, r = 0; for (let i = 0; i < 1024; i++) { l = Math.max(l, Math.abs(M.bufL[i])); r = Math.max(r, Math.abs(M.bufR[i])); }
     M.pkL = Math.max(l, M.pkL * 0.9); M.pkR = Math.max(r, M.pkR * 0.9);
-    meter($(".bx-meter[data-ch='L']"), M.pkL); meter($(".bx-meter[data-ch='R']"), M.pkR);
-    // phase meter: each deck's position inside the bar
-    const ph = $(".bx-phase");
-    for (const id of ["A", "B"]) { const d = M.deck[id]; ph.style.setProperty(`--p${id.toLowerCase()}`, d.playing ? `${(((d.posAt(t) % 16) / 16) * 100).toFixed(1)}%` : "-10%"); }
+    meter(mL, M.pkL, UI.A, "mL"); meter(mR, M.pkR, UI.A, "mR");
+    // phase meter: each deck's position inside the bar, as a translate in pixels
+    const pz = size.get(phaseBar);
+    if (pz) for (const id of ["A", "B"]) { const d = M.deck[id]; setVar(UI[id], "ph", phaseEl, `--p${id.toLowerCase()}`, d.playing ? `${Math.round(((d.posAt(t) % 16) / 16) * pz.cw)}px` : "-40px"); }
   }
-  function meter(el, pk) { if (!el) return; const db = 20 * Math.log10(pk + 1e-6), v = clamp((db + 36) / 36, 0, 1); el.style.setProperty("--m", v.toFixed(3)); el.classList.toggle("clip", db > -0.5); }
+  function meter(el, pk, u, k) { if (!el) return; const db = 20 * Math.log10(pk + 1e-6), v = (Math.round(clamp((db + 36) / 36, 0, 1) * 50) / 50).toFixed(2); setVar(u, k, el, "--m", v); const cl = db > -0.5; if (u.last[k + "c"] !== cl) { u.last[k + "c"] = cl; el.classList.toggle("clip", cl); } }
 
   // ------------------------------------------------------------------ test hook (?boothdebug): render one deck offline and measure
   if (location.search.includes("boothdebug")) {
@@ -875,5 +943,4 @@
   for (const id of ["A", "B"]) paintDeckStatic(id);
   render(); caption("idle"); requestAnimationFrame(frame);
   if (location.hash === "#booth") { showView("booth"); view?.scrollIntoView(); }
-  window.addEventListener("resize", () => { for (const id of ["A", "B"]) drawOverview(id); });
 })();
