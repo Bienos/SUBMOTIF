@@ -19,6 +19,9 @@ no Windows host (Wine broken here).
 - Owner (PL): the background was the hiss, and the rumble change sounded worse. Rumble change reverted. ADR-087: 18 real CC-licensed techno
   tracks measured with `tools/jam_compare.py`; the sketch's highs were a constant white-noise wash. Hats now mostly metallic, shorter, quieter,
   darker reverb, presence at 3 kHz, less rumble. All styles inside the references' range; not yet heard by the owner.
+- Owner: "better", then "still weird, find real tracks per style". ADR-088: 33 CC tracks, 3-5 per style, per-style comparison
+  (`tools/jam_compare.py` rewritten: kick, hat decay, groove, stereo width). Hats much shorter, punchier kick with less 60-150 Hz, real stereo width,
+  even 16ths, Hard brighter with parallel drive. Each style within 0-3 measures of its references. MP3s sent; owner's verdict pending.
 
 ## 16 Dec 2026 — branch consolidation (landing page)
 - Seven `claude/*` branches existed with no `main`; the default branch is `claude/serene-wright-27agbu` (ADR-067 head). The two landing-page branches

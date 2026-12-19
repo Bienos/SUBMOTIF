@@ -42,49 +42,50 @@
   const COLD_NOTES = [0, 0, 3, 0, 0, 7, 0, 3, 0, 0, 10, 0, 3, 0, 0, 7]; // the cold riff, above A3
   const BELL_NOTES = [12, 7, 0, 3, 12, 10, 7, 0, 3, 7, 12, 15, 7, 3, 10, 7]; // the bell riff, above A4
   // kit fields: output trim (dB, evens out loudness between styles); kick start/end pitch (Hz), body sweep time constant, drive, low-pass (Hz) and boost (dB); rumble amount and
-  // drive; bass voice; clap or snare and its level; crusher bits for clap/perc and for the synth (16 = off); synth voice;
-  // echo feedback and tape wobble (0-1).
+  // drive; hat level; bass voice; clap or snare and its level; crusher bits for clap/perc and for the synth (16 = off); synth voice;
+  // echo feedback and tape wobble (0-1); hatNoise (noisier hat source), wide (stereo spread of hats and clap, 0-1) and grit (parallel
+  // drive above the low end) were set by measuring real tracks of each style with tools/jam_compare.py (ADR-088).
   const VIBES = {
     warehouse: { bpm: 130, x: 0.36, y: 0.6, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc", "stab"],
-      kit: { trim: -1.1, kStart: 210, kEnd: 50, kBody: 0.04, kDrive: 1.1, kLp: 20000, boom: 3, rum: 0.55, rumDrive: 2.4, bass: "tok", clap: "clap", clapLv: 0.9,
+      kit: { hatNoise: 1, wide: 0.4, hatLv: 1, trim: 2.5, kStart: 210, kEnd: 50, kBody: 0.04, kDrive: 1.1, kLp: 20000, boom: 3, rum: 0.55, rumDrive: 2.4, bass: "tok", clap: "clap", clapLv: 0.9,
              crush: 16, sCrush: 16, synth: "cold", fb: 0.45, wow: 0.3 },
-      sh: { kick: 0.65, rumble: 0.75, hats: 0.35, clap: 0.7, perc: 0.55, acid: 0.5, stab: 0.5 },
+      sh: { kick: 0.35, rumble: 0.75, hats: 0.35, clap: 0.7, perc: 0.55, acid: 0.5, stab: 0.5 },
       p: { kick: "x...x...x...x...", rumble: "..x...x...x...x.", hats: "..X...X...X...X.", clap: "....x...........",
            perc: "........X.....x.", acid: "x.Xx.x.Xx.xX.xx.", stab: "x..x..x...x..x.." } },
     hypnotic: { bpm: 136, x: 0.42, y: 0.64, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc"],
-      kit: { trim: -0.2, kStart: 250, kEnd: 56, kBody: 0.032, kDrive: 1.2, kLp: 20000, boom: 3, rum: 0.4, rumDrive: 2.2, bass: "roll", clap: "clap", clapLv: 0.45,
-             crush: 10, sCrush: 16, synth: "dub", fb: 0.5, wow: 0.5 },
-      sh: { kick: 0.5, rumble: 0.6, hats: 0.3, clap: 0.6, perc: 0.6, acid: 0.5, stab: 0.6 },
+      kit: { wide: 1, hatLv: 0.8, trim: 5.7, kStart: 250, kEnd: 56, kBody: 0.032, kDrive: 1.2, kLp: 20000, boom: 3, rum: 0.12, rumDrive: 2.2, bass: "roll", clap: "clap", clapLv: 0.45,
+             crush: 16, sCrush: 16, synth: "dub", fb: 0.5, wow: 0.5 },
+      sh: { kick: 0.3, rumble: 0.6, hats: 0.15, clap: 0.6, perc: 0.6, acid: 0.5, stab: 0.6 },
       p: { kick: "x...x...x...x...", rumble: "................", hats: "..X...X...X...X.", clap: "x...x...x...x...",
            perc: "....x..x.x..x..x", acid: "x.x..X.x..x..X..", stab: "..........x....." } },
     dub: { bpm: 126, x: 0.4, y: 0.36, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc", "stab"],
-      kit: { trim: 1.2, kStart: 160, kEnd: 50, kBody: 0.04, kDrive: 0.6, kLp: 1400, boom: 2, rum: 0.25, rumDrive: 1.5, bass: "sub", clap: "snare", clapLv: 0.7,
-             crush: 12, sCrush: 6, synth: "dub", fb: 0.62, wow: 1 },
-      sh: { kick: 0.5, rumble: 0.5, hats: 0.55, clap: 0.6, perc: 0.75, acid: 0.5, stab: 0.75 },
+      kit: { wide: 1, hatLv: 1, trim: 4.4, kStart: 160, kEnd: 50, kBody: 0.04, kDrive: 0.6, kLp: 1400, boom: 2, rum: 0.05, rumDrive: 1.5, bass: "sub", clap: "snare", clapLv: 0.5,
+             crush: 12, sCrush: 8, synth: "dub", fb: 0.62, wow: 1 },
+      sh: { kick: 0.5, rumble: 0.5, hats: 0.1, clap: 0.6, perc: 0.75, acid: 0.5, stab: 0.75 },
       p: { kick: "x...x...x...x...", rumble: "..x.....x.x....x", hats: "..X...X...X...X.", clap: "....x.......x...",
            perc: "...x.....x....x.", acid: "x.x..X.x..x..X..", stab: "..x..x.....x...." } },
-    acid: { bpm: 132, x: 0.48, y: 0.62, swing: 0.5, on: ["kick", "hats", "clap", "acid"],
-      kit: { trim: 1.2, kStart: 230, kEnd: 52, kBody: 0.035, kDrive: 1.0, kLp: 20000, boom: 2, rum: 0.6, rumDrive: 2, bass: "roll", clap: "clap", clapLv: 1,
+    acid: { bpm: 132, x: 0.48, y: 0.62, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "acid"],
+      kit: { wide: 0.2, hatLv: 1.8, trim: 3.7, kStart: 230, kEnd: 52, kBody: 0.035, kDrive: 1.0, kLp: 20000, boom: 2, rum: 0.4, rumDrive: 2, bass: "roll", clap: "clap", clapLv: 1,
              crush: 16, sCrush: 16, synth: "chord", fb: 0.4, wow: 0.2 },
       sh: { kick: 0.4, rumble: 0.35, hats: 0.35, clap: 0.4, perc: 0.4, acid: 0.55, stab: 0.5 },
       p: { kick: "x...x...x...x...", rumble: "................", hats: "x.X.x.X.x.X.x.X.", clap: "....x.......x...",
            perc: "..x...x...x..x..", acid: "x.Xx.x.Xx.xX.xx.", stab: "...x......x....." } },
     detroit: { bpm: 134, x: 0.55, y: 0.6, swing: 0.57, on: ["kick", "hats", "clap", "perc", "stab"],
-      kit: { trim: 1.9, kStart: 220, kEnd: 52, kBody: 0.04, kDrive: 0.9, kLp: 20000, boom: 2, rum: 0.5, rumDrive: 2, bass: "roll", clap: "snare", clapLv: 0.8,
+      kit: { wide: 0, hatLv: 1, trim: 6.7, kStart: 220, kEnd: 52, kBody: 0.04, kDrive: 0.9, kLp: 20000, boom: 2, rum: 0.5, rumDrive: 2, bass: "roll", clap: "snare", clapLv: 0.5,
              crush: 10, sCrush: 16, synth: "bell", fb: 0.4, wow: 0.3 },
       sh: { kick: 0.45, rumble: 0.5, hats: 0.45, clap: 0.45, perc: 0.35, acid: 0.5, stab: 0.5 },
       p: { kick: "x...x...x...x...", rumble: "..x.......x.....", hats: "..X...X...X...X.", clap: "....x.......x...",
            perc: ".x...x.x..x...x.", acid: "x.Xx.x.Xx.xX.xx.", stab: "x..x..x.x.x..x.." } },
     peak: { bpm: 133, x: 0.68, y: 0.86, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc", "stab"],
-      kit: { trim: 0.2, kStart: 260, kEnd: 54, kBody: 0.03, kDrive: 1.3, kLp: 20000, boom: 3, rum: 0.45, rumDrive: 2.2, bass: "roll", clap: "clap", clapLv: 1,
+      kit: { wide: 0.6, hatLv: 1, trim: 4.5, kStart: 260, kEnd: 58, kBody: 0.03, kDrive: 1.3, kLp: 20000, boom: 3, rum: 0.1, rumDrive: 2.2, bass: "roll", clap: "clap", clapLv: 1,
              crush: 16, sCrush: 16, synth: "chord", fb: 0.35, wow: 0.2 },
       sh: { kick: 0.3, rumble: 0.5, hats: 0.45, clap: 0.5, perc: 0.3, acid: 0.6, stab: 0.45 },
       p: { kick: "x...x...x...x...", rumble: ".xxx.xxx.xxx.xxx", hats: "..X...X...X...X.", clap: "....X.......X...",
            perc: "..x...x.x.x...x.", acid: "x.Xx.x.Xx.xX.xx.", stab: "...x......x....x" } },
-    hard: { bpm: 146, x: 0.5, y: 0.8, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc"],
-      kit: { trim: -1.6, kStart: 290, kEnd: 48, kBody: 0.035, kDrive: 3, kLp: 20000, boom: 2, rum: 0.7, rumDrive: 5, bass: "tok", clap: "clap", clapLv: 0.9,
+    hard: { bpm: 146, x: 0.62, y: 0.8, swing: 0.5, on: ["kick", "rumble", "hats", "clap", "perc", "stab"],
+      kit: { hatNoise: 1, grit: 0.35, wide: 0.6, hatLv: 3.2, trim: -0.4, kStart: 290, kEnd: 48, kBody: 0.035, kDrive: 4.5, kLp: 20000, boom: 2, rum: 0.3, rumDrive: 5, bass: "tok", clap: "clap", clapLv: 1.3,
              crush: 8, sCrush: 16, synth: "chord", fb: 0.35, wow: 0.2 },
-      sh: { kick: 0.4, rumble: 0.8, hats: 0.25, clap: 0.35, perc: 0.3, acid: 0.6, stab: 0.4 },
+      sh: { kick: 0.25, rumble: 0.8, hats: 0.25, clap: 0.35, perc: 0.3, acid: 0.6, stab: 0.4 },
       p: { kick: "x...x...x...x...", rumble: "..x...x...x...x.", hats: "..X...X...X...X.", clap: "....X.......X...",
            perc: ".......x......X.", acid: "x.Xx.x.Xx.xX.xx.", stab: "...x......x....x" } },
   };
@@ -110,15 +111,16 @@
     const an = ctx.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0.78;
     mix.connect(pre).connect(clip).connect(post).connect(lim).connect(master).connect(an).connect(ctx.destination);
     // kick: its own bus (style low-pass, resonant boost at its pitch), high-passed below the audible sub
-    const kbus = gain(1), kLp = filt("lowpass", 20000, 0.5), kBoom = filt("peaking", 52, 2.5);
-    kbus.connect(kLp).connect(kBoom).connect(filt("highpass", 28)).connect(mix);
+    const kbus = gain(1), kLp = filt("lowpass", 20000, 0.5), kBoom = filt("peaking", 52, 2.5), kDip = filt("peaking", 95, 1.2); kDip.gain.value = -4; // room for the bass, as in the warehouse recipe
+    kbus.connect(kLp).connect(kBoom).connect(kDip).connect(filt("highpass", 28)).connect(mix);
     // low end: bass notes and rumble, mono, pumped by the kick
     const bass = gain(1), bassDuck = gain(1); bass.connect(filt("highpass", 36)).connect(bassDuck).connect(mix);
     const rumIn = gain(0), rumRev = ctx.createConvolver(); rumRev.buffer = impulse(2.8, 1, 380, 90);
     const rumLp = filt("lowpass", 120, 7), rumSh = shaper(tanhCurve(2.2)), rumHp = filt("highpass", 36), rumDuck = gain(1), rumOut = gain(0.22);
     rumIn.connect(rumRev).connect(rumLp).connect(rumSh).connect(rumHp).connect(rumDuck).connect(rumOut).connect(mix);
     // everything above the low end shares the build high-pass
-    const music = gain(1), buildHp = filt("highpass", 20, 0.9); music.connect(buildHp).connect(mix);
+    const music = gain(1), buildHp = filt("highpass", 20, 0.9), grit = ctx.createWaveShaper(), gritWet = gain(0);
+    music.connect(buildHp).connect(mix); buildHp.connect(grit).connect(gritWet).connect(mix); // style grit, in parallel
     const drums = gain(1), glue = ctx.createDynamicsCompressor(), topDuck = gain(1);
     glue.threshold.value = -20; glue.knee.value = 8; glue.ratio.value = 2.5; glue.attack.value = 0.006; glue.release.value = 0.12;
     const pres = filt("peaking", 3000, 0.8); pres.gain.value = 3; // presence: the 2-6 kHz band sat 2-4 dB under real tracks
@@ -130,7 +132,10 @@
     // effect returns, ducked by the kick so the tails breathe
     const fxDuck = gain(1); fxDuck.connect(music);
     const revIn = gain(1), rev = ctx.createConvolver(); rev.buffer = impulse(2.0, 2, 4500, 900);
-    const revRet = gain(0.55); revIn.connect(filt("highpass", 320)).connect(rev).connect(revRet).connect(fxDuck);
+    const revRet = gain(0.7); revIn.connect(filt("highpass", 320)).connect(rev).connect(revRet).connect(fxDuck);
+    // short stereo room: decorrelated early reflections that give width without a long tail
+    const room = gain(1), roomRev = ctx.createConvolver(); roomRev.buffer = impulse(0.35, 2, 9000, 2500);
+    room.connect(filt("highpass", 250)).connect(roomRev).connect(gain(2.2)).connect(fxDuck);
     // ping-pong delay, dotted eighth, each repeat darker; a slow wobble on the delay time like a tape echo
     const dIn = gain(1), dL = ctx.createDelay(2), dR = ctx.createDelay(2), fb = gain(0.5), dRet = gain(0.6);
     const dHp = filt("highpass", 280), dLp = filt("lowpass", 2600, 0.5);
@@ -141,14 +146,15 @@
     const aOsc = ctx.createOscillator(); aOsc.type = "sawtooth"; aOsc.frequency.value = A2;
     const aF1 = filt("lowpass", 400, 10), aF2 = filt("lowpass", 400, 0), aVca = gain(0), aDrv = gain(2.4), aOut = gain(0.18);
     aOsc.connect(aF1).connect(aF2).connect(aVca).connect(aDrv).connect(shaper(tanhCurve(1.6))).connect(filt("highpass", 95)).connect(aOut).connect(synth);
-    const aSend = gain(0.22); aOut.connect(aSend).connect(dIn);
+    const aSend = gain(0.22); aOut.connect(aSend).connect(dIn); aOut.connect(gain(0.15)).connect(room);
     aOsc.start();
     // shared sources
     const sr = ctx.sampleRate;
     const noiseBuf = ctx.createBuffer(1, sr * 3, sr); const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-    G = { mix, master, an, kbus, kLp, kBoom, bass, bassDuck, rumIn, rumSh, rumDuck, music, buildHp, drums, topDuck, lofi, crush, synth, sCrushIn, sCrush,
+    G = { grit, gritWet, room, mix, master, an, kbus, kLp, kBoom, bass, bassDuck, rumIn, rumSh, rumDuck, music, buildHp, drums, topDuck, lofi, crush, synth, sCrushIn, sCrush,
           synLp, synDuck, fxDuck, revIn, dIn, dL, dR, fb, wowAmt, aOsc, aF1, aF2, aVca, noiseBuf, lastOpen: null,
-          hatBuf: metal([205.3, 304.4, 369.6, 522.7, 540, 800].map((f) => f * 1.6), 2, 0.15),                 // the 808/909 six-square cluster
+          hatBuf: metal([205.3, 304.4, 369.6, 522.7, 540, 800].map((f) => f * 1.6), 2, 0.08),      // metallic (Hypnotic, Detroit, Dub ...)
+          hatBufN: metal([205.3, 304.4, 369.6, 522.7, 540, 800].map((f) => f * 1.6), 2, 0.2),     // noisier (Warehouse, Hard)                 // the 808/909 six-square cluster
           rideBuf: metal([1170, 1385, 1605, 1880, 2210, 2655], 3.2, 0.15, [312, 437, 589, 731, 1013]) };   // ring-modulated, noisier
     applyKit(true); applyXY(true); setTempoFx(true);
   }
@@ -191,9 +197,9 @@
   function applyKit(now) {
     if (!G) return;
     const K = S.kit, t = ctx.currentTime, set = (p, v) => (now ? (p.value = v) : p.setTargetAtTime(v, t, 0.03));
-    set(G.kLp.frequency, K.kLp); set(G.kBoom.frequency, K.kEnd); G.kBoom.gain.value = K.boom - 1.5; // 60-150 Hz sat about 2 dB over real tracks
+    set(G.kLp.frequency, K.kLp); set(G.kBoom.frequency, K.kEnd); G.kBoom.gain.value = K.boom - 3; // 60-150 Hz sat about 2 dB over real tracks // 60-150 Hz sat about 2 dB over real tracks
     G.rumSh.curve = tanhCurve(K.rumDrive); G.crush.curve = crushCurve(K.crush); G.sCrush.curve = crushCurve(K.sCrush);
-    set(G.fb.gain, K.fb); set(G.wowAmt.gain, K.wow * 0.0016); set(G.mix.gain, 10 ** (K.trim / 20)); // even out loudness between styles
+    G.grit.curve = tanhCurve(4); set(G.gritWet.gain, K.grit || 0); set(G.fb.gain, K.fb); set(G.wowAmt.gain, K.wow * 0.0016); set(G.mix.gain, 10 ** (K.trim / 20)); // even out loudness between styles
   }
   const holdAt = (p, t) => { if (p.cancelAndHoldAtTime) p.cancelAndHoldAtTime(t); else p.cancelScheduledValues(t); };
   // sidechain: dip a gain to (1 - depth) right on the kick, hold, then recover
@@ -215,12 +221,13 @@
     kickCurve = kickCurve || tanhCurve(2.5);
     const o = osc("sine", K.kStart), vca = g0(), drv = ctx.createGain(), sh = ctx.createWaveShaper(), out = ctx.createGain();
     o.frequency.setValueAtTime(K.kStart + S.y * 40, t);
-    o.frequency.setTargetAtTime(K.kEnd * 1.8, t, 0.0045);      // the click-to-body drop
-    o.frequency.setTargetAtTime(K.kEnd, t + 0.01, K.kBody);    // the 909 knock: a slower sweep through 100-60 Hz
+    o.frequency.setTargetAtTime(K.kEnd * 1.5, t, 0.004);      // the click-to-body drop
+    o.frequency.setTargetAtTime(K.kEnd, t + 0.008, K.kBody * 0.6);    // the 909 knock: a slower sweep through 100-60 Hz
     o.frequency.setTargetAtTime(K.kEnd * 0.93, t + 0.16, 0.3); // and a slight sag in the tail
-    const tau = 0.03 + S.shape.kick * 0.07, lv = acc ? 1 : 0.92; // about 250-600 ms to silence
+    const tau = 0.02 + S.shape.kick * 0.05, lv = acc ? 1 : 0.92;
+    // energy at the front, as measured in real tracks: a punch that falls about 10 dB in ~25 ms, then a quieter body tail
     vca.gain.setValueAtTime(0, t); vca.gain.linearRampToValueAtTime(lv, t + 0.0015);
-    vca.gain.setValueAtTime(lv, t + 0.018); vca.gain.setTargetAtTime(0, t + 0.018, tau);
+    vca.gain.setValueAtTime(lv, t + 0.006); vca.gain.setTargetAtTime(lv * 0.42, t + 0.006, 0.015); vca.gain.setTargetAtTime(0, t + 0.04, tau);
     drv.gain.value = 0.35 + K.kDrive * 0.4 + S.y * 0.3; sh.curve = kickCurve; out.gain.value = 0.62 / (1 + Math.max(0, K.kDrive - 1.3) * 0.15);
     o.connect(vca).connect(drv).connect(sh).connect(out).connect(G.kbus); o.start(t); o.stop(t + 0.03 + tau * 7);
     // the click: a tiny high-passed noise burst so the kick reads on laptop speakers
@@ -241,12 +248,12 @@
       const o = osc("sine", f), o2 = osc("triangle", f * 2), m = ctx.createGain(); m.gain.value = 0.18;
       o2.connect(m).connect(vca); o.connect(vca);
       const lv = (acc ? 0.38 : 0.3) * (0.8 + S.y * 0.3);
-      vca.gain.setValueAtTime(0, t); vca.gain.linearRampToValueAtTime(lv, t + 0.006); vca.gain.setTargetAtTime(0, t + sd * 1.2, 0.05);
+      vca.gain.setValueAtTime(0, t); vca.gain.linearRampToValueAtTime(lv, t + 0.006); vca.gain.setTargetAtTime(0, t + sd * 0.6, 0.04);
       vca.connect(G.bass); for (const x of [o, o2]) { x.start(t); x.stop(t + sd * 2.5); }
     } else if (K.bass === "tok") { // off-beat "tok": a short pitched thump, driven
       const o = osc("sine", f * 2.5), sh = ctx.createWaveShaper(); sh.curve = tanhCurve(2 + K.kDrive);
       o.frequency.setTargetAtTime(f, t, 0.012);
-      const lv = (acc ? 0.25 : 0.2) * (0.7 + S.y * 0.4);
+      const lv = (acc ? 0.17 : 0.14) * (0.7 + S.y * 0.4);
       vca.gain.setValueAtTime(0, t); vca.gain.linearRampToValueAtTime(lv, t + 0.002); vca.gain.setTargetAtTime(0, t + 0.01, 0.05);
       o.connect(vca).connect(sh).connect(G.bass); o.start(t); o.stop(t + 0.5);
     } else { // rolling bass: short saw notes with a fast filter pluck
@@ -254,27 +261,31 @@
       const top = 260 + S.x * 700 + (acc ? 300 : 0);
       lp.frequency.setValueAtTime(top, t); lp.frequency.setTargetAtTime(130, t, 0.025);
       const lv = (acc ? 0.36 : 0.28) * (0.7 + S.y * 0.4);
-      vca.gain.setValueAtTime(0, t); vca.gain.linearRampToValueAtTime(lv, t + 0.002); vca.gain.setTargetAtTime(0, t + 0.004, sd * 0.35);
+      vca.gain.setValueAtTime(0, t); vca.gain.linearRampToValueAtTime(lv, t + 0.002); vca.gain.setTargetAtTime(0, t + 0.004, sd * 0.2);
       o.connect(lp).connect(vca).connect(G.bass); o.start(t); o.stop(t + sd * 2.5);
     }
   }
-  const GROOVE = [0.62, 0.4, 1, 0.48]; // hat velocity by 16th within the beat: on, e, AND, a
+  const GROOVE = [0.8, 0.6, 0.95, 0.65]; // hat velocity by 16th within the beat: on, e, AND, a (real tracks: nearly even 16ths)
   function hat(t, vel, open, pan = 0.18) {
-    const dur = open ? 1.1 : 0.2, s = src(G.hatBuf, t, dur), hp = bq("highpass", open ? 4800 : 6200 - S.x * 900), pk = bq("peaking", 9500, 1.2);
-    pk.gain.value = 2; const env = g0();
+    // two reads of the source from different offsets, spread left and right by the style's width (real tracks' hats are wide)
+    const K = S.kit, env = g0(), wide = K.wide || 0, buf = K.hatNoise ? G.hatBufN : G.hatBuf;
     const open_ = S.shape.hats * (1 + 0.35 * evolve()); // the open hats breathe over 16 bars
-    const tau = open ? 0.035 + open_ * 0.09 : 0.007 + S.shape.hats * 0.012, lv = (open ? 0.42 : 0.4) * vel;
+    const tau = open ? 0.02 + open_ * 0.05 : 0.006 + S.shape.hats * 0.008, lv = (open ? 0.2 : 0.56) * vel * K.hatLv / (1 + wide * 0.4);
+    for (const side of wide ? [-1, 1] : [0]) {
+      const s = src(buf, t, open ? 1.1 : 0.2), hp = bq("highpass", open ? 4800 : 6200 - S.x * 900), pk = bq("peaking", 9500, 1.2); pk.gain.value = 4;
+      s.connect(hp).connect(pk).connect(panner(Math.max(-1, Math.min(1, pan + side * 0.6 * wide)))).connect(env);
+    }
     env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(lv, t + 0.001); env.gain.setTargetAtTime(0, t + 0.002, tau);
-    s.connect(hp).connect(pk).connect(env).connect(panner(pan)).connect(G.drums);
+    env.connect(G.drums); send(env, G.room, 0.35);
     if (G.lastOpen && G.lastOpen.until > t) { const p = G.lastOpen.env.gain; holdAt(p, t); p.setTargetAtTime(0, t, 0.006); } // choke
-    if (open) { G.lastOpen = { env, until: t + tau * 8 }; send(env, G.revIn, 0.05); }
+    if (open) G.lastOpen = { env, until: t + tau * 8 };
   }
   function ride(t, vel) {
     const s = src(G.rideBuf, t, 1.4, Math.random() * 0.8), hp = bq("highpass", 2600), bp = bq("peaking", 5200, 0.8), env = g0();
     bp.gain.value = 4; const lv = 0.28 * vel;
     env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(lv, t + 0.0015); env.gain.setTargetAtTime(lv * 0.35, t + 0.003, 0.012);
-    env.gain.setTargetAtTime(0, t + 0.03, 0.13);
-    s.connect(hp).connect(bp).connect(env).connect(panner(-0.3)).connect(G.drums);
+    env.gain.setTargetAtTime(0, t + 0.03, 0.07);
+    s.connect(hp).connect(bp).connect(env).connect(panner(-0.35)).connect(G.drums); send(env, G.room, 0.2);
   }
   function crash(t, lvl = 1) {
     for (const [pan, off] of [[-0.55, 0.1], [0.55, 0.9]]) {
@@ -285,17 +296,20 @@
       send(env, G.revIn, 0.25);
     }
   }
-  function clap(t, vel, bursts = 4) { // four noise bursts about 10 ms apart, then a tail and a room
-    const s = src(G.noiseBuf, t, 0.6), bp = bq("bandpass", 1150, 1.6), hp = bq("highpass", 650), env = g0();
-    const lv = 1.5 * vel;
+  function clap(t, vel, bursts = 4) { // four noise bursts about 10 ms apart, then a tail and a room; stereo by the style's width
+    const wide = S.kit.wide || 0, env = g0(), lv = 1.5 * vel / (1 + wide * 0.4);
+    for (const side of wide ? [-1, 1] : [0]) {
+      const s = src(G.noiseBuf, t, 0.6, Math.random() * 2), bp = bq("bandpass", 1150 + side * 60, 1.6), hp = bq("highpass", 650);
+      s.connect(bp).connect(hp).connect(panner(side * 0.7 * wide)).connect(env);
+    }
     env.gain.setValueAtTime(0, t);
     for (let k = 0; k < bursts; k++) {
       const tk = t + k * 0.0105, last = k === bursts - 1;
       env.gain.setValueAtTime(lv * (last ? 1 : 0.8), tk);
       env.gain.setTargetAtTime(last ? 0 : lv * 0.12, tk + 0.0008, last ? 0.04 + S.shape.clap * 0.05 : 0.0032);
     }
-    s.connect(bp).connect(hp).connect(env).connect(G.lofi);
-    send(env, G.revIn, 0.15 + S.shape.clap * 0.4);
+    env.connect(G.lofi);
+    send(env, G.revIn, 0.15 + S.shape.clap * 0.4); send(env, G.room, 0.7);
   }
   function snare(t, vel) { // 808/909-style: a pitched body and a band of noise
     const o = osc("triangle", 240), oe = g0(), s = src(G.noiseBuf, t, 0.5), bp = bq("bandpass", 2400, 0.7), hp = bq("highpass", 480), ne = g0();
@@ -306,17 +320,17 @@
     send(ne, G.revIn, 0.2 + S.shape.clap * 0.6);
   }
   function rim(t, vel) { // 909-style rim shot: two short tones, panned right
-    const env = g0(), hp = bq("highpass", 320), out = panner(0.35);
+    const env = g0(), hp = bq("highpass", 320), out = panner(Math.random() < 0.5 ? 0.6 : -0.6);
     for (const f of [480, 1650]) { const o = osc("triangle", f); o.connect(hp); o.start(t); o.stop(t + 0.08); }
     env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(0.22 * vel, t + 0.0007); env.gain.setTargetAtTime(0, t + 0.001, 0.009);
     hp.connect(env).connect(out).connect(G.lofi);
-    send(env, G.dIn, 0.15 + S.shape.perc * 0.7);
+    send(env, G.dIn, 0.15 + S.shape.perc * 0.7); send(env, G.room, 0.6);
   }
   function tom(t, vel, semis) { // tuned tom with a pitch drop, panned left
     const f = A2 * 2 ** (semis / 12), o = osc("sine", f * 1.6), env = g0(), out = panner(-0.3);
     o.frequency.setTargetAtTime(f, t, 0.02);
     env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(0.26 * vel, t + 0.002); env.gain.setTargetAtTime(0, t + 0.01, 0.07);
-    o.connect(env).connect(bq("highpass", 90)).connect(out).connect(G.lofi); o.start(t); o.stop(t + 0.6);
+    o.connect(env).connect(bq("highpass", 90)).connect(out).connect(G.lofi); o.start(t); o.stop(t + 0.6); send(env, G.room, 0.3);
     send(env, G.dIn, 0.1 + S.shape.perc * 0.5);
   }
   // acid: drive the persistent voice; slide = glide with the gate held and the filter not re-triggered
@@ -348,11 +362,11 @@
     const lv = (acc ? 1.25 : 1) * (dub ? 0.16 : 0.11);
     env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(lv, t + 0.003); env.gain.setTargetAtTime(0, t + 0.02, dub ? 0.045 : 0.07);
     for (const n of dub ? [0, 3, 7, 10] : [0, 3, 7, 12]) for (const det of [-8, 8]) {
-      const o = osc(det < 0 || !dub ? "sawtooth" : "square", A3 * 2 ** (n / 12)); o.detune.value = det; o.connect(f); o.start(t); o.stop(t + 0.5);
+      const o = osc(det < 0 || !dub ? "sawtooth" : "square", A3 * 2 ** (n / 12)); o.detune.value = det; o.connect(panner(det < 0 ? -0.55 : 0.55)).connect(f); o.start(t); o.stop(t + 0.5);
     }
     if (dub) { const nz = src(G.noiseBuf, t, 0.1), ng = g0(); ng.gain.setValueAtTime(0.5, t); ng.gain.setTargetAtTime(0, t + 0.002, 0.015); nz.connect(ng).connect(f); }
     f.connect(bq("highpass", 200)).connect(env).connect(out).connect(G.sCrushIn);
-    send(env, G.dIn, dub ? 0.9 + S.shape.stab * 0.6 : 0.25 + S.shape.stab * 0.5);
+    send(env, G.dIn, dub ? 0.9 + S.shape.stab * 0.6 : 0.25 + S.shape.stab * 0.5); send(env, G.room, 0.6);
     send(env, G.revIn, dub ? 0.45 : 0.4);
   }
   function coldNote(t, acc, st) { // a cold, repeating mono figure: square through a resonant low-pass pluck
@@ -363,17 +377,17 @@
     env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(lv, t + 0.002); env.gain.setTargetAtTime(0, t + 0.01, 0.06);
     const m = ctx.createGain(); m.gain.value = 0.5; o2.connect(m).connect(lp); o.connect(lp);
     lp.connect(bq("highpass", 160)).connect(env).connect(G.sCrushIn); for (const x of [o, o2]) { x.start(t); x.stop(t + 0.4); }
-    send(env, G.dIn, 0.3 + S.shape.stab * 0.5); send(env, G.revIn, 0.25);
+    send(env, G.dIn, 0.3 + S.shape.stab * 0.5); send(env, G.revIn, 0.25); send(env, G.room, 0.4);
   }
   function bellNote(t, acc, st) { // FM bell: a sine modulated at an inharmonic ratio, the brightness fading faster than the tone
     const f = A4 * 2 ** (BELL_NOTES[st] / 12), car = osc("sine", f), mod = osc("sine", f * 3.5), idx = ctx.createGain(), env = g0();
     const bright = 1 + S.x * 3;
     idx.gain.setValueAtTime(f * bright, t); idx.gain.setTargetAtTime(f * 0.15, t, 0.08);
     mod.connect(idx).connect(car.frequency);
-    const lv = acc ? 0.13 : 0.1;
+    const lv = acc ? 0.045 : 0.035;
     env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(lv, t + 0.002); env.gain.setTargetAtTime(0, t + 0.01, 0.16 + S.shape.stab * 0.2);
     car.connect(env).connect(G.sCrushIn); for (const x of [car, mod]) { x.start(t); x.stop(t + 1.5); }
-    send(env, G.dIn, 0.25 + S.shape.stab * 0.5); send(env, G.revIn, 0.35);
+    send(env, G.dIn, 0.25 + S.shape.stab * 0.5); send(env, G.revIn, 0.35); send(env, G.room, 0.4);
   }
   function riser(t, dur) { // filtered noise sweep that swells into the drop
     const n = ctx.createBufferSource(); n.buffer = G.noiseBuf; n.loop = true;
@@ -409,8 +423,8 @@
     const y = drop ? Math.max(S.y, 0.75) : S.y;
     if (on("hats")) {
       const v = at("hats");
-      if (v) hat(t, human(v === 2 ? 0.9 : GROOVE[st % 4]), v === 2);
-      else if (!late && ((st % 2 === 1 && y > 0.7) || (st % 2 === 0 && y > 0.4))) hat(t, human(GROOVE[st % 4] * 0.6), false, st % 4 === 1 ? -0.22 : 0.22);
+      if (v) hat(t, human(v === 2 ? 0.9 : GROOVE[st % 4]), v === 2, v === 2 ? -0.15 : 0.3 - Math.random() * 0.6);
+      else if (!late && ((st % 2 === 1 && y > 0.45) || (st % 2 === 0 && y > 0.3))) hat(t, human(GROOVE[st % 4] * 0.7), false, st % 4 === 1 ? -0.45 : 0.45);
       if (!build && y > 0.72 && st % 2 === 0) ride(t, human(st % 4 === 2 ? 1 : 0.55));
       if (st === 0 && ((drop && k === 0) || (!build && bar % 16 === 0 && bar > 0 && y > 0.55))) crash(t, drop && k === 0 ? 1.2 : 0.8);
     }
