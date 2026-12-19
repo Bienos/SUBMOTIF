@@ -144,10 +144,10 @@ fn sec05_newer_library_is_refused_and_upgrades_keep_a_copy() {
     { let db = Db::open(&dir).unwrap(); db.conn.execute("INSERT INTO schema_migrations(version, applied_at, migration_hash) VALUES (99, 'x', 'x')", []).unwrap(); }
     let e = Db::open(&dir).err().expect("older app must refuse a newer library");
     assert_eq!(e.code, "unsupported");
-    // an older library (schema 1) is copied before migrations 2-5 are applied
+    // an older library (schema 1) is copied before migrations 2-7 are applied (simulate it by removing every later object)
     let dir2 = std::env::temp_dir().join(format!("submotif-sec-m2-{}", submotif_host::util::new_id()));
     { let db = Db::open(&dir2).unwrap();
-      db.conn.execute_batch("DROP TABLE derived_assets; DROP TABLE external_metadata; ALTER TABLE cues DROP COLUMN active; ALTER TABLE cues DROP COLUMN loop_end_frame; DELETE FROM schema_migrations WHERE version >= 2;").unwrap(); }
+      db.conn.execute_batch("DROP TABLE drum_marks; DROP TABLE transfer_trials; DROP TABLE derived_assets; DROP TABLE external_metadata; ALTER TABLE cues DROP COLUMN active; ALTER TABLE cues DROP COLUMN loop_end_frame; DELETE FROM schema_migrations WHERE version >= 2;").unwrap(); }
     let db2 = Db::open(&dir2).unwrap();
     let copies: Vec<_> = std::fs::read_dir(dir2.join("backups")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
     assert!(copies.iter().any(|n| n.starts_with("pre-migrate-v1-")), "{copies:?}");
