@@ -129,7 +129,7 @@ fn bar_at(t: &TrackModel, frame: f64) -> Option<usize> {
     (k > 0 && k <= t.bars.start_frame.len()).then(|| k - 1)
 }
 fn next_phrases(t: &TrackModel, after: usize, n: usize) -> Vec<usize> {
-    (after + 1..t.bars.start_frame.len()).filter(|&b| phrase_fit(t, b as i64) >= 1.0).take(n).collect()
+    (after + 1..t.bars.start_frame.len()).filter(|&b| phrase_fit(t, b as i64) >= 0.8).take(n).collect()
 }
 
 struct OnAir<'a> { d: &'a DeckInput<'a>, t: &'a TrackModel, bar: usize }
@@ -243,7 +243,7 @@ impl LiveAnticipation {
         Some((Moment {
             exit_bar: exit as i64, exit_frame, entry_bar: entry as i64, entry_frame: c.bars.start_frame[entry],
             bars_until: lead, beats_until: ((exit_frame - dom.d.position_frames) / fpb).max(0.0),
-            surprise, risk, score, on_phrase: phrase_fit(dom.t, exit as i64) >= 1.0, build_release: br,
+            surprise, risk, score, on_phrase: phrase_fit(dom.t, exit as i64) >= 0.8, build_release: br,
         }, states))
     }
 
@@ -267,11 +267,11 @@ impl LiveAnticipation {
         let ahead_states: Vec<Option<BarState>> = ahead.iter().map(|o| o.as_ref().map(|o| self.listener.step(&mut pr, o))).collect();
         for a in &air {
             let mut points: Vec<LanePoint> = self.history.get(&a.d.deck).map(|h| h.iter().rev().take(LANE_PAST).rev().map(|(b, f, s)| LanePoint {
-                bar: *b, frame: *f, surprise: s.surprise, saturation: s.saturation, phrase: phrase_fit(a.t, *b) >= 1.0, past: true }).collect()).unwrap_or_default();
+                bar: *b, frame: *f, surprise: s.surprise, saturation: s.saturation, phrase: phrase_fit(a.t, *b) >= 0.8, past: true }).collect()).unwrap_or_default();
             for (i, s) in ahead_states.iter().enumerate() {
                 let b = a.bar as i64 + 1 + i as i64;
                 if let (Some(s), Some(&f)) = (s, a.t.bars.start_frame.get(b as usize)) {
-                    points.push(LanePoint { bar: b, frame: f, surprise: s.surprise, saturation: s.saturation, phrase: phrase_fit(a.t, b) >= 1.0, past: false });
+                    points.push(LanePoint { bar: b, frame: f, surprise: s.surprise, saturation: s.saturation, phrase: phrase_fit(a.t, b) >= 0.8, past: false });
                 }
             }
             out.lanes.push(DeckLane { deck: a.d.deck, points });
@@ -311,7 +311,7 @@ impl LiveAnticipation {
                     adv.suggestion = Some(i);
                     adv.reason = format!("On the phrase in {} bars: model surprise {:.2} (target {:.2}), clash risk {:.2}{}.", m.bars_until, m.surprise, target, m.risk,
                         if m.build_release { ", the outgoing build resolves into it" } else { "" });
-                    out.lanes.push(DeckLane { deck: d.deck, points: st.iter().map(|(b, f, s)| LanePoint { bar: *b, frame: *f, surprise: s.surprise, saturation: s.saturation, phrase: phrase_fit(c, *b) >= 1.0, past: false }).collect() });
+                    out.lanes.push(DeckLane { deck: d.deck, points: st.iter().map(|(b, f, s)| LanePoint { bar: *b, frame: *f, surprise: s.surprise, saturation: s.saturation, phrase: phrase_fit(c, *b) >= 0.8, past: false }).collect() });
                 }
                 Some(_) => adv.reason = "No good entry in the next three phrases (clash risk high or far from the target). Move the cue or pick another track.".into(),
                 None => adv.reason = "Not enough bars left in either track to judge an entry.".into(),

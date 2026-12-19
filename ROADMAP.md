@@ -52,5 +52,19 @@ all feasible advanced functionality sequentially; external verification gaps are
     site), Jamendo (own client id; unverified live), Track designer, playlist → shopping list (paste/CSV/M3U +
     Spotify PKCE, metadata only), animated landing page.
 
+## Set Maker after R44 (14 Dec 2026)
+Done: ADR-068 (pace, fade endings, distinct alternatives), ADR-069 (evidence-based scoring, diversity passes, crate
+gaps, corrected provider registry), ADR-070 (main-pool role filter: tools stay on decks 3–4), ADR-071 (opt-in tempo ride: per-beat ramps
+inside overlaps, both decks locked; rides in solo spans not built), ADR-072 (key judged on the overlapping bars: per-bar chroma,
+pitch-class consonance, abstains when weakly tonal), ADR-073 (lead/vocal-like activity per bar → 2-s overlap veto for transitions and
+layers; heuristic), ADR-074 (deck roles for 4 decks: percussion deck 3, texture/vocal deck 4; short 1–8-bar looped layers via the
+engine's armed loop), ADR-075 (staggered per-band handover recipe, highs 6 / mids 16 / lows 3 bars at 16-bar overlaps; rendered
+flat-loudness figure and 3 dB warning on every preview), ADR-076 (open-licence catalogue import: Internet Archive netlabels and
+ccMixter, CC0 / PD / BY / BY-SA only, licence lineage on the asset, credits in cue sheet / M3U / project file / render sidecar).
+Next, in dependency order (R44 §5.2):
+1. Tier-2 catalogue adapters (Beatport first) only after a partner agreement: plan with streams, render after purchase.
+2. Owner items for the open catalogues: review ccMixter's site terms, give the User-Agent a real contact address, and run the ccMixter
+   adapter once against the live service (not reachable from the build environment).
+
 Commercial release gates (signing, hardware, legal, WCAG) stay in COMMERCIAL/RELEASE_READINESS.md and do not
 block this work.

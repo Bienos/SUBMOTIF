@@ -8,7 +8,7 @@ export default function Lab() {
   const [from, setFrom] = useState<string>(navArg?.from ?? "");
   const [to, setTo] = useState<string>(navArg?.to ?? "");
   const [rate, setRate] = useState(0.06);
-  const [recipes, setRecipes] = useState<Set<Recipe>>(new Set(["bass_swap", "blend", "percussion_first", "filter_out", "breakdown"]));
+  const [recipes, setRecipes] = useState<Set<Recipe>>(new Set(["bass_swap", "blend", "percussion_first", "filter_out", "breakdown", "staggered"]));
   const [props, setProps] = useState<Proposal[] | null>(null);
   const [selected, setSelected] = useState<number>(-1);
   const [previews, setPreviews] = useState<Record<number, Preview>>({});
@@ -56,14 +56,18 @@ export default function Lab() {
         {busy && <div className="notice" role="status">{busy}</div>}
         {props && props.length === 0 && <div className="empty">No feasible transition with these techniques. Try more techniques or a wider tempo range.</div>}
         {props && props.length > 0 && <table className="data">
-          <thead><tr><th>Technique</th><th>Out at bar</th><th>In at bar</th><th>Overlap</th><th>Tempo</th><th>Key</th><th>Est. score</th><th>Weakest</th><th>Render</th></tr></thead>
+          <thead><tr><th>Technique</th><th>Out at bar</th><th>In at bar</th><th>Overlap</th><th>Tempo</th><th>Key</th><th>Leads</th><th>Est. score</th><th>Weakest</th><th>Render</th></tr></thead>
           <tbody>{props.map((p, i) => {
             const worst = [...p.estimate.families].sort((a, b) => b[1] - a[1])[0];
             const r = previews[i];
             return <tr key={i} className={i === selected ? "sel" : ""} onClick={() => (previews[i] ? setSelected(i) : render(i))}>
               <td>{RECIPE_NAMES[p.junction.recipe]}</td><td className="num">{p.junction.exit_bar + 1}</td><td className="num">{p.junction.entry_bar + 1}</td>
               <td className="num">{p.junction.overlap_bars} bars</td><td className="num">{((p.rate_in - 1) * 100).toFixed(1)}%</td>
-              <td>{p.estimate.key_relation}</td><td className="num">{p.estimate.score.toFixed(2)}</td>
+              <td title={p.estimate.tonal_basis === "overlap" ? "Judged on the overlapping bars: 0 = the most consonant alignment of these two tracks, 1 = the least" : p.estimate.tonal_basis === "abstained" ? "The overlap is too weakly tonal to judge key" : "Whole-track key label (re-analyse the library for an overlap-based reading)"}>
+                {p.estimate.tonal ? `${p.estimate.tonal.position.toFixed(2)} (overlap)` : p.estimate.tonal_basis === "abstained" ? <span className="muted">not judged</span> : p.estimate.key_relation}</td>
+              <td className="num" title="Seconds in which a lead or vocal-like line sounds on both tracks over the overlap (heuristic; the Set Maker drops transitions above 2 s)">
+                {p.estimate.lead ? (p.estimate.lead.seconds_both > 2 ? <span style={{ color: "var(--warn)" }}>{p.estimate.lead.seconds_both.toFixed(1)} s</span> : `${p.estimate.lead.seconds_both.toFixed(1)} s`) : <span className="muted">–</span>}</td>
+              <td className="num">{p.estimate.score.toFixed(2)}</td>
               <td className="text2">{worst ? `${FAMILY_NAMES[worst[0]] ?? worst[0]} ${worst[1].toFixed(2)}` : "–"}</td>
               <td>{r ? <StatusBadge s={r.metrics.status} /> : <span className="muted">click to render</span>}</td>
             </tr>;
@@ -170,6 +174,7 @@ export function PreviewPanel({ p, pv, from, to, master, setMaster, fromId, toId 
         <dt>Largest bar step</dt><dd className="num">{m.max_bar_step_db.toFixed(1)} dB</dd>
         <dt>Low-band excess</dt><dd className="num">{m.low_excess_db.toFixed(1)} dB during overlap</dd>
         <dt>Deepest dip</dt><dd className="num">{m.dip_db.toFixed(1)} dB</dd>
+        <dt>Level flatness</dt><dd className="num" title="Largest deviation of the overlap's bar level from a constant-power crossfade between the level before and after it; per band: below 220 Hz, 220–1760 Hz, above 1760 Hz">{m.flatness_db == null ? "–" : `${m.flatness_db.toFixed(1)} dB`}{m.flatness_db != null && ` (low / mid / high ${m.band_flatness_db.map((b) => (b == null ? "–" : b.toFixed(1))).join(" / ")})`}</dd>
         <dt>Beat alignment</dt><dd className="num">{m.alignment_p95_ms != null ? `${m.alignment_p95_ms.toFixed(2)} ms p95 (from grids)` : "unknown"}</dd>
         <dt>Stereo corr.</dt><dd className="num">{m.stereo_correlation.toFixed(2)}</dd>
         <dt>Overlap</dt><dd className="num">{ov0.toFixed(1)}–{ov1.toFixed(1)} s</dd>

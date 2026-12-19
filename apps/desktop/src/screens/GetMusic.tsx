@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { api, errText } from "../api";
 import FreeMusicPanel from "../components/FreeMusicPanel";
+import OpenCatalogPanel from "../components/OpenCatalogPanel";
 import { useApp } from "../ctx";
 import { Icon } from "../components/Icon";
 import { Playlists } from "../components/Playlists";
@@ -83,9 +84,11 @@ export default function GetMusic() {
 /** Free, openly licensed music: the one free-music feature (ADR-108's backend and panel; Internet Archive,
  *  ccMixter, Jamendo), placed in Get music. */
 function FreeMusic() {
+  const { bumpLibrary } = useApp();
   return (
     <section className="card wide" id="free-music" aria-label="Free music catalogue">
       <FreeMusicPanel />
+      <OpenCatalogPanel onImported={bumpLibrary} />
     </section>
   );
 }

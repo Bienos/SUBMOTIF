@@ -1,7 +1,8 @@
 import { TrackAnticipation } from "../components/TrackAnticipation";
 import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, Crate, errText, fmtTime, GridOp, Similar, TrackDetail, TrackSummary } from "../api";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { api, Crate, errText, fmtTime, GridOp, OpenCredit, Similar, TrackDetail, TrackSummary } from "../api";
 import { useApp } from "../ctx";
 import { useProfile } from "../components/useProfile";
 import IdentityPanel from "../components/IdentityPanel";
@@ -145,9 +146,10 @@ function Inspector({ id, onChanged, go }: { id: string; onChanged: () => void; g
   const [marker, setMarker] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [sim, setSim] = useState<Similar[] | null>(null);
+  const [credits, setCredits] = useState<OpenCredit[]>([]);
   const load = () => api.trackDetail(id).then((x) => setD((cur) => (x.summary.id === id ? x : cur))).catch((e) => notify(errText(e), "err"));
   // never show (or act on) the previous track's details while the selected one loads
-  useEffect(() => { setD(null); setSim(null); setMarker(null); load(); }, [id]);
+  useEffect(() => { setD(null); setSim(null); setMarker(null); setCredits([]); load(); api.assetCredits(id).then(setCredits).catch(() => {}); }, [id]);
   if (!d || d.summary.id !== id) return <div className="empty">Loading…</div>;
   const rate = d.sample_rate ?? 44100;
   const g = d.grid;
@@ -173,6 +175,11 @@ function Inspector({ id, onChanged, go }: { id: string; onChanged: () => void; g
         <dt>Key</dt><dd>{d.summary.key ?? "–"} {d.summary.camelot && `(${d.summary.camelot})`} <span className="muted">conf {d.summary.key_confidence?.toFixed(2) ?? "–"}</span></dd>
         <dt>Loudness</dt><dd className="num">{d.summary.lufs?.toFixed(1) ?? "–"} LUFS · LRA {d.analysis?.loudness?.lra_lu?.toFixed(1) ?? "–"} LU · TP {d.analysis?.loudness?.true_peak_dbtp?.toFixed(1) ?? "–"} dBTP</dd>
         <dt>Structure</dt><dd>{segs.map((s: any) => `${s.label} ${s.start_bar + 1}–${s.end_bar}`).join(" · ") || "–"}</dd>
+        {credits.length > 0 && <><dt>Licence</dt><dd>{credits.map((c) => <span key={c.page_url + c.licence_id} className="row" style={{ gap: 6 }}>
+          <button className="badge ok" style={{ cursor: "pointer" }} title={c.licence_url} onClick={() => openUrl(c.licence_url).catch((e) => notify(errText(e), "err"))}>{c.licence_label}</button>
+          <span className="text2">via {c.provider}</span>
+          <button className="btn small" onClick={() => openUrl(c.page_url).catch((e) => notify(errText(e), "err"))}>Source page</button></span>)}
+          <span className="muted">Credited automatically in cue sheets, playlists and exports.</span></dd></>}
         <dt>Marker</dt><dd className="num">{marker != null ? `${fmtTime(marker / rate)} (${(marker / rate).toFixed(3)} s)` : "none"}</dd>
       </dl>
       <TrackAnticipation id={id} onMark={setMarker} version={g?.id} />

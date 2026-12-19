@@ -156,6 +156,21 @@ CREATE INDEX derived_assets_source ON derived_assets(source_asset_id);
 ALTER TABLE cues ADD COLUMN loop_end_frame REAL CHECK(loop_end_frame IS NULL OR loop_end_frame > source_frame);
 "#), (5, r#"
 ALTER TABLE cues ADD COLUMN active INTEGER NOT NULL DEFAULT 0 CHECK(active IN (0,1));
+"#), (6, r#"
+CREATE TABLE asset_licences(
+  asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  page_url TEXT NOT NULL,
+  download_url TEXT NOT NULL,
+  title TEXT NOT NULL,
+  creator TEXT NOT NULL,
+  licence TEXT NOT NULL CHECK(licence IN ('cc0','pd','cc-by','cc-by-sa')),
+  licence_url TEXT NOT NULL,
+  licence_label TEXT NOT NULL,
+  retrieved_at TEXT NOT NULL,
+  PRIMARY KEY(asset_id, provider, item_id)
+);
 "#)];
 
 pub struct Db {

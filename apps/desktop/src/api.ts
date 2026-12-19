@@ -10,7 +10,7 @@ export function errText(e: unknown): string {
 
 export interface ControlDef { id: string; label: string; scope: "channel" | "filter" | "global" | "fx_unit"; min: number; max: number; default: number; unit: string }
 export interface RecipeInfo { id: Recipe; name: string; summary: string; overlaps: number[] }
-export type Recipe = "blend" | "bass_swap" | "percussion_first" | "filter_out" | "breakdown";
+export type Recipe = "blend" | "bass_swap" | "percussion_first" | "filter_out" | "breakdown" | "staggered";
 export interface AppInfo { research_stems: boolean; engine: string; sqlite: string; data_dir: string; analyzer_found: boolean; planner: string; audio_warning: string | null; controls: ControlDef[]; recipes: RecipeInfo[]; eq_profiles: EqProfile[] }
 export interface EqProfile { id: number; name: string; summary: string; bands: { control: string; label: string; min: number; max: number; kill: boolean; hz: number }[] }
 
@@ -35,7 +35,11 @@ export interface Filter { bpm_min?: number; bpm_max?: number; target_bpm?: numbe
 
 export interface Issue { severity: string; code: string; message: string }
 export interface Junction { recipe: Recipe; exit_bar: number; entry_bar: number; overlap_bars: number; reveal?: Reveal }
-export interface Estimate { families: [string, number][]; missing: string[]; key_relation: KeyRelation; rate_in: number; pitch_shift_semitones: number; alignment_p95_ms: number | null; low_clash: number | null; energy_step_db: number | null; score: number; worst: number; notes: string[];
+/** Key judged on the overlapping bars (pitch-class consonance, 0 = the most consonant alignment of the pair, 1 = the least) */
+export interface Tonal { excess_dissonance: number; position: number; tonal_share: [number, number]; best_shift: number; risk: number }
+/** lead/vocal-like activity sounding together over an overlap (analyser 0.4 heuristic: one dominant harmonic line; not a singing-voice detector) */
+export interface LeadReport { seconds_both: number; seconds_a: number; seconds_b: number; overlap_s: number }
+export interface Estimate { families: [string, number][]; missing: string[]; key_relation: KeyRelation; tonal?: Tonal | null; tonal_basis?: "overlap" | "whole_track_label" | "abstained"; lead?: LeadReport | null; rate_in: number; pitch_shift_semitones: number; alignment_p95_ms: number | null; low_clash: number | null; energy_step_db: number | null; score: number; worst: number; notes: string[];
   masking: { mutual_masking: number; collision: number; outgoing_presence: number; risk: number } | null;
   groove: { pulse_agreement: number; high_collision: number; combined_density: number; risk: number } | null;
   anticipation: { phrase_fit: number; build_release: boolean; risk: number } | null }
@@ -46,24 +50,40 @@ export interface Insight { development: Development | null; steps: StepInsight[]
 export interface LessonExample { label: string; from_id: string; to_id: string; from_title: string; to_title: string; proposal: Proposal; listen_for: string }
 export interface LessonMeasure { name: string; a: number | null; b: number | null; better: "lower" | "higher" | "neither"; explain: string }
 export interface Lesson { id: string; title: string; idea: string; examples: LessonExample[]; measures: LessonMeasure[]; unavailable: string | null }
-export interface Metrics { peak_dbfs: number; clipped_samples: number; nonfinite_samples: number; bar_rms_db: number[]; bar_low_db: number[]; overlap_bars: [number, number]; max_bar_step_db: number; loudness_change_db: number; low_excess_db: number; dip_db: number; stereo_correlation: number; alignment_p95_ms: number | null; gates: Issue[]; status: string }
-export interface DeckSegment { id: string; deck: number; asset_id: string; source_start: number; source_end: number; source_rate: number; out_start: number; out_end: number; rate: number }
+export interface Metrics { peak_dbfs: number; clipped_samples: number; nonfinite_samples: number; bar_rms_db: number[]; bar_low_db: number[]; overlap_bars: [number, number]; max_bar_step_db: number; loudness_change_db: number; low_excess_db: number; dip_db: number; flatness_db: number | null; band_flatness_db: (number | null)[]; stereo_correlation: number; alignment_p95_ms: number | null; gates: Issue[]; status: string }
+export interface DeckSegment { /** the source span is played this many times back to back (looped layer); absent = 1 */ repeats?: number; id: string; deck: number; asset_id: string; source_start: number; source_end: number; source_rate: number; out_start: number; out_end: number; rate: number }
 export interface Automation { frame: number; target: number; control: string; value: number; owner: string }
 export interface Schedule { rate_hz: number; total_frames: number; segments: DeckSegment[]; automation: Automation[] }
 export interface Preview { path: string; schedule: Schedule; overlap: [number, number]; metrics: Metrics; cache_key: string; cached: boolean }
 
-export interface Layer { kind: string; bridge_to: string | null; segment_id: string; deck: number; asset_id: string; sha256: string; title: string; over_asset_id: string; source_bar: number; bars: number; out_start: number; out_end: number; gain_db: number; mid_cut_db: number; complement: number; risk: number; reasons: string[]; refresh?: boolean; model_surprise?: number | null }
+/** what a layer is: percussion prefers deck 3, texture and vocal/lead deck 4 */
+export type LayerRole = "percussion" | "texture" | "vocal";
+export interface Layer { role?: LayerRole; /** 0 = played through; otherwise this many bars repeated across `bars` */ loop_bars?: number; kind: string; bridge_to: string | null; segment_id: string; deck: number; asset_id: string; sha256: string; title: string; over_asset_id: string; source_bar: number; bars: number; out_start: number; out_end: number; gain_db: number; mid_cut_db: number; complement: number; risk: number; reasons: string[]; refresh?: boolean; model_surprise?: number | null }
 export interface Brief {
   duration_s: number; tolerance_s: number; pool?: string[] | null; start?: string | null; end?: string | null; exclude: string[];
   master_bpm?: number | null; max_rate_change: number; recipes?: Recipe[] | null; energy_corridor: [number, number, number][]; seed: number;
   beam_width: number; alternatives: number; min_play_bars: number; time_budget_ms: number; project_rate: number; max_decks?: number;
+  /** soft pace: desired bars per track (null = no preference) */
+  target_play_bars?: number | null;
+  /** allow closing with a phrase-aligned fade when the last track's natural end overshoots */
+  fade_end?: boolean;
+  /** let percussion/texture tools (no low-end foundation) into the main sequence; default off: they are layer material */
+  tools_in_main?: boolean;
+  /** tempo ride: BPM the master tempo moves per transition (0 / absent = constant master tempo; |x| ≤ 2) */
+  tempo_ride?: number;
+  /** vocal/lead veto: seconds of lead/vocal-like lines sounding on both tracks above which a transition or layer is dropped (absent = 2 s default, null = no veto) */
+  lead_overlap_max_s?: number | null;
+  /** with 3–4 decks: offer short loops (1–8 bars repeated) besides played-through passages (absent = true) */
+  layer_loops?: boolean;
   /** drawn Anticipation shape (ADR-099 E4) */
   expectation_target?: ExpectationTarget | null;
   /** model stream weights: rhythm, timbre, density, key (E5); null = defaults */
   stream_weights?: [number, number, number, number] | null;
 }
+export interface Gap { kind: "pool" | "bridge"; before_step: number | null; tracks_needed: number | null; bpm_min: number; bpm_max: number; keys: string[]; wants: string[]; reason: string; library_fits: [string, string][] }
+export type Ending = { kind: "play_out" } | { kind: "fade_out"; bar: number; bars: number };
 export interface Step { asset_id: string; title: string; entry_bar: number; junction: Junction | null; estimate: Estimate | null; rate: number; start_s: number; locked_id?: string }
-export interface Candidate { id: string; status: string; steps: Step[]; duration_s: number; master_bpm: number; transition_mean: number; worst_transition: number; journey_penalty: number; score: number; schedule: Schedule; issues: Issue[]; development: Development; layers: Layer[]; anticipation?: (StepWhy | null)[] }
+export interface Candidate { id: string; status: string; steps: Step[]; duration_s: number; master_bpm: number; end_master_bpm?: number; transition_mean: number; worst_transition: number; journey_penalty: number; score: number; schedule: Schedule; issues: Issue[]; development: Development; layers: Layer[]; ending: Ending; shared_with_first: number; mean_play_bars: number; anticipation?: (StepWhy | null)[] }
 export interface PlanResult { status: string; candidates: Candidate[]; expanded_states: number; elapsed_ms: number; planner: string; diagnostics: string[] }
 export type Leaning = "prefer" | "neutral" | "avoid";
 export interface Profile { version: number; updated_at: string; neutral: boolean; favourites: string[]; avoid: string[]; recipes: [Recipe, Leaning][]; play_length: "short" | "medium" | "long" }
@@ -113,6 +133,13 @@ export interface FreeTrack { provider: string; external_id: string; title: strin
 export interface FreeRelease { provider: string; id: string; title: string; artist: string; year: string | null; licence: Licence; page_url: string }
 export interface FreeLibrary { id: string; name: string; ready: boolean; needs: string | null; downloads: boolean }
 export interface FreeMusicView { enabled: boolean; jamendo_client_id_set: boolean; libraries: FreeLibrary[] }
+export interface OpenLicence { id: "cc0" | "pd" | "cc-by" | "cc-by-sa"; url: string; label: string }
+export interface OpenHit { provider: string; item_id: string; title: string; creator: string; licence: OpenLicence; page_url: string; size_bytes: number | null }
+export interface OpenFile { name: string; format: string; size_bytes: number | null; title: string | null }
+export interface OpenItem { hit: OpenHit; files: OpenFile[] }
+export interface OpenSearch { hits: OpenHit[]; refused: [string, number][] }
+export interface OpenImported { asset_id: string; path: string; licence: OpenLicence; title: string; creator: string; duplicate: boolean }
+export interface OpenCredit { title: string; creator: string; provider: string; licence_id: string; licence_label: string; licence_url: string; page_url: string }
 export interface Discovery { id: string; title: string; artist: string | null; score: number; similarity: number; rate: number; key_relation: string; reasons: string[] }
 
 // Anticipation (ADR-099): model estimates of musical expectation, advisory only.
@@ -199,6 +226,7 @@ export const api = {
   getProject: (project_id: string) => invoke<ProjectView>("get_project", { project_id }),
   generateSet: (project_id: string, base_rev: string, brief: Brief, journey: string) => invoke<PlanView>("generate_set", { project_id, base_rev, brief, journey }),
   regenerateAfterLocks: (project_id: string, base_rev: string, seed: number) => invoke<PlanView>("regenerate_after_locks", { project_id, base_rev, seed }),
+  planGaps: (token: string, candidate_id: string) => invoke<Gap[]>("plan_gaps", { token, candidate_id }),
   acceptCandidate: (token: string, candidate_id: string) => invoke<string>("accept_candidate", { token, candidate_id }),
   lockPlacements: (project_id: string, base_rev: string, placement_ids: string[]) => invoke<string>("lock_placements", { project_id, base_rev, placement_ids }),
   unlockAll: (project_id: string, base_rev: string) => invoke<string>("unlock_all", { project_id, base_rev }),
@@ -219,6 +247,10 @@ export const api = {
   getProfile: () => invoke<ProfileView>("get_profile"),
   providers: () => invoke<{ online: boolean; providers: Provider[] }>("providers"),
   setOnline: (enabled: boolean) => invoke<{ online: boolean; providers: Provider[] }>("set_online", { enabled }),
+  openCatalogSearch: (provider: string, query: string, limit: number) => invoke<OpenSearch>("open_catalog_search", { provider, query, limit }),
+  openCatalogItem: (provider: string, item_id: string) => invoke<OpenItem>("open_catalog_item", { provider, item_id }),
+  openCatalogImport: (provider: string, item_id: string, file_name: string) => invoke<OpenImported>("open_catalog_import", { provider, item_id, file_name }),
+  assetCredits: (id: string) => invoke<OpenCredit[]>("asset_credits", { id }),
   identifyTrack: (id: string) => invoke<ExternalMatch[]>("identify_track", { id }),
   externalMetadata: (id: string) => invoke<ExternalMatch[]>("external_metadata", { id }),
   decideMatch: (match_id: string, confirm: boolean) => invoke<void>("decide_match", { match_id, confirm }),
@@ -269,4 +301,4 @@ export const FAMILY_NAMES: Record<string, string> = {
   timing: "Beat alignment", bass: "Low-end overlap", tonal: "Key relation", stretch: "Tempo change", energy_step: "Level step",
   structure: "Section fit", masking: "Masking / frequency clash", groove: "Groove fit", anticipation: "Phrase expectation",
 };
-export const RECIPE_NAMES: Record<Recipe, string> = { blend: "Extended blend", bass_swap: "Bass exchange", percussion_first: "Percussion first", filter_out: "Filter-assisted", breakdown: "Breakdown handover" };
+export const RECIPE_NAMES: Record<Recipe, string> = { blend: "Extended blend", bass_swap: "Bass exchange", percussion_first: "Percussion first", filter_out: "Filter-assisted", breakdown: "Breakdown handover", staggered: "Staggered handover" };

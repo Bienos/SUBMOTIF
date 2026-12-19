@@ -2,7 +2,7 @@ import { LockIcon } from "../components/Controls";
 import { useEffect, useMemo, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
-import { api, Brief, Candidate, Crate, errText, fmtTime, Insight, PlanView, Preview, ProjectInfo, ProjectView, Proposal, RECIPE_NAMES, TrackSummary } from "../api";
+import { api, Brief, Candidate, Crate, errText, fmtTime, Gap, Insight, PlanView, Preview, ProjectInfo, ProjectView, Proposal, RECIPE_NAMES, TrackSummary } from "../api";
 import { useApp } from "../ctx";
 import { Timeline } from "../components/Timeline";
 import { DevelopmentChart } from "../components/DevelopmentChart";
@@ -11,6 +11,13 @@ import { Discovery, REVEAL_NAMES, SHAPES } from "../api";
 import { PreviewPanel } from "./Lab";
 import { Icon } from "../components/Icon";
 import { TempoHistogram } from "./Home";
+
+/** Pace presets: desired bars per track (a soft target; minimum play length still applies). Club and Long bracket
+ *  published mix statistics: ≈17 tracks/h (Kim et al. 2020, house/trance) and ≈12.6 tracks/h (Sonnleitner et al.
+ *  2016, techno/house) — at 128 BPM 112 bars ≈ 3.5 min, 160 bars ≈ 5 min (RESEARCH/R44 §4). */
+/** Tempo ride (ADR-071): BPM the master tempo moves per transition, inside each overlap, both decks locked. 0 = constant (default). */
+const RIDES: [number, string][] = [[0, "Constant (default)"], [0.5, "Gentle rise (+0.5 BPM per transition)"], [1, "Rise (+1 BPM per transition)"], [-1, "Fall (−1 BPM per transition)"]];
+const PACES: [string, number | null, string][] = [["club", 112, "Club (~112 bars, ≈17 tracks/h at 128)"], ["long", 160, "Long blends (~160 bars, ≈12/h)"], ["quick", 48, "Quick mix (~48 bars)"], ["auto", null, "No preference"]];
 
 const JOURNEYS: [string, string][] = [["warm_up", "Warm-up (rising)"], ["peak_time", "Peak time (high, plateau)"], ["wave", "Waves (rise, release, rise)"], ["hypnotic", "Hypnotic (steady, slow change)"], ["open", "Open (no energy goal)"]];
 const VIBES: { id: string; name: string; hint: string; path: string }[] = [
@@ -142,12 +149,13 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
   const [preview, setPreview] = useState<{ p: Proposal; pv: Preview; from: string; to: string } | null>(null);
   const [master, setMaster] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
-  const [brief, setBrief] = useState<Brief>({ duration_s: 3600, tolerance_s: 120, exclude: [], max_rate_change: 0.06, energy_corridor: [], seed: 1, beam_width: 24, alternatives: 3, min_play_bars: 32, time_budget_ms: 10000, project_rate: 48000, start: null, end: null, pool: null });
+  const [brief, setBrief] = useState<Brief>({ duration_s: 3600, tolerance_s: 120, exclude: [], max_rate_change: 0.06, energy_corridor: [], seed: 1, beam_width: 24, alternatives: 3, min_play_bars: 32, time_budget_ms: 10000, project_rate: 48000, start: null, end: null, pool: null, target_play_bars: 112, fade_end: true });
   const [journey, setJourney] = useState("warm_up");
   const [crate, setCrate] = useState("");
   const [insight, setInsight] = useState<Insight | null>(null);
   const [here, setHere] = useState<{ want: number; list: Discovery[] } | null>(null);
   useEffect(() => setHere(null), [sel]);
+  const [gaps, setGaps] = useState<Gap[] | null>(null);
 
   const load = () => api.getProject(id).then(setPv).catch((e) => notify(errText(e), "err"));
   useEffect(() => { load(); api.listTracks("").then((t) => setTracks(t.filter((x) => x.status === "ready"))); api.listCrates().then(setCrates); }, [id]);
@@ -162,6 +170,10 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
   const title = (aid: string) => tracks.find((t) => t.id === aid)?.title ?? aid.slice(0, 8);
   const locked = useMemo(() => new Set(snap?.locks.flatMap((l) => l.placement_ids) ?? []), [snap]);
   const candidate: Candidate | undefined = plan?.result.candidates.find((c) => c.id === cand);
+  useEffect(() => {
+    setGaps(null);
+    if (plan && cand) api.planGaps(plan.token, cand).then(setGaps).catch(() => setGaps(null));
+  }, [plan?.token, cand]);
 
   // "Set from example tracks": rank the library by similarity to the examples, plan only from the best matches
   const [examples, setExamples] = useState<string[]>([]);
@@ -293,7 +305,7 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
       <div className="row">
         <h1 style={{ margin: 0 }}>{snap.name}</h1>
         <span className="badge" title={pv.revision_id}>rev {pv.revision_id.slice(0, 8)} · {pv.revisions.length} in history</span>
-        <span className={`badge ${snap.placements.length ? "info" : ""}`}>{snap.placements.length ? `${snap.placements.length} tracks · ${fmtTime(snap.duration_frames / snap.project_rate_hz)} · ${snap.master_bpm?.toFixed(1)} BPM · estimated` : "empty"}</span>
+        <span className={`badge ${snap.placements.length ? "info" : ""}`}>{snap.placements.length ? `${snap.placements.length} tracks · ${fmtTime(snap.duration_frames / snap.project_rate_hz)} · ${snap.master_bpm?.toFixed(1)}${snap.brief?.tempo_ride ? ` → ${(snap.master_bpm! + snap.brief.tempo_ride * (snap.placements.length - 1)).toFixed(1)}` : ""} BPM · estimated` : "empty"}</span>
         <span className="grow" />
         <button className="btn" disabled={!pv.revisions.find((r) => r.id === pv.revision_id)?.parent_id} onClick={() => api.undo(id, pv.revision_id).then(load).catch((e) => notify(errText(e), "err"))}>Undo</button>
         <button className="btn" disabled={!snap.placements.length} onClick={() => exportFile("cue_sheet")}>Cue sheet…</button>
@@ -334,13 +346,26 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
             <input type="range" min={0} max={1} step={0.05} value={brief.expectation_target.influence} aria-label="Shape influence (brief)"
               onChange={(e) => setBrief({ ...brief, expectation_target: { ...brief.expectation_target!, influence: Number(e.target.value) } })} /></label>}
           <label className="field">Decks<select value={brief.max_decks ?? 2} onChange={(e) => setBrief({ ...brief, max_decks: Number(e.target.value) })}
-            title="3–4 decks: adds percussion/texture layers from unused tracks where they complement the playing track">
-            <option value={2}>2 (classic)</option><option value={3}>3 (+ layers)</option><option value={4}>4 (+ layers)</option></select></label>
+            title="3–4 decks: adds layers from unused tracks where they complement the playing track. Deck 3 takes percussion, deck 4 texture and vocal/lead lines (with three decks, deck 3 takes all of them)">
+            <option value={2}>2 (classic)</option><option value={3}>3 (+ layers)</option><option value={4}>4 (+ layers, roles)</option></select></label>
+          {(brief.max_decks ?? 2) > 2 && <label className="field">Layer loops<select value={brief.layer_loops === false ? "off" : "on"} onChange={(e) => setBrief({ ...brief, layer_loops: e.target.value !== "off" })}
+            title="On: a layer may be a short loop (1–8 bars of its source repeated, held 16–32 bars) when that complements the playing track better than a played-through passage. Off: layers are always played through">
+            <option value="on">Allowed</option><option value="off">Played through only</option></select></label>}
+          <label className="field">Pace<select value={PACES.find((x) => x[1] === (brief.target_play_bars ?? null))?.[0] ?? "auto"} onChange={(e) => setBrief({ ...brief, target_play_bars: PACES.find((x) => x[0] === e.target.value)?.[1] ?? null })}
+            title="How long each track plays before the next one takes over (soft target)">{PACES.map(([k, , l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+          <label className="field" title="If the last track's natural end would overshoot the length, close earlier with a fade on a phrase boundary">
+            <span><input type="checkbox" checked={brief.fade_end ?? true} onChange={(e) => setBrief({ ...brief, fade_end: e.target.checked })} /> Fade-out ending allowed</span></label>
+          <label className="field">Tempo<select value={brief.tempo_ride ?? 0} onChange={(e) => setBrief({ ...brief, tempo_ride: Number(e.target.value) })}
+            title="Constant keeps one master tempo for the whole set. A ride moves it a little at every transition — beat by beat inside the overlap, both tracks locked to it — so the set builds or relaxes gradually">
+            {RIDES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          <label className="field">Vocals and leads<select value={brief.lead_overlap_max_s === null ? "allow" : "avoid"} onChange={(e) => setBrief({ ...brief, lead_overlap_max_s: e.target.value === "allow" ? null : 2 })}
+            title="Avoid: a transition or layer is dropped when a lead or vocal-like line (one dominant melodic line — a heuristic, not a singing-voice detector) sounds on both tracks for more than 2 s. Tracks analysed before analyser 0.4 are not judged until re-analysed">
+            <option value="avoid">Avoid overlapping (2 s)</option><option value="allow">Allow overlapping</option></select></label>
           <label className="field">Tempo range<select value={brief.max_rate_change} onChange={(e) => setBrief({ ...brief, max_rate_change: Number(e.target.value) })}>{[0.03, 0.06, 0.08, 0.1].map((x) => <option key={x} value={x}>±{x * 100}%</option>)}</select></label>
           <label className="field">Seed<input type="number" value={brief.seed} onChange={(e) => setBrief({ ...brief, seed: Number(e.target.value) })} /></label>
           <button className="btn primary" disabled={!!busy || tracks.length < 2} onClick={() => generate(false)}>Generate</button>
         </div>
-        <p className="muted" style={{ marginTop: 6 }}>Energy journeys are engineering presets over each track's relative level, not emotion science. All tracks play at one master tempo; tracks outside the tempo range are excluded.</p>
+        <p className="muted" style={{ marginTop: 6 }}>Energy journeys are engineering presets over each track's relative level, not emotion science. Unless Tempo is set to ride, all tracks play at one master tempo; tracks outside the tempo range are excluded.</p>
       </details>
 
       {busy && <div className="notice" role="status">{busy}</div>}
@@ -348,6 +373,7 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
       {plan && <section className="panel" aria-label="Generated alternatives">
         <div className="row"><h2 style={{ margin: 0 }}>Proposals</h2><span className="muted">{plan.result.expanded_states} options evaluated in {plan.result.elapsed_ms} ms · nothing changes until you accept</span></div>
         <p className="muted" style={{ margin: "2px 0" }}>Flow = average transition score from the models (beat alignment, low-end overlap, key, tempo change, masking, groove, phrasing). A rough spot is a transition where one of these is at its limit — press Preview on it after accepting to hear it.</p>
+        {plan.result.diagnostics.length > 0 && <p className="text2" style={{ margin: "4px 0" }}>{plan.result.diagnostics.join(" · ")}</p>}
         {plan.profile && <p className="text2" style={{ margin: "4px 0" }}>{plan.profile.neutral ? "Taste profile: neutral (not applied)." :
           `Taste profile v${plan.profile.version} applied: ${plan.profile.favourites} favourite(s) preferred on ties` +
           (plan.profile.excluded ? ` · ${plan.profile.excluded} avoided track(s) excluded` : "") +
@@ -356,10 +382,11 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
           ` · at least ${plan.profile.min_play_bars} bars per track` + (plan.profile.notes.length ? ` · ${plan.profile.notes.join("; ")}` : "")}</p>}
         <div className="row" style={{ margin: "8px 0" }}>
           {plan.result.candidates.map((c, i) => <button key={c.id} className="btn" aria-pressed={c.id === cand} onClick={() => setCand(c.id)}>
-            Option {i + 1}: {c.steps.length} tracks · {fmtTime(c.duration_s)} · flow {Math.round(c.transition_mean * 100)}%{c.worst_transition >= 0.8 ? " · one rough spot" : ""}</button>)}
+            Option {i + 1}: {c.steps.length} tracks · {fmtTime(c.duration_s)} · flow {Math.round(c.transition_mean * 100)}%{c.worst_transition >= 0.8 ? " · one rough spot" : ""}{i > 0 ? ` · ${Math.round(c.shared_with_first * 100)}% same tracks as option 1` : ""}</button>)}
         </div>
         {candidate && <>
           <Timeline label="Proposed set timeline" schedule={candidate.schedule} titles={candTitle} />
+          <p className="text2" style={{ margin: "4px 0" }}>About {Math.round(candidate.mean_play_bars)} bars per track · {candidate.ending.kind === "fade_out" ? `ends with a ${candidate.ending.bars}-bar fade from bar ${candidate.ending.bar + 1} of the last track` : "the last track plays out"}</p>
           {candidate.development && <DevelopmentChart dev={candidate.development} titles={candidate.steps.map((s) => s.title)} />}
           <ol style={{ margin: "8px 0", paddingLeft: 20 }}>
             {candidate.steps.map((s, i) => <li key={i}>{fmtTime(s.start_s)} <b>{s.title}</b> {s.junction ? <span className="text2">— {RECIPE_NAMES[s.junction.recipe]} {s.junction.overlap_bars} bars, est. {s.estimate?.score.toFixed(2)}</span> : <span className="text2">— opens</span>}{s.estimate && s.estimate.notes.length > 0 && <div className="muted why" style={{ fontSize: 12 }}>{s.estimate.notes.join(" · ")}</div>}
@@ -370,7 +397,13 @@ function Project({ id, auto }: { id: string; auto: Auto | null }) {
               </div>; })()} <span className="muted num">({((s.rate - 1) * 100).toFixed(1)}%)</span></li>)}
           </ol>
           {candidate.layers.length > 0 && <div className="text2" style={{ margin: "4px 0 8px" }}><b>Layers</b> (extra decks, low end removed):
-            <ul style={{ margin: "4px 0", paddingLeft: 20 }}>{candidate.layers.map((l) => <li key={l.segment_id}>{fmtTime(l.out_start / candidate.schedule.rate_hz)} <b>{l.title}</b>{l.refresh && <span className="badge info" title="Chosen to refresh a long-running groove: opens the music up without a big surprise (Anticipation model)">refresh</span>} on deck {l.deck + 1}{l.kind === "bridge" ? ` — bridge into ${candidate.steps.find((s) => s.asset_id === l.bridge_to)?.title ?? "the next track"}` : ""}, {l.bars} bars at {l.gain_db.toFixed(0)} dB — {l.reasons.join("; ")}</li>)}</ul></div>}
+            <ul style={{ margin: "4px 0", paddingLeft: 20 }}>{candidate.layers.map((l) => <li key={l.segment_id}>{fmtTime(l.out_start / candidate.schedule.rate_hz)} <b>{l.title}</b>{l.refresh && <span className="badge info" title="Chosen to refresh a long-running groove: opens the music up without a big surprise (Anticipation model)">refresh</span>} ({l.role === "vocal" ? "vocal/lead" : l.role ?? "percussion"}) on deck {l.deck + 1}{l.kind === "bridge" ? ` — bridge into ${candidate.steps.find((s) => s.asset_id === l.bridge_to)?.title ?? "the next track"}` : ""}, {l.loop_bars ? `bars ${l.source_bar + 1}–${l.source_bar + l.loop_bars} looped ${Math.round(l.bars / l.loop_bars)}× for ${l.bars} bars` : `${l.bars} bars`} at {l.gain_db.toFixed(0)} dB — {l.reasons.join("; ")}</li>)}</ul></div>}
+          {gaps && gaps.length > 0 && <div className="text2" style={{ margin: "4px 0 8px" }} aria-label="Crate gaps"><b>What would make this set stronger</b> (descriptions to search with, not specific recordings):
+            <ul style={{ margin: "4px 0", paddingLeft: 20 }}>{gaps.map((g, i) => <li key={i}>
+              {g.kind === "pool" ? <>About {g.tracks_needed} more track(s) at {g.bpm_min.toFixed(0)}–{g.bpm_max.toFixed(0)} BPM — {g.reason}</>
+                : <>Before <b>{candidate.steps[g.before_step ?? 0]?.title}</b>: a track at {g.bpm_min.toFixed(1)}–{g.bpm_max.toFixed(1)} BPM{g.keys.length ? ` in ${g.keys.join(" / ")}` : ""} with {g.wants.join("; ")} <span className="muted">({g.reason})</span></>}
+              {g.library_fits.length > 0 && <div className="muted">Already in your library, outside this set: {g.library_fits.map((x) => x[1]).join(", ")}</div>}
+            </li>)}</ul></div>}
           {candidate.issues.length > 0 && <div className="notice err">Validator: {candidate.issues.map((x) => x.message).join("; ")}</div>}
           <div className="row"><button className="btn primary big" disabled={candidate.issues.length > 0} onClick={accept}>Accept this option</button><button className="btn" onClick={() => setPlan(null)}>Discard proposals</button></div>
         </>}

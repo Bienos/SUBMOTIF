@@ -279,23 +279,49 @@ fn ts(seconds: f64) -> String {
 
 /// Cue sheet: order, timestamps, recipes. Carries references, not exact automation.
 pub fn cue_sheet(s: &Snapshot) -> String {
-    let mut o = format!("SUBMOTIF set: {}\nTempo: {} BPM (constant master tempo)\nDuration: {}\n\n", s.name,
-        s.master_bpm.map(|b| format!("{b:.2}")).unwrap_or("-".into()), ts(s.duration_frames as f64 / s.project_rate_hz.max(1) as f64));
+    let ride = s.brief.as_ref().map(|b| b.tempo_ride).unwrap_or(0.0);
+    let tempo = match s.master_bpm {
+        None => "-".to_string(),
+        Some(b) if ride != 0.0 => format!("{b:.2} → {:.2} BPM (tempo ride {ride:+.2} BPM per transition, moving inside each overlap)", b + ride * s.placements.len().saturating_sub(1) as f64),
+        Some(b) => format!("{b:.2} BPM (constant master tempo)"),
+    };
+    let mut o = format!("SUBMOTIF set: {}\nTempo: {tempo}\nDuration: {}\n\n", s.name, ts(s.duration_frames as f64 / s.project_rate_hz.max(1) as f64));
     for (i, p) in s.placements.iter().enumerate() {
         let how = p.junction.map(|j| format!("{:?} over {} bars (exit bar {}, entry bar {})", j.recipe, j.overlap_bars, j.exit_bar + 1, j.entry_bar + 1)).unwrap_or_else(|| "start".into());
         o.push_str(&format!("{:>2}. {}  {}  [{:+.1}%]  {}\n", i + 1, ts(p.start_s), p.title, (p.rate - 1.0) * 100.0, how));
+    }
+    // fade-out ending (planner Ending::FadeOut): automation owned by "end"
+    if let Some(f0) = s.schedule.automation.iter().filter(|a| a.owner == "end").map(|a| a.frame).min() {
+        o.push_str(&format!("    {}  fade out to the end of the set\n", ts(f0 as f64 / s.project_rate_hz.max(1) as f64)));
     }
     if !s.layers.is_empty() {
         o.push_str("\nLayers (extra decks):\n");
         for l in &s.layers {
             let fs = s.project_rate_hz.max(1) as f64;
             let bridge = if l.kind == "bridge" { ", bridge across the transition" } else { "" };
-            o.push_str(&format!("    {}–{}  {} on deck {} ({} bars from bar {}, {:+.0} dB, low cut{}{bridge})\n", ts(l.out_start as f64 / fs), ts(l.out_end as f64 / fs),
-                l.title, l.deck + 1, l.bars, l.source_bar + 1, l.gain_db, if l.mid_cut_db < 0.0 { ", mid cut" } else { "" }));
+            // a loop repeats a few bars of the source across the held bars (ADR-074)
+            let what = if l.loop_bars > 0 { format!("bars {}–{} looped {}× for {} bars", l.source_bar + 1, l.source_bar + l.loop_bars, l.bars / l.loop_bars, l.bars) }
+                else { format!("{} bars from bar {}", l.bars, l.source_bar + 1) };
+            o.push_str(&format!("    {}–{}  {} ({}) on deck {} ({what}, {:+.0} dB, low cut{}{bridge})\n", ts(l.out_start as f64 / fs), ts(l.out_end as f64 / fs),
+                l.title, l.role.label(), l.deck + 1, l.gain_db, if l.mid_cut_db < 0.0 { ", mid cut" } else { "" }));
         }
     }
     o.push_str("\nTimestamps mark where each track enters; mix automation is stored in the project, not in this sheet.\n");
     o
+}
+
+/// Credits of the openly licensed material (ADR-076) in a set: its tracks and layers, one entry per source item.
+pub fn credits(db: &Db, s: &Snapshot) -> Result<Vec<crate::opencatalog::Credit>> {
+    let ids: Vec<&str> = s.placements.iter().map(|p| p.asset_id.as_str()).chain(s.layers.iter().map(|l| l.asset_id.as_str())).collect();
+    crate::opencatalog::credits_for(db, &ids)
+}
+
+/// The cue sheet followed by the credits block when the set uses openly licensed tracks.
+pub fn cue_sheet_with_credits(db: &Db, s: &Snapshot) -> Result<String> {
+    let mut o = cue_sheet(s);
+    let c = crate::opencatalog::credits_text(&credits(db, s)?);
+    if !c.is_empty() { o.push('\n'); o.push_str(&c); }
+    Ok(o)
 }
 
 pub fn m3u(db: &Db, s: &Snapshot) -> Result<String> {
@@ -304,6 +330,8 @@ pub fn m3u(db: &Db, s: &Snapshot) -> Result<String> {
         let path = crate::library::verified_path(db, &p.asset_id)?;
         o.push_str(&format!("#EXTINF:-1,{}\n{}\n", p.title.replace('\n', " "), path.to_string_lossy()));
     }
+    // players ignore unknown # lines; the credits stay with the list
+    for line in crate::opencatalog::credits_text(&credits(db, s)?).lines() { o.push_str(&format!("# {}\n", line.trim_start())); }
     Ok(o)
 }
 
@@ -311,6 +339,9 @@ pub fn m3u(db: &Db, s: &Snapshot) -> Result<String> {
 pub struct RenderReport { pub path: String, pub frames: u64, pub peak_dbfs: f64, pub clipped_samples: u64, pub nonfinite_samples: u64, pub status: &'static str, pub issues: Vec<schedule::Issue> }
 
 /// Full offline render of a snapshot to 24-bit WAV through the shared engine core.
+/// `set.wav` → `set.credits.txt`
+pub fn credits_path(dest: &std::path::Path) -> std::path::PathBuf { dest.with_extension("credits.txt") }
+
 pub fn render_wav(db: &Mutex<Db>, s: &Snapshot, models: &[TrackModel], dest: &std::path::Path, progress: &dyn Fn(f64), cancel: &dyn Fn() -> bool) -> Result<RenderReport> {
     let frames: HashMap<String, f64> = models.iter().map(|t| (t.id.clone(), t.frames)).collect();
     let idents = s.placements.iter().map(|p| (&p.asset_id, &p.sha256, &p.title)).chain(s.layers.iter().map(|l| (&l.asset_id, &l.sha256, &l.title)));
@@ -353,6 +384,9 @@ pub fn render_wav(db: &Mutex<Db>, s: &Snapshot, models: &[TrackModel], dest: &st
             message: format!("{clipped} samples at full scale, first at {}{at}; lower channel trims — no limiter is applied", crate::util::fmt_mmss(t)) });
     }
     let status = if schedule::has_errors(&gates) { "failed_gate" } else { "full_render_verified" };
+    // openly licensed material: the credits go next to the WAV (a WAV carries no readable credits itself)
+    let credit_text = { let d = db.lock().unwrap(); crate::opencatalog::credits_text(&credits(&d, s)?) };
+    if !credit_text.is_empty() { std::fs::write(credits_path(dest), credit_text)?; }
     Ok(RenderReport { path: dest.to_string_lossy().into_owned(), frames: n, peak_dbfs: 20.0 * (peak.max(1e-9) as f64).log10(), clipped_samples: clipped, nonfinite_samples: nonfinite, status, issues: gates })
 }
 
@@ -369,6 +403,9 @@ pub struct PortableAsset { pub sha256: String, pub title: String, pub artist: Op
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Portable {
+    /// credits of openly licensed tracks (ADR-076); absent in projects without any
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub credits: Vec<crate::opencatalog::Credit>,
     pub format: String,
     pub schema: u32,
     pub exported_at: String,
@@ -389,7 +426,8 @@ pub fn export_portable(db: &Db, project_id: &str) -> Result<String> {
         let artist: Option<String> = db.conn.query_row("SELECT artist FROM assets WHERE id=?1", [&id], |r| r.get(0)).optional()?.flatten();
         assets.push(PortableAsset { sha256: sha, title, artist });
     }
-    let doc = Portable { format: PORTABLE_FORMAT.into(), schema: PORTABLE_SCHEMA, exported_at: now_utc(), engine: crate::engine::engine_version(), snapshot: snap, assets };
+    let credits = credits(db, &snap)?;
+    let doc = Portable { credits, format: PORTABLE_FORMAT.into(), schema: PORTABLE_SCHEMA, exported_at: now_utc(), engine: crate::engine::engine_version(), snapshot: snap, assets };
     serde_json::to_string_pretty(&doc).map_err(|e| HostError::new("internal", e.to_string()))
 }
 
@@ -512,7 +550,8 @@ mod tests {
     fn brief(duration_s: f64) -> Brief {
         Brief { duration_s, tolerance_s: 60.0, pool: None, start: None, end: None, exclude: vec![], master_bpm: None,
             max_rate_change: 0.06, recipes: None, energy_corridor: vec![], seed: 3, beam_width: 16, alternatives: 3, min_play_bars: 32,
-            time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8, expectation_target: None, stream_weights: None }
+            time_budget_ms: 5000, project_rate: 44100, favourites: vec![], preferred_recipes: vec![], novelty_target: None, max_decks: 2, max_layers: 8, expectation_target: None, stream_weights: None,
+            target_play_bars: None, fade_end: true, tools_in_main: false, tempo_ride: 0.0, lead_overlap_max_s: Some(crate::models::LEAD_OVERLAP_MAX_S), layer_loops: true }
     }
 
     fn regenerate(m: &[TrackModel], s1: &Snapshot, seed: u64) -> Vec<Snapshot> {

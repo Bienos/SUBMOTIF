@@ -165,6 +165,13 @@ try:
     except RuntimeError as e:
         refused = "not available in this build" in str(e)
     check("release build: research stems off and refused", refused and not invoke("app_info")["research_stems"])
+    refused = []
+    for cmd, a in (("open_catalog_search", {"provider": "internet_archive", "query": "ambient", "limit": 5}), ("open_catalog_item", {"provider": "ccmixter", "item_id": "1"}),
+                   ("open_catalog_import", {"provider": "internet_archive", "item_id": "x", "file_name": "x.mp3"}), ("open_catalog_search", {"provider": "beatport", "query": "x", "limit": 5})):
+        try: invoke(cmd, a); refused.append(False)
+        except RuntimeError as e: refused.append("online services are off" in str(e) or "provider" in str(e))
+    check("open-licence catalogue is refused while online services are off, and for any other provider (default deny)",
+          all(refused) and not os.path.exists(os.path.join(info["data_dir"], "open_catalog")) and invoke("asset_credits", {"id": ids["Alpha"]}) == [], str(refused))
     nav("Transition lab")
     find(f"//label[contains(.,'Incoming')]//select/option[@value='{ids['Beta']}']")
     # the lab may still be loading its track list: re-apply the choices until Propose is enabled
@@ -182,6 +189,10 @@ try:
     tel = wait(lambda: (lambda t: t if t.get("preview_playing") else None)(invoke("telemetry")), 10, 0.2)
     check("rendered preview plays", tel and tel["preview_position_s"] > 0, f"pos {tel and tel['preview_position_s']:.2f}s")
     shot("04-transition-lab")
+    check("Lab shows the rendered level-flatness figure", wait(lambda: js("return [...document.querySelectorAll('dt')].some(e => e.textContent.trim() === 'Level flatness')"), 5, 0.2))
+    sp = invoke("propose_transitions", {"from_id": ids["Alpha"], "to_id": ids["Beta"], "options": {"recipes": ["staggered"], "max_rate_change": 0.08}})
+    check("staggered handover is offered, at 16 bars only", any(r["id"] == "staggered" and r["overlaps"] == [16] for r in info["recipes"]) and sp
+          and all(p["junction"]["recipe"] == "staggered" and p["junction"]["overlap_bars"] == 16 for p in sp), f"{len(sp)} proposals")
     invoke("audition_stop")
     # v2 reveal timing (ADR-103): model curves per reveal, then early vs after-the-build rendered and auditioned
     rv = "//section[@aria-label='Reveal timing']"
@@ -223,6 +234,13 @@ try:
     set_value("//label[contains(.,'± tolerance (min)')]//input", 2)
     find(f"//label[contains(.,'Opening track')]//select/option[@value='{ids['Alpha']}']")
     set_value("//label[contains(.,'Opening track')]//select", ids["Alpha"])
+    # the layer-loop option belongs to 3–4 decks only (ADR-074)
+    loops_shown = lambda: js("return Array.from(document.querySelectorAll('label.field')).some(l => l.textContent.startsWith('Layer loops'))")
+    set_value("//label[contains(.,'Decks')]//select", 4)
+    shown = wait(loops_shown, 5, 0.2)
+    set_value("//label[contains(.,'Decks')]//select", 2)
+    hidden = wait(lambda: not loops_shown(), 5, 0.2)
+    check("Set screen: the layer-loop option appears with 3–4 decks and hides with 2", shown and hidden)
     click("//button[normalize-space()='Generate']")
     find("//h2[normalize-space()='Proposals']", 60)
     shot("05-proposals")
@@ -440,6 +458,11 @@ try:
     click("//*[@aria-label='Number of decks']//button[normalize-space()='4 decks']")
     find("//section[@aria-label='Deck 4']")
     nav("Library")
+    click("//details[@aria-label='Free music (open licences)']/summary")
+    check("Library offers free music under open licences, switched off until online services are on",
+          find("//details[@aria-label='Free music (open licences)']//*[@role='status'][contains(.,'Online services are off')]", 10)
+          and find("//details[@aria-label='Free music (open licences)']//button[normalize-space()='Search' and @disabled]", 10))
+    click("//details[@aria-label='Free music (open licences)']/summary")
     click("//td[normalize-space()='Delta']")
     click("//button[@aria-label='Load deck 3']")
     nav("Booth")
@@ -518,6 +541,12 @@ try:
     c3 = pv3["result"]["candidates"][0] if pv3["result"]["candidates"] else None
     check("three-deck brief plans validly (layers where they complement, never avoided tracks)", c3 is not None and not c3["issues"] and all(l["asset_id"] != ids["Zeta"] for l in c3["layers"]),
           c3 and f"{len(c3['layers'])} layer(s): " + "; ".join(f"{l['title']} deck {l['deck'] + 1}" for l in c3["layers"]))
+    pv4 = invoke("generate_set", {"project_id": pid, "base_rev": invoke("get_project", {"project_id": pid})["revision_id"],
+                                  "brief": dict(brief, max_decks=4, layer_loops=False), "journey": "hypnotic"})
+    c4 = pv4["result"]["candidates"][0] if pv4["result"]["candidates"] else None
+    check("four-deck brief with loops off plans validly; every layer names its role, sits on deck 3 or 4 and is played through",
+          c4 is not None and not c4["issues"] and all(l["role"] in ("percussion", "texture", "vocal") and l["deck"] in (2, 3) and l["loop_bars"] == 0 for l in c4["layers"]),
+          c4 and f"{len(c4['layers'])} layer(s): " + "; ".join(f"{l['title']} ({l['role']}) deck {l['deck'] + 1}" for l in c4["layers"]))
     shot("10-taste-profile")
     click("//section[@aria-label='Taste profile']//button[normalize-space()='Reset…']")
     click("//section[@aria-label='Taste profile']//button[normalize-space()='Delete']")
