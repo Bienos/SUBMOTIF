@@ -11,6 +11,44 @@
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
 
+  // ---------------------------------------------------------------- hero mixer readout and the word that changes on the beat
+  // Decorative (aria-hidden): the crossfader follows the canvas playhead, the bar counter ticks at 128 BPM and every
+  // eight beats the last word of the headline scrambles into the next one. The h1 keeps its full sentence in aria-label.
+  function hudController() {
+    const el = $(".hud"), barN = $(".hud .bar-n"), swap = $(".hero h1 .swap");
+    const list = swap ? swap.dataset.words.split("|") : [];
+    let lastBeat = -1, wordIx = 0, scrambling = 0;
+    const glyphs = "ABCDEFGHJKLMNOPRSTUWXYZ#/<>*+=0123456789";
+    const scramble = (to) => {
+      const from = swap.textContent, n = Math.max(from.length, to.length), t1 = performance.now(), dur = 420;
+      cancelAnimationFrame(scrambling);
+      swap.classList.add("hot");
+      const tick = (now) => {
+        const k = Math.min(1, (now - t1) / dur);
+        let s = "";
+        for (let i = 0; i < n; i++) {
+          if (i < to.length * k) s += to[i] || "";
+          else s += i < to.length ? glyphs[(Math.random() * glyphs.length) | 0] : "";
+        }
+        swap.textContent = s;
+        if (k < 1) scrambling = requestAnimationFrame(tick); else { swap.textContent = to; swap.classList.remove("hot"); }
+      };
+      scrambling = requestAnimationFrame(tick);
+    };
+    return (t, beat, head, kick) => {
+      if (!el) return;
+      el.style.setProperty("--xf", head.toFixed(3));
+      el.style.setProperty("--va", ((1 - head) * (0.45 + 0.55 * kick)).toFixed(3));
+      el.style.setProperty("--vb", (head * (0.45 + 0.55 * kick)).toFixed(3));
+      const b = Math.floor(t / beat);
+      if (b === lastBeat) return;
+      lastBeat = b;
+      el.classList.toggle("on", b % 2 === 0);
+      if (barN) barN.textContent = String((Math.floor(b / 4) % 16) + 1);
+      if (swap && list.length && b > 0 && b % 8 === 0) { wordIx = (wordIx + 1) % list.length; scramble(list[wordIx]); }
+    };
+  }
+
   // ---------------------------------------------------------------- hero "motif field"
   // Two families of waveform ribbons: track A (blue) on the left hands over to track B (amber) on the right across a
   // lime playhead that sweeps slowly, like the bass exchange drawn further down. The amplitude kicks at 128 BPM and the
@@ -23,6 +61,8 @@
     let w = 0, h = 0, dpr = 1, running = false, visible = true, raf = 0, t0 = performance.now();
     const ptr = { x: -1e4, y: -1e4, tx: -1e4, ty: -1e4 };
     const LINES = 26;
+    const ripples = []; // click/tap 'drops': rings that push the ribbons apart
+    const hud = hudController();
     const seeds = Array.from({ length: LINES }, (_, i) => ({
       f1: 1.2 + ((i * 7) % 5) * 0.35, f2: 3.1 + ((i * 3) % 7) * 0.5, ph: i * 0.73, sp: 0.18 + (i % 4) * 0.05, amp: 0.55 + ((i * 5) % 9) / 14,
     }));
@@ -45,6 +85,8 @@
       const kick = Math.exp(-beatPhase * 6); // decaying punch on every beat
       const head = 0.5 + 0.32 * Math.sin(t * 0.11);  // playhead (0..1 of the width) drifting through the handover
       const hx = head * w;
+      hud(t, BEAT, head, kick);
+      for (let r = ripples.length - 1; r >= 0; r--) if (t - ripples[r].t > 2.4) ripples.splice(r, 1);
       ctx.clearRect(0, 0, w, h);
       ctx.globalCompositeOperation = "lighter";
       const top = h * 0.12, span = h * 0.8, step = Math.max(6, w / 180);
@@ -62,7 +104,11 @@
           const dx = x - ptr.x, dy = base - ptr.y;
           const pull = Math.exp(-(dx * dx + dy * dy) / (2 * 140 * 140));
           const amp = h * 0.028 * s.amp * depth * (1 + kick * 0.9 + near * 1.6) * env;
-          const y = base + (a + b) * amp - pull * 70 * Math.sign(dy || 1) * -1 * (0.6 + 0.4 * Math.sin(t + i));
+          let y = base + (a + b) * amp + pull * 70 * Math.sign(dy || 1) * (0.6 + 0.4 * Math.sin(t + i));
+          for (const rp of ripples) {
+            const age = t - rp.t, rad = age * 520, d = Math.hypot(x - rp.x, base - rp.y);
+            y += Math.exp(-((d - rad) ** 2) / (2 * 38 * 38)) * 46 * Math.exp(-age * 1.6) * Math.sign(base - rp.y || 1);
+          }
           if (x === -step) ctx.moveTo(x, y); else ctx.lineTo(x, y);
         }
         const g = ctx.createLinearGradient(0, 0, w, 0);
@@ -89,6 +135,11 @@
         ctx.fillStyle = `rgba(${c.join(",")},${0.25 + 0.5 * Math.sin(yy * Math.PI)})`;
         ctx.beginPath(); ctx.arc(xx, top - 20 + yy * (span + 40), m.s, 0, 6.283); ctx.fill();
       }
+      for (const rp of ripples) {
+        const age = t - rp.t;
+        ctx.strokeStyle = `rgba(201,250,54,${0.5 * Math.exp(-age * 1.8)})`; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(rp.x, rp.y, age * 520, 0, 6.283); ctx.stroke();
+      }
       ctx.globalCompositeOperation = "source-over";
       if (running) raf = requestAnimationFrame(frame);
     };
@@ -102,16 +153,27 @@
     document.addEventListener("visibilitychange", () => (document.hidden ? stop() : start()));
     reduce.addEventListener?.("change", () => (reduce.matches ? (stop(), frame(performance.now())) : start()));
     const stage = canvas.parentElement;
-    stage.addEventListener("pointermove", (e) => { const r = canvas.getBoundingClientRect(); ptr.tx = e.clientX - r.left; ptr.ty = e.clientY - r.top; }, { passive: true });
+    stage.addEventListener("pointermove", (e) => {
+      const r = canvas.getBoundingClientRect(); ptr.tx = e.clientX - r.left; ptr.ty = e.clientY - r.top;
+      stage.style.setProperty("--sx", `${ptr.tx}px`); stage.style.setProperty("--sy", `${ptr.ty}px`);
+    }, { passive: true });
+    stage.addEventListener("pointerdown", (e) => {
+      if (reduce.matches || e.target.closest("a, button")) return;
+      const r = canvas.getBoundingClientRect();
+      ripples.push({ x: e.clientX - r.left, y: e.clientY - r.top, t: (performance.now() - t0) / 1000 });
+      if (ripples.length > 6) ripples.shift();
+      stage.classList.remove("dropped"); void stage.offsetWidth; stage.classList.add("dropped");
+    });
     stage.addEventListener("pointerleave", () => { ptr.tx = ptr.ty = -1e4; });
     start();
   }
 
   // ---------------------------------------------------------------- header: transparent over the hero, scroll progress
-  const top = $(".top"), bar = $(".progress span");
+  const top = $(".top"), bar = $(".progress span"), heroStage = $(".hero-stage");
   const onScroll = () => {
     const y = window.scrollY, max = document.documentElement.scrollHeight - window.innerHeight;
     top?.classList.toggle("at-top", y < 24);
+    heroStage?.style.setProperty("--lift", Math.min(1, y / (heroStage.offsetHeight || 1)).toFixed(3));
     bar?.style.setProperty("--p", max > 0 ? (y / max).toFixed(4) : "0");
   };
   onScroll();
@@ -122,6 +184,11 @@
     const h1 = $(".hero h1");
     if (h1) {
       h1.classList.add("rv-words");
+      let ci = 0;
+      $$(".w:not(.swap):not(.hl)", h1).forEach((wd) => {
+        const txt = wd.textContent; wd.textContent = "";
+        for (const ch of txt) { const s = document.createElement("span"); s.className = "ch"; s.textContent = ch; s.style.setProperty("--c", String(ci++)); wd.append(s); }
+      });
       $$(".w", h1).forEach((el, i) => el.style.setProperty("--d", `${0.08 + i * 0.14}s`));
       requestAnimationFrame(() => requestAnimationFrame(() => h1.classList.add("in")));
     }

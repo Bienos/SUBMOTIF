@@ -103,8 +103,12 @@ body { overflow-x: hidden; }
 /* ------------------------------------------------------------------ reveals (motion.js adds .rv only when it can show them again) */
 .rv { opacity: 0; transform: translate3d(0, 28px, 0); transition: opacity 0.9s var(--ease-out), transform 0.9s var(--ease-out); transition-delay: var(--d, 0s); }
 .rv.in { opacity: 1; transform: none; }
-.hero h1.rv-words .w { opacity: 0; transform: translate3d(0, 0.5em, 0) rotate(4deg); filter: blur(8px); transition: opacity 1s var(--ease-out), transform 1s var(--ease-out), filter 1s var(--ease-out); transition-delay: var(--d, 0s); }
-.hero h1.rv-words.in .w { opacity: 1; transform: none; filter: none; }
+.hero h1.rv-words .ch { display: inline-block; opacity: 0; transform: translate3d(0, 0.55em, 0) rotateX(-80deg) scale(0.9); transform-origin: 50% 100%; filter: blur(6px); transition: opacity 0.8s var(--ease-out), transform 0.9s var(--ease-out), filter 0.8s var(--ease-out); transition-delay: calc(0.1s + var(--c, 0) * 0.045s); }
+.hero h1.rv-words.in .ch { opacity: 1; transform: none; filter: none; }
+.hero h1.rv-words .hl { opacity: 0; filter: blur(8px); transform: translateY(0.4em); transition: opacity 0.9s var(--ease-out) 0.55s, transform 0.9s var(--ease-out) 0.55s, filter 0.9s var(--ease-out) 0.55s; }
+.hero h1.rv-words.in .hl { opacity: 1; filter: none; transform: none; }
+.hero h1.rv-words .swap { opacity: 0; transform: translateY(0.3em); transition: opacity 0.8s var(--ease-out) 0.9s, transform 0.8s var(--ease-out) 0.9s; }
+.hero h1.rv-words.in .swap { opacity: 1; transform: none; }
 
 /* ------------------------------------------------------------------ keyframes */
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -116,6 +120,8 @@ body { overflow-x: hidden; }
 @keyframes unfold { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 
 @media (prefers-reduced-motion: reduce) {
+  .hero h1.rv-words .ch, .hero h1.rv-words .swap, .hero h1.rv-words .hl { opacity: 1; transform: none; filter: none; }
+  .orbit svg { animation: none; }
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
   .belt { animation: none; }
   .rv, .hero h1.rv-words .w { opacity: 1; transform: none; filter: none; }
@@ -221,3 +227,50 @@ body { overflow-x: hidden; }
 .moves h3 { margin-top: 1.2rem; font-size: 1.6rem; letter-spacing: -0.03em; }
 .moves p { margin: 0.6rem 0 0; color: var(--ink-2); max-width: 26em; }
 .flow-cta { margin: 2.5rem 0 0; }
+
+/* ------------------------------------------------------------------ hero, round two: swapping word, mixer readout, orbit, spotlight, drop */
+.hero h1 { perspective: 800px; transform: translate3d(0, calc(var(--lift, 0) * -70px), 0); opacity: calc(1 - var(--lift, 0) * 0.9); }
+.hero h1 .ch { will-change: transform; }
+.hero h1 .w:not(.swap) .ch { transition-property: opacity, transform, filter, color; }
+.hero h1 .w:not(.swap) .ch:hover { color: var(--go); transform: translateY(-0.06em) rotate(-3deg); transition-delay: 0s; transition-duration: 0.2s; }
+.hero h1 .hl .ch:hover { -webkit-text-fill-color: var(--go); }
+.hero h1 .swap { position: relative; display: inline-block; min-width: 3.2ch; color: var(--go); text-shadow: 0 0 40px rgba(201, 250, 54, 0.35); font-style: italic; letter-spacing: -0.05em; padding-right: 0.08em; }
+.hero h1 .swap::after { content: ""; position: absolute; left: 0.04em; right: 0.12em; bottom: 0.02em; height: 0.07em; border-radius: 1em; background: linear-gradient(90deg, var(--deck-a), var(--go), var(--deck-b)); transform-origin: 0 50%; animation: underline 0.46875s ease-out infinite; }
+.hero h1 .swap.hot { color: #f4ffd0; text-shadow: 0 0 30px var(--go), 0 0 80px rgba(201, 250, 54, 0.5); }
+@keyframes underline { 0% { transform: scaleX(1); opacity: 1; } 100% { transform: scaleX(0.82); opacity: 0.55; } }
+.hero-stage .field { opacity: calc(1 - var(--lift, 0) * 0.85); transform: scale(calc(1 + var(--lift, 0) * 0.08)); }
+.hero-stage::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(260px circle at var(--sx, -999px) var(--sy, -999px), rgba(201, 250, 54, 0.08), transparent 70%); }
+.hero-stage.dropped .eyebrow { animation: jolt 0.4s var(--ease-out); }
+.hero-stage.dropped h1 { animation: jolt 0.5s var(--ease-out); }
+@keyframes jolt { 0% { transform: translate3d(0, 0, 0) scale(1); } 25% { transform: translate3d(0, 4px, 0) scale(0.99); } 100% { transform: none; } }
+.hero-stage { cursor: crosshair; }
+.hero-stage a, .hero-stage button { cursor: pointer; }
+
+/* mixer readout: two deck chips and a crossfader that follow the canvas */
+.hud { position: absolute; top: clamp(5.5rem, 13vh, 8rem); right: var(--gutter); display: grid; grid-template-columns: auto auto auto; align-items: center; gap: 0.6rem; padding: 0.55rem 0.65rem; border: 1px solid rgba(233, 235, 228, 0.12); border-radius: 12px; background: rgba(16, 17, 16, 0.55); backdrop-filter: blur(8px); font: 600 0.72rem/1 var(--mono); color: var(--ink-2); }
+.hud .deck { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; gap: 0.25rem 0.45rem; align-items: center; padding: 0.35rem 0.5rem; border-radius: 8px; background: rgba(37, 40, 37, 0.7); }
+.hud .deck b { grid-row: 1 / 3; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; font: 800 0.8rem/1 var(--sans); color: var(--carbon); }
+.hud .da b { background: var(--deck-a); } .hud .db b { background: var(--deck-b); }
+.hud .bpm { color: var(--ink); } .hud .key { color: var(--muted); }
+.hud .vu { grid-column: 1 / -1; display: block; height: 3px; border-radius: 2px; background: rgba(233, 235, 228, 0.08); overflow: hidden; }
+.hud .vu s { display: block; height: 100%; transform-origin: 0 50%; transition: transform 0.08s linear; }
+.hud .da .vu s { background: var(--deck-a); transform: scaleX(var(--va, 0.5)); }
+.hud .db .vu s { background: var(--deck-b); transform: scaleX(var(--vb, 0.5)); }
+.hud .xf { display: grid; gap: 0.4rem; justify-items: center; padding-inline: 0.2rem; }
+.hud .rail { position: relative; width: 4.6rem; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--deck-a), var(--deck-b)); opacity: 0.85; }
+.hud .knob { position: absolute; top: 50%; left: calc(var(--xf, 0.5) * 100%); width: 0.7rem; height: 1.1rem; margin: -0.55rem 0 0 -0.35rem; border-radius: 3px; background: var(--ink); box-shadow: 0 0 10px rgba(233, 235, 228, 0.5); }
+.hud .bars { color: var(--muted); font-variant-numeric: tabular-nums; }
+.hud .bar-n { color: var(--go); }
+.hud.on { border-color: rgba(201, 250, 54, 0.28); }
+.hud .hint { grid-column: 1 / -1; margin: 0.15rem 0 0; text-align: center; font-size: 0.66rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+@media (hover: none) { .hud .hint { display: none; } }
+
+/* orbiting badge: rotating text around a small spinning disc */
+.orbit { position: absolute; right: calc(var(--gutter) + 2.5rem); top: clamp(13rem, 27vh, 16rem); width: 9.5rem; height: 9.5rem; pointer-events: none; opacity: calc(0.9 - var(--lift, 0)); }
+.orbit svg { width: 100%; height: 100%; animation: spin 18s linear infinite; overflow: visible; }
+.orbit text { font: 700 11.2px/1 var(--mono); letter-spacing: 0.2em; fill: rgba(233, 235, 228, 0.55); }
+.orbit .disc { position: absolute; left: 50%; top: 50%; width: 3.4rem; height: 3.4rem; margin: -1.7rem 0 0 -1.7rem; border-radius: 50%; background: repeating-radial-gradient(circle, #1b1d1b 0 2px, #252825 2px 3px); box-shadow: 0 0 0 1px rgba(233,235,228,.15), 0 0 30px rgba(201, 250, 54, 0.15); animation: spin 1.875s linear infinite; } /* one turn per bar at 128 BPM */
+.orbit .disc::after { content: ""; position: absolute; left: 50%; top: 50%; width: 1rem; height: 1rem; margin: -0.5rem 0 0 -0.5rem; border-radius: 50%; background: conic-gradient(var(--deck-a) 0 50%, var(--deck-b) 50% 100%); }
+@media (max-width: 1100px) { .orbit { display: none; } }
+@media (max-width: 760px) { .hud { top: auto; bottom: 1.2rem; left: var(--gutter); right: var(--gutter); justify-content: center; } .hero-stage { padding-bottom: 8rem; } }
+@media (max-height: 820px) and (min-width: 761px) { .orbit { display: none; } }
