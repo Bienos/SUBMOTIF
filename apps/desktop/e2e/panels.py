@@ -64,12 +64,14 @@ def txt(xpath):
     return js("const n = document.evaluate(arguments[0], document, null, 9, null).singleNodeValue; return n ? n.textContent : null", xpath)
 try:
     js("window.__errs = []; window.addEventListener('error', e => window.__errs.push(String(e.message))); window.addEventListener('unhandledrejection', e => window.__errs.push(String(e.reason && e.reason.message || e.reason)));")
+    find("//h1[contains(normalize-space(),'into a set that')]")   # app opens on Home (ADR-095)
+    nav("Library")
     find("//h1[normalize-space()='Library']")
     rep = invoke("import_folder", {"path": FIX})
     ready = wait(lambda: (lambda ts: ts if ts and all(x["status"] == "ready" for x in ts) else None)(invoke("list_tracks", {"search": ""})), 300, 1)
     check("fixtures imported and analysed", ready and len(ready) >= 6)
     ids = {t["title"].replace("Fixture - ", ""): t["id"] for t in ready}
-    nav("Set")
+    nav("Set maker")
     set_value("//input[@aria-label='New project name']", "Panels")
     click("//button[normalize-space()='Create']")
     find("//h1[normalize-space()='Panels']")
